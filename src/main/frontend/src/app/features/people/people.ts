@@ -823,6 +823,32 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
                 >
                   Hold
                 </button>
+                <span data-testid="person-flag-shown" [attr.aria-label]="'Flag on ' + p.name">{{ p.flag }}</span>
+                <label [for]="'person-flag-reason-' + p.id">Flag reason</label>
+                <input
+                  [id]="'person-flag-reason-' + p.id"
+                  type="text"
+                  data-testid="person-flag-reason"
+                  [value]="flagReasons().get(p.id) ?? ''"
+                  (input)="setHoldDate(flagReasons, p.id, value($event))"
+                />
+                <label [for]="'person-flag-until-' + p.id">Flag until</label>
+                <input
+                  [id]="'person-flag-until-' + p.id"
+                  type="date"
+                  data-testid="person-flag-until"
+                  [value]="flagUntils().get(p.id) ?? ''"
+                  (input)="setHoldDate(flagUntils, p.id, value($event))"
+                />
+                <button
+                  type="button"
+                  data-testid="person-flag"
+                  [attr.aria-label]="'Flag ' + p.name"
+                  [disabled]="flagBusy() === p.id"
+                  (click)="flag(p)"
+                >
+                  Flag
+                </button>
                 <label [for]="'person-patron-select-' + p.id">Patron</label>
                 <select
                   [id]="'person-patron-select-' + p.id"
@@ -1012,6 +1038,12 @@ export class People {
   protected readonly holdFroms = signal<ReadonlyMap<string, string>>(new Map());
   /** The hold to-date typed on each person's row (blank: no end). */
   protected readonly holdTos = signal<ReadonlyMap<string, string>>(new Map());
+  /** The person being flagged. */
+  protected readonly flagBusy = signal<string | null>(null);
+  /** The flag reason typed on each person's row. */
+  protected readonly flagReasons = signal<ReadonlyMap<string, string>>(new Map());
+  /** The flag until-date typed on each person's row. */
+  protected readonly flagUntils = signal<ReadonlyMap<string, string>>(new Map());
   /** The ids of the people the signed-in user watches. */
   protected readonly watched = signal<ReadonlySet<string>>(new Set());
   /** The person being watched or unwatched. */
@@ -2183,6 +2215,39 @@ export class People {
       this.rowError.set({ id: p.id, message: msg ?? 'The person could not be put on hold.' });
     } finally {
       this.holdBusy.set(null);
+    }
+  }
+
+  /** Flag the person (a steward only) with the typed reason until the typed date. */
+  protected async flag(p: Person): Promise<void> {
+    if (this.flagBusy() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const reason = (this.flagReasons().get(p.id) ?? '').trim();
+    const until = (this.flagUntils().get(p.id) ?? '').trim();
+    this.flagBusy.set(p.id);
+    try {
+      const saved = await this.service.flag(sheet.id, p.id, user, reason, until);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.people.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+      for (const field of [this.flagReasons, this.flagUntils]) {
+        field.update((m) => {
+          const next = new Map(m);
+          next.delete(p.id);
+          return next;
+        });
+      }
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: p.id, message: msg ?? 'The person could not be flagged.' });
+    } finally {
+      this.flagBusy.set(null);
     }
   }
 

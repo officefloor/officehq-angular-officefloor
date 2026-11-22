@@ -84,6 +84,8 @@ export interface Person {
   snapshots: string[];
   /** One line per statement still standing, oldest first by date, as "<statement date> <due-total>". */
   statementLines: string[];
+  /** The reason of the flag in force on the sheet's today ("" when none). */
+  flag: string;
 }
 
 /** A past retirement: from its date to the day the person was unretired (yyyy-mm-dd). */
@@ -215,6 +217,13 @@ export class PeopleService {
   hold(sheetId: string, personId: string, user: string, from: string, to: string): Promise<Person> {
     return firstValueFrom(
       this.http.put<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/hold`, { user, from, to }),
+    );
+  }
+
+  /** Flag the person with a reason until a date (yyyy-mm-dd); a steward only. */
+  flag(sheetId: string, personId: string, user: string, reason: string, until: string): Promise<Person> {
+    return firstValueFrom(
+      this.http.put<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/flag`, { user, reason, until }),
     );
   }
 

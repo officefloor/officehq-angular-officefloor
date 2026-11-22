@@ -45,7 +45,9 @@ public class PersonRepository {
             + " (SELECT LISTAGG(COALESCE(CAST(st.statement_date AS VARCHAR), '') || ' ' || COALESCE(CAST(st.due_total AS VARCHAR), 'n/a'), ',')"
             + " WITHIN GROUP (ORDER BY st.statement_date NULLS FIRST, st.seq) FROM person_statement st WHERE st.person_id = person.id) AS statement_lines,"
             + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') WITHIN GROUP (ORDER BY pp.named, pp.patron_id)"
-            + " FROM person_patron pp WHERE pp.person_id = person.id) AS patron_ids ";
+            + " FROM person_patron pp WHERE pp.person_id = person.id) AS patron_ids,"
+            + " (SELECT CASE WHEN person.flag_until IS NOT NULL AND s.today <= person.flag_until THEN person.flag_reason END"
+            + " FROM sheet s WHERE s.id = person.sheet_id) AS flag_shown ";
 
     private final JdbcTemplate jdbc;
 
@@ -60,7 +62,8 @@ public class PersonRepository {
                 grades(rs.getString("grades")), rs.getObject("today_terms", Integer.class), rs.getString("contact"))
                 .withOrigin(rs.getString("origin_sheet")).withPastRetirements(pastRetirements(rs.getString("past_retirements"))).withTags(rs.getString("tags"))
                 .withSnapshots(snapshots(rs.getString("snapshots"))).withStatementLines(snapshots(rs.getString("statement_lines")))
-                .withTermsHistory(termsHistory(rs.getObject("base_terms", Integer.class), rs.getString("dated_terms")));
+                .withTermsHistory(termsHistory(rs.getObject("base_terms", Integer.class), rs.getString("dated_terms")))
+                .withFlagShown(rs.getString("flag_shown"));
     }
 
     private static List<TermsFrom> termsHistory(Integer base, String csv) {
@@ -306,6 +309,11 @@ public class PersonRepository {
     public void unretire(String sheetId, long id, LocalDate from, LocalDate on) {
         jdbc.update("INSERT INTO person_retirement (person_id, from_date, to_date) VALUES (?, ?, ?)", id, from, on);
         jdbc.update("UPDATE person SET retired_from = NULL WHERE sheet_id = ? AND id = ?", sheetId, id);
+    }
+
+    /** Flag the person with a reason until a date (inclusive), replacing any flag they had. */
+    public void setFlag(long id, String reason, LocalDate until) {
+        jdbc.update("UPDATE person SET flag_reason = ?, flag_until = ? WHERE id = ?", reason, until, id);
     }
 
     /** Add a hold on the person from a date to a date (null: no end). */

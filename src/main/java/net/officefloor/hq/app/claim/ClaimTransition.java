@@ -51,6 +51,15 @@ public final class ClaimTransition {
                 && !settings.permits(change.sheetId(), action.name().toLowerCase(Locale.ROOT), change.user())) {
             throw new InvalidClaimException("Your role may not " + action.name().toLowerCase(Locale.ROOT) + " a claim on this sheet");
         }
+        if (action == ClaimStatus.Action.OPEN && action.from().contains(before.status())
+                && settings.roleOf(change.sheetId(), change.user()) != Role.STEWARD) {
+            // While a flag on the person is in force (the sheet's today on or before its until-date), only a steward opens their claims.
+            Person flagged = people.find(change.sheetId(), before.personId()).orElse(null);
+            if (flagged != null && flagged.flagged()) {
+                throw new InvalidClaimException(flagged.name() + " is flagged (" + flagged.flagShown()
+                        + "): only a steward can open their claims");
+            }
+        }
         ClosedPeriods.refuse(periods, change.sheetId(), before.periodDate());
         boolean reversing = action == ClaimStatus.Action.VOID && before.status() == ClaimStatus.SETTLED;
         if (reversing) {
