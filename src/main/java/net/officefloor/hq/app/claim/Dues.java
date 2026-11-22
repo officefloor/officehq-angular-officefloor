@@ -72,10 +72,10 @@ public final class Dues {
     /**
      * The claim's due figure (null: n/a): the figure fixed when it was settled, else the figure its
      * person's last statement bound it to, else the amount at {@code rateOnDate} (the rate of its
-     * person's grade in force on the claim's date; null when none), rounded as {@link #rounding} says, and at
-     * least the sheet's {@code floor} in force on the claim's date (a fixed figure is not floored again).
+     * person's grade in force on the claim's date; null when none), rounded as {@link #rounding} says.
+     * The floor is not applied here: it is applied last, to the figure plus its late charge (see {@link #due}).
      */
-    public static BigDecimal figure(Claim c, Rate rateOnDate, Function<LocalDate, BigDecimal> floor, Late late) {
+    public static BigDecimal figure(Claim c, Rate rateOnDate, Late late) {
         if (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) {
             return c.settledDue();
         }
@@ -85,12 +85,7 @@ public final class Dues {
         if (rateOnDate == null) {
             return null;
         }
-        BigDecimal live = c.amount().multiply(rateOnDate.pct()).movePointLeft(2).setScale(2, rounding(c, late));
-        if (isCorrection(c)) {
-            return live; // a correction has no floor
-        }
-        BigDecimal least = floor == null ? null : floor.apply(c.date());
-        return least != null && live.compareTo(least) < 0 ? least.setScale(2) : live;
+        return c.amount().multiply(rateOnDate.pct()).movePointLeft(2).setScale(2, rounding(c, late));
     }
 
     /**
@@ -147,14 +142,23 @@ public final class Dues {
 
     /**
      * The claim's due (null: n/a): the figure fixed when it was settled (the late charge frozen in),
-     * else its figure plus the late charge on it as of the sheet's today.
+     * else the greater of the sheet's floor in force on the claim's date and its figure plus the late
+     * charge on it as of the sheet's today. A correction has no floor and no late charge.
      */
     public static BigDecimal due(Claim c, Rate rateOnDate, Function<LocalDate, BigDecimal> floor, Late late) {
         if (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) {
             return c.settledDue();
         }
-        BigDecimal figure = figure(c, rateOnDate, floor, late);
-        return figure == null ? null : figure.add(lateCharge(c, figure, late));
+        BigDecimal figure = figure(c, rateOnDate, late);
+        if (figure == null) {
+            return null;
+        }
+        BigDecimal due = figure.add(lateCharge(c, figure, late));
+        if (isCorrection(c)) {
+            return due;
+        }
+        BigDecimal least = floor == null ? null : floor.apply(c.date());
+        return least != null && due.compareTo(least) < 0 ? least.setScale(2) : due;
     }
 
     /** A due-total held to the cap (null cap: none; a null total, n/a, is not capped). */

@@ -19,7 +19,7 @@ import org.springframework.stereotype.Service;
 /**
  * Close an open period, fixing its due-total, and each person's due-total for it, as they stand now: the due figures of the claims dated in it
  * that count by the status they had at the end of its last day (a claim without a figure adds nothing). Refused when the user's role may not
- * close, or it is missing or already closed. Used by a close by hand and by the auto close when the sheet's today passes a period's grace days.
+ * close (a close by hand only: the auto close follows the sheet's today, whoever changed it), or it is missing or already closed. Used by a close by hand and by the auto close when the sheet's today passes a period's grace days.
  */
 @Service
 public class PeriodCloser {
@@ -51,7 +51,7 @@ public class PeriodCloser {
     /** Close the period; {@code auto} marks a close made by a change of the sheet's today. */
     public Period close(String sheetId, String user, String name, boolean auto) throws InvalidPeriodException {
         periods.lockSheet(sheetId);
-        if (!settings.permits(sheetId, "close", user)) {
+        if (!auto && !settings.permits(sheetId, "close", user)) {
             throw new InvalidPeriodException("Your role may not close a period on this sheet");
         }
         Period period = periods.find(sheetId, name)

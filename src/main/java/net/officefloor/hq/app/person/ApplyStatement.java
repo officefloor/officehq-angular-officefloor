@@ -17,8 +17,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * Take the person's statement: record their due-total now (late charges included), bind each of their
- * claims that counts live (an open claim dated within one of its person's holds, and not yet bound, does not) to the figure it has now — never
- * the late charge, which keeps following the sheet's today — and release (make live again) each that does not.
+ * claims that counts live (an open claim dated within one of its person's holds, and not yet bound, does not) to the rate figure it has now — never
+ * the floor or the late charge, which keeps following the sheet's today — and release (make live again) each that does not.
  */
 public class ApplyStatement {
     public void apply(@PathVariable("personId") String personId, @Val StatementChange change,
@@ -43,7 +43,7 @@ public class ApplyStatement {
         for (Claim c : theirs) {
             if (Dues.countsLive(c, person::heldOn)) {
                 claims.bind(change.sheetId(), c.id(),
-                        Dues.figure(c, rates.findOn(change.sheetId(), person.gradeOn(c.date()), c.date()).orElse(null), floor, late));
+                        Dues.figure(c, rates.findOn(change.sheetId(), person.gradeOn(c.date()), c.date()).orElse(null), late));
                 counted++;
             } else if (c.stated()) {
                 claims.unbind(change.sheetId(), c.id());
