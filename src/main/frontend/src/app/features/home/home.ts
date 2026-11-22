@@ -6,11 +6,12 @@ import { SheetService } from '../../core/sheet.service';
 import { People } from '../people/people';
 import { Rates } from '../rates/rates';
 import { Settings } from '../settings/settings';
+import { AuditViewer } from '../audit/audit-viewer';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [People, Rates, Settings],
+  imports: [People, Rates, Settings, AuditViewer],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -75,6 +76,7 @@ import { Settings } from '../settings/settings';
         <app-rates />
         <app-settings />
         <app-people />
+        <app-audit-viewer />
       }
 
     } @else {
