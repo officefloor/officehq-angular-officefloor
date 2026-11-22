@@ -20,13 +20,19 @@ public class ApplyRetire {
             throw new PersonNotFoundException(personId);
         }
         Person person = people.find(change.sheetId(), id).orElseThrow(() -> new PersonNotFoundException(personId));
+        retire(change, person, people, sheets, audit, rollup);
+        personOut.set(people.find(change.sheetId(), id).orElseThrow());
+    }
+
+    /** Retire the person from the change's date (null: the sheet's today), with its PERSON_RETIRED and rollup lines. */
+    static void retire(RetireChange change, Person person, PersonRepository people, SheetRepository sheets, Audit audit,
+            Rollup rollup) {
         LocalDate from = change.from() != null ? change.from()
                 : sheets.find(change.sheetId()).orElseThrow().today();
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
-        people.retire(change.sheetId(), id, from);
+        people.retire(change.sheetId(), person.id(), from);
         audit.record("PERSON_RETIRED sheet=" + change.sheetId() + " by=" + change.user()
                 + " name=" + person.name() + " from=" + from);
         rollup.record(change.sheetId(), change.user(), before); // reaching a retirement date moves figures
-        personOut.set(people.find(change.sheetId(), id).orElseThrow());
     }
 }

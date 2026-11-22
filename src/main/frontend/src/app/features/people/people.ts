@@ -253,6 +253,23 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
           <span role="alert" data-testid="person-error">{{ err }}</span>
         }
       </form>
+      <form (submit)="bulkRetire($event)" aria-label="Retire selected people">
+        <label for="bulk-retire-date">Retire selected people from</label>
+        <input
+          id="bulk-retire-date"
+          type="date"
+          data-testid="bulk-retire-date"
+          [value]="bulkRetireDate()"
+          (input)="bulkRetireDate.set(value($event)); bulkRetireError.set(null)"
+        />
+        <button type="submit" data-testid="bulk-retire" [disabled]="bulkRetireBusy()">Retire selected people</button>
+        @if (bulkRetired() !== null) {
+          <span role="status">Retired <strong data-testid="bulk-retired">{{ bulkRetired() }}</strong></span>
+        }
+        @if (bulkRetireError(); as err) {
+          <span role="alert" data-testid="person-error">{{ err }}</span>
+        }
+      </form>
       <p>Claimed in total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due in total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       <p>Settled in total: <strong data-testid="rollup-settled-total">{{ settledOpenTotals().settled }}</strong></p>
@@ -1283,11 +1300,17 @@ export class People {
       this.bulkGradeFrom.set('');
       this.bulkGraded.set(null);
       this.bulkGradeError.set(null);
+      this.bulkRetireDate.set('');
+      this.bulkRetired.set(null);
+      this.bulkRetireError.set(null);
       if (sheet) void this.reload(sheet.id);
     });
     // a row's error replaces a bulk grade's: one person error shows at a time
     effect(() => {
-      if (this.rowError() !== null) this.bulkGradeError.set(null);
+      if (this.rowError() !== null) {
+        this.bulkGradeError.set(null);
+        this.bulkRetireError.set(null);
+      }
     });
   }
 
@@ -1771,6 +1794,7 @@ export class People {
       return next;
     });
     this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
   }
 
   /** Give every selected person the grade from the from-date (in list order), then show the people as stored. */
@@ -1779,6 +1803,7 @@ export class People {
     if (this.bulkGradeBusy()) return;
     this.bulkGraded.set(null);
     this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
     this.rowError.set(null);
     const sheet = this.sheets.current();
     const user = this.session.user();
@@ -1804,6 +1829,48 @@ export class People {
       this.bulkGradeError.set(msg ?? 'The people could not be graded.');
     } finally {
       this.bulkGradeBusy.set(false);
+    }
+  }
+
+  /** The date the bulk retire takes effect from; blank: the sheet's today. */
+  protected readonly bulkRetireDate = signal('');
+  protected readonly bulkRetireBusy = signal(false);
+  /** How many people the last bulk retire retired; null while one runs or before one. */
+  protected readonly bulkRetired = signal<number | null>(null);
+  protected readonly bulkRetireError = signal<string | null>(null);
+
+  /** Retire every selected person from the date (in list order), then show the people as stored. */
+  protected async bulkRetire(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.bulkRetireBusy()) return;
+    this.bulkRetired.set(null);
+    this.bulkRetireError.set(null);
+    this.bulkGradeError.set(null);
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.bulkRetireError.set('Load a sheet first.');
+      return;
+    }
+    const ids = this.people().filter((p) => this.selectedPeople().has(p.id)).map((p) => p.id);
+    if (ids.length === 0) {
+      this.bulkRetireError.set('Select the people to retire first.');
+      return;
+    }
+    this.bulkRetireBusy.set(true);
+    try {
+      const result = await this.service.bulkRetire(sheet.id, user, ids, this.bulkRetireDate().trim());
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.selectedPeople.set(new Set());
+      this.bulkRetireDate.set('');
+      await this.reload(sheet.id);
+      this.bulkRetired.set(result.retired);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.bulkRetireError.set(msg ?? 'The people could not be retired.');
+    } finally {
+      this.bulkRetireBusy.set(false);
     }
   }
 

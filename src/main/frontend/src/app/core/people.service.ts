@@ -257,4 +257,11 @@ export class PeopleService {
       this.http.post<{ changed: number }>(`${this.url(sheetId)}/bulk-grade`, { user, personIds, grade, gradeFrom }),
     );
   }
+
+  /** Retire the selected people from a date (blank: the sheet's today), in list order: how many were retired. */
+  bulkRetire(sheetId: string, user: string, personIds: string[], from: string): Promise<{ retired: number }> {
+    return firstValueFrom(
+      this.http.post<{ retired: number }>(`${this.url(sheetId)}/bulk-retire`, { user, personIds, from }),
+    );
+  }
 }

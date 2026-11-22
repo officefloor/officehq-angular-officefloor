@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/people/bulk-retire — retire the selected people from a date, in list order; report how many were retired.
+validate:
+  class: net.officefloor.hq.app.person.ValidateBulkRetire
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.ApplyBulkRetire
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithBulkRetire
+  govern: [ transaction ]
