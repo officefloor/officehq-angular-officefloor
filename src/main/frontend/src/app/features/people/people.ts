@@ -760,20 +760,25 @@ export class People {
     }
     return out;
   });
-  /** Each person's patrons by name, sorted, comma and space separated. */
+  /** Each person's patrons as <name> <share>, sorted by name, comma and space separated. */
   protected readonly patronNames = computed(() => {
     const names = new Map(this.people().map((p) => [p.id, p.name] as const));
     const out = new Map<string, string>();
     for (const p of this.people()) {
-      const list = (p.patronIds ?? []).map((id) => names.get(id)).filter((n): n is string => !!n);
-      list.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-      out.set(p.id, list.join(', '));
+      const list: { name: string; share: string }[] = [];
+      (p.patronIds ?? []).forEach((id, i) => {
+        const name = names.get(id);
+        if (name) list.push({ name, share: p.patronShares?.[i] ?? '' });
+      });
+      list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      out.set(p.id, list.map((e) => `${e.name} ${e.share}`).join(', '));
     }
     return out;
   });
   /**
-   * Each person's backing: the settled figures of their patrons' SETTLED claims dated within the 90 days
-   * up to and including the sheet's today (each at its frozen figure), added up; 0.00 with none.
+   * Each person's backing: over their patrons, the patron's figure (the settled figures of their SETTLED claims
+   * dated within the 90 days up to and including the sheet's today, each at its frozen figure) times the patron's
+   * share divided by 100, added up and rounded half to even to the cent; 0.00 with none.
    */
   protected readonly backing = computed(() => {
     const today = this.sheets.current()?.today ?? '';
@@ -790,9 +795,12 @@ export class People {
     }
     const out = new Map<string, string>();
     for (const p of this.people()) {
-      let total = 0;
-      for (const id of p.patronIds ?? []) total += settledCents.get(id) ?? 0;
-      out.set(p.id, formatCents(total));
+      // cents x share-in-hundredths: exact, in units of 1/10000 of a cent
+      let total = 0n;
+      (p.patronIds ?? []).forEach((id, i) => {
+        total += BigInt(settledCents.get(id) ?? 0) * BigInt(toCents(p.patronShares?.[i] ?? '0'));
+      });
+      out.set(p.id, formatCents(Number(roundHalfEven(total, 10_000n))));
     }
     return out;
   });
@@ -1822,6 +1830,16 @@ export class People {
  * A sheet total of per-person figures: their sum, leaving out the single highest and the single
  * lowest figure when there are three or more.
  */
+/** n / d rounded half to even (d > 0). */
+function roundHalfEven(n: bigint, d: bigint): bigint {
+  const neg = n < 0n;
+  const a = neg ? -n : n;
+  let q = a / d;
+  const r = a % d;
+  if (r * 2n > d || (r * 2n === d && q % 2n === 1n)) q += 1n;
+  return neg ? -q : q;
+}
+
 function trimmedSum(figures: readonly number[]): number {
   const total = figures.reduce((a, b) => a + b, 0);
   return figures.length >= 3 ? total - Math.max(...figures) - Math.min(...figures) : total;

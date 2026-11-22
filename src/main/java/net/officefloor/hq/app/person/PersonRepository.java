@@ -31,7 +31,7 @@ public class PersonRepository {
             + " statement_count, stated_total, statement_date, retired_from,"
             + " (SELECT LISTAGG(COALESCE(CAST(ph.from_date AS VARCHAR), '') || ':' || COALESCE(CAST(ph.to_date AS VARCHAR), ''), ',')"
             + " WITHIN GROUP (ORDER BY ph.id) FROM person_hold ph WHERE ph.person_id = person.id) AS holds,"
-            + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') WITHIN GROUP (ORDER BY pp.patron_id)"
+            + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') WITHIN GROUP (ORDER BY pp.named, pp.patron_id)"
             + " FROM person_patron pp WHERE pp.person_id = person.id) AS patron_ids ";
 
     private final JdbcTemplate jdbc;
@@ -263,8 +263,8 @@ public class PersonRepository {
         jdbc.update("UPDATE person_alias SET person_id = ? WHERE person_id = ?", t, f);
         jdbc.update("INSERT INTO person_patron (person_id, patron_id) SELECT ?, pp.patron_id FROM person_patron pp"
                 + " WHERE pp.person_id = ? AND pp.patron_id <> ? AND NOT EXISTS (SELECT 1 FROM person_patron x"
-                + " WHERE x.person_id = ? AND x.patron_id = pp.patron_id)", t, f, t, t);
-        jdbc.update("INSERT INTO person_patron (person_id, patron_id) SELECT pp.person_id, ? FROM person_patron pp"
+                + " WHERE x.person_id = ? AND x.patron_id = pp.patron_id) ORDER BY pp.named, pp.patron_id", t, f, t, t);
+        jdbc.update("INSERT INTO person_patron (person_id, patron_id, named) SELECT pp.person_id, ?, pp.named FROM person_patron pp"
                 + " WHERE pp.patron_id = ? AND pp.person_id <> ? AND NOT EXISTS (SELECT 1 FROM person_patron x"
                 + " WHERE x.person_id = pp.person_id AND x.patron_id = ?)", t, f, t, t);
         var memberships = jdbc.queryForList("SELECT pool_name, share FROM pool_member WHERE sheet_id = ? AND person_id = ?",

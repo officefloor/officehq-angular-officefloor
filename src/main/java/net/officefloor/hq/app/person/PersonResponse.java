@@ -1,12 +1,15 @@
 package net.officefloor.hq.app.person;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.List;
 
 /** A person as the screen receives it: the grade in force on the sheet's today and every grade recorded; with their statement count, and the last statement's due-total
  * ("" when none, "n/a" when there was no figure) and date ("" when none); their own terms in days ("" when none). */
 public record PersonResponse(String id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held, List<String> patronIds,
-        List<GradeFromResponse> grades, List<HoldResponse> holds, String terms, String contact, List<String> aliases) {
+        List<String> patronShares, List<GradeFromResponse> grades, List<HoldResponse> holds, String terms, String contact, List<String> aliases) {
     /** A grade the person holds from a date (yyyy-mm-dd; null: from the beginning of time). */
     public record GradeFromResponse(String grade, String from) {
     }
@@ -21,11 +24,27 @@ public record PersonResponse(String id, String name, String grade, long version,
                 p.statementDate() == null ? "" : p.statementDate().toString(),
                 p.retired(), p.retiredFrom() == null ? "" : p.retiredFrom().toString(), p.held(),
                 p.patronIds().stream().map(String::valueOf).toList(),
+                shares(p.patronIds().size()),
                 p.grades().stream().map(g -> new GradeFromResponse(g.grade(), g.from() == null ? null : g.from().toString())).toList(),
                 p.holds().stream().map(h -> new HoldResponse(h.from() == null ? null : h.from().toString(),
                         h.to() == null ? null : h.to().toString())).toList(),
                 p.terms() == null ? "" : p.terms().toString(),
                 p.contact() == null ? "" : p.contact(),
                 p.aliases());
+    }
+
+    /**
+     * The patrons' shares, in the order they were named: 100.00 split equally, each rounded half to even to two
+     * decimals, with the remainder (100.00 less the shares added up) given to the first-named.
+     */
+    static List<String> shares(int n) {
+        if (n == 0) return List.of();
+        BigDecimal whole = new BigDecimal("100.00");
+        BigDecimal each = whole.divide(BigDecimal.valueOf(n), 2, RoundingMode.HALF_EVEN);
+        BigDecimal first = whole.subtract(each.multiply(BigDecimal.valueOf(n - 1)));
+        List<String> out = new ArrayList<>();
+        out.add(first.toPlainString());
+        for (int i = 1; i < n; i++) out.add(each.toPlainString());
+        return out;
     }
 }

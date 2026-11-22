@@ -63,6 +63,8 @@ export interface Person {
   holds: HoldSpan[];
   /** The ids of the people on the sheet named as the person's patrons. */
   patronIds: string[];
+  /** Each patron's share (two decimals), aligned with patronIds, in the order they were named; adding to 100.00. */
+  patronShares: string[];
   /** The person's own terms in days; '' when they have none. */
   terms: string;
   /** The person's contact, trimmed and lower-cased; '' when they have none. */
