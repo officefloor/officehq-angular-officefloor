@@ -64,6 +64,9 @@ public class SettingsRepository {
     /** The sheet whose rates fill the dates this sheet has no rate in force for (a sheet id); blank: none (undated). */
     public static final String PARENT = net.officefloor.hq.app.rate.RateRepository.PARENT_KEY;
 
+    /** The month (1 to 12) a fiscal year starts in; blank: 1 (undated). */
+    public static final String FISCAL_START_MONTH = "fiscal-start-month";
+
     /** The most a person's due-total can be (two decimals); blank: no cap. */
     public static final String CAP = "cap";
 
@@ -99,6 +102,11 @@ public class SettingsRepository {
     public Optional<String> get(String sheetId, String key) {
         return jdbc.query("SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
                 (rs, n) -> rs.getString(1), sheetId, key).stream().findFirst();
+    }
+
+    /** The month (1 to 12) the sheet's fiscal year starts in; 1 unless set. */
+    public int fiscalStartMonth(String sheetId) {
+        return get(sheetId, FISCAL_START_MONTH).filter(v -> v.matches("\\d{1,2}")).map(Integer::parseInt).orElse(1);
     }
 
     /** The sheet's parent sheet ("" for none); not dated, so read from the live store also while shown as of a date. */

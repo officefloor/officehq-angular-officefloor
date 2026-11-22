@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/periods/generate-fy — make the fiscal year's twelve yyyy-mm periods, as the period generator does.
+validate:
+  class: net.officefloor.hq.app.period.ValidatePeriodGenerateFy
+  next: generate
+generate:
+  class: net.officefloor.hq.app.period.GeneratePeriods
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithPeriodsGenerated
+  govern: [ transaction ]

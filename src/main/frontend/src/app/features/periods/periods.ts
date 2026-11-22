@@ -2,7 +2,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, input, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { PeriodsService } from '../../core/periods.service';
+import { PeriodsService, fiscalYearOf } from '../../core/periods.service';
+import { SettingsService } from '../../core/settings.service';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -64,6 +65,17 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
           <span role="status">Made <span data-testid="period-generated">{{ generated() }}</span></span>
         }
       </form>
+      <form (submit)="generateFy($event)" aria-label="Generate a fiscal year's periods">
+        <label for="period-generate-fy-year">Fiscal year</label>
+        <input
+          id="period-generate-fy-year"
+          data-testid="period-generate-fy-year"
+          inputmode="numeric"
+          [value]="fyYear()"
+          (input)="fyYear.set(value($event)); genError.set(null)"
+        />
+        <button type="submit" data-testid="period-generate-fy">Generate fiscal year</button>
+      </form>
       @if (genError(); as err) {
         <p role="alert" data-testid="period-generate-error">{{ err }}</p>
       }
@@ -78,6 +90,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <th scope="col">To</th>
             <th scope="col">Due</th>
             <th scope="col">Closed</th>
+            <th scope="col">Fiscal year</th>
             <th scope="col">Actions</th>
           </tr>
         </thead>
@@ -91,6 +104,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
                 {{ dueTotals().get(p.name) ?? '0.00' }}
               </td>
               <td data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</td>
+              <td data-testid="period-fy">{{ fy(p.from) }}</td>
               <td>
                 @if (!p.closed) {
                   <button
@@ -133,6 +147,7 @@ export class Periods {
   private readonly session = inject(Session);
   private readonly sheets = inject(SheetService);
   protected readonly periods = inject(PeriodsService);
+  private readonly settings = inject(SettingsService);
 
   /** Each period's due-total (two decimals), by name: the sum of the people's figures for it. */
   readonly dueTotals = input<ReadonlyMap<string, string>>(new Map());
@@ -146,6 +161,7 @@ export class Periods {
   protected readonly rowError = signal<{ name: string; message: string } | null>(null);
   protected readonly genFrom = signal('');
   protected readonly genTo = signal('');
+  protected readonly fyYear = signal('');
   protected readonly genError = signal<string | null>(null);
   /** How many periods the last generate made; null while one runs or before any. */
   protected readonly generated = signal<number | null>(null);
@@ -259,6 +275,39 @@ export class Periods {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.genError.set(msg ?? 'The periods could not be generated.');
+    } finally {
+      this.generating = false;
+    }
+  }
+
+  /** The fiscal year a from-date falls in, by the sheet's fiscal start month. */
+  protected fy(from: string): string {
+    return fiscalYearOf(from, this.settings.fiscalStartMonth());
+  }
+
+  /** Generate the fiscal year's twelve monthly periods, showing how many were made. */
+  protected async generateFy(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.generating) return;
+    this.genError.set(null);
+    this.generated.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.genError.set('Load a sheet first.');
+      return;
+    }
+    const year = this.fyYear().trim();
+    if (!/^\d{4}$/.test(year)) {
+      this.genError.set('Type a fiscal year (yyyy).');
+      return;
+    }
+    this.generating = true;
+    try {
+      this.generated.set(await this.periods.generateFy(sheet.id, user, year));
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.genError.set(msg ?? 'The fiscal year could not be generated.');
     } finally {
       this.generating = false;
     }

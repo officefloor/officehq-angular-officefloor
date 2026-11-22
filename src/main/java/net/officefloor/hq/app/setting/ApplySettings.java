@@ -83,6 +83,10 @@ public class ApplySettings {
             repository.set(change.sheetId(), SettingsRepository.PARENT, change.parent());
             record(audit, change, SettingsRepository.PARENT, change.parent(), null);
         }
+        if (change.fiscalStartMonth() != null) {
+            repository.set(change.sheetId(), SettingsRepository.FISCAL_START_MONTH, change.fiscalStartMonth());
+            record(audit, change, SettingsRepository.FISCAL_START_MONTH, change.fiscalStartMonth(), null);
+        }
         if (change.perms() != null) {
             for (String action : SettingsRepository.PERM_ACTIONS) {
                 String roles = change.perms().get(action);

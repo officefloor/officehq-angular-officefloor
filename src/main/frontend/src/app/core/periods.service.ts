@@ -19,6 +19,13 @@ export interface Period {
   soft?: boolean;
 }
 
+/** The fiscal year (FY<yyyy>, by the calendar year its first day falls in) that `date` (yyyy-mm-dd) falls in. */
+export function fiscalYearOf(date: string, startMonth: number): string {
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(5, 7));
+  return `FY${month >= startMonth ? year : year - 1}`;
+}
+
 /** The period whose dates (inclusive) contain `date` (yyyy-mm-dd); null when none does. Periods never overlap. */
 export function periodOf(periods: readonly Period[], date: string): Period | null {
   return periods.find((p) => p.from <= date && date <= p.to) ?? null;
@@ -56,6 +63,16 @@ export class PeriodsService {
   async generate(sheetId: string, user: string, from: string, to: string): Promise<number> {
     const res = await firstValueFrom(
       this.http.post<{ made: number; periods: Period[] }>(`${this.base(sheetId)}/generate`, { user, from, to }),
+    );
+    const names = new Set(res.periods.map((p) => p.name));
+    this.periods.update((list) => [...list.filter((p) => !names.has(p.name)), ...res.periods].sort(byFrom));
+    return res.made;
+  }
+
+  /** Generate the fiscal year's twelve yyyy-mm periods, as generate does over its months. How many were made. */
+  async generateFy(sheetId: string, user: string, year: string): Promise<number> {
+    const res = await firstValueFrom(
+      this.http.post<{ made: number; periods: Period[] }>(`${this.base(sheetId)}/generate-fy`, { user, year }),
     );
     const names = new Set(res.periods.map((p) => p.name));
     this.periods.update((list) => [...list.filter((p) => !names.has(p.name)), ...res.periods].sort(byFrom));

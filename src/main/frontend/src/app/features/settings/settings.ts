@@ -213,6 +213,16 @@ function messageOf(e: unknown): string | null {
           (keydown.delete)="parentEdited = true; settingsError.set(null)"
           (keydown.backspace)="parentEdited = true; settingsError.set(null)"
         />
+        <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12)</label>
+        <input
+          id="setting-fiscal-start-month"
+          data-testid="setting-fiscal-start-month"
+          inputmode="numeric"
+          [value]="fiscalStartMonth()"
+          (input)="fiscalStartMonth.set(value($event)); fiscalStartMonthEdited = true; settingsError.set(null)"
+          (keydown.delete)="fiscalStartMonthEdited = true; settingsError.set(null)"
+          (keydown.backspace)="fiscalStartMonthEdited = true; settingsError.set(null)"
+        />
         <label for="setting-cap">Cap (the most a person's due-total can be; blank: no cap)</label>
         <input
           id="setting-cap"
@@ -346,6 +356,10 @@ function messageOf(e: unknown): string | null {
         <strong data-testid="setting-parent-current">{{ service.settings()?.parent ?? '' }}</strong>
       </p>
       <p>
+        Fiscal year start month:
+        <strong data-testid="setting-fiscal-start-month-current">{{ service.settings()?.fiscalStartMonth ?? '' }}</strong>
+      </p>
+      <p>
         Cap in force (blank: no cap):
         <strong data-testid="setting-cap-current">{{ service.settings()?.cap ?? '' }}</strong>
       </p>
@@ -459,6 +473,7 @@ export class Settings {
   protected readonly graceDays = signal('');
   protected readonly pot = signal('');
   protected readonly parent = signal('');
+  protected readonly fiscalStartMonth = signal('');
   protected readonly proofThreshold = signal('');
   protected readonly noteThreshold = signal('');
   /** The from-date typed for each dated setting, by key ('' or absent: the sheet's today). */
@@ -478,6 +493,7 @@ export class Settings {
   protected graceDaysEdited = false;
   protected potEdited = false;
   protected parentEdited = false;
+  protected fiscalStartMonthEdited = false;
   protected proofThresholdEdited = false;
   protected noteThresholdEdited = false;
   protected readonly roleUser = signal('');
@@ -528,6 +544,8 @@ export class Settings {
             this.potEdited = false;
             this.parent.set(this.service.settings()?.parent ?? '');
             this.parentEdited = false;
+            this.fiscalStartMonth.set(this.service.settings()?.fiscalStartMonth ?? '');
+            this.fiscalStartMonthEdited = false;
             this.proofThreshold.set(this.service.settings()?.proofThreshold ?? '');
             this.proofThresholdEdited = false;
             this.noteThreshold.set(this.service.settings()?.noteThreshold ?? '');
@@ -593,7 +611,7 @@ export class Settings {
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
-      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.potEdited && !this.parentEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && this.gradeTermsEdited.size === 0
+      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.potEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && this.gradeTermsEdited.size === 0
       && this.gradeGraceEdited.size === 0
       && this.gradeProofEdited.size === 0
       && this.permsEdited.size === 0;
@@ -660,6 +678,7 @@ export class Settings {
       graceDays: all || this.graceDaysEdited ? graceDays : undefined,
       pot: all || this.potEdited ? pot : undefined,
       parent: this.parentEdited ? this.parent().trim() : undefined,
+      fiscalStartMonth: this.fiscalStartMonthEdited ? this.fiscalStartMonth().trim() : undefined,
       proofThreshold: all || this.proofThresholdEdited ? proofThreshold : undefined,
       noteThreshold: all || this.noteThresholdEdited ? noteThreshold : undefined,
     };
@@ -673,6 +692,11 @@ export class Settings {
     }
     if (changes.noteThreshold && !LIMIT_PATTERN.test(noteThreshold)) {
       this.settingsError.set('The note threshold must be a number, 0.00 or more, with at most two decimals, or blank for none.');
+      return;
+    }
+    if (changes.fiscalStartMonth !== undefined
+      && (!/^\d{1,2}$/.test(changes.fiscalStartMonth) || Number(changes.fiscalStartMonth) < 1 || Number(changes.fiscalStartMonth) > 12)) {
+      this.settingsError.set('The fiscal year start month must be a whole number from 1 to 12.');
       return;
     }
     if (changes.pot && !LIMIT_PATTERN.test(pot)) {
@@ -759,6 +783,8 @@ export class Settings {
       this.potEdited = false;
       this.parent.set(saved.parent);
       this.parentEdited = false;
+      this.fiscalStartMonth.set(saved.fiscalStartMonth);
+      this.fiscalStartMonthEdited = false;
       if (changes.parent !== undefined) {
         this.rates.reload(sheet.id).catch(() => this.settingsError.set('The rates could not be loaded.'));
       }

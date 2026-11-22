@@ -137,6 +137,13 @@ public class ValidateSettings {
             }
             pot = new BigDecimal(pot).setScale(2).toPlainString();
         }
+        String fiscalStartMonth = request.fiscalStartMonth() == null ? null : request.fiscalStartMonth().trim();
+        if (fiscalStartMonth != null) {
+            if (!fiscalStartMonth.matches("^\\d{1,2}$") || Integer.parseInt(fiscalStartMonth) < 1 || Integer.parseInt(fiscalStartMonth) > 12) {
+                throw new InvalidSettingException("The fiscal year start month must be a whole number from 1 to 12");
+            }
+            fiscalStartMonth = Integer.toString(Integer.parseInt(fiscalStartMonth));
+        }
         String parent = request.parent() == null ? null : request.parent().trim();
         if (parent != null && !parent.isEmpty()) {
             if (parent.equals(id)) {
@@ -250,9 +257,9 @@ public class ValidateSettings {
         }
         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
                 && gradeTerms.isEmpty() && gradeGrace.isEmpty() && gradeProof.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
-                && graceDays == null && noteThreshold == null && entryDate == null && pot == null && parent == null) {
+                && graceDays == null && noteThreshold == null && entryDate == null && pot == null && parent == null && fiscalStartMonth == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth));
     }
 }
