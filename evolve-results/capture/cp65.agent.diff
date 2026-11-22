@@ -1,0 +1,210 @@
+diff --git a/src/main/frontend/src/app/core/claims.service.ts b/src/main/frontend/src/app/core/claims.service.ts
+index 7afe103..fd0f3cd 100644
+--- a/src/main/frontend/src/app/core/claims.service.ts
++++ b/src/main/frontend/src/app/core/claims.service.ts
+@@ -44,7 +44,7 @@ export function isDeferred(c: Claim, today: string): boolean {
+ }
+ 
+ /**
+- * DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk settling
++ * DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID; a steward may void a SETTLED claim within 7 days of settling it. A clerk settling
+  * above the clerk limit sends an OPEN claim to PENDING; a steward approves it (SETTLED) or rejects it (OPEN).
+  */
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+@@ -86,6 +86,8 @@ export function statusAsOf(c: Claim, end: string): ClaimStatus | null {
+  * SETTLED), and not deferred now nor (open now, unbound) dated within one of its person's holds.
+  */
+ export function countsAsOf(c: Claim, end: string, heldOn: (date: string) => boolean, today: string): boolean {
++  // A settled claim since voided: its frozen figure leaves every total, of every period too.
++  if (c.status === 'VOID' && !!c.settledDue) return false;
+   const status = statusAsOf(c, end);
+   if (status === null) return false;
+   const open = status === 'OPEN' || status === 'PENDING';
+@@ -95,6 +97,11 @@ export function countsAsOf(c: Claim, end: string, heldOn: (date: string) => bool
+   return !(isOpen(c) && !isBound(c) && heldOn(c.date));
+ }
+ 
++/** Whether the claim keeps the figure fixed when it was settled: SETTLED, or a settled claim since voided. */
++export function keepsSettledDue(c: Claim): boolean {
++  return c.status === 'SETTLED' || (c.status === 'VOID' && !!c.settledDue);
++}
++
+ /** Whether a statement binds the claim's figure now: it was bound and is not PENDING (which shows its live figure). */
+ export function isBound(c: Claim): boolean {
+   return c.stated && c.status !== 'PENDING';
+@@ -157,7 +164,7 @@ export function roundsHalfUp(c: Claim, late: Late): boolean {
+  * when it has no figure. A correction has no floor and no late charge.
+  */
+ export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: (date: string) => number, late: Late): number | null {
+-  if (c.status === 'SETTLED' && c.settledDue) return toCents(c.settledDue);
++  if (keepsSettledDue(c) && c.settledDue) return toCents(c.settledDue);
+   let figure: number | null;
+   if (isBound(c)) {
+     figure = c.statedDue ? toCents(c.statedDue) : null;
+@@ -197,7 +204,7 @@ export function isOverdue(c: Claim, today: string): boolean {
+ 
+ /** Whether the claim keeps a figure that does not follow the rates: fixed when settled, or bound by a statement. */
+ export function hasFrozenDue(c: Claim): boolean {
+-  return (c.status === 'SETTLED' && !!c.settledDue) || (isBound(c) && !!c.statedDue);
++  return (keepsSettledDue(c) && !!c.settledDue) || (isBound(c) && !!c.statedDue);
+ }
+ 
+ /** The claims on a sheet, read from and written to the store. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 7ce9698..4881a7b 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -725,11 +725,17 @@ export class People {
+   /** The person whose statement is being taken. */
+   protected readonly statementBusy = signal<string | null>(null);
+ 
++  /** The id of the sheet whose people are on screen. */
++  private shownSheetId: string | null = null;
++
+   constructor() {
+     effect(() => {
+       const sheet = this.sheets.current();
++      // The same sheet re-read (its today changed): keep its lists on screen until the reload replaces them.
++      const same = sheet !== null && sheet.id === this.shownSheetId;
++      this.shownSheetId = sheet?.id ?? null;
+       this.reset();
+-      this.people.set([]);
++      if (!same) this.people.set([]);
+       this.watched.set(new Set());
+       this.rowError.set(null);
+       this.patronError.set(null);
+@@ -741,7 +747,7 @@ export class People {
+       this.pasteText.set('');
+       this.pasteAdded.set(null);
+       this.pasteError.set(null);
+-      this.claims.set([]);
++      if (!same) this.claims.set([]);
+       this.selectedClaims.set(new Set());
+       this.bulkOpenResult.set(null);
+       this.bulkOpenError.set(null);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+index 9a9e7e6..fd9204a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+@@ -15,7 +15,7 @@ public enum ClaimStatus {
+     public enum Action {
+         OPEN(Set.of(ClaimStatus.DRAFT), ClaimStatus.OPEN, "CLAIM_OPENED"),
+         SETTLE(Set.of(ClaimStatus.OPEN), ClaimStatus.SETTLED, "CLAIM_SETTLED"),
+-        VOID(Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING), ClaimStatus.VOID, "CLAIM_VOIDED"),
++        VOID(Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING, ClaimStatus.SETTLED), ClaimStatus.VOID, "CLAIM_VOIDED"),
+         APPROVE(Set.of(ClaimStatus.PENDING), ClaimStatus.SETTLED, "CLAIM_APPROVED"),
+         REJECT(Set.of(ClaimStatus.PENDING), ClaimStatus.OPEN, "CLAIM_REJECTED");
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java b/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java
+index f269da8..b450a20 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java
+@@ -19,6 +19,9 @@ import net.officefloor.hq.app.sheet.SheetRepository;
+  * writing anything. Shared by the single-claim status change and the bulk actions.
+  */
+ public final class ClaimTransition {
++    /** How many days after its settlement a steward may still void a SETTLED claim. */
++    static final int VOID_SETTLED_DAYS = 7;
++
+     private ClaimTransition() {
+     }
+ 
+@@ -48,6 +51,19 @@ public final class ClaimTransition {
+             throw new InvalidClaimException("Your role may not " + action.name().toLowerCase(Locale.ROOT) + " a claim on this sheet");
+         }
+         ClosedPeriods.refuse(periods, change.sheetId(), before.date());
++        boolean reversing = action == ClaimStatus.Action.VOID && before.status() == ClaimStatus.SETTLED;
++        if (reversing) {
++            // Only a steward voids a SETTLED claim, and only within 7 days of its settlement (by the sheet's today).
++            if (settings.roleOf(change.sheetId(), change.user()) != Role.STEWARD) {
++                throw new InvalidClaimException("Only a steward can void a settled claim");
++            }
++            LocalDate today = sheets.find(change.sheetId()).orElseThrow().today();
++            LocalDate settledOn = Dues.settledOn(before);
++            if (settledOn == null || today.isAfter(settledOn.plusDays(VOID_SETTLED_DAYS))) {
++                throw new InvalidClaimException("A settled claim can be voided only within " + VOID_SETTLED_DAYS
++                        + " days of its settlement" + (settledOn == null ? "" : " on " + settledOn));
++            }
++        }
+         // The status the claim goes to and the audit event: a clerk settling above the clerk limit sends it to PENDING.
+         ClaimStatus to = action.to();
+         String event = action.event();
+@@ -119,6 +135,8 @@ public final class ClaimTransition {
+         String line = ClaimAudit.line(event, change.user(), owner, claim);
+         if (settled) {
+             line += " due=" + (claim.settledDue() == null ? "n/a" : claim.settledDue().toPlainString());
++        } else if (reversing) {
++            line += " reversed=" + (claim.settledDue() == null ? "n/a" : claim.settledDue().toPlainString());
+         } else if (action == ClaimStatus.Action.REJECT) {
+             line += " reason=" + change.reason();
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Dues.java b/src/main/java/net/officefloor/hq/app/claim/Dues.java
+index c4b471f..9bd15c2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Dues.java
+@@ -47,6 +47,9 @@ public final class Dues {
+      * and not (open now, unbound) dated within one of its person's holds.
+      */
+     public static boolean countsAsOf(Claim c, LocalDate end, Predicate<LocalDate> heldOn) {
++        if (voidedSettled(c)) {
++            return false;
++        }
+         ClaimStatus status = statusAsOf(c, end);
+         if (status == null || !(status.isOpen() || status == ClaimStatus.SETTLED) || c.deferred()) {
+             return false;
+@@ -54,6 +57,28 @@ public final class Dues {
+         return !(c.status().isOpen() && !bound(c) && heldOn.test(c.date()));
+     }
+ 
++    /** Whether the claim keeps the figure fixed when it was settled: SETTLED, or a settled claim since voided. */
++    static boolean frozen(Claim c) {
++        return c.status() == ClaimStatus.SETTLED || voidedSettled(c);
++    }
++
++    /** A SETTLED claim since voided: its frozen figure leaves every total, of every period too. */
++    public static boolean voidedSettled(Claim c) {
++        return c.status() == ClaimStatus.VOID && c.settledDue() != null;
++    }
++
++    /** The sheet's today on which the claim was last settled, as its status log records it; null when never. */
++    public static LocalDate settledOn(Claim c) {
++        LocalDate on = null;
++        for (String line : c.log() == null ? List.<String>of() : c.log()) {
++            var m = LOG_LINE.matcher(line);
++            if (m.matches() && m.group(1).equals(ClaimStatus.SETTLED.name())) {
++                on = LocalDate.parse(m.group(2));
++            }
++        }
++        return on;
++    }
++
+     /** Whether a statement binds the claim's figure now: it was bound, and is not PENDING (a PENDING claim shows its live figure). */
+     public static boolean bound(Claim c) {
+         return c.stated() && c.status() != ClaimStatus.PENDING;
+@@ -66,7 +91,7 @@ public final class Dues {
+ 
+     /** Whether the claim keeps a figure that does not follow the rates: fixed at settling, or bound by a statement. */
+     public static boolean hasFixedFigure(Claim c) {
+-        return (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) || (bound(c) && c.statedDue() != null);
++        return (frozen(c) && c.settledDue() != null) || (bound(c) && c.statedDue() != null);
+     }
+ 
+     /**
+@@ -76,7 +101,7 @@ public final class Dues {
+      * The floor is not applied here: it is applied last, to the figure plus its late charge (see {@link #due}).
+      */
+     public static BigDecimal figure(Claim c, Rate rateOnDate, Late late) {
+-        if (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) {
++        if (frozen(c) && c.settledDue() != null) {
+             return c.settledDue();
+         }
+         if (bound(c)) {
+@@ -146,7 +171,7 @@ public final class Dues {
+      * charge on it as of the sheet's today. A correction has no floor and no late charge.
+      */
+     public static BigDecimal due(Claim c, Rate rateOnDate, Function<LocalDate, BigDecimal> floor, Late late) {
+-        if (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) {
++        if (frozen(c) && c.settledDue() != null) {
+             return c.settledDue();
+         }
+         BigDecimal figure = figure(c, rateOnDate, late);

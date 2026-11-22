@@ -1,0 +1,64 @@
+{
+  "checkpoint": 65,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp65_void-settled",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward may void a SETTLED claim within 7 days of its settlement by the sheet's today (the\nstatus log's SETTLED date). The frozen figure leaves every total, the claim keeps its number, and\nCLAIM_VOIDED ends with reversed=<the frozen figure>. Anyone else, a later day, or a claim in a\nclosed period is refused with an error on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward may void a SETTLED claim within 7 days of its settlement by the sheet's today (the\nstatus log's SETTLED date). The frozen figure leaves every total, the claim keeps its number, and\nCLAIM_VOIDED ends with reversed=<the frozen figure>. Anyone else, a later day, or a claim in a\nclosed period is refused with an error on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4dd9de61807b63598f871dfb114dbd8ceb4cb275",
+  "reset_sha": "",
+  "preagent_sha": "5f97b93cedb8f3c2b87d9a549d54f7ac5eab38a3",
+  "prev_sha": "5f97b93cedb8f3c2b87d9a549d54f7ac5eab38a3",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0781766000000002,
+    "input_tokens": 58,
+    "output_tokens": 11083,
+    "cache_read_tokens": 1566223,
+    "cache_creation_tokens": 67880,
+    "num_turns": 30,
+    "duration_ms": 452292,
+    "duration_api_ms": 112124,
+    "model": "claude-opus-5-5",
+    "session_id": "1d9a6707-d084-4f30-90be-4eb1dee2c477",
+    "stop_reason": "success",
+    "result_text": "A steward can now void a SETTLED claim, and the Playwright test passes: all 4 cases in `bin/e2e`.\n\n**The new rule** (in `ClaimTransition.java`):\n- Voiding a SETTLED claim is allowed only for a steward, and only up to 7 days after the date it was settled, measured by the sheet's today. The settle date is the last SETTLED line in the claim's status log, so settled on 03-10 can be voided through 03-17 and is refused on 03-18.\n- The existing closed-period check refuses it as before. Any refusal shows the error on the claim's row and writes nothing to the store or the audit file.\n- The audit line for this kind of void ends with `reversed=<frozen figure>`. Voids of DRAFT, OPEN or PENDING claims still write the same line as before.\n- The claim keeps its number.\n\n**Totals:** a voided SETTLED claim still shows its frozen figure as its due, but it no longer counts in any total. That includes period totals, even where the claim was settled before the period ended. I made the same change on the server (`Dues.java`) and on the screen (`claims.service.ts`).\n\n**One change outside the request:** the people screen (`people.ts`) used to empty its people and claims lists whenever the sheet was re-read, including after \"Set today\". For a moment the claim rows weren't there, and the test misread a refused void as a success. The lists now stay on screen when the same sheet is re-read; loading a different sheet still clears them.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0781766000000002,
+        "num_turns": 30,
+        "duration_ms": 452292,
+        "duration_api_ms": 112124,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp65.agent.jsonl",
+  "agent_diff_file": "cp65.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
