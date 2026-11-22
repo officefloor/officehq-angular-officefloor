@@ -1,0 +1,58 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index b9e30c3..b0f00f9 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -188,21 +188,29 @@ public class ClaimRepository {
+     }
+ 
+     /**
+-     * Give the claim the next number in its tree's sheet-wide sequence: one after the last number given on any sheet
+-     * of the tree (the sheet's root up the parent chain and every sheet below it). The tree's sheet rows are held
+-     * while the number is taken, so two claims of a tree never share one.
++     * Give the claim the next number in its tree's sheet-wide sequence for the fiscal year {@code fy}:
++     * {@code FY<fy>-<n>}, one after the last number given in that fiscal year on any sheet of the tree (the sheet's
++     * root up the parent chain and every sheet below it). The tree's sheet rows are held while the number is taken,
++     * so two claims of a tree never share one. Numbers given before (plain 1, 2, ...) are left as they are.
+      */
+-    public void assignNextNumber(String sheetId, long id) {
++    public void assignNextNumber(String sheetId, long id, int fy) {
+         List<String> tree = treeOf(sheetId);
+-        long last = 0;
+         String in = String.join(", ", java.util.Collections.nCopies(tree.size(), "?"));
+-        for (Long n : jdbc.query("SELECT last_claim_number FROM sheet WHERE id IN (" + in + ") ORDER BY id FOR UPDATE",
+-                (rs, i) -> rs.getLong(1), tree.toArray())) {
++        jdbc.query("SELECT id FROM sheet WHERE id IN (" + in + ") ORDER BY id FOR UPDATE",
++                (rs, i) -> rs.getString(1), tree.toArray());
++        String key = "FY:" + fy;
++        List<Object> args = new java.util.ArrayList<>(tree);
++        args.add(key);
++        long last = 0;
++        for (Long n : jdbc.query("SELECT last_number FROM claim_sequence WHERE sheet_id IN (" + in + ") AND seq_key = ?",
++                (rs, i) -> rs.getLong(1), args.toArray())) {
+             last = Math.max(last, n);
+         }
+         long next = last + 1;
+-        jdbc.update("UPDATE sheet SET last_claim_number = ? WHERE id = ?", next, sheetId);
+-        jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?", Long.toString(next), sheetId, id);
++        if (jdbc.update("UPDATE claim_sequence SET last_number = ? WHERE sheet_id = ? AND seq_key = ?", next, sheetId, key) == 0) {
++            jdbc.update("INSERT INTO claim_sequence (sheet_id, seq_key, last_number) VALUES (?, ?, ?)", sheetId, key, next);
++        }
++        jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?", "FY" + fy + "-" + next, sheetId, id);
+     }
+ 
+     /** The sheets of the sheet's tree: its root (up the parent chain) and every sheet below the root, the sheet included. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java b/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java
+index bb8d928..1414e98 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java
+@@ -208,7 +208,9 @@ public final class ClaimTransition {
+         if (from != null && !today.isBefore(from)) {
+             claims.assignNextPeriodNumber(sheetId, id, periods.on(sheetId, date).map(p -> p.name()).orElse(null));
+         } else {
+-            claims.assignNextNumber(sheetId, id);
++            LocalDate on = date != null ? date : today;
++            int start = settings.fiscalStartMonth(sheetId);
++            claims.assignNextNumber(sheetId, id, on.getMonthValue() >= start ? on.getYear() : on.getYear() - 1);
+         }
+     }
+ 
