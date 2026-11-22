@@ -150,9 +150,10 @@ public final class Dues {
     }
 
     /**
-     * The late charge on a figure: for each full 30 days the claim is overdue, the late percent in
-     * force on that boundary date (its due-by plus 30, 60, 90 ... days) of the figure, each rounded as
-     * {@link #rounding} says, added up; zero when it is not overdue (or the figure is n/a).
+     * The late charge on a figure, compounding: for each full 30 days the claim is overdue, the late percent
+     * in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the figure plus the charges of
+     * the boundaries before it, each rounded as {@link #rounding} says, added up; zero when it is not
+     * overdue (or the figure is n/a).
      */
     public static BigDecimal lateCharge(Claim c, BigDecimal figure, Late late) {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
@@ -167,7 +168,7 @@ public final class Dues {
             if (pct == null || pct.signum() == 0) {
                 continue;
             }
-            total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
+            total = total.add(figure.add(total).multiply(pct).movePointLeft(2).setScale(2, mode));
         }
         return total;
     }

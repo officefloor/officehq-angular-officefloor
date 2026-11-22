@@ -114,7 +114,7 @@ function messageOf(e: unknown): string | null {
             (input)="setFrom('grace-' + g, value($event)); gradeGraceEdited.add(g)"
           />
         }
-        <label for="setting-late-pct">Late percent (of an overdue claim's figure, every full 30 days)</label>
+        <label for="setting-late-pct">Late percent (of an overdue claim's figure plus its earlier late charges, every full 30 days)</label>
         <input
           id="setting-late-pct"
           data-testid="setting-late-pct"

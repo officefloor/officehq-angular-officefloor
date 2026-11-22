@@ -200,9 +200,9 @@ export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: (dat
 }
 
 /**
- * The late charge in whole cents on an overdue claim's figure: for each full 30 days it is overdue,
- * the late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the figure,
- * each rounded as the claim's date and the policy date say, added up; 0 when it is not overdue.
+ * The late charge in whole cents on an overdue claim's figure, compounding: for each full 30 days it is
+ * overdue, the late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the
+ * figure plus the charges of the boundaries before it, each rounded as the claim's date and the policy date say, added up; 0 when it is not overdue.
  */
 export function lateCents(c: Claim, figureCents: number, late: Late): number {
   const grace = late.grace?.(c) ?? 0;
@@ -215,7 +215,7 @@ export function lateCents(c: Claim, figureCents: number, late: Late): number {
   for (let k = 1; k <= periods; k++) {
     const boundary = new Date(dueBy + 30 * k * 86_400_000).toISOString().slice(0, 10);
     const pct = late.pct(boundary);
-    if (pct && Number(pct) !== 0) total += dueCents(figureCents, pct, halfUp);
+    if (pct && Number(pct) !== 0) total += dueCents(figureCents + total, pct, halfUp);
   }
   return total;
 }
