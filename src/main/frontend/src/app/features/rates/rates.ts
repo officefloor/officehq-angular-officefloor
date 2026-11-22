@@ -79,7 +79,7 @@ import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rate
           id="rate-preview-grade"
           data-testid="rate-preview-grade"
           [value]="previewGrade()"
-          (change)="previewGrade.set(asGrade($event)); previewError.set(null)"
+          (change)="previewGrade.set(asGrade($event)); previewError.set(null); previewResult.set(null)"
         >
           @for (g of grades; track g) {
             <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
@@ -91,7 +91,7 @@ import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rate
           data-testid="rate-preview-pct"
           inputmode="decimal"
           [value]="previewPct()"
-          (input)="previewPct.set(value($event)); previewError.set(null)"
+          (input)="previewPct.set(value($event)); previewError.set(null); previewResult.set(null)"
         />
         <button type="submit" data-testid="rate-preview">Preview</button>
       </form>

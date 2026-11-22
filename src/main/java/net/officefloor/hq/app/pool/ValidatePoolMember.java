@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.pool;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Out;
@@ -26,8 +27,9 @@ public class ValidatePoolMember {
                 throw new InvalidPoolException("There is no pool " + memberPool);
             }
             BigDecimal share = PoolRules.share(request.share());
+            LocalDate[] dates = PoolRules.dates(request.from(), request.to());
             PoolRules.nest(id, pool, memberPool, pools);
-            out.set(new PoolMemberChange(id, request.user().trim(), pool, 0, memberPool, share, memberPool));
+            out.set(new PoolMemberChange(id, request.user().trim(), pool, 0, memberPool, share, memberPool, dates[0], dates[1]));
             return;
         }
         long personId;
@@ -38,9 +40,10 @@ public class ValidatePoolMember {
         }
         String name = pools.personName(id, personId).orElseThrow(() -> new InvalidPoolException("Choose a person on the sheet"));
         BigDecimal share = PoolRules.share(request.share());
+        LocalDate[] dates = PoolRules.dates(request.from(), request.to());
         if (pools.isMember(id, pool, personId)) {
             throw new InvalidPoolException(name + " is already in the pool");
         }
-        out.set(new PoolMemberChange(id, request.user().trim(), pool, personId, name, share, null));
+        out.set(new PoolMemberChange(id, request.user().trim(), pool, personId, name, share, null, dates[0], dates[1]));
     }
 }

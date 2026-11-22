@@ -4,7 +4,7 @@ import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { Person, heldOn } from '../../core/people.service';
 import { formatCents, toCents } from '../../core/claims.service';
-import { Pool, PoolMember, PoolsService, memberKey } from '../../core/pools.service';
+import { Pool, PoolMember, PoolsService, memberKey, memberOn } from '../../core/pools.service';
 import { SettingsService } from '../../core/settings.service';
 import { PoolRow } from './pool-row';
 
@@ -63,8 +63,8 @@ function cuts(members: readonly PoolMember[], hasNoCut: (m: PoolMember) => boole
 }
 
 /**
- * Each pool with its total: a member retired now (as the people list says, else as the store read it) counts 0.00;
- * a pool member is never retired. Cuts flow down: a pool that is a member of none shares out the sheet's pot, and a
+ * Each pool with its total: a member whose dates do not include today is left out (no share, no cut); a member
+ * retired now (as the people list says, else as the store read it) counts 0.00; a pool member is never retired. Cuts flow down: a pool that is a member of none shares out the sheet's pot, and a
  * member pool shares out its cut in the pool above (none when that pool has no cuts).
  */
 export function poolViews(
@@ -77,11 +77,14 @@ export function poolViews(
   const isRetired = (m: PoolMember) => !m.pool && (retired.get(m.personId) ?? m.retired);
   const heldToday = new Set(people.filter((p) => today !== '' && heldOn(p, today)).map((p) => p.id));
   const hasNoCut = (m: PoolMember) => isRetired(m) || (!m.pool && heldToday.has(m.personId));
-  const byName = new Map(pools.map((p) => [p.name, p]));
+  // A member whose dates do not include today is left out entirely: no share in the total, no cut. A pool that is
+  // such a member still has its parent, so it gets no pot.
   const parent = new Map<string, string>();
   for (const p of pools) for (const m of p.members) if (m.pool) parent.set(m.pool, p.name);
+  const current = pools.map((p) => ({ ...p, members: p.members.filter((m) => memberOn(m, today)) }));
+  const byName = new Map(current.map((p) => [p.name, p]));
   const totals = new Map<string, number>();
-  for (const p of pools) {
+  for (const p of current) {
     let cents = 0;
     for (const m of p.members) if (!isRetired(m)) cents += toCents(m.share);
     totals.set(p.name, cents);

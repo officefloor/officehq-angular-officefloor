@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.pool;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -28,23 +29,29 @@ public class PoolRepository {
         for (String name : jdbc.queryForList("SELECT name FROM pool WHERE sheet_id = ? ORDER BY position", String.class, sheetId)) {
             members.put(name, new ArrayList<>());
         }
-        jdbc.query("SELECT m.pool_name, m.person_id, p.name, m.share, p.retired_from, m.position FROM pool_member m"
+        jdbc.query("SELECT m.pool_name, m.person_id, p.name, m.share, p.retired_from, m.position, m.from_date, m.to_date FROM pool_member m"
                 + " JOIN person p ON p.id = m.person_id WHERE m.sheet_id = ?", rs -> {
                     List<Placed> list = members.get(rs.getString(1));
                     if (list != null) {
                         list.add(new Placed(rs.getInt(6),
-                                new Pool.Member(rs.getLong(2), rs.getString(3), rs.getBigDecimal(4), rs.getDate(5) != null)));
+                                new Pool.Member(rs.getLong(2), rs.getString(3), rs.getBigDecimal(4), rs.getDate(5) != null, null,
+                                        date(rs.getDate(7)), date(rs.getDate(8)))));
                     }
                 }, sheetId);
-        jdbc.query("SELECT pool_name, member_pool, share, position FROM pool_member_pool WHERE sheet_id = ?", rs -> {
+        jdbc.query("SELECT pool_name, member_pool, share, position, from_date, to_date FROM pool_member_pool WHERE sheet_id = ?", rs -> {
             List<Placed> list = members.get(rs.getString(1));
             if (list != null) {
                 String member = rs.getString(2);
-                list.add(new Placed(rs.getInt(4), new Pool.Member(0, member, rs.getBigDecimal(3), false, member)));
+                list.add(new Placed(rs.getInt(4), new Pool.Member(0, member, rs.getBigDecimal(3), false, member,
+                        date(rs.getDate(5)), date(rs.getDate(6)))));
             }
         }, sheetId);
         return members.entrySet().stream().map(e -> new Pool(e.getKey(), e.getValue().stream()
                 .sorted(Comparator.comparingInt(Placed::position)).map(Placed::member).toList())).toList();
+    }
+
+    private static LocalDate date(java.sql.Date d) {
+        return d == null ? null : d.toLocalDate();
     }
 
     /** Whether the sheet has a pool of the name. */
@@ -89,14 +96,16 @@ public class PoolRepository {
             + " UNION ALL SELECT position FROM pool_member_pool WHERE sheet_id = ? AND pool_name = ?))";
 
     /** Add a person member to a pool, after its others. */
-    public void addMember(String sheetId, String pool, long personId, BigDecimal share) {
-        jdbc.update("INSERT INTO pool_member (sheet_id, pool_name, person_id, share, position) VALUES (?, ?, ?, ?, "
-                + NEXT_POSITION + ")", sheetId, pool, personId, share, sheetId, pool, sheetId, pool);
+    public void addMember(String sheetId, String pool, long personId, BigDecimal share, LocalDate from, LocalDate to) {
+        jdbc.update("INSERT INTO pool_member (sheet_id, pool_name, person_id, share, from_date, to_date, position)"
+                + " VALUES (?, ?, ?, ?, ?, ?, " + NEXT_POSITION + ")", sheetId, pool, personId, share, from, to, sheetId, pool,
+                sheetId, pool);
     }
 
     /** Add a pool member to a pool, after its others. */
-    public void addPoolMember(String sheetId, String pool, String memberPool, BigDecimal share) {
-        jdbc.update("INSERT INTO pool_member_pool (sheet_id, pool_name, member_pool, share, position) VALUES (?, ?, ?, ?, "
-                + NEXT_POSITION + ")", sheetId, pool, memberPool, share, sheetId, pool, sheetId, pool);
+    public void addPoolMember(String sheetId, String pool, String memberPool, BigDecimal share, LocalDate from, LocalDate to) {
+        jdbc.update("INSERT INTO pool_member_pool (sheet_id, pool_name, member_pool, share, from_date, to_date, position)"
+                + " VALUES (?, ?, ?, ?, ?, ?, " + NEXT_POSITION + ")", sheetId, pool, memberPool, share, from, to, sheetId, pool,
+                sheetId, pool);
     }
 }

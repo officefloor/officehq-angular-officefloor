@@ -46,6 +46,12 @@ function messageOf(e: unknown): string | null {
         <label [for]="id('share')">Share %</label>
         <input [id]="id('share')" data-testid="pool-member-share" inputmode="decimal" [value]="share()"
           (input)="share.set(value($event)); error.set(null)" />
+        <label [for]="id('from')">From</label>
+        <input [id]="id('from')" type="date" data-testid="pool-member-from" [value]="from()"
+          (input)="from.set(value($event)); error.set(null)" />
+        <label [for]="id('to')">To</label>
+        <input [id]="id('to')" type="date" data-testid="pool-member-to" [value]="to()"
+          (input)="to.set(value($event)); error.set(null)" />
         <button type="submit" data-testid="pool-member-add">Add member</button>
         @if (error(); as err) {
           <p role="alert" data-testid="pool-error">{{ err }}</p>
@@ -68,6 +74,8 @@ export class PoolRow {
 
   protected readonly personId = signal('');
   protected readonly share = signal('');
+  protected readonly from = signal('');
+  protected readonly to = signal('');
   protected readonly error = signal<string | null>(null);
   private busy = false;
 
@@ -111,10 +119,18 @@ export class PoolRow {
       this.error.set('The share must be more than 0.00 and at most 100.00.');
       return;
     }
+    const from = this.from().trim();
+    const to = this.to().trim();
+    if (from && to && to < from) {
+      this.error.set('The to-date cannot be before the from-date.');
+      return;
+    }
     this.busy = true;
     try {
-      await this.service.addMember(sheet.id, user, pool.name, personId, share, memberPool);
+      await this.service.addMember(sheet.id, user, pool.name, personId, share, memberPool, from, to);
       this.share.set('');
+      this.from.set('');
+      this.to.set('');
     } catch (e) {
       this.error.set(messageOf(e) ?? 'The member could not be added.');
     } finally {

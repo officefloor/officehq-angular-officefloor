@@ -1,6 +1,8 @@
 package net.officefloor.hq.app.pool;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -73,6 +75,28 @@ final class PoolRules {
             deepest = Math.max(deepest, height(sheetId, child, pools, seen));
         }
         return 1 + deepest;
+    }
+
+    /** A membership's optional from- and to-dates (yyyy-mm-dd); the to-date never before the from-date. */
+    static LocalDate[] dates(String rawFrom, String rawTo) throws InvalidPoolException {
+        LocalDate from = date(rawFrom, "from-date");
+        LocalDate to = date(rawTo, "to-date");
+        if (from != null && to != null && to.isBefore(from)) {
+            throw new InvalidPoolException("The to-date cannot be before the from-date");
+        }
+        return new LocalDate[] { from, to };
+    }
+
+    private static LocalDate date(String raw, String what) throws InvalidPoolException {
+        String v = raw == null ? "" : raw.trim();
+        if (v.isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(v);
+        } catch (DateTimeParseException e) {
+            throw new InvalidPoolException("The " + what + " must be a date (yyyy-mm-dd)");
+        }
     }
 
     /** A share percent: at most two decimals, more than 0.00 and at most 100.00. */

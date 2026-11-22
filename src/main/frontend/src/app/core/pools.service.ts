@@ -12,6 +12,16 @@ export interface PoolMember {
   share: string;
   /** Whether the person had a retirement date set when the pool was read. */
   retired: boolean;
+  /** The membership's from-date (yyyy-mm-dd), or '' when open. */
+  from?: string;
+  /** The membership's to-date (yyyy-mm-dd), or '' when open. */
+  to?: string;
+}
+
+/** Whether the membership's dates (inclusive, either open) include the date; always so when the date is unknown. */
+export function memberOn(m: PoolMember, date: string): boolean {
+  if (!date) return true;
+  return (!m.from || date >= m.from) && (!m.to || date <= m.to);
 }
 
 /** A pool: a name and its members, in the order added, with the total share as the store read it. */
@@ -58,11 +68,20 @@ export class PoolsService {
     this.take(await firstValueFrom(this.http.post<Pool[]>(`${this.base(sheetId)}/pools`, { user, name })));
   }
 
-  /** Add a person, or another pool (memberPool), to a pool with a share percent. */
-  async addMember(sheetId: string, user: string, pool: string, personId: string, share: string, memberPool = ''): Promise<void> {
+  /** Add a person, or another pool (memberPool), to a pool with a share percent and optional from/to dates. */
+  async addMember(
+    sheetId: string,
+    user: string,
+    pool: string,
+    personId: string,
+    share: string,
+    memberPool = '',
+    from = '',
+    to = '',
+  ): Promise<void> {
     this.take(
       await firstValueFrom(
-        this.http.post<Pool[]>(`${this.base(sheetId)}/pool-members`, { user, pool, personId, share, memberPool }),
+        this.http.post<Pool[]>(`${this.base(sheetId)}/pool-members`, { user, pool, personId, share, memberPool, from, to }),
       ),
     );
   }
