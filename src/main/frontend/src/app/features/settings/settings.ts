@@ -234,6 +234,26 @@ function messageOf(e: unknown): string | null {
           (keydown.delete)="reviewSlaEdited = true; settingsError.set(null)"
           (keydown.backspace)="reviewSlaEdited = true; settingsError.set(null)"
         />
+        <label for="setting-score-mid">Mid score threshold (whole number: a score at or above it is MID; blank: none)</label>
+        <input
+          id="setting-score-mid"
+          data-testid="setting-score-mid"
+          inputmode="numeric"
+          [value]="scoreMid()"
+          (input)="scoreMid.set(value($event)); scoreMidEdited = true; settingsError.set(null)"
+          (keydown.delete)="scoreMidEdited = true; settingsError.set(null)"
+          (keydown.backspace)="scoreMidEdited = true; settingsError.set(null)"
+        />
+        <label for="setting-score-high">High score threshold (whole number: a score at or above it is HIGH; blank: none)</label>
+        <input
+          id="setting-score-high"
+          data-testid="setting-score-high"
+          inputmode="numeric"
+          [value]="scoreHigh()"
+          (input)="scoreHigh.set(value($event)); scoreHighEdited = true; settingsError.set(null)"
+          (keydown.delete)="scoreHighEdited = true; settingsError.set(null)"
+          (keydown.backspace)="scoreHighEdited = true; settingsError.set(null)"
+        />
         <label for="setting-proof-kinds">Proof kinds (receipt or photo, comma separated: a claim above the proof threshold needs a proof of each; blank: none)</label>
         <input
           id="setting-proof-kinds"
@@ -470,6 +490,14 @@ function messageOf(e: unknown): string | null {
         <strong data-testid="setting-review-sla-current">{{ service.settings()?.reviewSla ?? '' }}</strong>
       </p>
       <p>
+        Mid score threshold (blank: none):
+        <strong data-testid="setting-score-mid-current">{{ service.settings()?.scoreMid ?? '' }}</strong>
+      </p>
+      <p>
+        High score threshold (blank: none):
+        <strong data-testid="setting-score-high-current">{{ service.settings()?.scoreHigh ?? '' }}</strong>
+      </p>
+      <p>
         Proof kinds (blank: none):
         <strong data-testid="setting-proof-kinds-current">{{ service.settings()?.proofKinds ?? '' }}</strong>
       </p>
@@ -617,6 +645,8 @@ export class Settings {
   protected readonly graceDays = signal('');
   protected readonly escalateAfter = signal('');
   protected readonly reviewSla = signal('');
+  protected readonly scoreMid = signal('');
+  protected readonly scoreHigh = signal('');
   protected readonly proofKinds = signal('');
   protected readonly defaultGrade = signal('');
   protected readonly pot = signal('');
@@ -644,6 +674,8 @@ export class Settings {
   protected graceDaysEdited = false;
   protected escalateAfterEdited = false;
   protected reviewSlaEdited = false;
+  protected scoreMidEdited = false;
+  protected scoreHighEdited = false;
   protected proofKindsEdited = false;
   protected defaultGradeEdited = false;
   protected potEdited = false;
@@ -704,6 +736,10 @@ export class Settings {
             this.escalateAfterEdited = false;
             this.reviewSla.set(this.service.settings()?.reviewSla ?? '');
             this.reviewSlaEdited = false;
+            this.scoreMid.set(this.service.settings()?.scoreMid ?? '');
+            this.scoreMidEdited = false;
+            this.scoreHigh.set(this.service.settings()?.scoreHigh ?? '');
+            this.scoreHighEdited = false;
             this.proofKinds.set(this.service.settings()?.proofKinds ?? '');
             this.proofKindsEdited = false;
             this.defaultGrade.set(this.service.settings()?.defaultGrade ?? '');
@@ -791,7 +827,7 @@ export class Settings {
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
-      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.escalateAfterEdited && !this.reviewSlaEdited && !this.proofKindsEdited && !this.defaultGradeEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
+      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.escalateAfterEdited && !this.reviewSlaEdited && !this.scoreMidEdited && !this.scoreHighEdited && !this.proofKindsEdited && !this.defaultGradeEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
       && this.gradeGraceEdited.size === 0
       && this.gradeProofEdited.size === 0
       && this.gradeClerkEdited.size === 0
@@ -806,6 +842,8 @@ export class Settings {
     const graceDays = this.graceDays().trim();
     const escalateAfter = this.escalateAfter().trim();
     const reviewSla = this.reviewSla().trim();
+    const scoreMid = this.scoreMid().trim();
+    const scoreHigh = this.scoreHigh().trim();
     const pot = this.pot().trim();
     const alertThreshold = this.alertThreshold().trim();
     const proofThreshold = this.proofThreshold().trim();
@@ -881,6 +919,8 @@ export class Settings {
       reviewThreshold: this.reviewThresholdEdited ? reviewThreshold : undefined,
       escalateAfter: this.escalateAfterEdited ? escalateAfter : undefined,
       reviewSla: this.reviewSlaEdited ? reviewSla : undefined,
+      scoreMid: this.scoreMidEdited ? scoreMid : undefined,
+      scoreHigh: this.scoreHighEdited ? scoreHigh : undefined,
       proofKinds: this.proofKindsEdited ? this.proofKinds().trim() : undefined,
       defaultGrade: this.defaultGradeEdited ? this.defaultGrade().trim().toUpperCase() : undefined,
     };
@@ -936,6 +976,14 @@ export class Settings {
     }
     if (changes.reviewSla && (!TERMS_PATTERN.test(reviewSla) || Number(reviewSla) > 3650)) {
       this.settingsError.set('The review SLA must be a whole number of days, 0 to 3650, or blank for none.');
+      return;
+    }
+    if (changes.scoreMid && !/^-?\d{1,9}$/.test(scoreMid)) {
+      this.settingsError.set('The mid score threshold must be a whole number, or blank for none.');
+      return;
+    }
+    if (changes.scoreHigh && !/^-?\d{1,9}$/.test(scoreHigh)) {
+      this.settingsError.set('The high score threshold must be a whole number, or blank for none.');
       return;
     }
     if (changes.floor !== undefined && !LIMIT_PATTERN.test(floor)) {
@@ -1018,6 +1066,10 @@ export class Settings {
       this.escalateAfterEdited = false;
       this.reviewSla.set(saved.reviewSla);
       this.reviewSlaEdited = false;
+      this.scoreMid.set(saved.scoreMid ?? '');
+      this.scoreMidEdited = false;
+      this.scoreHigh.set(saved.scoreHigh ?? '');
+      this.scoreHighEdited = false;
       this.proofKinds.set(saved.proofKinds ?? '');
       this.proofKindsEdited = false;
       this.defaultGrade.set(saved.defaultGrade ?? '');

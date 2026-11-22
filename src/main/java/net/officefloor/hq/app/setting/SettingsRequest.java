@@ -16,11 +16,12 @@ package net.officefloor.hq.app.setting;
  * The proof kinds (receipt or photo, comma separated; blank: none; undated).
  * The default grade of a new person (one of the grades; blank: A; undated).
  * A grade's own clerk limit (by grade; blank: none, the sheet's limit applies).
+ * The score thresholds, mid and high (whole numbers; blank: none; undated).
  * The from-date of each dated setting saved, by key (yyyy-mm-dd; blank or left out: the sheet's today).
  */
 public record SettingsRequest(String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
         java.util.Map<String, String> gradeTerms, String cap, java.util.Map<String, String> from, String proofThreshold,
         java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-        java.util.Map<String, String> gradeClerk) {
+        java.util.Map<String, String> gradeClerk, String scoreMid, String scoreHigh) {
 }

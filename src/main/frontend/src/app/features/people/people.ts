@@ -578,6 +578,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
             <th scope="col">Settled</th>
             <th scope="col">Open</th>
             <th scope="col">Score</th>
+            <th scope="col">Band</th>
             @for (pd of periods.periods(); track pd.name) {
               <th scope="col">Due in {{ pd.name }}</th>
               <th scope="col">Carried into {{ pd.name }}</th>
@@ -669,6 +670,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
               <td data-testid="person-settled-total">{{ formatCents(settledOpen().get(p.id)?.settled ?? 0) }}</td>
               <td data-testid="person-open-total">{{ formatCents(settledOpen().get(p.id)?.open ?? 0) }}</td>
               <td data-testid="person-score">{{ score().get(p.id) ?? '0' }}</td>
+              <td data-testid="person-band">{{ band().get(p.id) ?? '' }}</td>
               @for (pd of periods.periods(); track pd.name) {
                 <td [attr.data-testid]="'person-period-' + pd.name + '-due-total'">
                   {{ personPeriodDue().get(pd.name)?.get(p.id) ?? '0.00' }}
@@ -1459,6 +1461,23 @@ export class People {
       // in cents: settled / 100 (to units) / 100 → settled / 10000; each overdue claim takes 5 whole points
       const n = BigInt(settledOpen.get(p.id)?.settled ?? 0) - 50_000n * BigInt(overdue.get(p.id)?.count ?? 0);
       out.set(p.id, roundHalfEven(n, 10_000n).toString());
+    }
+    return out;
+  });
+  /**
+   * Each person's band while both score thresholds are set: HIGH at or above the high threshold, MID at or
+   * above the mid one, else LOW. Empty while either threshold is blank.
+   */
+  protected readonly band = computed(() => {
+    const out = new Map<string, string>();
+    const mid = (this.settings.settings()?.scoreMid ?? '').trim();
+    const high = (this.settings.settings()?.scoreHigh ?? '').trim();
+    if (mid === '' || high === '') return out;
+    const m = BigInt(mid);
+    const h = BigInt(high);
+    for (const [id, s] of this.score()) {
+      const n = BigInt(s);
+      out.set(id, n >= h ? 'HIGH' : n >= m ? 'MID' : 'LOW');
     }
     return out;
   });

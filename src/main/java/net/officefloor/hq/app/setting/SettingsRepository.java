@@ -69,6 +69,12 @@ public class SettingsRepository {
     /** The whole days a REVIEW claim may wait from its review day before it is review-late; blank: none (undated). */
     public static final String REVIEW_SLA = "review-sla";
 
+    /** The score at or above which a person is in the MID band (whole number); blank: none (undated). */
+    public static final String SCORE_MID = "score-mid";
+
+    /** The score at or above which a person is in the HIGH band (whole number); blank: none (undated). */
+    public static final String SCORE_HIGH = "score-high";
+
     /** The pot shared out among a balanced pool's members (two decimals); blank: none (undated). */
     public static final String POT = "pot";
 

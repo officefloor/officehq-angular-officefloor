@@ -97,6 +97,14 @@ public class ApplySettings {
             repository.set(change.sheetId(), SettingsRepository.REVIEW_SLA, change.reviewSla());
             record(audit, change, SettingsRepository.REVIEW_SLA, change.reviewSla(), null);
         }
+        if (change.scoreMid() != null) {
+            repository.set(change.sheetId(), SettingsRepository.SCORE_MID, change.scoreMid());
+            record(audit, change, SettingsRepository.SCORE_MID, change.scoreMid(), null);
+        }
+        if (change.scoreHigh() != null) {
+            repository.set(change.sheetId(), SettingsRepository.SCORE_HIGH, change.scoreHigh());
+            record(audit, change, SettingsRepository.SCORE_HIGH, change.scoreHigh(), null);
+        }
         if (change.proofKinds() != null) {
             repository.set(change.sheetId(), SettingsRepository.PROOF_KINDS, change.proofKinds());
             record(audit, change, SettingsRepository.PROOF_KINDS, change.proofKinds(), null);

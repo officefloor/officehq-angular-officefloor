@@ -19,6 +19,9 @@ public class ValidateSettings {
     /** Whole days: digits only. */
     private static final Pattern TERMS = Pattern.compile("^\\d{1,4}$");
 
+    /** A whole number, possibly negative. */
+    private static final Pattern WHOLE = Pattern.compile("^-?\\d{1,9}$");
+
     /** A date: yyyy-mm-dd. */
     private static final Pattern DATE = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
 
@@ -155,6 +158,8 @@ public class ValidateSettings {
             }
             reviewSla = Integer.toString(Integer.parseInt(reviewSla));
         }
+        String scoreMid = score(request.scoreMid(), "mid");
+        String scoreHigh = score(request.scoreHigh(), "high");
         String proofKinds = request.proofKinds() == null ? null : request.proofKinds().trim();
         if (proofKinds != null && !proofKinds.isEmpty()) {
             java.util.LinkedHashSet<String> kinds = new java.util.LinkedHashSet<>();
@@ -326,9 +331,22 @@ public class ValidateSettings {
         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
                 && gradeTerms.isEmpty() && gradeGrace.isEmpty() && gradeProof.isEmpty() && gradeClerk.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
                 && graceDays == null && noteThreshold == null && entryDate == null && pot == null && parent == null && fiscalStartMonth == null
-                && alertThreshold == null && rounding == null && reviewThreshold == null && escalateAfter == null && reviewSla == null && proofKinds == null && defaultGrade == null) {
+                && alertThreshold == null && rounding == null && reviewThreshold == null && escalateAfter == null && reviewSla == null && proofKinds == null && defaultGrade == null
+                && scoreMid == null && scoreHigh == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerk));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerk, scoreMid, scoreHigh));
+    }
+
+    /** A score threshold: null when not changed, "" for none, else a whole number. */
+    private static String score(String raw, String which) throws InvalidSettingException {
+        String value = raw == null ? null : raw.trim();
+        if (value != null && !value.isEmpty()) {
+            if (!WHOLE.matcher(value).matches()) {
+                throw new InvalidSettingException("The " + which + " score threshold must be a whole number, or blank for none");
+            }
+            value = Integer.toString(Integer.parseInt(value));
+        }
+        return value;
     }
 }
