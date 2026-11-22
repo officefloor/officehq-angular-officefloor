@@ -1,0 +1,87 @@
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index b5f76ba..04db862 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -7,13 +7,19 @@ import org.springframework.web.bind.annotation.PathVariable;
+ /** Change the person's name and grade. */
+ public class ApplyPerson {
+     public void apply(@PathVariable("personId") String personId, @Val PersonChange change,
+-            PersonRepository repository, Out<Person> personOut) throws PersonNotFoundException {
++            PersonRepository repository, Out<Person> personOut) throws PersonNotFoundException, InvalidPersonException {
+         long id;
+         try {
+             id = Long.parseLong(personId.trim());
+         } catch (NumberFormatException e) {
+             throw new PersonNotFoundException(personId);
+         }
++        if (repository.find(change.sheetId(), id).isEmpty()) {
++            throw new PersonNotFoundException(personId);
++        }
++        if (repository.nameTaken(change.sheetId(), change.name(), id)) {
++            throw new InvalidPersonException("The name " + change.name() + " is already on this sheet");
++        }
+         if (!repository.update(change.sheetId(), id, change.name(), change.grade())) {
+             throw new PersonNotFoundException(personId);
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+index d99d75f..6975a03 100644
+--- a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+@@ -5,7 +5,11 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /** Add the person to the sheet. */
+ public class BuildPerson {
+-    public void build(@Val PersonChange change, PersonRepository repository, Out<Person> personOut) {
++    public void build(@Val PersonChange change, PersonRepository repository, Out<Person> personOut)
++            throws InvalidPersonException {
++        if (repository.nameTaken(change.sheetId(), change.name(), PersonRepository.NO_PERSON)) {
++            throw new InvalidPersonException("The name " + change.name() + " is already on this sheet");
++        }
+         personOut.set(repository.insert(change.sheetId(), change.name(), change.grade()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/InvalidPersonException.java b/src/main/java/net/officefloor/hq/app/person/InvalidPersonException.java
+index 178fba4..fa1679f 100644
+--- a/src/main/java/net/officefloor/hq/app/person/InvalidPersonException.java
++++ b/src/main/java/net/officefloor/hq/app/person/InvalidPersonException.java
+@@ -1,6 +1,6 @@
+ package net.officefloor.hq.app.person;
+ 
+-/** A person add or change that is refused (no name, an unknown grade, no sheet). */
++/** A person add or change that is refused (no name, a name already on the sheet, an unknown grade, no sheet). */
+ public class InvalidPersonException extends Exception {
+     public InvalidPersonException(String message) {
+         super(message);
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index da3257d..d9906b0 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -34,6 +34,18 @@ public class PersonRepository {
+                 PersonRepository::map, sheetId, id).stream().findFirst();
+     }
+ 
++    /** Pass as {@code exceptId} to {@link #nameTaken} when no existing person is being changed. */
++    public static final long NO_PERSON = -1;
++
++    /** Whether another person on the sheet has this name, ignoring case and surrounding spaces. */
++    public boolean nameTaken(String sheetId, String name, long exceptId) {
++        Integer n = jdbc.queryForObject(
++                "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?))"
++                        + " AND id <> ?",
++                Integer.class, sheetId, name, exceptId);
++        return n != null && n > 0;
++    }
++
+     public Person insert(String sheetId, String name, String grade) {
+         GeneratedKeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+diff --git a/src/main/resources/db/migration/V4__person_name_unique.sql b/src/main/resources/db/migration/V4__person_name_unique.sql
+new file mode 100644
+index 0000000..c4432c9
+--- /dev/null
++++ b/src/main/resources/db/migration/V4__person_name_unique.sql
+@@ -0,0 +1,4 @@
++-- A person's name is unique on a sheet, ignoring case and surrounding spaces; names are stored trimmed.
++UPDATE person SET name = TRIM(name);
++ALTER TABLE person ADD COLUMN name_key VARCHAR(200) GENERATED ALWAYS AS (LOWER(TRIM(name)));
++CREATE UNIQUE INDEX person_sheet_name ON person(sheet_id, name_key);
