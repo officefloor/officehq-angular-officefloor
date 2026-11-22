@@ -13,13 +13,13 @@ public class ValidateCrewMember {
             throws InvalidCrewException {
         String id = CrewRules.sheet(sheetId, request == null ? null : request.user(), settings, sheets);
         String crew = request.crew() == null ? "" : request.crew().trim();
-        Long lead = crews.leadOf(id, crew).orElse(null);
-        if (crew.isEmpty() || lead == null) {
+        if (crew.isEmpty() || !crews.exists(id, crew)) {
             throw new InvalidCrewException("There is no crew " + crew);
         }
         long personId = CrewRules.person(id, request.personId(), crews);
         String name = crews.personName(id, personId).orElse("");
-        if (personId == lead) {
+        Long lead = crews.leadOf(id, crew).orElse(null);
+        if (lead != null && personId == lead) {
             throw new InvalidCrewException(name + " is the crew's lead");
         }
         if (crews.isMember(id, crew, personId)) {

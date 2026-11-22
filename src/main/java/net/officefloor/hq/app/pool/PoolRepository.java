@@ -54,16 +54,19 @@ public class PoolRepository {
 
     /**
      * The sheet's crews as pools, in the order added: the lead then the members in the order added, at equal shares
-     * (100.00 split equally, each rounded half to even to two decimals, the remainder on the lead).
+     * (100.00 split equally, each rounded half to even to two decimals, the remainder on the first: the lead, or the
+     * first member of a crew whose lead has left the sheet).
      */
     private List<Pool> crews(String sheetId) {
         record Who(long id, String name, boolean retired) {
         }
         Map<String, List<Who>> crews = new LinkedHashMap<>();
-        jdbc.query("SELECT c.name, p.id, p.name, p.retired_from FROM crew c JOIN person p ON p.id = c.lead_person_id"
+        jdbc.query("SELECT c.name, p.id, p.name, p.retired_from FROM crew c LEFT JOIN person p ON p.id = c.lead_person_id"
                 + " WHERE c.sheet_id = ? ORDER BY c.position", rs -> {
                     List<Who> list = new ArrayList<>();
-                    list.add(new Who(rs.getLong(2), rs.getString(3), rs.getDate(4) != null));
+                    if (rs.getString(3) != null) {
+                        list.add(new Who(rs.getLong(2), rs.getString(3), rs.getDate(4) != null));
+                    }
                     crews.put(rs.getString(1), list);
                 }, sheetId);
         jdbc.query("SELECT m.crew_name, p.id, p.name, p.retired_from FROM crew_member m JOIN person p ON p.id = m.person_id"
@@ -77,6 +80,10 @@ public class PoolRepository {
         BigDecimal whole = new BigDecimal("100.00");
         for (var e : crews.entrySet()) {
             int n = e.getValue().size();
+            if (n == 0) {
+                out.add(new Pool(e.getKey(), List.of(), true));
+                continue;
+            }
             BigDecimal each = whole.divide(BigDecimal.valueOf(n), 2, java.math.RoundingMode.HALF_EVEN);
             BigDecimal lead = whole.subtract(each.multiply(BigDecimal.valueOf(n - 1)));
             List<Pool.Member> list = new ArrayList<>();

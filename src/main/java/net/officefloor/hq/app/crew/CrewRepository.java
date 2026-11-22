@@ -22,9 +22,11 @@ public class CrewRepository {
     public List<Crew> list(String sheetId) {
         Map<String, Crew.Person> leads = new LinkedHashMap<>();
         Map<String, List<Crew.Person>> members = new LinkedHashMap<>();
-        jdbc.query("SELECT c.name, p.id, p.name FROM crew c JOIN person p ON p.id = c.lead_person_id"
+        jdbc.query("SELECT c.name, p.id, p.name FROM crew c LEFT JOIN person p ON p.id = c.lead_person_id"
                 + " WHERE c.sheet_id = ? ORDER BY c.position", rs -> {
-                    leads.put(rs.getString(1), new Crew.Person(String.valueOf(rs.getLong(2)), rs.getString(3)));
+                    String leadName = rs.getString(3);
+                    leads.put(rs.getString(1), leadName == null ? new Crew.Person("", "")
+                            : new Crew.Person(String.valueOf(rs.getLong(2)), leadName));
                     members.put(rs.getString(1), new ArrayList<>());
                 }, sheetId);
         jdbc.query("SELECT m.crew_name, p.id, p.name FROM crew_member m JOIN person p ON p.id = m.person_id"
@@ -49,10 +51,10 @@ public class CrewRepository {
         return n != null && n > 0;
     }
 
-    /** The lead's person id of the sheet's crew, if the crew exists. */
+    /** The lead's person id of the sheet's crew, if the crew exists and has a lead (its lead may have left the sheet). */
     public Optional<Long> leadOf(String sheetId, String crew) {
-        return jdbc.queryForList("SELECT lead_person_id FROM crew WHERE sheet_id = ? AND name = ?", Long.class, sheetId, crew)
-                .stream().findFirst();
+        return jdbc.queryForList("SELECT lead_person_id FROM crew WHERE sheet_id = ? AND name = ?"
+                + " AND lead_person_id IS NOT NULL", Long.class, sheetId, crew).stream().findFirst();
     }
 
     /** Whether the person is already a member of the sheet's crew. */

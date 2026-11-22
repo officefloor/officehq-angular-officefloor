@@ -6,7 +6,8 @@ import { GRADES, Grade } from '../../core/people.service';
 import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rates.service';
 
 // The rates for each grade on the loaded sheet: a form to set one (optionally from a date), each
-// grade's rate in force on the sheet's today (n/a when none is), and every rate set. Re-reads the rates from the store whenever the sheet is (re)loaded.
+// grade's rate in force on the sheet's today (n/a when none is), a calendar of each grade's rate on the first of
+// each month of today's year, and every rate set. Re-reads the rates from the store whenever the sheet is (re)loaded.
 @Component({
   selector: 'app-rates',
   template: `
@@ -121,6 +122,27 @@ import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rate
           }
         </tbody>
       </table>
+      <table data-testid="rates-calendar">
+        <caption>Rate calendar {{ year() }}: in force on the first of each month</caption>
+        <thead>
+          <tr>
+            <th scope="col">Grade</th>
+            @for (m of months(); track m) {
+              <th scope="col">{{ m }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (g of grades; track g) {
+            <tr>
+              <th scope="row">{{ g }}</th>
+              @for (m of months(); track m) {
+                <td [attr.data-testid]="'rate-month-' + g + '-' + m">{{ calendar().get(g + '-' + m) ?? 'n/a' }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
       <table data-testid="rates-list">
         <caption>All rates</caption>
         <thead>
@@ -165,6 +187,26 @@ export class Rates {
     for (const [g, list] of this.rates.byGrade()) {
       const r = rateOn(list, today);
       if (r !== null) m.set(g, r);
+    }
+    return m;
+  });
+  /** The calendar year (yyyy) of the sheet's today. */
+  protected readonly year = computed(() => this.today().slice(0, 4));
+  /** Each month (yyyy-mm) of the sheet's today's calendar year; none before a sheet is loaded. */
+  protected readonly months = computed(() => {
+    const y = this.year();
+    if (!/^\d{4}$/.test(y)) return [];
+    return Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`);
+  });
+  /** Each grade's rate in force on the first day of each month, keyed grade-yyyy-mm; absent when none is. */
+  protected readonly calendar = computed(() => {
+    const m = new Map<string, string>();
+    const byGrade = this.rates.byGrade();
+    for (const month of this.months()) {
+      for (const g of this.grades) {
+        const r = rateOn(byGrade.get(g) ?? [], `${month}-01`);
+        if (r !== null) m.set(`${g}-${month}`, r);
+      }
     }
     return m;
   });
