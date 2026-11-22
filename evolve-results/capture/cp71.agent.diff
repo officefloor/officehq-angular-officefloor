@@ -1,0 +1,264 @@
+diff --git a/src/main/frontend/src/app/core/people.service.ts b/src/main/frontend/src/app/core/people.service.ts
+index 305b034..89d75de 100644
+--- a/src/main/frontend/src/app/core/people.service.ts
++++ b/src/main/frontend/src/app/core/people.service.ts
+@@ -120,6 +120,13 @@ export class PeopleService {
+     );
+   }
+ 
++  /** Cancel the person's last statement (a steward only): the claims it bound are live again. */
++  unstate(sheetId: string, personId: string, user: string): Promise<StatementResult> {
++    return firstValueFrom(
++      this.http.post<StatementResult>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/unstate`, { user }),
++    );
++  }
++
+   /** Retire the person from a date (yyyy-mm-dd); blank takes the sheet's today. */
+   retire(sheetId: string, personId: string, user: string, from: string): Promise<Person> {
+     return firstValueFrom(
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index c75551f..30511f6 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, WritableSignal, computed, effect, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+-import { GRADES, Grade, PeopleService, Person, gradeOn, heldOn } from '../../core/people.service';
++import { GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, heldOn } from '../../core/people.service';
+ import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isOpen, isOverdue, toCents } from '../../core/claims.service';
+ import { Rate, RatesService, rateOn } from '../../core/rates.service';
+ import { PersonClaims } from './person-claims';
+@@ -320,6 +320,15 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+                 >
+                   Statement
+                 </button>
++                <button
++                  type="button"
++                  data-testid="person-unstate"
++                  [attr.aria-label]="'Cancel last statement for ' + p.name"
++                  [disabled]="statementBusy() === p.id"
++                  (click)="unstate(p)"
++                >
++                  Cancel statement
++                </button>
+                 <label [for]="'person-retire-date-' + p.id">Retire from</label>
+                 <input
+                   [id]="'person-retire-date-' + p.id"
+@@ -1055,7 +1064,22 @@ export class People {
+   }
+ 
+   /** Take the person's statement, then show the person and their claims as the store now has them. */
+-  protected async statement(p: Person): Promise<void> {
++  protected statement(p: Person): Promise<void> {
++    return this.runStatement(p, (sheetId, user) => this.service.statement(sheetId, p.id, user),
++      'The statement could not be taken.');
++  }
++
++  /** Cancel the person's last statement, then show the person and their claims as the store now has them. */
++  protected unstate(p: Person): Promise<void> {
++    return this.runStatement(p, (sheetId, user) => this.service.unstate(sheetId, p.id, user),
++      'The statement could not be cancelled.');
++  }
++
++  private async runStatement(
++    p: Person,
++    call: (sheetId: string, user: string) => Promise<StatementResult>,
++    fallback: string,
++  ): Promise<void> {
+     if (this.statementBusy() !== null) return;
+     this.rowError.set(null);
+     this.patronError.set(null);
+@@ -1067,14 +1091,14 @@ export class People {
+     }
+     this.statementBusy.set(p.id);
+     try {
+-      const result = await this.service.statement(sheet.id, p.id, user);
++      const result = await call(sheet.id, user);
+       if (this.sheets.current()?.id !== sheet.id) return;
+       const byId = new Map(result.claims.map((c) => [c.id, c]));
+       this.claims.update((list) => list.map((c) => byId.get(c.id) ?? c));
+       this.people.update((list) => list.map((x) => (x.id === result.person.id ? result.person : x)));
+     } catch (e) {
+       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+-      this.rowError.set({ id: p.id, message: msg ?? 'The statement could not be taken.' });
++      this.rowError.set({ id: p.id, message: msg ?? fallback });
+     } finally {
+       this.statementBusy.set(null);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java b/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
+index a39208b..2718df8 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
+@@ -105,7 +105,8 @@ public class PeriodCloser {
+ 
+     /**
+      * Close, in order of their to-dates, every open period whose to-date plus the sheet's grace days is before {@code today}
+-     * (none when the grace days are blank). A period the close would refuse is left open.
++     * (none when the grace days are blank). A period the close would refuse is left open; a soft-closed period keeps the
++     * figures fixed when it was soft-closed and is closed by hand only.
+      */
+     public void autoClose(String sheetId, String user, LocalDate today) {
+         var grace = settings.graceDays(sheetId);
+@@ -113,7 +114,7 @@ public class PeriodCloser {
+             return;
+         }
+         var due = periods.list(sheetId).stream()
+-                .filter(p -> !p.closed() && p.to().plusDays(grace.get()).isBefore(today))
++                .filter(p -> !p.closed() && !p.soft() && p.to().plusDays(grace.get()).isBefore(today))
+                 .sorted(java.util.Comparator.comparing(Period::to).thenComparing(Period::name))
+                 .toList();
+         for (Period p : due) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyUnstate.java b/src/main/java/net/officefloor/hq/app/person/ApplyUnstate.java
+new file mode 100644
+index 0000000..de67a97
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyUnstate.java
+@@ -0,0 +1,42 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Cancel the person's last statement: the claims it bound are live again (a figure bound by a statement before it is
++ * not restored), the statement count goes down by one and the row shows the statement before it (or none).
++ * Refused when the person has no statement.
++ */
++public class ApplyUnstate {
++    public void apply(@PathVariable("personId") String personId, @Val StatementChange change,
++            PersonRepository people, ClaimRepository claims, Audit audit, Rollup rollup, Out<Person> personOut)
++            throws PersonNotFoundException, InvalidPersonException {
++        long id;
++        try {
++            id = Long.parseLong(personId.trim());
++        } catch (NumberFormatException e) {
++            throw new PersonNotFoundException(personId);
++        }
++        Person person = people.find(change.sheetId(), id).orElseThrow(() -> new PersonNotFoundException(personId));
++        if (person.statementCount() <= 0) {
++            throw new InvalidPersonException(person.name() + " has no statement to cancel");
++        }
++        Rollup.Snapshot before = rollup.snapshot(change.sheetId());
++        for (Claim c : claims.listForPerson(change.sheetId(), id)) {
++            if (c.stated()) {
++                claims.unbind(change.sheetId(), c.id());
++            }
++        }
++        people.cancelStatement(change.sheetId(), id, person.statementCount());
++        audit.record("STATEMENT_CANCELLED sheet=" + change.sheetId() + " by=" + change.user() + " name=" + person.name()
++                + " due-total=" + (person.statedTotal() == null ? "n/a" : person.statedTotal().setScale(2).toPlainString()));
++        rollup.record(change.sheetId(), change.user(), before);
++        personOut.set(people.find(change.sheetId(), id).orElseThrow());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 9190546..f3c79f0 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -150,6 +150,24 @@ public class PersonRepository {
+     public void recordStatement(String sheetId, long id, BigDecimal dueTotal, LocalDate date) {
+         jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ?"
+                 + " WHERE sheet_id = ? AND id = ?", dueTotal, date, sheetId, id);
++        jdbc.update("INSERT INTO person_statement (person_id, seq, due_total, statement_date)"
++                + " SELECT id, statement_count, stated_total, statement_date FROM person WHERE sheet_id = ? AND id = ?",
++                sheetId, id);
++    }
++
++    /**
++     * Cancel the person's last statement: one fewer, and the row shows the statement before it (none when it is
++     * not recorded). The caller has checked the person has a statement.
++     */
++    public void cancelStatement(String sheetId, long id, int count) {
++        jdbc.update("DELETE FROM person_statement WHERE person_id = ? AND seq = ?", id, count);
++        var before = jdbc.queryForList("SELECT due_total, statement_date FROM person_statement WHERE person_id = ? AND seq = ?",
++                id, count - 1);
++        BigDecimal total = before.isEmpty() ? null : (BigDecimal) before.get(0).get("DUE_TOTAL");
++        Object rawDate = before.isEmpty() ? null : before.get(0).get("STATEMENT_DATE");
++        LocalDate date = rawDate instanceof java.sql.Date d ? d.toLocalDate() : rawDate instanceof LocalDate l ? l : null;
++        jdbc.update("UPDATE person SET statement_count = ?, stated_total = ?, statement_date = ? WHERE sheet_id = ? AND id = ?",
++                count - 1, total, date, sheetId, id);
+     }
+ 
+     /** Name another person as this person's patron; false when they already were. */
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateUnstate.java b/src/main/java/net/officefloor/hq/app/person/ValidateUnstate.java
+new file mode 100644
+index 0000000..09b81d0
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateUnstate.java
+@@ -0,0 +1,33 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.setting.Role;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Bind and validate a request to cancel a person's last statement on a sheet that exists, by a steward. */
++public class ValidateUnstate {
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody StatementRequest request, SettingsRepository settings,
++            SheetRepository sheets, Out<StatementChange> out) throws InvalidPersonException {
++        String id = sheetId == null ? "" : sheetId.trim();
++        if (id.isEmpty() || sheets.find(id).isEmpty()) {
++            throw new InvalidPersonException("Load the sheet first");
++        }
++        if (request == null || request.user() == null || request.user().isBlank()) {
++            throw new InvalidPersonException("Sign in first");
++        }
++        String user = request.user().trim();
++        if (settings.isViewer(id, user)) {
++            throw new InvalidPersonException(SettingsRepository.VIEWER_REFUSED);
++        }
++        if (settings.isArchived(id)) {
++            throw new InvalidPersonException(SettingsRepository.ARCHIVED_REFUSED);
++        }
++        if (settings.roleOf(id, user) != Role.STEWARD) {
++            throw new InvalidPersonException("Only a steward can cancel a statement");
++        }
++        out.set(new StatementChange(id, user));
++    }
++}
+diff --git a/src/main/resources/db/migration/V41__person_statement.sql b/src/main/resources/db/migration/V41__person_statement.sql
+new file mode 100644
+index 0000000..29cec9c
+--- /dev/null
++++ b/src/main/resources/db/migration/V41__person_statement.sql
+@@ -0,0 +1,13 @@
++-- Every statement taken for a person, numbered 1, 2, ... in the order taken, with its due-total
++-- (NULL: n/a) and date. The person's statement_count, stated_total and statement_date stay the
++-- last one's; cancelling the last statement removes its row and shows the one before it (or none).
++-- A person with statements before this change keeps only their last one here, numbered as their count.
++CREATE TABLE person_statement (
++  person_id      BIGINT NOT NULL REFERENCES person(id) ON DELETE CASCADE,
++  seq            INT    NOT NULL,
++  due_total      DECIMAL(17, 2),
++  statement_date DATE,
++  PRIMARY KEY (person_id, seq)
++);
++INSERT INTO person_statement (person_id, seq, due_total, statement_date)
++  SELECT id, statement_count, stated_total, statement_date FROM person WHERE statement_count > 0;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/unstate.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/unstate.POST.yml
+new file mode 100644
+index 0000000..3a3a685
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/unstate.POST.yml
+@@ -0,0 +1,12 @@
++# POST /api/sheets/{sheetId}/people/{personId}/unstate — cancel the person's last statement, by a steward:
++# the claims it bound are live again and the row shows the statement before it (or none).
++validate:
++  class: net.officefloor.hq.app.person.ValidateUnstate
++  next: apply
++apply:
++  class: net.officefloor.hq.app.person.ApplyUnstate
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.person.RespondWithStatement
++  govern: [ transaction ]
