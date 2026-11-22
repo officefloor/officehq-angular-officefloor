@@ -1,0 +1,5 @@
+# GET /api/sheets/{sheetId}/tree-search?q= — every person over this sheet and the other sheets of its tree whose
+# name or an alias contains q (case ignored): this sheet's people first in list order, then the others' by sheet id.
+search:
+  class: net.officefloor.hq.app.rollup.SearchTree
+  govern: [ readonly-transaction ]

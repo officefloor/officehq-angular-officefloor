@@ -9,11 +9,12 @@ import { Rates } from '../rates/rates';
 import { Settings } from '../settings/settings';
 import { AuditViewer } from '../audit/audit-viewer';
 import { Templates } from '../templates/templates';
+import { TreeSearch } from '../people/tree-search';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [People, Rates, Settings, Templates, AuditViewer],
+  imports: [People, Rates, Settings, Templates, AuditViewer, TreeSearch],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -91,6 +92,7 @@ import { Templates } from '../templates/templates';
         <app-settings />
         <app-templates />
         <app-people />
+        <app-tree-search />
         <app-audit-viewer />
       }
 
