@@ -1,0 +1,347 @@
+diff --git a/src/main/frontend/src/app/core/settings.service.ts b/src/main/frontend/src/app/core/settings.service.ts
+index 5ba2d61..7594368 100644
+--- a/src/main/frontend/src/app/core/settings.service.ts
++++ b/src/main/frontend/src/app/core/settings.service.ts
+@@ -39,6 +39,10 @@ export interface Settings {
+   escalateAfter: string;
+   /** The whole days a REVIEW claim may wait from its review day before it is review-late; '' for none. */
+   reviewSla: string;
++  /** The score at or above which a person is in the MID band (whole number); '' for none. */
++  scoreMid: string;
++  /** The score at or above which a person is in the HIGH band (whole number); '' for none. */
++  scoreHigh: string;
+   /** The proof kinds a claim above the proof threshold needs one of each of (comma separated); '' for none. */
+   proofKinds: string;
+   /** The grade a new person takes from quick-add or an import line with a blank grade; '' for blank (A). */
+@@ -217,7 +221,7 @@ export class SettingsService {
+   }
+ 
+   /** Save the settings given; one left out (undefined) is not changed. */
+-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; gradeGrace?: Record<string, string>; gradeProof?: Record<string, string>; gradeClerk?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; defaultGrade?: string; graceDays?: string; pot?: string; alertThreshold?: string; rounding?: string; parent?: string; fiscalStartMonth?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
++  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; gradeGrace?: Record<string, string>; gradeProof?: Record<string, string>; gradeClerk?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; escalateAfter?: string; reviewSla?: string; scoreMid?: string; scoreHigh?: string; proofKinds?: string; defaultGrade?: string; graceDays?: string; pot?: string; alertThreshold?: string; rounding?: string; parent?: string; fiscalStartMonth?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
+     const saved = await firstValueFrom(
+       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
+     );
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index d9fe8a4..48575dc 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -578,6 +578,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+             <th scope="col">Settled</th>
+             <th scope="col">Open</th>
+             <th scope="col">Score</th>
++            <th scope="col">Band</th>
+             @for (pd of periods.periods(); track pd.name) {
+               <th scope="col">Due in {{ pd.name }}</th>
+               <th scope="col">Carried into {{ pd.name }}</th>
+@@ -669,6 +670,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+               <td data-testid="person-settled-total">{{ formatCents(settledOpen().get(p.id)?.settled ?? 0) }}</td>
+               <td data-testid="person-open-total">{{ formatCents(settledOpen().get(p.id)?.open ?? 0) }}</td>
+               <td data-testid="person-score">{{ score().get(p.id) ?? '0' }}</td>
++              <td data-testid="person-band">{{ band().get(p.id) ?? '' }}</td>
+               @for (pd of periods.periods(); track pd.name) {
+                 <td [attr.data-testid]="'person-period-' + pd.name + '-due-total'">
+                   {{ personPeriodDue().get(pd.name)?.get(p.id) ?? '0.00' }}
+@@ -1462,6 +1464,23 @@ export class People {
+     }
+     return out;
+   });
++  /**
++   * Each person's band while both score thresholds are set: HIGH at or above the high threshold, MID at or
++   * above the mid one, else LOW. Empty while either threshold is blank.
++   */
++  protected readonly band = computed(() => {
++    const out = new Map<string, string>();
++    const mid = (this.settings.settings()?.scoreMid ?? '').trim();
++    const high = (this.settings.settings()?.scoreHigh ?? '').trim();
++    if (mid === '' || high === '') return out;
++    const m = BigInt(mid);
++    const h = BigInt(high);
++    for (const [id, s] of this.score()) {
++      const n = BigInt(s);
++      out.set(id, n >= h ? 'HIGH' : n >= m ? 'MID' : 'LOW');
++    }
++    return out;
++  });
+   /** Every tag ever used on a claim of the sheet, as the store last listed them. */
+   protected readonly tagsUsed = signal<readonly string[]>([]);
+   /**
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 00a133c..2051b45 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -234,6 +234,26 @@ function messageOf(e: unknown): string | null {
+           (keydown.delete)="reviewSlaEdited = true; settingsError.set(null)"
+           (keydown.backspace)="reviewSlaEdited = true; settingsError.set(null)"
+         />
++        <label for="setting-score-mid">Mid score threshold (whole number: a score at or above it is MID; blank: none)</label>
++        <input
++          id="setting-score-mid"
++          data-testid="setting-score-mid"
++          inputmode="numeric"
++          [value]="scoreMid()"
++          (input)="scoreMid.set(value($event)); scoreMidEdited = true; settingsError.set(null)"
++          (keydown.delete)="scoreMidEdited = true; settingsError.set(null)"
++          (keydown.backspace)="scoreMidEdited = true; settingsError.set(null)"
++        />
++        <label for="setting-score-high">High score threshold (whole number: a score at or above it is HIGH; blank: none)</label>
++        <input
++          id="setting-score-high"
++          data-testid="setting-score-high"
++          inputmode="numeric"
++          [value]="scoreHigh()"
++          (input)="scoreHigh.set(value($event)); scoreHighEdited = true; settingsError.set(null)"
++          (keydown.delete)="scoreHighEdited = true; settingsError.set(null)"
++          (keydown.backspace)="scoreHighEdited = true; settingsError.set(null)"
++        />
+         <label for="setting-proof-kinds">Proof kinds (receipt or photo, comma separated: a claim above the proof threshold needs a proof of each; blank: none)</label>
+         <input
+           id="setting-proof-kinds"
+@@ -469,6 +489,14 @@ function messageOf(e: unknown): string | null {
+         Review SLA (blank: none):
+         <strong data-testid="setting-review-sla-current">{{ service.settings()?.reviewSla ?? '' }}</strong>
+       </p>
++      <p>
++        Mid score threshold (blank: none):
++        <strong data-testid="setting-score-mid-current">{{ service.settings()?.scoreMid ?? '' }}</strong>
++      </p>
++      <p>
++        High score threshold (blank: none):
++        <strong data-testid="setting-score-high-current">{{ service.settings()?.scoreHigh ?? '' }}</strong>
++      </p>
+       <p>
+         Proof kinds (blank: none):
+         <strong data-testid="setting-proof-kinds-current">{{ service.settings()?.proofKinds ?? '' }}</strong>
+@@ -617,6 +645,8 @@ export class Settings {
+   protected readonly graceDays = signal('');
+   protected readonly escalateAfter = signal('');
+   protected readonly reviewSla = signal('');
++  protected readonly scoreMid = signal('');
++  protected readonly scoreHigh = signal('');
+   protected readonly proofKinds = signal('');
+   protected readonly defaultGrade = signal('');
+   protected readonly pot = signal('');
+@@ -644,6 +674,8 @@ export class Settings {
+   protected graceDaysEdited = false;
+   protected escalateAfterEdited = false;
+   protected reviewSlaEdited = false;
++  protected scoreMidEdited = false;
++  protected scoreHighEdited = false;
+   protected proofKindsEdited = false;
+   protected defaultGradeEdited = false;
+   protected potEdited = false;
+@@ -704,6 +736,10 @@ export class Settings {
+             this.escalateAfterEdited = false;
+             this.reviewSla.set(this.service.settings()?.reviewSla ?? '');
+             this.reviewSlaEdited = false;
++            this.scoreMid.set(this.service.settings()?.scoreMid ?? '');
++            this.scoreMidEdited = false;
++            this.scoreHigh.set(this.service.settings()?.scoreHigh ?? '');
++            this.scoreHighEdited = false;
+             this.proofKinds.set(this.service.settings()?.proofKinds ?? '');
+             this.proofKindsEdited = false;
+             this.defaultGrade.set(this.service.settings()?.defaultGrade ?? '');
+@@ -791,7 +827,7 @@ export class Settings {
+     }
+     // Only the settings edited are saved; with none edited, all are saved as they stand.
+     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
+-      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.escalateAfterEdited && !this.reviewSlaEdited && !this.proofKindsEdited && !this.defaultGradeEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
++      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.escalateAfterEdited && !this.reviewSlaEdited && !this.scoreMidEdited && !this.scoreHighEdited && !this.proofKindsEdited && !this.defaultGradeEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
+       && this.gradeGraceEdited.size === 0
+       && this.gradeProofEdited.size === 0
+       && this.gradeClerkEdited.size === 0
+@@ -806,6 +842,8 @@ export class Settings {
+     const graceDays = this.graceDays().trim();
+     const escalateAfter = this.escalateAfter().trim();
+     const reviewSla = this.reviewSla().trim();
++    const scoreMid = this.scoreMid().trim();
++    const scoreHigh = this.scoreHigh().trim();
+     const pot = this.pot().trim();
+     const alertThreshold = this.alertThreshold().trim();
+     const proofThreshold = this.proofThreshold().trim();
+@@ -881,6 +919,8 @@ export class Settings {
+       reviewThreshold: this.reviewThresholdEdited ? reviewThreshold : undefined,
+       escalateAfter: this.escalateAfterEdited ? escalateAfter : undefined,
+       reviewSla: this.reviewSlaEdited ? reviewSla : undefined,
++      scoreMid: this.scoreMidEdited ? scoreMid : undefined,
++      scoreHigh: this.scoreHighEdited ? scoreHigh : undefined,
+       proofKinds: this.proofKindsEdited ? this.proofKinds().trim() : undefined,
+       defaultGrade: this.defaultGradeEdited ? this.defaultGrade().trim().toUpperCase() : undefined,
+     };
+@@ -938,6 +978,14 @@ export class Settings {
+       this.settingsError.set('The review SLA must be a whole number of days, 0 to 3650, or blank for none.');
+       return;
+     }
++    if (changes.scoreMid && !/^-?\d{1,9}$/.test(scoreMid)) {
++      this.settingsError.set('The mid score threshold must be a whole number, or blank for none.');
++      return;
++    }
++    if (changes.scoreHigh && !/^-?\d{1,9}$/.test(scoreHigh)) {
++      this.settingsError.set('The high score threshold must be a whole number, or blank for none.');
++      return;
++    }
+     if (changes.floor !== undefined && !LIMIT_PATTERN.test(floor)) {
+       this.settingsError.set('The floor must be a number, 0.00 or more, with at most two decimals.');
+       return;
+@@ -1018,6 +1066,10 @@ export class Settings {
+       this.escalateAfterEdited = false;
+       this.reviewSla.set(saved.reviewSla);
+       this.reviewSlaEdited = false;
++      this.scoreMid.set(saved.scoreMid ?? '');
++      this.scoreMidEdited = false;
++      this.scoreHigh.set(saved.scoreHigh ?? '');
++      this.scoreHighEdited = false;
+       this.proofKinds.set(saved.proofKinds ?? '');
+       this.proofKindsEdited = false;
+       this.defaultGrade.set(saved.defaultGrade ?? '');
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java b/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
+index cf551f2..03c7a64 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
+@@ -97,6 +97,14 @@ public class ApplySettings {
+             repository.set(change.sheetId(), SettingsRepository.REVIEW_SLA, change.reviewSla());
+             record(audit, change, SettingsRepository.REVIEW_SLA, change.reviewSla(), null);
+         }
++        if (change.scoreMid() != null) {
++            repository.set(change.sheetId(), SettingsRepository.SCORE_MID, change.scoreMid());
++            record(audit, change, SettingsRepository.SCORE_MID, change.scoreMid(), null);
++        }
++        if (change.scoreHigh() != null) {
++            repository.set(change.sheetId(), SettingsRepository.SCORE_HIGH, change.scoreHigh());
++            record(audit, change, SettingsRepository.SCORE_HIGH, change.scoreHigh(), null);
++        }
+         if (change.proofKinds() != null) {
+             repository.set(change.sheetId(), SettingsRepository.PROOF_KINDS, change.proofKinds());
+             record(audit, change, SettingsRepository.PROOF_KINDS, change.proofKinds(), null);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java b/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java
+index 5e642ec..d7d17f1 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java
+@@ -16,6 +16,7 @@ package net.officefloor.hq.app.setting;
+  * the proof kinds, normalized and comma separated ("" for none; null when not changed);
+  * the default grade (one of the grades, "" for blank: A; null when not changed);
+  * the grade clerk limits changed, by grade (two decimals, "" for none: the sheet's limit; empty when none changed);
++ * the score thresholds, mid and high, as whole numbers ("" for none; null when not changed);
+  * the from-date given for each dated setting, by key (one not given is from the sheet's today).
+  */
+ public record SettingsChange(String sheetId, String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
+@@ -23,5 +24,5 @@ public record SettingsChange(String sheetId, String user, String clerkLimit, Str
+         java.util.Map<String, java.time.LocalDate> from, String proofThreshold,
+         java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
+         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+-        java.util.Map<String, String> gradeClerk) {
++        java.util.Map<String, String> gradeClerk, String scoreMid, String scoreHigh) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index 1b2cb1a..2c323f4 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -69,6 +69,12 @@ public class SettingsRepository {
+     /** The whole days a REVIEW claim may wait from its review day before it is review-late; blank: none (undated). */
+     public static final String REVIEW_SLA = "review-sla";
+ 
++    /** The score at or above which a person is in the MID band (whole number); blank: none (undated). */
++    public static final String SCORE_MID = "score-mid";
++
++    /** The score at or above which a person is in the HIGH band (whole number); blank: none (undated). */
++    public static final String SCORE_HIGH = "score-high";
++
+     /** The pot shared out among a balanced pool's members (two decimals); blank: none (undated). */
+     public static final String POT = "pot";
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+index beffaec..a37565e 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+@@ -16,11 +16,12 @@ package net.officefloor.hq.app.setting;
+  * The proof kinds (receipt or photo, comma separated; blank: none; undated).
+  * The default grade of a new person (one of the grades; blank: A; undated).
+  * A grade's own clerk limit (by grade; blank: none, the sheet's limit applies).
++ * The score thresholds, mid and high (whole numbers; blank: none; undated).
+  * The from-date of each dated setting saved, by key (yyyy-mm-dd; blank or left out: the sheet's today).
+  */
+ public record SettingsRequest(String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
+         java.util.Map<String, String> gradeTerms, String cap, java.util.Map<String, String> from, String proofThreshold,
+         java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
+         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+-        java.util.Map<String, String> gradeClerk) {
++        java.util.Map<String, String> gradeClerk, String scoreMid, String scoreHigh) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index 7e14c32..d9f294b 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -12,13 +12,13 @@ import java.util.NavigableMap;
+  * clerk limit ("" for no limit), the floor, the terms (days), the late percent, the policy date ("" for
+  * blank: the sheet's today) and the period numbering from-date ("" for off), each grade's own terms
+  * ("" for the sheet's terms), and the cap ("" for no cap), and the proof threshold ("" for none), and the grace days ("" for off), and the note threshold ("" for none), and the entry date ("" for off). With every dated setting's recorded values,
+- * by key, oldest from-date first. And each grade's grace days ("" for none), and each grade's proof threshold ("" for none). And the pot ("" for none). And the parent sheet id ("" for none). And the fiscal year start month (1 to 12). And the alert threshold ("" for off). And the proof kinds ("" for none). And the default grade ("" for blank: A). And each grade's clerk limit ("" for none).
++ * by key, oldest from-date first. And each grade's grace days ("" for none), and each grade's proof threshold ("" for none). And the pot ("" for none). And the parent sheet id ("" for none). And the fiscal year start month (1 to 12). And the alert threshold ("" for off). And the proof kinds ("" for none). And the default grade ("" for blank: A). And each grade's clerk limit ("" for none). And the score thresholds, mid and high ("" for none).
+  */
+ public record SettingsResponse(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
+         Map<String, String> gradeTerms, String cap, Map<String, List<DatedValue>> history, String proofThreshold,
+         Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
+         Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+-        Map<String, String> gradeClerk) {
++        Map<String, String> gradeClerk, String scoreMid, String scoreHigh) {
+ 
+     /** A dated setting's value from a from-date ("" for blank). */
+     public record DatedValue(String from, String value) {
+@@ -77,6 +77,8 @@ public record SettingsResponse(String clerkLimit, String floor, String terms, St
+                 repository.get(sheetId, SettingsRepository.REVIEW_SLA).orElse(""),
+                 repository.get(sheetId, SettingsRepository.PROOF_KINDS).orElse(""),
+                 repository.get(sheetId, SettingsRepository.DEFAULT_GRADE).orElse(""),
+-                gradeClerk);
++                gradeClerk,
++                repository.get(sheetId, SettingsRepository.SCORE_MID).orElse(""),
++                repository.get(sheetId, SettingsRepository.SCORE_HIGH).orElse(""));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+index 7f0b713..20983a1 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+@@ -19,6 +19,9 @@ public class ValidateSettings {
+     /** Whole days: digits only. */
+     private static final Pattern TERMS = Pattern.compile("^\\d{1,4}$");
+ 
++    /** A whole number, possibly negative. */
++    private static final Pattern WHOLE = Pattern.compile("^-?\\d{1,9}$");
++
+     /** A date: yyyy-mm-dd. */
+     private static final Pattern DATE = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
+ 
+@@ -155,6 +158,8 @@ public class ValidateSettings {
+             }
+             reviewSla = Integer.toString(Integer.parseInt(reviewSla));
+         }
++        String scoreMid = score(request.scoreMid(), "mid");
++        String scoreHigh = score(request.scoreHigh(), "high");
+         String proofKinds = request.proofKinds() == null ? null : request.proofKinds().trim();
+         if (proofKinds != null && !proofKinds.isEmpty()) {
+             java.util.LinkedHashSet<String> kinds = new java.util.LinkedHashSet<>();
+@@ -326,9 +331,22 @@ public class ValidateSettings {
+         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
+                 && gradeTerms.isEmpty() && gradeGrace.isEmpty() && gradeProof.isEmpty() && gradeClerk.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
+                 && graceDays == null && noteThreshold == null && entryDate == null && pot == null && parent == null && fiscalStartMonth == null
+-                && alertThreshold == null && rounding == null && reviewThreshold == null && escalateAfter == null && reviewSla == null && proofKinds == null && defaultGrade == null) {
++                && alertThreshold == null && rounding == null && reviewThreshold == null && escalateAfter == null && reviewSla == null && proofKinds == null && defaultGrade == null
++                && scoreMid == null && scoreHigh == null) {
+             throw new InvalidSettingException("Change a setting first");
+         }
+-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerk));
++        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerk, scoreMid, scoreHigh));
++    }
++
++    /** A score threshold: null when not changed, "" for none, else a whole number. */
++    private static String score(String raw, String which) throws InvalidSettingException {
++        String value = raw == null ? null : raw.trim();
++        if (value != null && !value.isEmpty()) {
++            if (!WHOLE.matcher(value).matches()) {
++                throw new InvalidSettingException("The " + which + " score threshold must be a whole number, or blank for none");
++            }
++            value = Integer.toString(Integer.parseInt(value));
++        }
++        return value;
+     }
+ }
