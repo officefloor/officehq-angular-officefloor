@@ -1,0 +1,96 @@
+diff --git a/src/main/frontend/src/app/core/claims.service.ts b/src/main/frontend/src/app/core/claims.service.ts
+index e8c78a3..0b06cf5 100644
+--- a/src/main/frontend/src/app/core/claims.service.ts
++++ b/src/main/frontend/src/app/core/claims.service.ts
+@@ -116,6 +116,15 @@ export function countsLive(c: Claim, heldOn: (date: string) => boolean, today: s
+   return counts(c) && !isDeferred(c, today) && !(isOpen(c) && !isBound(c) && (!!c.held || heldOn(c.date)));
+ }
+ 
++/**
++ * Whether the claim counts toward claimed: it counts, is not deferred as of `today`, and is not an open (OPEN or PENDING) claim,
++ * unbound by a statement, its person has left out (`retired`). A hold (the person's or the claim's) does not take it
++ * out of claimed: only its due leaves the totals while held.
++ */
++export function countsClaimed(c: Claim, retired: boolean, today: string): boolean {
++  return counts(c) && !isDeferred(c, today) && !(isOpen(c) && !isBound(c) && retired);
++}
++
+ /**
+  * The status the claim had at the end of `end` (yyyy-mm-dd), as its status log records it: the last
+  * line dated on or before it; null when the claim was added after it.
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 3caf242..aeb1b95 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -3,10 +3,10 @@ import { Component, WritableSignal, computed, effect, inject, signal } from '@an
+ import { Session } from '../../core/session';
+ import { ColumnsService, PEOPLE_COLUMNS } from '../../core/columns.service';
+ import { SheetService } from '../../core/sheet.service';
+-import { DescendantFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive } from '../../core/people.service';
++import { DescendantFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive, retiredOn } from '../../core/people.service';
+ import { AsOf } from '../../core/as-of';
+ import { StoreReads } from '../../core/reads';
+-import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, isReviewLate, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
++import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsClaimed, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, isReviewLate, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
+ import { Rate, RatesService, rateOn } from '../../core/rates.service';
+ import { PersonClaims } from './person-claims';
+ import { PersonPlans } from '../plans/person-plans';
+@@ -1066,11 +1066,16 @@ export class People {
+     const p = this.personById().get(personId);
+     return p !== undefined && leftOutLive(p, date, today);
+   }
++  /** Whether the person's retirement date is reached by the sheet's today. */
++  private retiredNow(personId: string, today: string): boolean {
++    const p = this.personById().get(personId);
++    return p !== undefined && retiredOn(p, today);
++  }
+   private readonly claimedCents = computed(() => {
+     const by = new Map<string, number>();
+     const today = this.sheets.current()?.today ?? '';
+-    // Claimed leaves out corrections: only the amounts of claims that count and correct no other.
+-    for (const c of this.claims()) if (!isCorrection(c) && countsLive(c, (d) => this.leftOutLive(c.personId, d, today), today)) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
++    // Claimed leaves out corrections: only the amounts of claims that count and correct no other. A hold leaves claimed alone.
++    for (const c of this.claims()) if (!isCorrection(c) && countsClaimed(c, this.retiredNow(c.personId, today), today)) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
+     return by;
+   });
+   /** Each person's claimed, with two decimals. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Dues.java b/src/main/java/net/officefloor/hq/app/claim/Dues.java
+index 7135426..764e63f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Dues.java
+@@ -27,6 +27,15 @@ public final class Dues {
+         return counts(c) && !c.deferred() && !(c.status().isOpen() && !bound(c) && (c.held() || heldOn.test(c.date())));
+     }
+ 
++    /**
++     * Whether the claim counts toward claimed: it counts, is not deferred now, and is not an open (OPEN or PENDING) claim,
++     * unbound by a statement, its person has left out ({@code retiredOn}). A hold (the person's or the claim's) does not
++     * take it out of claimed: only its due leaves the totals while held.
++     */
++    public static boolean countsClaimed(Claim c, Predicate<LocalDate> retiredOn) {
++        return counts(c) && !c.deferred() && !(c.status().isOpen() && !bound(c) && retiredOn.test(c.date()));
++    }
++
+     private static final java.util.regex.Pattern LOG_LINE = java.util.regex.Pattern
+             .compile("^(\\S+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=.*$");
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index 9b0e095..fc7a275 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -100,11 +100,12 @@ public class Rollup {
+             var leftOut = p.leftOutLive(today);
+             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
++            boolean retiredNow = p.retiredOn(today);
+             for (Claim c : theirs) {
++                if (c.corrects() == null && Dues.countsClaimed(c, date -> retiredNow)) {
++                    claimed = claimed.add(c.amount()); // a correction is left out of claimed; a hold is not
++                }
+                 if (Dues.countsLive(c, leftOut)) {
+-                    if (c.corrects() == null) {
+-                        claimed = claimed.add(c.amount()); // a correction is left out of claimed
+-                    }
+                     if (Dues.overdue(c, late)) {
+                         BigDecimal d = Dues.due(c, rateOn(book.rates(c.id()), p.gradeOn(c.date()), c.date()), floor, late);
+                         if (d != null) {
