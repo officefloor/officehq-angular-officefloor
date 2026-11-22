@@ -119,7 +119,7 @@ public final class ClaimTransition {
             Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
             BigDecimal threshold = settings.proofThreshold(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null);
             if (threshold != null && before.proofs() == 0) {
-                BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null),
+                BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date(), before.id()).orElse(null),
                         settings.floor(change.sheetId()), late);
                 if (due != null && due.compareTo(threshold) > 0) {
                     throw new InvalidClaimException("The claim's due " + due.setScale(2).toPlainString()
@@ -133,7 +133,7 @@ public final class ClaimTransition {
             BigDecimal threshold = settings.noteThreshold(change.sheetId(), before.date()).orElse(null);
             if (threshold != null) {
                 Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
-                BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null),
+                BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date(), before.id()).orElse(null),
                         settings.floor(change.sheetId()), late);
                 if (due != null && due.compareTo(threshold) > 0) {
                     throw new InvalidClaimException("The claim's due " + due.setScale(2).toPlainString()
@@ -148,7 +148,7 @@ public final class ClaimTransition {
             BigDecimal limit = settings.clerkLimit(change.sheetId()).orElse(null);
             if (limit != null) {
                 Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
-                BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null),
+                BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date(), before.id()).orElse(null),
                         settings.floor(change.sheetId()), late);
                 if (due != null && due.compareTo(limit) > 0) {
                     to = ClaimStatus.PENDING;
@@ -165,7 +165,7 @@ public final class ClaimTransition {
             BigDecimal threshold = settings.reviewThreshold(change.sheetId(), before.date()).orElse(null);
             if (threshold != null) {
                 Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
-                BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null),
+                BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date(), before.id()).orElse(null),
                         settings.floor(change.sheetId()), late);
                 if (due != null && due.compareTo(threshold) > 0) {
                     to = ClaimStatus.REVIEW;
@@ -206,7 +206,7 @@ public final class ClaimTransition {
             // The due is fixed at settling (rounded half to even, like the live figure): amount times the rate in force for the person's grade on the claim's date (none when no rate applies), or its statement-bound figure.
             // An approved claim was PENDING, so it is fixed at its live figure (a statement does not bind a PENDING claim).
             Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
-            BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null),
+            BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date(), before.id()).orElse(null),
                         settings.floor(change.sheetId()), late);
             claims.setSettledDue(change.sheetId(), id, due);
         } else if (voidReason != null) {

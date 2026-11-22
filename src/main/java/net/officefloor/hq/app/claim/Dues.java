@@ -249,15 +249,26 @@ public final class Dues {
      */
     public static BigDecimal total(List<Claim> claims, Predicate<LocalDate> heldOn, LocalDate today, Function<LocalDate, Rate> rateOn,
             Function<LocalDate, BigDecimal> floor, Late late, Predicate<LocalDate> otherGrade) {
+        return totalFor(claims, heldOn, today, (c, date) -> rateOn.apply(date), floor, late, otherGrade);
+    }
+
+    /**
+     * As {@link #total(List, Predicate, LocalDate, Function, Function, Late, Predicate)} with the rate looked up for each
+     * claim ({@code rateFor} of the claim and a date; a null claim asks for the rate in force), so a forward-only rate
+     * prices only the claims added after it was saved.
+     */
+    public static BigDecimal totalFor(List<Claim> claims, Predicate<LocalDate> heldOn, LocalDate today,
+            java.util.function.BiFunction<Claim, LocalDate, Rate> rateFor, Function<LocalDate, BigDecimal> floor, Late late,
+            Predicate<LocalDate> otherGrade) {
         List<Claim> counted = claims.stream().filter(c -> countsLive(c, heldOn)).toList();
-        if (rateOn.apply(today) == null && counted.stream().noneMatch(c -> hasFixedFigure(c)
+        if (rateFor.apply(null, today) == null && counted.stream().noneMatch(c -> hasFixedFigure(c)
                 || ((otherGrade.test(c.date()) || (today != null && c.date() != null && !c.date().isAfter(today)))
-                        && due(c, rateOn.apply(c.date()), floor, late) != null))) {
+                        && due(c, rateFor.apply(c, c.date()), floor, late) != null))) {
             return null;
         }
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (Claim c : counted) {
-            BigDecimal due = due(c, rateOn.apply(c.date()), floor, late);
+            BigDecimal due = due(c, rateFor.apply(c, c.date()), floor, late);
             if (due != null) {
                 total = total.add(due);
             }

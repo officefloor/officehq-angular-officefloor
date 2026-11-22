@@ -84,7 +84,7 @@ public class Rollup {
     /** The sheet's figures as the store holds them now. */
     public Snapshot snapshot(String sheetId) {
         LocalDate today = sheets.find(sheetId).map(Sheet::today).orElse(null);
-        List<Rate> sheetRates = rates.effective(sheetId);
+        RateRepository.RateBook book = rates.book(sheetId);
         List<Claim> sheetClaims = claims.list(sheetId);
         var floor = settings.floor(sheetId);
         Dues.Late late = settings.late(sheetId, today);
@@ -106,14 +106,15 @@ public class Rollup {
                         claimed = claimed.add(c.amount()); // a correction is left out of claimed
                     }
                     if (Dues.overdue(c, late)) {
-                        BigDecimal d = Dues.due(c, rateOn(sheetRates, p.gradeOn(c.date()), c.date()), floor, late);
+                        BigDecimal d = Dues.due(c, rateOn(book.rates(c.id()), p.gradeOn(c.date()), c.date()), floor, late);
                         if (d != null) {
                             overdue = overdue.add(d);
                         }
                     }
                 }
             }
-            BigDecimal due = Dues.total(theirs, leftOut, today, date -> rateOn(sheetRates, p.gradeOn(date), date), floor, late,
+            BigDecimal due = Dues.totalFor(theirs, leftOut, today,
+                    (c, date) -> rateOn(book.rates(c == null ? null : c.id()), p.gradeOn(date), date), floor, late,
                     date -> !p.gradeOn(date).equals(p.gradeOn(today)));
             out.put(p.id(), new Figures(p.name(), claimed.setScale(2), Dues.capped(due, cap), overdue.setScale(2)));
         }
@@ -130,7 +131,7 @@ public class Rollup {
      */
     public Preview preview(String sheetId, String grade, BigDecimal pct) {
         LocalDate today = sheets.find(sheetId).map(Sheet::today).orElse(null);
-        List<Rate> sheetRates = rates.effective(sheetId);
+        RateRepository.RateBook book = rates.book(sheetId);
         List<Claim> sheetClaims = claims.list(sheetId);
         var floor = settings.floor(sheetId);
         Dues.Late late = settings.late(sheetId, today);
@@ -147,7 +148,7 @@ public class Rollup {
                     || !grade.equals(p.gradeOn(c.date()))) {
                 continue;
             }
-            BigDecimal now = Dues.due(c, rateOn(sheetRates, grade, c.date()), floor, late);
+            BigDecimal now = Dues.due(c, rateOn(book.rates(c.id()), grade, c.date()), floor, late);
             BigDecimal then = Dues.due(c, candidate, floor, late);
             if (!same(now, then)) {
                 count++;

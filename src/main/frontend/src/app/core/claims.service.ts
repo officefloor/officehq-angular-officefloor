@@ -221,7 +221,7 @@ export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: (dat
   if (isBound(c)) {
     figure = c.statedDue ? toCents(c.statedDue) : null;
   } else {
-    const rate = rateOn(rates, c.date);
+    const rate = rateOn(rates, c.date, c.id);
     figure = rate === null ? null : dueCents(toCents(c.amount), rate, roundsHalfUp(c, late));
   }
   if (figure === null) return null;

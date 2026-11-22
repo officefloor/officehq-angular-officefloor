@@ -13,6 +13,23 @@ export interface Rate {
   to: string | null;
   /** How many versions the rate has (the newest is the one in force); absent where not known. */
   version?: number | null;
+  /**
+   * Among the rates in force: the ids of the claims the rate prices are above this (null/absent: no bound). A
+   * forward-only rate prices only the claims added after it was saved.
+   */
+  claimsAfter?: number | null;
+  /** Among the rates in force: the ids of the claims the rate prices are at most this; null/absent for the rates in force now. */
+  claimsThrough?: number | null;
+}
+
+/**
+ * Whether the rate is one of those pricing the claim with id `claimId` (absent: the rates in force now, which
+ * the rates panel, the preview and the calendar show).
+ */
+function pricesClaim(r: Rate, claimId?: string): boolean {
+  if (claimId === undefined) return r.claimsThrough == null;
+  const id = Number(claimId);
+  return (r.claimsAfter == null || id > r.claimsAfter) && (r.claimsThrough == null || id <= r.claimsThrough);
 }
 
 /** A rate preview: claims whose due would differ, and new due minus current due (two decimals). */
@@ -25,10 +42,13 @@ export interface RatePreview {
  * The rate in force on `date` (yyyy-mm-dd) among one grade's rates: the one with the latest
  * from-date on or before it, a rate without a from-date applying from the beginning of time.
  * Null when every rate starts later (or there is none), or when that rate's to-date is before `date`.
+ * With `claimId`: among the rates pricing that claim (a forward-only rate saved after it was added does not);
+ * without: among the rates in force now.
  */
-export function rateOn(rates: readonly Rate[], date: string): string | null {
+export function rateOn(rates: readonly Rate[], date: string, claimId?: string): string | null {
   let best: Rate | null = null;
   for (const r of rates) {
+    if (!pricesClaim(r, claimId)) continue;
     if (r.from !== null && r.from > date) continue;
     if (best === null || (best.from ?? '') < (r.from ?? '')) best = r;
   }

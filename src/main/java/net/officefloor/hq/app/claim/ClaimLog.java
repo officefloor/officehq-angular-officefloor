@@ -22,7 +22,7 @@ public final class ClaimLog {
         LocalDate today = sheets.find(sheetId).orElseThrow().today();
         Dues.Late late = settings.late(sheetId, today);
         claims.log(claimId, claim.status(), user, today,
-                Dues.due(claim, rates.findOn(sheetId, person.gradeOn(claim.date()), claim.date()).orElse(null),
+                Dues.due(claim, rates.findOn(sheetId, person.gradeOn(claim.date()), claim.date(), claim.id()).orElse(null),
                         settings.floor(sheetId), late));
     }
 }

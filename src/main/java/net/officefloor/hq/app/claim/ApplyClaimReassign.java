@@ -44,6 +44,7 @@ public class ApplyClaimReassign {
         if (to.id() == from.id()) {
             throw new InvalidClaimException("The claim is already " + from.name() + "'s");
         }
+        Retirement.refuse(to, before.date()); // as a bulk move: not onto a person retired before the claim's date
         ClosedPeriods.refuse(periods, sheetId, before.periodDate());
         if (!claims.reassign(sheetId, id, to.id())) {
             throw new InvalidClaimException("The claim cannot be moved to another person");

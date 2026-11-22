@@ -90,7 +90,7 @@ public class PeriodCloser {
             if (person == null || !period.contains(c.periodDate()) || !Dues.countsAsOf(c, period.to(), person.leftOutLive(today))) {
                 continue;
             }
-            BigDecimal due = Dues.due(c, rates.findOn(sheetId, person.gradeOn(c.date()), c.date()).orElse(null), floor, late);
+            BigDecimal due = Dues.due(c, rates.findOn(sheetId, person.gradeOn(c.date()), c.date(), c.id()).orElse(null), floor, late);
             if (due != null) {
                 total = total.add(due);
                 personTotals.merge(person.id(), due, BigDecimal::add);
