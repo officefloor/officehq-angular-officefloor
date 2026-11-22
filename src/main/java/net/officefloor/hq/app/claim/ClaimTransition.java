@@ -208,7 +208,9 @@ public final class ClaimTransition {
         if (from != null && !today.isBefore(from)) {
             claims.assignNextPeriodNumber(sheetId, id, periods.on(sheetId, date).map(p -> p.name()).orElse(null));
         } else {
-            claims.assignNextNumber(sheetId, id);
+            LocalDate on = date != null ? date : today;
+            int start = settings.fiscalStartMonth(sheetId);
+            claims.assignNextNumber(sheetId, id, on.getMonthValue() >= start ? on.getYear() : on.getYear() - 1);
         }
     }
 
