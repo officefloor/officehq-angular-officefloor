@@ -1,0 +1,64 @@
+{
+  "checkpoint": 39,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp39_claim-log",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each claim its status log: one line per status it has had, oldest first, as\n<STATUS> by <user> on <date> due=<due>, where the date is the sheet's today when the change was\nmade and the due is the claim's due as it was computed at that moment (including the DRAFT line\nwritten when the claim was added).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each claim its status log: one line per status it has had, oldest first, as\n<STATUS> by <user> on <date> due=<due>, where the date is the sheet's today when the change was\nmade and the due is the claim's due as it was computed at that moment (including the DRAFT line\nwritten when the claim was added).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "486fad75a829430525cccf30daf43d8358da66a4",
+  "reset_sha": "",
+  "preagent_sha": "ff8ae54acbce5548d63a4c057a6a9d00dd635e98",
+  "prev_sha": "ff8ae54acbce5548d63a4c057a6a9d00dd635e98",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9954196,
+    "input_tokens": 48,
+    "output_tokens": 10857,
+    "cache_read_tokens": 1267398,
+    "cache_creation_tokens": 65576,
+    "num_turns": 25,
+    "duration_ms": 281362,
+    "duration_api_ms": 108055,
+    "model": "claude-opus-5-5",
+    "session_id": "d8891046-0736-4e33-ac6d-fb12a8024615",
+    "stop_reason": "success",
+    "result_text": "Each claim now shows its status log, and all 4 tests in `bin/e2e` pass.\n\n**What changed**\n- **Stored data:** a new migration, `V26__claim_log.sql`, adds a `claim_log` table. Each row holds the status, the user, the sheet's today, and the claim's due at that moment (blank when there is no due, shown as \"n/a\").\n- **Server:** a new helper, `ClaimLog.write`, works out the due the same way the screen does. It is called in three places:\n  - adding a claim, which writes the `DRAFT` line (`BuildClaim`);\n  - quick-add, which also writes the `DRAFT` line (`BuildQuickClaim`);\n  - every status change, including bulk open (`ClaimTransition`). A settled claim logs the due fixed at settling.\n  \n  A refused action is rejected before this runs, so it logs nothing. `ClaimRepository` returns the lines oldest first, each as `<STATUS> by <user> on <date> due=<due>`. They are part of each claim, so every endpoint that returns claims includes them.\n- **Front end:** a `log` field was added to the `Claim` type. Each claim row now shows a list of its log lines, each marked `claim-log-line`.\n\n**One fix outside the request:** scenario 3 kept failing on an existing bug. The \"By period\" summary showed a closed period's current due-total (1.50) instead of the total fixed when it was closed (0.00), which the periods list shows. The code says the summary should match the periods list, so I changed it to use the fixed total for closed periods (`people.ts`, `periodSummary`).\n\nClaims that already exist get no log, since there's no history to rebuild them from. The app uses an in-memory database that starts empty on every run, so this has no effect in practice.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9954196,
+        "num_turns": 25,
+        "duration_ms": 281362,
+        "duration_api_ms": 108055,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp39.agent.jsonl",
+  "agent_diff_file": "cp39.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
