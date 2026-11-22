@@ -52,6 +52,11 @@ public final class PersonRules {
             }
             terms = Integer.parseInt(rawTerms);
         }
-        return new PersonChange(id, request.user().trim(), name, grade, from, request.version(), terms);
+        String contact = request.contact() == null ? "" : request.contact().trim().toLowerCase(java.util.Locale.ROOT);
+        if (contact.length() > 200) {
+            throw new InvalidPersonException("A contact is at most 200 characters");
+        }
+        return new PersonChange(id, request.user().trim(), name, grade, from, request.version(), terms,
+                contact.isEmpty() ? null : contact);
     }
 }

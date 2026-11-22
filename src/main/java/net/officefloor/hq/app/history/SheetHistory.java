@@ -219,9 +219,9 @@ public class SheetHistory {
             long id = Long.parseLong(r.get(0));
             List<GradeFrom> theirs = grades.getOrDefault(id, List.of());
             Person shell = new Person(id, sheetId, r.get(1), r.get(2), 0, 0, null, null, date(r.get(3)),
-                    holds.getOrDefault(id, List.of()), List.of(), theirs, r.get(4) == null ? null : Integer.valueOf(r.get(4)));
+                    holds.getOrDefault(id, List.of()), List.of(), theirs, r.get(4) == null ? null : Integer.valueOf(r.get(4)), null);
             people.put(id, new Person(id, sheetId, r.get(1), shell.gradeOn(date), 0, 0, null, null, date(r.get(3)),
-                    holds.getOrDefault(id, List.of()), List.of(), theirs, shell.terms()));
+                    holds.getOrDefault(id, List.of()), List.of(), theirs, shell.terms(), null));
         }
         List<List<String>> claimRows = rows(sheetId, "claim", date);
         List<Claim> claims = new ArrayList<>();

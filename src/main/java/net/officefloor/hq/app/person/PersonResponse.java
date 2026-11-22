@@ -6,7 +6,7 @@ import java.util.List;
  * ("" when none, "n/a" when there was no figure) and date ("" when none); their own terms in days ("" when none). */
 public record PersonResponse(String id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held, List<String> patronIds,
-        List<GradeFromResponse> grades, List<HoldResponse> holds, String terms) {
+        List<GradeFromResponse> grades, List<HoldResponse> holds, String terms, String contact) {
     /** A grade the person holds from a date (yyyy-mm-dd; null: from the beginning of time). */
     public record GradeFromResponse(String grade, String from) {
     }
@@ -24,6 +24,7 @@ public record PersonResponse(String id, String name, String grade, long version,
                 p.grades().stream().map(g -> new GradeFromResponse(g.grade(), g.from() == null ? null : g.from().toString())).toList(),
                 p.holds().stream().map(h -> new HoldResponse(h.from() == null ? null : h.from().toString(),
                         h.to() == null ? null : h.to().toString())).toList(),
-                p.terms() == null ? "" : p.terms().toString());
+                p.terms() == null ? "" : p.terms().toString(),
+                p.contact() == null ? "" : p.contact());
     }
 }

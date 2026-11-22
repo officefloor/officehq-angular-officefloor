@@ -17,7 +17,7 @@ public class ValidateQuickClaim {
         QuickClaimRequest r = request == null ? new QuickClaimRequest(null, null, null) : request;
         PersonChange person;
         try {
-            person = PersonRules.check(sheetId, new PersonRequest(r.user(), r.name(), "A", null, null, null), sheets);
+            person = PersonRules.check(sheetId, new PersonRequest(r.user(), r.name(), "A", null, null, null, null), sheets);
         } catch (InvalidPersonException e) {
             throw new InvalidClaimException(e.getMessage());
         }

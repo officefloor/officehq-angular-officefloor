@@ -65,6 +65,8 @@ export interface Person {
   patronIds: string[];
   /** The person's own terms in days; '' when they have none. */
   terms: string;
+  /** The person's contact, trimmed and lower-cased; '' when they have none. */
+  contact: string;
 }
 
 /** A statement just taken: the person and their claims (newest first) as they now stand. */
@@ -87,6 +89,8 @@ export interface PersonFields {
   gradeFrom: string;
   /** The person's own terms in days; blank for none. */
   terms: string;
+  /** The person's contact; blank for none. */
+  contact: string;
 }
 
 /**

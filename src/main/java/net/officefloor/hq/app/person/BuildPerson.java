@@ -12,11 +12,15 @@ public class BuildPerson {
         if (repository.nameTaken(change.sheetId(), change.name(), PersonRepository.NO_PERSON)) {
             throw new InvalidPersonException("The name " + change.name() + " is already on this sheet");
         }
+        if (repository.contactTaken(change.sheetId(), change.contact(), PersonRepository.NO_PERSON)) {
+            throw new InvalidPersonException("The contact " + change.contact() + " is already on this sheet");
+        }
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
-        Person person = repository.insert(change.sheetId(), change.name(), change.grade(), change.terms());
+        Person person = repository.insert(change.sheetId(), change.name(), change.grade(), change.terms(), change.contact());
         audit.record("PERSON_ADDED sheet=" + change.sheetId() + " by=" + change.user()
                 + " name=" + person.name() + " grade=" + person.grade()
-                + (person.terms() == null ? "" : " terms=" + person.terms()));
+                + (person.terms() == null ? "" : " terms=" + person.terms())
+                + (person.contact() == null ? "" : " contact=" + person.contact()));
         rollup.record(change.sheetId(), change.user(), before);
         personOut.set(person);
     }

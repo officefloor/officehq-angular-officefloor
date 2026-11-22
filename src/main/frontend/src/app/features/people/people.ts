@@ -72,6 +72,13 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
           [value]="terms()"
           (input)="terms.set(value($event)); error.set(null)"
         />
+        <label for="person-form-contact">Contact</label>
+        <input
+          id="person-form-contact"
+          data-testid="person-form-contact"
+          [value]="contact()"
+          (input)="contact.set(value($event)); error.set(null)"
+        />
         <button type="submit" data-testid="person-form-submit">
           {{ editingId() ? 'Save' : 'Add person' }}
         </button>
@@ -327,6 +334,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
             <th scope="col">Name</th>
             <th scope="col">Grade</th>
             <th scope="col">Terms</th>
+            <th scope="col">Contact</th>
             <th scope="col">Active</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due</th>
@@ -369,6 +377,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
               <td data-testid="person-terms">{{ p.terms }}</td>
+              <td data-testid="person-contact">{{ p.contact }}</td>
               <td data-testid="person-active">{{ active().has(p.id) ? 'yes' : 'no' }}</td>
               <td data-testid="person-claimed">{{ claimed().get(p.id) ?? '0.00' }}</td>
               <td data-testid="person-due-total">{{ due().get(p.id) ?? 'n/a' }}</td>
@@ -1014,6 +1023,8 @@ export class People {
   protected readonly gradeFrom = signal('');
   /** The form's own terms for the person in days; blank: none. */
   protected readonly terms = signal('');
+  /** The form's contact for the person; blank: none. */
+  protected readonly contact = signal('');
   protected readonly editingId = signal<string | null>(null);
   /** The version of the person the editor loaded. */
   private editingVersion = 0;
@@ -1503,6 +1514,7 @@ export class People {
     this.grade.set('A');
     this.gradeFrom.set('');
     this.terms.set('');
+    this.contact.set('');
     this.error.set(null);
   }
 
@@ -1527,6 +1539,7 @@ export class People {
     this.grade.set(this.gradeToday(p));
     this.gradeFrom.set('');
     this.terms.set(p.terms ?? '');
+    this.contact.set(p.contact ?? '');
     this.error.set(null);
   }
 
@@ -1549,7 +1562,7 @@ export class People {
       this.error.set('Type a name.');
       return;
     }
-    const fields = { name, grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim() };
+    const fields = { name, grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), contact: this.contact().trim() };
     const id = this.editingId();
     this.submitting = true;
     try {
@@ -1648,6 +1661,7 @@ export class People {
         this.name.set(current.name);
         this.grade.set(this.gradeToday(current));
         this.terms.set(current.terms ?? '');
+        this.contact.set(current.contact ?? '');
         this.editingVersion = current.version;
       }
     } catch {

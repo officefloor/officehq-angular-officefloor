@@ -30,6 +30,9 @@ public class ApplyPerson {
         if (repository.nameTaken(change.sheetId(), change.name(), id)) {
             throw new InvalidPersonException("The name " + change.name() + " is already on this sheet");
         }
+        if (repository.contactTaken(change.sheetId(), change.contact(), id)) {
+            throw new InvalidPersonException("The contact " + change.contact() + " is already on this sheet");
+        }
         personOut.set(edit(change, id, current, repository, sheets, audit, rollup));
     }
 
@@ -52,10 +55,15 @@ public class ApplyPerson {
         if (termsChanged) {
             repository.setTerms(change.sheetId(), id, change.terms());
         }
+        boolean contactChanged = !java.util.Objects.equals(change.contact(), current.contact());
+        if (contactChanged) {
+            repository.setContact(change.sheetId(), id, change.contact());
+        }
         Person person = repository.find(change.sheetId(), id).orElseThrow();
         audit.record("PERSON_EDITED sheet=" + change.sheetId() + " by=" + change.user()
                 + " name=" + person.name() + " grade=" + person.grade()
-                + (termsChanged ? " terms=" + (person.terms() == null ? "" : person.terms()) : ""));
+                + (termsChanged ? " terms=" + (person.terms() == null ? "" : person.terms()) : "")
+                + (contactChanged ? " contact=" + (person.contact() == null ? "" : person.contact()) : ""));
         rollup.record(change.sheetId(), change.user(), before);
         return person;
     }

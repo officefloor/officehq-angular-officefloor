@@ -31,7 +31,7 @@ public class ApplyBulkGrade {
         for (Person p : selected) {
             Person current = repository.find(change.sheetId(), p.id()).orElseThrow();
             PersonChange edit = new PersonChange(change.sheetId(), change.user(), current.name(), change.grade(),
-                    change.gradeFrom(), null, current.terms());
+                    change.gradeFrom(), null, current.terms(), current.contact());
             ApplyPerson.edit(edit, p.id(), current, repository, sheets, audit, rollup);
             changed++;
         }

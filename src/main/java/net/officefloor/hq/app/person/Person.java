@@ -9,10 +9,11 @@ import java.util.List;
 /** {@code holds}: their holds, oldest first; their OPEN claims dated within one (and not bound by a statement) count in no live total. */
 /** {@code patronIds}: the ids of the people on the sheet named as their patrons. */
 /** {@code terms}: their own terms in days (null: none, so their grade's or the sheet's apply). */
+/** {@code contact}: their contact, trimmed and lower-cased (null: none). */
 /** {@code retiredFrom}: null when not retired; a person with one set counts as retired at once. */
 public record Person(long id, String sheetId, String name, String grade, long version, int statementCount,
         BigDecimal statedTotal, LocalDate statementDate, LocalDate retiredFrom, List<HoldSpan> holds, List<Long> patronIds,
-        List<GradeFrom> grades, Integer terms) {
+        List<GradeFrom> grades, Integer terms, String contact) {
     /** Whether the person has any hold. */
     public boolean held() {
         return !holds.isEmpty();
