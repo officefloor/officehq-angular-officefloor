@@ -60,7 +60,6 @@ public final class ClaimSplitting {
         Claim created = claims.insert(sheetId, before.personId(), change.amount(), before.date(), before.note(),
                 settings.dueBy(sheetId, person, before.date()));
         claims.updateStatus(sheetId, created.id(), List.of(ClaimStatus.DRAFT), ClaimStatus.OPEN);
-        ClaimTransition.assignNumber(sheetId, created.id(), created.periodDate(), claims, periods, settings, sheets);
         claims.setOpenedBy(sheetId, created.id(), change.user());
         claims.setSplitFrom(sheetId, created.id(), before.number());
         claims.setTags(sheetId, created.id(), before.tags()); // the split-off claim carries the original's tags
@@ -71,7 +70,7 @@ public final class ClaimSplitting {
         ClaimLog.write(sheetId, created.id(), change.user(), claims, people, rates, settings, sheets);
         Claim original = claims.find(sheetId, id).orElseThrow();
         created = claims.find(sheetId, created.id()).orElseThrow();
-        audit.record(ClaimAudit.line("CLAIM_SPLIT", change.user(), person, original) + " into=" + created.number());
+        audit.record(ClaimAudit.line("CLAIM_SPLIT", change.user(), person, original) + " into=" + (created.number() == null ? "" : created.number()));
         audit.record(ClaimAudit.line("CLAIM_OPENED", change.user(), person, created));
         return new ClaimSplit(original, created);
     }

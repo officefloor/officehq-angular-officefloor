@@ -206,15 +206,11 @@ public final class ClaimTransition {
             claims.setSettleBatch(change.sheetId(), id, null);
         }
         if (action == ClaimStatus.Action.REVIEW) {
-            // Reviewed: recorded, then opened (numbered now); who opened it stays the user who sent it to review.
+            // Reviewed: recorded, then opened (numbered only once settled); who opened it stays the user who sent it to review.
             Claim reviewed = claims.find(change.sheetId(), id).orElseThrow();
             audit.record(ClaimAudit.line(event, change.user(), people.find(change.sheetId(), reviewed.personId()).orElseThrow(), reviewed));
             event = ClaimStatus.Action.OPEN.event();
-            assignNumber(change.sheetId(), id, before.periodDate(), claims, periods, settings, sheets);
         } else if (action == ClaimStatus.Action.OPEN) {
-            if (to == ClaimStatus.OPEN) {
-                assignNumber(change.sheetId(), id, before.periodDate(), claims, periods, settings, sheets);
-            }
             claims.setOpenedBy(change.sheetId(), id, change.user());
         } else if (settled) {
             // The due is fixed at settling (rounded half to even, like the live figure): amount times the rate in force for the person's grade on the claim's date (none when no rate applies), or its statement-bound figure.
@@ -225,6 +221,10 @@ public final class ClaimTransition {
                     : Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date(), before.id()).orElse(null),
                         settings.floor(change.sheetId()), late);
             claims.setSettledDue(change.sheetId(), id, due);
+            if (before.number() == null) {
+                // A claim is numbered when it is settled or approved: the next in its sequence by the date that places it now.
+                assignNumber(change.sheetId(), id, before.periodDate(), claims, periods, settings, sheets);
+            }
         } else if (voidReason != null) {
             claims.setVoidReason(change.sheetId(), id, voidReason);
         }
@@ -290,7 +290,7 @@ public final class ClaimTransition {
         }
     }
 
-    /** Give an opened claim whose due-by is {@code date} the next number: in its period's sequence once period numbering is in force, else the sheet's. */
+    /** Give a settled claim whose due-by is {@code date} the next number: in its period's sequence once period numbering is in force, else the sheet's. */
     public static void assignNumber(String sheetId, long id, LocalDate date, ClaimRepository claims, PeriodRepository periods,
             SettingsRepository settings, SheetRepository sheets) {
         LocalDate today = sheets.find(sheetId).orElseThrow().today();
