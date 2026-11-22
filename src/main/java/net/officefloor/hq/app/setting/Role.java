@@ -5,7 +5,7 @@ import java.util.Optional;
 
 /** A user's role on a sheet. Any name without one assigned is a clerk. */
 public enum Role {
-    CLERK, STEWARD;
+    CLERK, STEWARD, VIEWER;
 
     public String label() {
         return name().toLowerCase(Locale.ROOT);

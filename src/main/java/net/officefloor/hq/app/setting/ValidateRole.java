@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /** Bind and validate the assignment of a role on a sheet that exists. */
 public class ValidateRole {
-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody RoleRequest request,
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody RoleRequest request, SettingsRepository settings,
             SheetRepository sheets, Out<RoleChange> out) throws InvalidSettingException {
         String id = sheetId == null ? "" : sheetId.trim();
         if (id.isEmpty() || sheets.find(id).isEmpty()) {
@@ -15,6 +15,9 @@ public class ValidateRole {
         }
         if (request == null || request.user() == null || request.user().isBlank()) {
             throw new InvalidSettingException("Sign in first");
+        }
+        if (settings.isViewer(sheetId, request.user())) {
+            throw new InvalidSettingException(SettingsRepository.VIEWER_REFUSED);
         }
         String name = request.name() == null ? "" : request.name().trim();
         if (name.isEmpty()) {
@@ -24,7 +27,7 @@ public class ValidateRole {
             throw new InvalidSettingException("A user name is at most 200 characters");
         }
         Role role = Role.parse(request.role())
-                .orElseThrow(() -> new InvalidSettingException("The role must be clerk or steward"));
+                .orElseThrow(() -> new InvalidSettingException("The role must be clerk, steward or viewer"));
         out.set(new RoleChange(id, request.user().trim(), name, role));
     }
 }

@@ -4,13 +4,14 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /** Bind and validate a request to hold a person on a sheet that exists: from a date (blank: the sheet's today) to an optional date. */
 public class ValidateHold {
-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody HoldRequest request,
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody HoldRequest request, SettingsRepository settings,
             SheetRepository sheets, Out<HoldChange> out) throws InvalidPersonException {
         String id = sheetId == null ? "" : sheetId.trim();
         Sheet sheet = id.isEmpty() ? null : sheets.find(id).orElse(null);
@@ -19,6 +20,9 @@ public class ValidateHold {
         }
         if (request == null || request.user() == null || request.user().isBlank()) {
             throw new InvalidPersonException("Sign in first");
+        }
+        if (settings.isViewer(sheetId, request.user())) {
+            throw new InvalidPersonException(SettingsRepository.VIEWER_REFUSED);
         }
         LocalDate from = date(request.from(), "The hold's from-date must be yyyy-mm-dd");
         if (from == null) {

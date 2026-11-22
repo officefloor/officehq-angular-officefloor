@@ -3,6 +3,7 @@ package net.officefloor.hq.app.claim;
 import java.util.ArrayList;
 import java.util.List;
 import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -13,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * lines are skipped; a paste with no line is refused.
  */
 public class ValidatePasteClaims {
-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PasteClaimsRequest request,
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PasteClaimsRequest request, SettingsRepository settings,
             SheetRepository sheets, Out<PasteClaimsChange> out) throws InvalidClaimException {
         PasteClaimsRequest r = request == null ? new PasteClaimsRequest(null, null) : request;
         // the sheet and the user, checked once before the lines
@@ -44,6 +45,9 @@ public class ValidatePasteClaims {
         }
         if (lines.isEmpty()) {
             throw new InvalidClaimException("Paste at least one line of name,amount,date,note");
+        }
+        if (settings.isViewer(sheetId, request == null ? null : request.user())) {
+            throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
         }
         out.set(new PasteClaimsChange(sheetId.trim(), r.user().trim(), List.copyOf(lines)));
     }

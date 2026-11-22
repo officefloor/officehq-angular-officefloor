@@ -245,7 +245,7 @@ function messageOf(e: unknown): string | null {
           [value]="roleUser()"
           (input)="roleUser.set(value($event)); roleError.set(null)"
         />
-        <label for="role-form-role">Role (clerk or steward)</label>
+        <label for="role-form-role">Role (clerk, steward or viewer)</label>
         <input
           id="role-form-role"
           data-testid="role-form-role"
@@ -256,6 +256,7 @@ function messageOf(e: unknown): string | null {
         <datalist id="role-options">
           <option value="clerk"></option>
           <option value="steward"></option>
+          <option value="viewer"></option>
         </datalist>
         <button type="submit" data-testid="role-form-submit">Set role</button>
       </form>
@@ -540,8 +541,8 @@ export class Settings {
       return;
     }
     const role = this.role().trim().toLowerCase();
-    if (role !== 'clerk' && role !== 'steward') {
-      this.roleError.set('The role must be clerk or steward.');
+    if (role !== 'clerk' && role !== 'steward' && role !== 'viewer') {
+      this.roleError.set('The role must be clerk, steward or viewer.');
       return;
     }
     this.assigning = true;

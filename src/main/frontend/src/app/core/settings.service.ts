@@ -73,7 +73,7 @@ export const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 /** Terms: a whole number of days. */
 export const TERMS_PATTERN = /^\d{1,4}$/;
 
-export type RoleName = 'clerk' | 'steward';
+export type RoleName = 'clerk' | 'steward' | 'viewer';
 
 export interface RoleAssignment {
   /** The user name the role is assigned to. */

@@ -2,12 +2,13 @@ package net.officefloor.hq.app.sheet;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 public class ValidateSheetToday {
-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody SheetTodayRequest request,
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody SheetTodayRequest request, SettingsRepository settings,
             Out<SheetToday> out) throws InvalidSheetRequestException {
         String id = sheetId == null ? "" : sheetId.trim();
         if (id.isEmpty()) {
@@ -15,6 +16,9 @@ public class ValidateSheetToday {
         }
         if (request == null || request.user() == null || request.user().isBlank()) {
             throw new InvalidSheetRequestException("Sign in first");
+        }
+        if (settings.isViewer(sheetId, request.user())) {
+            throw new InvalidSheetRequestException(SettingsRepository.VIEWER_REFUSED);
         }
         String text = request.today() == null ? "" : request.today().trim();
         LocalDate today;

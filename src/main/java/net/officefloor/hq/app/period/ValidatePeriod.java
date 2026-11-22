@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.regex.Pattern;
 import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -13,7 +14,7 @@ public class ValidatePeriod {
     private static final Pattern DATE = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
     private static final Pattern NAME = Pattern.compile("^[A-Za-z0-9 _.-]{1,100}$");
 
-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PeriodRequest request,
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PeriodRequest request, SettingsRepository settings,
             SheetRepository sheets, Out<PeriodChange> out) throws InvalidPeriodException {
         String id = sheetId == null ? "" : sheetId.trim();
         if (id.isEmpty() || sheets.find(id).isEmpty()) {
@@ -21,6 +22,9 @@ public class ValidatePeriod {
         }
         if (request == null || request.user() == null || request.user().isBlank()) {
             throw new InvalidPeriodException("Sign in first");
+        }
+        if (settings.isViewer(sheetId, request.user())) {
+            throw new InvalidPeriodException(SettingsRepository.VIEWER_REFUSED);
         }
         String name = request.name() == null ? "" : request.name().trim();
         if (name.isEmpty()) {

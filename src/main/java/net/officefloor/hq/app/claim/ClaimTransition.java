@@ -25,6 +25,9 @@ public final class ClaimTransition {
             ClaimRepository claims, PersonRepository people, RateRepository rates, PeriodRepository periods,
             SettingsRepository settings, SheetRepository sheets, Audit audit, Rollup rollup)
             throws ClaimNotFoundException, InvalidClaimException {
+        if (settings.isViewer(change.sheetId(), change.user())) {
+            throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
+        }
         long id;
         try {
             id = Long.parseLong(claimId.trim());

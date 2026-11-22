@@ -214,6 +214,15 @@ public class SettingsRepository {
         return m;
     }
 
+    /** The error shown when a viewer tries to change anything. */
+    public static final String VIEWER_REFUSED = "A viewer can change nothing on this sheet";
+
+    /** Whether the user is a viewer on the sheet, who may see everything and change nothing. */
+    public boolean isViewer(String sheetId, String user) {
+        if (sheetId == null || user == null || user.isBlank()) return false;
+        return roleOf(sheetId.trim(), user.trim()) == Role.VIEWER;
+    }
+
     /** The user's role on the sheet: clerk when none is assigned. */
     public Role roleOf(String sheetId, String user) {
         return jdbc.query("SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?",

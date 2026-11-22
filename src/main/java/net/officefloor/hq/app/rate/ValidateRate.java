@@ -6,6 +6,7 @@ import java.time.format.DateTimeParseException;
 import java.util.Set;
 import java.util.regex.Pattern;
 import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -18,7 +19,7 @@ public class ValidateRate {
     private static final Pattern PCT = Pattern.compile("^(\\d{1,5}(\\.\\d{0,2})?|\\.\\d{1,2})$");
 
     public void validate(@PathVariable("sheetId") String sheetId, @PathVariable("grade") String grade,
-            @RequestBody RateRequest request, SheetRepository sheets, Out<RateChange> out)
+            @RequestBody RateRequest request, SettingsRepository settings, SheetRepository sheets, Out<RateChange> out)
             throws InvalidRateException {
         String id = sheetId == null ? "" : sheetId.trim();
         if (id.isEmpty() || sheets.find(id).isEmpty()) {
@@ -26,6 +27,9 @@ public class ValidateRate {
         }
         if (request == null || request.user() == null || request.user().isBlank()) {
             throw new InvalidRateException("Sign in first");
+        }
+        if (settings.isViewer(sheetId, request.user())) {
+            throw new InvalidRateException(SettingsRepository.VIEWER_REFUSED);
         }
         String g = grade == null ? "" : grade.trim();
         if (!GRADES.contains(g)) {

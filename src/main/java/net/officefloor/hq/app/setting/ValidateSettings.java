@@ -22,7 +22,7 @@ public class ValidateSettings {
     /** A date: yyyy-mm-dd. */
     private static final Pattern DATE = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
 
-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody SettingsRequest request,
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody SettingsRequest request, SettingsRepository settings,
             SheetRepository sheets, Out<SettingsChange> out) throws InvalidSettingException {
         String id = sheetId == null ? "" : sheetId.trim();
         if (id.isEmpty() || sheets.find(id).isEmpty()) {
@@ -30,6 +30,9 @@ public class ValidateSettings {
         }
         if (request == null || request.user() == null || request.user().isBlank()) {
             throw new InvalidSettingException("Sign in first");
+        }
+        if (settings.isViewer(sheetId, request.user())) {
+            throw new InvalidSettingException(SettingsRepository.VIEWER_REFUSED);
         }
         String limit = request.clerkLimit() == null ? null : request.clerkLimit().trim();
         if (limit != null && !limit.isEmpty()) {
