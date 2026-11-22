@@ -184,6 +184,13 @@ export class PeopleService {
     );
   }
 
+  /** Merge the person into another person on the sheet (by id), as a steward: the other person as stored after. */
+  merge(sheetId: string, personId: string, user: string, intoId: string): Promise<Person> {
+    return firstValueFrom(
+      this.http.post<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/merge`, { user, intoId }),
+    );
+  }
+
   /** Give the person an alias. */
   addAlias(sheetId: string, personId: string, user: string, alias: string): Promise<Person> {
     return firstValueFrom(

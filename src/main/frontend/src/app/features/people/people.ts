@@ -8,6 +8,7 @@ import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 import { Periods } from '../periods/periods';
 import { Pools } from '../pools/pools';
+import { PoolsService } from '../../core/pools.service';
 import { PeriodsService, periodOf } from '../../core/periods.service';
 import { SettingsService } from '../../core/settings.service';
 
@@ -538,6 +539,27 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
                 >
                   Add patron
                 </button>
+                <label [for]="'person-merge-into-' + p.id">Merge into</label>
+                <select
+                  [id]="'person-merge-into-' + p.id"
+                  data-testid="person-merge-into"
+                  [value]="mergeChoices().get(p.id) ?? ''"
+                  (change)="setMergeChoice(p.id, value($event))"
+                >
+                  <option value="">Choose a person</option>
+                  @for (o of people(); track o.id) {
+                    <option [value]="o.id">{{ o.name }}</option>
+                  }
+                </select>
+                <button
+                  type="button"
+                  data-testid="person-merge"
+                  [attr.aria-label]="'Merge ' + p.name + ' into the chosen person'"
+                  [disabled]="mergeBusy() === p.id"
+                  (click)="merge(p)"
+                >
+                  Merge
+                </button>
                 <label [for]="'person-alias-input-' + p.id">Alias</label>
                 <input
                   [id]="'person-alias-input-' + p.id"
@@ -574,6 +596,7 @@ export class People {
   protected readonly sheets = inject(SheetService);
   private readonly service = inject(PeopleService);
   private readonly claimsService = inject(ClaimsService);
+  private readonly pools = inject(PoolsService);
   protected readonly rates = inject(RatesService);
   protected readonly periods = inject(PeriodsService);
   private readonly settings = inject(SettingsService);
@@ -601,6 +624,10 @@ export class People {
   protected readonly aliasInputs = signal<ReadonlyMap<string, string>>(new Map());
   /** The person an alias is being added for. */
   protected readonly aliasBusy = signal<string | null>(null);
+  /** The person chosen on each person's row to merge them into (a person id). */
+  protected readonly mergeChoices = signal<ReadonlyMap<string, string>>(new Map());
+  /** The person being merged into another. */
+  protected readonly mergeBusy = signal<string | null>(null);
   /** A refused patron add, on its person's row. */
   protected readonly patronError = signal<{ id: string; message: string } | null>(null);
   /** The person being put on hold. */
@@ -1100,6 +1127,7 @@ export class People {
       this.retireDates.set(new Map());
       this.statementAsOfs.set(new Map());
       this.patronChoices.set(new Map());
+      this.mergeChoices.set(new Map());
       this.aliasInputs.set(new Map());
       this.quickName.set('');
       this.quickAmount.set('');
@@ -1209,6 +1237,50 @@ export class People {
       this.patronError.set({ id: p.id, message: msg ?? 'The patron could not be added.' });
     } finally {
       this.patronBusy.set(null);
+    }
+  }
+
+  protected setMergeChoice(id: string, intoId: string): void {
+    this.mergeChoices.update((m) => new Map(m).set(id, intoId));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Merge the person into the person chosen on their row; the sheet is re-read, as every total moves. */
+  protected async merge(p: Person): Promise<void> {
+    if (this.mergeBusy() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const intoId = (this.mergeChoices().get(p.id) ?? '').trim();
+    if (!intoId) {
+      this.rowError.set({ id: p.id, message: 'Choose the person to merge into.' });
+      return;
+    }
+    this.mergeBusy.set(p.id);
+    try {
+      await this.service.merge(sheet.id, p.id, user, intoId);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.mergeChoices.update((m) => {
+        const next = new Map(m);
+        next.delete(p.id);
+        return next;
+      });
+      this.selectedPeople.update((set) => {
+        const next = new Set(set);
+        next.delete(p.id);
+        return next;
+      });
+      await Promise.all([this.reload(sheet.id), this.pools.reload(sheet.id).catch(() => undefined)]);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: p.id, message: msg ?? 'The person could not be merged.' });
+    } finally {
+      this.mergeBusy.set(null);
     }
   }
 

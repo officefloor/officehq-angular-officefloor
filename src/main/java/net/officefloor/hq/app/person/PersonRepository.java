@@ -243,4 +243,43 @@ public class PersonRepository {
         if (n != null && n > 0) return false;
         return jdbc.update("INSERT INTO person_patron (person_id, patron_id) VALUES (?, ?)", personId, patronId) == 1;
     }
+
+    /**
+     * Merge {@code from} into {@code into}: from's claims move to into (numbers and dates kept, listed after into's in
+     * the order they were added, released from any statement binding); from's name and aliases become into's aliases;
+     * from's patrons are added to into's and anyone naming from as patron names into instead (never into itself, no
+     * repeats); from's pool memberships move to into (shares added where into is already a member, at most 100). Then
+     * from leaves the sheet, with their statements, holds, watchers and contact.
+     */
+    public void merge(String sheetId, Person from, Person into) {
+        long f = from.id();
+        long t = into.id();
+        List<Long> moved = jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY listed, id",
+                Long.class, sheetId, f);
+        for (Long claimId : moved) {
+            jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+                    + " listed = NEXT VALUE FOR claim_listed_seq WHERE id = ?", t, claimId);
+        }
+        jdbc.update("UPDATE person_alias SET person_id = ? WHERE person_id = ?", t, f);
+        jdbc.update("INSERT INTO person_patron (person_id, patron_id) SELECT ?, pp.patron_id FROM person_patron pp"
+                + " WHERE pp.person_id = ? AND pp.patron_id <> ? AND NOT EXISTS (SELECT 1 FROM person_patron x"
+                + " WHERE x.person_id = ? AND x.patron_id = pp.patron_id)", t, f, t, t);
+        jdbc.update("INSERT INTO person_patron (person_id, patron_id) SELECT pp.person_id, ? FROM person_patron pp"
+                + " WHERE pp.patron_id = ? AND pp.person_id <> ? AND NOT EXISTS (SELECT 1 FROM person_patron x"
+                + " WHERE x.person_id = pp.person_id AND x.patron_id = ?)", t, f, t, t);
+        var memberships = jdbc.queryForList("SELECT pool_name, share FROM pool_member WHERE sheet_id = ? AND person_id = ?",
+                sheetId, f);
+        for (var m : memberships) {
+            String pool = (String) m.get("POOL_NAME");
+            BigDecimal share = (BigDecimal) m.get("SHARE");
+            int updated = jdbc.update("UPDATE pool_member SET share = LEAST(share + ?, 100) WHERE sheet_id = ? AND pool_name = ?"
+                    + " AND person_id = ?", share, sheetId, pool, t);
+            if (updated == 0) {
+                jdbc.update("UPDATE pool_member SET person_id = ? WHERE sheet_id = ? AND pool_name = ? AND person_id = ?",
+                        t, sheetId, pool, f);
+            }
+        }
+        jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, f);
+        if (!aliasTaken(sheetId, from.name())) addAlias(sheetId, t, from.name());
+    }
 }
