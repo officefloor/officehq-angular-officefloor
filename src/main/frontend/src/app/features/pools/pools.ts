@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { Person, heldOn } from '../../core/people.service';
@@ -7,6 +7,7 @@ import { formatCents, toCents } from '../../core/claims.service';
 import { Pool, PoolMember, PoolsService, memberKey, memberOn } from '../../core/pools.service';
 import { SettingsService } from '../../core/settings.service';
 import { StoreReads } from '../../core/reads';
+import { PeriodsService } from '../../core/periods.service';
 import { PoolRow } from './pool-row';
 
 /** A CSV value: wrapped in double quotes (inner quotes doubled) when it holds a comma, quote or line break. */
@@ -44,6 +45,11 @@ export interface PoolView {
    * a member of none has the sheet's pot.
    */
   cuts: Record<string, string>;
+  /**
+   * For every period of the sheet, in order: each member's cut as it stood at the end of the period (by member key),
+   * for a period whose to-date is on or before the sheet's today; empty when there was none.
+   */
+  periodCuts?: { period: string; cuts: Record<string, string> }[];
 }
 
 /** pot * share / divisor, rounded half to even, in whole cents. */
@@ -184,10 +190,20 @@ export class Pools {
   /** The sheet's pools that can be a member of another (a crew cannot). */
   protected readonly poolNames = computed(() => this.service.pools().filter((p) => !p.crew).map((p) => p.name));
 
-  /** Each pool as shown (see {@link poolViews}). */
-  protected readonly views = computed<PoolView[]>(() =>
-    poolViews(this.service.pools(), this.people(), this.settings.pot(), this.sheets.current()?.today ?? ''),
-  );
+  private readonly periods = inject(PeriodsService);
+
+  /** Each pool's cuts at the end of each period ended by the sheet's today: by period name, by pool name. */
+  private readonly history = signal<Record<string, Record<string, Record<string, string>>>>({});
+  private historySeq = 0;
+
+  /** Each pool as shown (see {@link poolViews}), with its members' cuts at the end of each ended period. */
+  protected readonly views = computed<PoolView[]>(() => {
+    const history = this.history();
+    const periods = this.periods.periods();
+    return poolViews(this.service.pools(), this.people(), this.settings.pot(), this.sheets.current()?.today ?? '').map(
+      (v) => ({ ...v, periodCuts: periods.map((p) => ({ period: p.name, cuts: history[p.name]?.[v.pool.name] ?? {} })) }),
+    );
+  });
 
   constructor() {
     effect(() => {
@@ -197,6 +213,45 @@ export class Pools {
         this.service.reload(sheet.id).catch(() => this.error.set('The pools could not be loaded.'));
       }
     });
+    // Re-read the cuts at the end of each ended period whenever what the screen shows changes (a change made today
+    // can move the cut of a period ending today).
+    effect(() => {
+      const sheet = this.sheets.current();
+      const pools = this.service.pools();
+      this.people();
+      this.settings.pot();
+      const ended = this.periods.periods().filter((p) => sheet && p.to <= sheet.today);
+      const seq = ++this.historySeq;
+      untracked(() => {
+        if (!sheet || pools.length === 0 || ended.length === 0) {
+          this.history.set({});
+          return;
+        }
+        setTimeout(async () => {
+          // after the screen's own reads, so the history never holds them up
+          await this.reads.idle();
+          if (seq === this.historySeq) void this.loadHistory(seq, sheet.id, ended.map((p) => ({ name: p.name, to: p.to })));
+        }, 50);
+      });
+    });
+  }
+
+  private async loadHistory(seq: number, sheetId: string, ended: { name: string; to: string }[]): Promise<void> {
+    try {
+      const out: Record<string, Record<string, Record<string, string>>> = {};
+      const dates = [...new Set(ended.map((p) => p.to))];
+      const read = await Promise.all(dates.map((d) => this.service.asOf(sheetId, d)));
+      const byDate = new Map(dates.map((d, i) => [d, read[i]]));
+      for (const p of ended) {
+        const then = byDate.get(p.to)!;
+        const byPool: Record<string, Record<string, string>> = {};
+        for (const v of poolViews(then.pools, then.people, then.pot, p.to)) byPool[v.pool.name] = v.cuts;
+        out[p.name] = byPool;
+      }
+      if (seq === this.historySeq) this.history.set(out);
+    } catch {
+      if (seq === this.historySeq) this.history.set({});
+    }
   }
 
   /** Download the pools as a CSV file (see {@link poolsCsv}), once the screen's reads (as of its date) are in. */

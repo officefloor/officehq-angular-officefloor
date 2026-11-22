@@ -28,6 +28,9 @@ function messageOf(e: unknown): string | null {
             <span data-testid="pool-member-name">{{ m.pool ? 'Pool ' + m.name : m.name }}</span>:
             <span data-testid="pool-share">{{ m.share }}</span>%
             · Cut: <span data-testid="pool-cut">{{ v.cuts[key(m)] ?? '' }}</span>
+            @for (pc of v.periodCuts ?? []; track pc.period) {
+              · {{ pc.period }}: <span [attr.data-testid]="'pool-cut-' + pc.period">{{ pc.cuts[key(m)] ?? '' }}</span>
+            }
           </li>
         }
       </ul>

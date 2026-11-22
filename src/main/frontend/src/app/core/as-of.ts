@@ -13,5 +13,7 @@ export class AsOf {
 /** Sends the screen's as-of date with every request to the store. */
 export const asOfInterceptor: HttpInterceptorFn = (req, next) => {
   const date = inject(AsOf).date();
+  // a read that asks for a date of its own (e.g. a pool's cuts at the end of a period) keeps it
+  if (req.headers.has('X-As-Of')) return next(req);
   return next(date ? req.clone({ setHeaders: { 'X-As-Of': date } }) : req);
 };

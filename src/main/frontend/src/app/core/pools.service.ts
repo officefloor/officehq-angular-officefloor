@@ -1,6 +1,7 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import type { Person } from './people.service';
 
 /** A pool member: a person of the sheet, or another pool (`pool` set), with a share percent (two decimals). */
 export interface PoolMember {
@@ -49,6 +50,7 @@ export const SHARE_PATTERN = /^\d{1,3}(\.\d{1,2})?$/;
 export class PoolsService {
   private readonly http = inject(HttpClient);
   private loadSeq = 0;
+  private loadedSheet: string | null = null;
 
   /** The loaded sheet's pools, in the order added. */
   readonly pools = signal<Pool[]>([]);
@@ -60,7 +62,9 @@ export class PoolsService {
   /** Re-read the sheet's pools from the store. Only the latest load wins. */
   async reload(sheetId: string): Promise<void> {
     const seq = ++this.loadSeq;
-    this.pools.set([]);
+    // a re-read of the same sheet keeps its pools on screen until the store answers
+    if (this.loadedSheet !== sheetId) this.pools.set([]);
+    this.loadedSheet = sheetId;
     const list = await firstValueFrom(this.http.get<Pool[]>(`${this.base(sheetId)}/pools`));
     if (seq === this.loadSeq) this.pools.set(list);
   }
@@ -86,6 +90,20 @@ export class PoolsService {
         this.http.post<Pool[]>(`${this.base(sheetId)}/pool-members`, { user, pool, personId, share, memberPool, from, to }),
       ),
     );
+  }
+
+  /**
+   * The sheet's pools, people and pot as they stood at the end of `date` (yyyy-mm-dd), read from the store's history
+   * with that day standing in for the sheet's today.
+   */
+  async asOf(sheetId: string, date: string): Promise<{ pools: Pool[]; people: Person[]; pot: string }> {
+    const headers = new HttpHeaders({ 'X-As-Of': date });
+    const [pools, people, settings] = await Promise.all([
+      firstValueFrom(this.http.get<Pool[]>(`${this.base(sheetId)}/pools`, { headers })),
+      firstValueFrom(this.http.get<Person[]>(`${this.base(sheetId)}/people`, { headers })),
+      firstValueFrom(this.http.get<{ pot?: string | null }>(`${this.base(sheetId)}/settings`, { headers })),
+    ]);
+    return { pools, people, pot: settings?.pot ?? '' };
   }
 
   private take(list: Pool[]): void {
