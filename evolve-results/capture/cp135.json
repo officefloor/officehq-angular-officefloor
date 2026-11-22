@@ -1,0 +1,64 @@
+{
+  "checkpoint": 135,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp135_export-pools",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button downloads the pools as a CSV file: a header line pool,member,share,cut then one line per\nmember, pools in the order added and members in the order added, a pool member as pool:<name>, the\ncut as shown (empty when none).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button downloads the pools as a CSV file: a header line pool,member,share,cut then one line per\nmember, pools in the order added and members in the order added, a pool member as pool:<name>, the\ncut as shown (empty when none).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f8869e54473641c0a4d795c2df48231d2b16edd7",
+  "reset_sha": "",
+  "preagent_sha": "011e6f60f41918d227a741152178f0338c19cb63",
+  "prev_sha": "011e6f60f41918d227a741152178f0338c19cb63",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.39402220000000004,
+    "input_tokens": 6,
+    "output_tokens": 487,
+    "cache_read_tokens": 85121,
+    "cache_creation_tokens": 1391,
+    "num_turns": 2,
+    "duration_ms": 5618,
+    "duration_api_ms": 33094,
+    "model": "claude-opus-5-5",
+    "session_id": "44bb25a8-99a2-4919-8ec0-887775268a8a",
+    "stop_reason": "success",
+    "result_text": "There's now an \"Export pools (CSV)\" button (`data-testid=\"export-pools\"`) in the Pools section that downloads `pools.csv`. All 4 tests in `bin/e2e` pass.\n\nThe file starts with the header `pool,member,share,cut`, then has one line per member, with pools and members in the order they were added. A pool that's a member of another pool is written as `pool:<name>`. A value that contains a comma or quote gets double quotes around it, so `Lee, Jo` comes out as `\"Lee, Jo\"`.\n\nThe cut is the same figure the screen shows, so it follows the existing rules. A retired member gets `0.00` and their share is spread over the others, and the cut is empty when the pool is unbalanced or has no pot.\n\nThe change is front-end only, all in `src/main/frontend/src/app/features/pools/pools.ts`, and works the same way as the existing people and claims CSV exports. The server and stored data are unchanged because everything the file needs is already loaded on the page.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.39402220000000004,
+        "num_turns": 2,
+        "duration_ms": 5618,
+        "duration_api_ms": 33094,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp135.agent.jsonl",
+  "agent_diff_file": "cp135.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
