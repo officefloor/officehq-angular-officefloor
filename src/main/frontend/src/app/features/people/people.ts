@@ -3,7 +3,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { GRADES, Grade, PeopleService, Person } from '../../core/people.service';
-import { Claim, ClaimsService, formatCents, toCents } from '../../core/claims.service';
+import { Claim, ClaimsService, counts, formatCents, toCents } from '../../core/claims.service';
 import { RatesService, dueCents } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 
@@ -115,7 +115,7 @@ export class People {
   });
   private readonly claimedCents = computed(() => {
     const by = new Map<string, number>();
-    for (const c of this.claims()) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
+    for (const c of this.claims()) if (counts(c)) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
     return by;
   });
   /** Each person's claimed, with two decimals. */

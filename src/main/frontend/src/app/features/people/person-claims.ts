@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { AMOUNT_PATTERN, Claim, ClaimsService, formatCents, toCents } from '../../core/claims.service';
+import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, formatCents, toCents } from '../../core/claims.service';
 import { dueCents } from '../../core/rates.service';
 import { Person } from '../../core/people.service';
 
@@ -49,6 +49,21 @@ import { Person } from '../../core/people.service';
           <span data-testid="claim-date">{{ c.date }}</span>
           <span>due <span data-testid="claim-due">{{ due(c) }}</span></span>
           <span data-testid="claim-note">{{ c.note }}</span>
+          <span class="claim-status">status <span data-testid="claim-status">{{ c.status }}</span></span>
+          @for (a of actions; track a.action) {
+            <button
+              type="button"
+              [attr.data-testid]="'claim-' + a.action"
+              [attr.aria-label]="a.label + ' claim of ' + c.amount + ' on ' + c.date"
+              [disabled]="busyId() === c.id"
+              (click)="act(c, a.action)"
+            >
+              {{ a.label }}
+            </button>
+          }
+          @if (rowError()?.id === c.id) {
+            <span role="alert" data-testid="claim-error">{{ rowError()?.message }}</span>
+          }
           @if (editingId() === c.id) {
             <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
           } @else {
@@ -56,7 +71,7 @@ import { Person } from '../../core/people.service';
               type="button"
               data-testid="claim-edit"
               [attr.aria-label]="'Edit claim of ' + c.amount + ' on ' + c.date"
-              (click)="edit(c)"
+              (click)="rowError.set(null); edit(c)"
             >
               Edit
             </button>
@@ -84,6 +99,14 @@ export class PersonClaims {
   protected readonly note = signal('');
   protected readonly editingId = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
+  /** The error of the last action taken on a claim's row, shown on that row. */
+  protected readonly rowError = signal<{ id: string; message: string } | null>(null);
+  protected readonly busyId = signal<string | null>(null);
+  protected readonly actions: { action: ClaimAction; label: string }[] = [
+    { action: 'open', label: 'Open' },
+    { action: 'settle', label: 'Settle' },
+    { action: 'void', label: 'Void' },
+  ];
   private readonly idPrefix = computed(() => `claim-${this.person().id}-`);
 
   /** What is due on a claim at this person's grade's rate, or n/a when the grade has no rate. */
@@ -150,6 +173,26 @@ export class PersonClaims {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.error.set(msg ?? (id ? 'The claim could not be saved.' : 'The claim could not be added.'));
+    }
+  }
+
+  /** Open, settle or void a claim; the store refuses a change its status does not allow. */
+  protected async act(c: Claim, action: ClaimAction): Promise<void> {
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.busyId.set(c.id);
+    try {
+      this.saved.emit(await this.service.changeStatus(sheet.id, c.id, user, action));
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be changed.' });
+    } finally {
+      this.busyId.set(null);
     }
   }
 }

@@ -1,0 +1,29 @@
+package net.officefloor.hq.app.claim;
+
+import java.util.Locale;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.plugin.variable.Out;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/** Bind and validate a change of a claim's status on a sheet that exists. */
+public class ValidateClaimStatus {
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimStatusRequest request,
+            SheetRepository sheets, Out<ClaimStatusChange> out) throws InvalidClaimException {
+        String id = sheetId == null ? "" : sheetId.trim();
+        if (id.isEmpty() || sheets.find(id).isEmpty()) {
+            throw new InvalidClaimException("Load the sheet first");
+        }
+        if (request == null || request.user() == null || request.user().isBlank()) {
+            throw new InvalidClaimException("Sign in first");
+        }
+        ClaimStatus.Action action;
+        try {
+            action = ClaimStatus.Action.valueOf(
+                    (request.action() == null ? "" : request.action().trim()).toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new InvalidClaimException("The action must be open, settle or void");
+        }
+        out.set(new ClaimStatusChange(id, request.user().trim(), action));
+    }
+}

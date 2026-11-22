@@ -10,6 +10,16 @@ export interface Claim {
   /** yyyy-mm-dd */
   date: string;
   note: string;
+  status: ClaimStatus;
+}
+
+/** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+export type ClaimAction = 'open' | 'settle' | 'void';
+
+/** Only OPEN and SETTLED claims count toward claimed, due-total and every total. */
+export function counts(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'SETTLED';
 }
 
 export interface ClaimFields {
@@ -58,6 +68,13 @@ export class ClaimsService {
   update(sheetId: string, claimId: string, user: string, f: ClaimFields): Promise<Claim> {
     return firstValueFrom(
       this.http.put<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}`, { user, ...f }),
+    );
+  }
+
+  /** Open, settle or void a claim; refused by the store when its status does not allow it. */
+  changeStatus(sheetId: string, claimId: string, user: string, action: ClaimAction): Promise<Claim> {
+    return firstValueFrom(
+      this.http.put<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/status`, { user, action }),
     );
   }
 }

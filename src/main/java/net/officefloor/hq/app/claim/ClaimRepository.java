@@ -5,6 +5,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -15,7 +16,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status";
 
     private final JdbcTemplate jdbc;
 
@@ -26,7 +27,7 @@ public class ClaimRepository {
     private static Claim map(ResultSet rs, int n) throws SQLException {
         return new Claim(rs.getLong("id"), rs.getString("sheet_id"), rs.getLong("person_id"),
                 rs.getBigDecimal("amount").setScale(2), rs.getObject("claim_date", LocalDate.class),
-                rs.getString("note"));
+                rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")));
     }
 
     /** Every claim on the sheet, newest first. */
@@ -53,12 +54,19 @@ public class ClaimRepository {
             ps.setString(5, note);
             return ps;
         }, keys);
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT);
     }
 
     /** Change a claim's amount, date and note; false when there is no such claim on the sheet. */
     public boolean update(String sheetId, long id, BigDecimal amount, LocalDate date, String note) {
         return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE sheet_id = ? AND id = ?",
                 amount, date, note, sheetId, id) == 1;
+    }
+
+    /** Set a claim's status only while it is one of {@code from}; false when it is not (nothing changes). */
+    public boolean updateStatus(String sheetId, long id, Collection<ClaimStatus> from, ClaimStatus to) {
+        String in = String.join(", ", from.stream().map(s -> "'" + s.name() + "'").toList());
+        return jdbc.update("UPDATE claim SET status = ? WHERE sheet_id = ? AND id = ? AND status IN (" + in + ")",
+                to.name(), sheetId, id) == 1;
     }
 }
