@@ -1,0 +1,584 @@
+diff --git a/src/main/frontend/src/app/core/claims.service.ts b/src/main/frontend/src/app/core/claims.service.ts
+index 7b58410..58b6035 100644
+--- a/src/main/frontend/src/app/core/claims.service.ts
++++ b/src/main/frontend/src/app/core/claims.service.ts
+@@ -24,6 +24,8 @@ export interface Claim {
+   statedDue: string;
+   /** The number of the SETTLED claim this correction (a negative amount) corrects; '' when not a correction. */
+   corrects: string;
++  /** The date that decides how the claim's figures round (yyyy-mm-dd): the corrected claim's date for a correction, else its own. */
++  roundDate: string;
+ }
+ 
+ /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
+@@ -80,6 +82,14 @@ export interface Late {
+   today: string;
+   /** Two decimals, e.g. "10.00". */
+   pct: string;
++  /** The policy date in force (yyyy-mm-dd): a claim dated before it rounds half up, on or after it half to even. */
++  policy: string;
++}
++
++/** Whether the claim's figures round half up: the date deciding it is before the policy date (else half to even). */
++export function roundsHalfUp(c: Claim, late: Late): boolean {
++  const date = c.roundDate || c.date;
++  return !!late.policy && !!date && date < late.policy;
+ }
+ 
+ /**
+@@ -96,7 +106,7 @@ export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: numb
+     figure = c.statedDue ? toCents(c.statedDue) : null;
+   } else {
+     const rate = rateOn(rates, c.date);
+-    const live = rate === null ? null : dueCents(toCents(c.amount), rate);
++    const live = rate === null ? null : dueCents(toCents(c.amount), rate, roundsHalfUp(c, late));
+     figure = live === null ? null : isCorrection(c) ? live : Math.max(live, floorCents);
+   }
+   return figure === null ? null : figure + lateCents(c, figure, late);
+@@ -104,13 +114,13 @@ export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: numb
+ 
+ /**
+  * The late charge in whole cents on an overdue claim's figure: the late percent of it for every full
+- * 30 days it is overdue, a half rounding to the even cent; 0 when it is not overdue.
++ * 30 days it is overdue, a half rounding as the claim's date and the policy date say; 0 when it is not overdue.
+  */
+ export function lateCents(c: Claim, figureCents: number, late: Late): number {
+   if (!late.pct || isCorrection(c) || !isOverdue(c, late.terms, late.today)) return 0;
+   const days = Math.round((Date.parse(late.today) - Date.parse(dueBy(c, late.terms))) / 86_400_000);
+   const periods = Math.floor(days / 30);
+-  return periods > 0 ? dueCents(figureCents * periods, late.pct) : 0;
++  return periods > 0 ? dueCents(figureCents * periods, late.pct, roundsHalfUp(c, late)) : 0;
+ }
+ 
+ /** A claim's due-by (yyyy-mm-dd): its date plus the terms (days). */
+diff --git a/src/main/frontend/src/app/core/rates.service.ts b/src/main/frontend/src/app/core/rates.service.ts
+index 82aa99a..92e27f9 100644
+--- a/src/main/frontend/src/app/core/rates.service.ts
++++ b/src/main/frontend/src/app/core/rates.service.ts
+@@ -35,9 +35,9 @@ export const RATE_PATTERN = /^(\d{1,5}(\.\d{0,2})?|\.\d{1,2})$/;
+ 
+ /**
+  * What is due on `cents` (whole cents) at `rate` (a percent with two decimals): cents times the
+- * rate divided by 100, rounded half to even to whole cents. Exact (BigInt), so large sums never drift.
++ * rate divided by 100, rounded to whole cents half to even (half up when `halfUp`). Exact (BigInt), so large sums never drift.
+  */
+-export function dueCents(cents: number, rate: string): number {
++export function dueCents(cents: number, rate: string, halfUp = false): number {
+   const [whole, frac = ''] = rate.trim().split('.');
+   const hundredths = BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
+   // cents * (hundredths / 100) / 100 = cents * hundredths / 10000, a half rounds to the even cent
+@@ -45,7 +45,7 @@ export function dueCents(cents: number, rate: string): number {
+   const product = BigInt(Math.abs(cents)) * hundredths;
+   const q = product / 10000n;
+   const r = product % 10000n;
+-  const rounded = Number(r > 5000n || (r === 5000n && q % 2n === 1n) ? q + 1n : q);
++  const rounded = Number(r > 5000n || (r === 5000n && (halfUp || q % 2n === 1n)) ? q + 1n : q);
+   return cents < 0 ? -rounded : rounded;
+ }
+ 
+diff --git a/src/main/frontend/src/app/core/settings.service.ts b/src/main/frontend/src/app/core/settings.service.ts
+index e60ca8e..86fd106 100644
+--- a/src/main/frontend/src/app/core/settings.service.ts
++++ b/src/main/frontend/src/app/core/settings.service.ts
+@@ -11,6 +11,8 @@ export interface Settings {
+   terms: string;
+   /** The percent of an overdue claim's figure charged for every full 30 days overdue (two decimals). */
+   latePct: string;
++  /** The date from which claims round half to even (before it half up), yyyy-mm-dd; '' for the sheet's today. */
++  policyDate: string;
+ }
+ 
+ /** The floor a sheet starts with. */
+@@ -22,6 +24,9 @@ export const DEFAULT_TERMS = '14';
+ /** The late percent a sheet starts with. */
+ export const DEFAULT_LATE_PCT = '0.00';
+ 
++/** A date: yyyy-mm-dd. */
++export const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
++
+ /** Terms: a whole number of days. */
+ export const TERMS_PATTERN = /^\d{1,4}$/;
+ 
+@@ -53,6 +58,9 @@ export class SettingsService {
+   /** The late percent in force on the loaded sheet. */
+   readonly latePct = computed(() => this.settings()?.latePct ?? DEFAULT_LATE_PCT);
+ 
++  /** The policy date as set on the loaded sheet ('' when blank: the sheet's today is the policy date). */
++  readonly policyDate = computed(() => this.settings()?.policyDate ?? '');
++
+   private base(sheetId: string): string {
+     return `/api/sheets/${encodeURIComponent(sheetId)}`;
+   }
+@@ -72,7 +80,7 @@ export class SettingsService {
+   }
+ 
+   /** Save the settings given; one left out (undefined) is not changed. */
+-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string }): Promise<Settings> {
++  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string }): Promise<Settings> {
+     const saved = await firstValueFrom(
+       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
+     );
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index bd9b32a..3e8f67e 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -339,6 +339,7 @@ export class People {
+     terms: this.settings.terms(),
+     today: this.sheets.current()?.today ?? '',
+     pct: this.settings.latePct(),
++    policy: this.settings.policyDate() || (this.sheets.current()?.today ?? ''),
+   }));
+   private readonly dueCentsByPerson = computed(() => {
+     const rates = this.rates.byGrade();
+diff --git a/src/main/frontend/src/app/features/people/person-claims.ts b/src/main/frontend/src/app/features/people/person-claims.ts
+index 73a158e..a03b242 100644
+--- a/src/main/frontend/src/app/features/people/person-claims.ts
++++ b/src/main/frontend/src/app/features/people/person-claims.ts
+@@ -147,6 +147,7 @@ export class PersonClaims {
+       terms: this.settings.terms(),
+       today: this.sheets.current()?.today ?? '',
+       pct: this.settings.latePct(),
++      policy: this.settings.policyDate() || (this.sheets.current()?.today ?? ''),
+     });
+     return cents === null ? 'n/a' : formatCents(cents);
+   }
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index b55417f..c3219aa 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -2,13 +2,13 @@ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, effect, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+-import { LIMIT_PATTERN, SettingsService, TERMS_PATTERN } from '../../core/settings.service';
++import { DATE_PATTERN, LIMIT_PATTERN, SettingsService, TERMS_PATTERN } from '../../core/settings.service';
+ 
+ function messageOf(e: unknown): string | null {
+   return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+ }
+ 
+-// The loaded sheet's settings (the clerk limit, the floor, the terms and the late percent) and the roles assigned to user names on it.
++// The loaded sheet's settings (the clerk limit, the floor, the terms, the late percent and the policy date) and the roles assigned to user names on it.
+ // Re-reads both from the store whenever the sheet is (re)loaded.
+ @Component({
+   selector: 'app-settings',
+@@ -56,6 +56,16 @@ function messageOf(e: unknown): string | null {
+           (keydown.delete)="latePctEdited = true; settingsError.set(null)"
+           (keydown.backspace)="latePctEdited = true; settingsError.set(null)"
+         />
++        <label for="setting-policy-date">Policy date (yyyy-mm-dd; a claim dated before it rounds half up, on or after it half to even; blank: the sheet's today)</label>
++        <input
++          id="setting-policy-date"
++          data-testid="setting-policy-date"
++          placeholder="yyyy-mm-dd"
++          [value]="policyDate()"
++          (input)="policyDate.set(value($event)); policyDateEdited = true; settingsError.set(null)"
++          (keydown.delete)="policyDateEdited = true; settingsError.set(null)"
++          (keydown.backspace)="policyDateEdited = true; settingsError.set(null)"
++        />
+         <button type="submit" data-testid="settings-save">Save settings</button>
+       </form>
+       @if (settingsError(); as err) {
+@@ -78,6 +88,11 @@ function messageOf(e: unknown): string | null {
+         <strong data-testid="setting-late-pct-current">{{ service.settings()?.latePct ?? '' }}</strong>
+       </p>
+ 
++      <p>
++        Policy date set (blank: the sheet's today):
++        <strong data-testid="setting-policy-date-current">{{ service.settings()?.policyDate ?? '' }}</strong>
++      </p>
++
+       <h3 id="roles-heading">Roles</h3>
+       <form (submit)="assign($event)" aria-labelledby="roles-heading">
+         <label for="role-form-user">User name</label>
+@@ -136,6 +151,7 @@ export class Settings {
+   protected readonly floor = signal('');
+   protected readonly terms = signal('');
+   protected readonly latePct = signal('');
++  protected readonly policyDate = signal('');
+   /**
+    * Whether each setting's field was edited since the last save: a save sends only those. Clearing a
+    * field (Delete or Backspace) counts as editing it even when it was already blank.
+@@ -144,6 +160,7 @@ export class Settings {
+   protected floorEdited = false;
+   protected termsEdited = false;
+   protected latePctEdited = false;
++  protected policyDateEdited = false;
+   protected readonly roleUser = signal('');
+   protected readonly role = signal('');
+   protected readonly settingsError = signal<string | null>(null);
+@@ -166,10 +183,12 @@ export class Settings {
+             this.floor.set(this.service.settings()?.floor ?? '');
+             this.terms.set(this.service.settings()?.terms ?? '');
+             this.latePct.set(this.service.settings()?.latePct ?? '');
++            this.policyDate.set(this.service.settings()?.policyDate ?? '');
+             this.clerkLimitEdited = false;
+             this.floorEdited = false;
+             this.termsEdited = false;
+             this.latePctEdited = false;
++            this.policyDateEdited = false;
+           })
+           .catch(() => this.listError.set('The settings could not be loaded.'));
+       }
+@@ -196,15 +215,17 @@ export class Settings {
+       return;
+     }
+     // Only the settings edited are saved; with none edited, all are saved as they stand.
+-    const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited;
++    const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited;
+     const floor = this.floor().trim();
+     const terms = this.terms().trim();
+     const latePct = this.latePct().trim();
++    const policyDate = this.policyDate().trim();
+     const changes = {
+       clerkLimit: all || this.clerkLimitEdited ? limit : undefined,
+       floor: all || this.floorEdited ? floor : undefined,
+       terms: all || this.termsEdited ? terms : undefined,
+       latePct: all || this.latePctEdited ? latePct : undefined,
++      policyDate: all || this.policyDateEdited ? policyDate : undefined,
+     };
+     if (changes.floor !== undefined && !LIMIT_PATTERN.test(floor)) {
+       this.settingsError.set('The floor must be a number, 0.00 or more, with at most two decimals.');
+@@ -218,6 +239,10 @@ export class Settings {
+       this.settingsError.set('The late percent must be a number, 0.00 or more, with at most two decimals.');
+       return;
+     }
++    if (changes.policyDate && !DATE_PATTERN.test(policyDate)) {
++      this.settingsError.set("The policy date must be a date (yyyy-mm-dd), or blank for the sheet's today.");
++      return;
++    }
+     this.saving = true;
+     try {
+       const saved = await this.service.save(sheet.id, user, changes);
+@@ -225,10 +250,12 @@ export class Settings {
+       this.floor.set(saved.floor);
+       this.terms.set(saved.terms);
+       this.latePct.set(saved.latePct);
++      this.policyDate.set(saved.policyDate);
+       this.clerkLimitEdited = false;
+       this.floorEdited = false;
+       this.termsEdited = false;
+       this.latePctEdited = false;
++      this.policyDateEdited = false;
+     } catch (e) {
+       this.settingsError.set(messageOf(e) ?? 'The settings could not be saved.');
+     } finally {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 1d7b283..051bc90 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -6,7 +6,9 @@ import java.time.LocalDate;
+ /** A claim as stored: made by a person on a sheet. {@code settledDue} is the due fixed when settled, else null.
+  *  {@code openedBy} is the user who opened it, else null. {@code stated} when its person's last statement bound it
+  *  to {@code statedDue} (null: n/a).
+- *  {@code corrects} is the number of the SETTLED claim a correction (a negative amount) corrects, else null. */
++ *  {@code corrects} is the number of the SETTLED claim a correction (a negative amount) corrects, else null.
++ *  {@code roundDate} is the date that decides how its figures round: the date of the claim a correction corrects, else its own. */
+ public record Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note, ClaimStatus status,
+-        Long number, BigDecimal settledDue, String openedBy, boolean stated, BigDecimal statedDue, Long corrects) {
++        Long number, BigDecimal settledDue, String openedBy, boolean stated, BigDecimal statedDue, Long corrects,
++        LocalDate roundDate) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index e48fc5d..e48f083 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -16,7 +16,9 @@ import org.springframework.stereotype.Repository;
+ @Repository
+ public class ClaimRepository {
+ 
+-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects";
++    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, "
++            + "COALESCE((SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id"
++            + " AND k.claim_number = claim.corrects), claim_date) AS round_date";
+ 
+     private final JdbcTemplate jdbc;
+ 
+@@ -29,7 +31,8 @@ public class ClaimRepository {
+                 rs.getBigDecimal("amount").setScale(2), rs.getObject("claim_date", LocalDate.class),
+                 rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")),
+                 rs.getObject("claim_number", Long.class), rs.getBigDecimal("settled_due"), rs.getString("opened_by"),
+-                rs.getBoolean("stated"), rs.getBigDecimal("stated_due"), rs.getObject("corrects", Long.class));
++                rs.getBoolean("stated"), rs.getBigDecimal("stated_due"), rs.getObject("corrects", Long.class),
++                rs.getObject("round_date", LocalDate.class));
+     }
+ 
+     /** Every claim on the sheet, newest first. */
+@@ -62,7 +65,7 @@ public class ClaimRepository {
+             ps.setObject(6, corrects);
+             return ps;
+         }, keys);
+-        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects);
++        return find(sheetId, keys.getKey().longValue()).orElseThrow();
+     }
+ 
+     /** Change a draft claim's amount, date and note; false when there is no such draft on the sheet. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index ee7d1f7..d5811e2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -1,9 +1,11 @@
+ package net.officefloor.hq.app.claim;
+ 
+ /** A claim as the screen receives it: the amount with two decimals, the date as yyyy-mm-dd, the due fixed at settling ("" when none), who opened it ("" when never opened),
+- *  whether a statement binds it and the bound figure ("" when not bound or bound at n/a), and the number a correction corrects ("" when not a correction). */
++ *  whether a statement binds it and the bound figure ("" when not bound or bound at n/a), the number a correction corrects ("" when not a correction)
++ *  and the date that decides how its figures round (the corrected claim's date for a correction, else its own). */
+ public record ClaimResponse(String id, String personId, String amount, String date, String note, String status,
+-        String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects) {
++        String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
++        String roundDate) {
+     public static ClaimResponse from(Claim c) {
+         return new ClaimResponse(Long.toString(c.id()), Long.toString(c.personId()),
+                 c.amount().toPlainString(), c.date().toString(), c.note(), c.status().name(),
+@@ -11,6 +13,7 @@ public record ClaimResponse(String id, String personId, String amount, String da
+                 c.settledDue() == null ? "" : c.settledDue().setScale(2).toPlainString(),
+                 c.openedBy() == null ? "" : c.openedBy(), c.stated(),
+                 c.statedDue() == null ? "" : c.statedDue().setScale(2).toPlainString(),
+-                c.corrects() == null ? "" : Long.toString(c.corrects()));
++                c.corrects() == null ? "" : Long.toString(c.corrects()),
++                (c.roundDate() == null ? c.date() : c.roundDate()).toString());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Dues.java b/src/main/java/net/officefloor/hq/app/claim/Dues.java
+index 8811c54..c4687ec 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Dues.java
+@@ -37,10 +37,10 @@ public final class Dues {
+     /**
+      * The claim's due figure (null: n/a): the figure fixed when it was settled, else the figure its
+      * person's last statement bound it to, else the amount at {@code rateOnDate} (the rate of its
+-     * person's grade in force on the claim's date; null when none), rounded half to even, and at
++     * person's grade in force on the claim's date; null when none), rounded as {@link #rounding} says, and at
+      * least the sheet's {@code floor} (a fixed figure is not floored again).
+      */
+-    public static BigDecimal figure(Claim c, Rate rateOnDate, BigDecimal floor) {
++    public static BigDecimal figure(Claim c, Rate rateOnDate, BigDecimal floor, Late late) {
+         if (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) {
+             return c.settledDue();
+         }
+@@ -50,7 +50,7 @@ public final class Dues {
+         if (rateOnDate == null) {
+             return null;
+         }
+-        BigDecimal live = c.amount().multiply(rateOnDate.pct()).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
++        BigDecimal live = c.amount().multiply(rateOnDate.pct()).movePointLeft(2).setScale(2, rounding(c, late));
+         if (isCorrection(c)) {
+             return live; // a correction has no floor
+         }
+@@ -59,11 +59,11 @@ public final class Dues {
+ 
+     /**
+      * What makes the late charge: the terms (days after its date a claim is due by), the sheet's
+-     * today and the late percent.
++     * today and the late percent; with the policy date that decides how a claim's figures round.
+      */
+-    public record Late(int terms, LocalDate today, BigDecimal pct) {
+-        /** No late charge at all. */
+-        public static final Late NONE = new Late(0, null, BigDecimal.ZERO);
++    public record Late(int terms, LocalDate today, BigDecimal pct, LocalDate policy) {
++        /** No late charge at all (and every figure rounds half to even). */
++        public static final Late NONE = new Late(0, null, BigDecimal.ZERO, null);
+     }
+ 
+     /** Whether the claim is overdue: OPEN and its due-by (date plus terms) is before today. */
+@@ -74,7 +74,7 @@ public final class Dues {
+ 
+     /**
+      * The late charge on a figure: the late percent of it for every full 30 days the claim is
+-     * overdue, rounded half to even; zero when it is not overdue (or the figure is n/a).
++     * overdue, rounded as {@link #rounding} says; zero when it is not overdue (or the figure is n/a).
+      */
+     public static BigDecimal lateCharge(Claim c, BigDecimal figure, Late late) {
+         if (figure == null || isCorrection(c) || !overdue(c, late) || late.pct() == null || late.pct().signum() == 0) {
+@@ -83,7 +83,17 @@ public final class Dues {
+         long days = ChronoUnit.DAYS.between(c.date().plusDays(late.terms()), late.today());
+         long periods = days / 30;
+         return figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
+-                .setScale(2, RoundingMode.HALF_EVEN);
++                .setScale(2, rounding(c, late));
++    }
++
++    /**
++     * How the claim's live figures round: half up when the date deciding it (the date of the claim a
++     * correction corrects, else its own) is before the sheet's policy date, else half to even.
++     */
++    public static RoundingMode rounding(Claim c, Late late) {
++        LocalDate date = c.roundDate() != null ? c.roundDate() : c.date();
++        return late.policy() != null && date != null && date.isBefore(late.policy()) ? RoundingMode.HALF_UP
++                : RoundingMode.HALF_EVEN;
+     }
+ 
+     /**
+@@ -94,7 +104,7 @@ public final class Dues {
+         if (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) {
+             return c.settledDue();
+         }
+-        BigDecimal figure = figure(c, rateOnDate, floor);
++        BigDecimal figure = figure(c, rateOnDate, floor, late);
+         return figure == null ? null : figure.add(lateCharge(c, figure, late));
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java b/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java
+index a0c8f4b..526dd46 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java
+@@ -34,15 +34,16 @@ public class ApplyStatement {
+         LocalDate today = sheets.find(change.sheetId()).orElseThrow().today();
+         BigDecimal floor = settings.floor(change.sheetId());
+         List<Claim> theirs = claims.listForPerson(change.sheetId(), id);
++        Dues.Late late = settings.late(change.sheetId(), today);
+         BigDecimal total = Dues.total(theirs, person.held(), today,
+                 date -> rates.findOn(change.sheetId(), person.gradeOn(date), date).orElse(null), floor,
+-                settings.late(change.sheetId(), today), date -> !person.gradeOn(date).equals(person.gradeOn(today)));
++                late, date -> !person.gradeOn(date).equals(person.gradeOn(today)));
+         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
+         int counted = 0;
+         for (Claim c : theirs) {
+             if (Dues.countsLive(c, person.held())) {
+                 claims.bind(change.sheetId(), c.id(),
+-                        Dues.figure(c, rates.findOn(change.sheetId(), person.gradeOn(c.date()), c.date()).orElse(null), floor));
++                        Dues.figure(c, rates.findOn(change.sheetId(), person.gradeOn(c.date()), c.date()).orElse(null), floor, late));
+                 counted++;
+             } else if (c.stated()) {
+                 claims.unbind(change.sheetId(), c.id());
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java b/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
+index 3aa6fdc..13ad2e6 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
+@@ -24,6 +24,10 @@ public class ApplySettings {
+             repository.set(change.sheetId(), SettingsRepository.LATE_PCT, change.latePct());
+             record(audit, change, SettingsRepository.LATE_PCT, change.latePct());
+         }
++        if (change.policyDate() != null) {
++            repository.set(change.sheetId(), SettingsRepository.POLICY_DATE, change.policyDate());
++            record(audit, change, SettingsRepository.POLICY_DATE, change.policyDate());
++        }
+         rollup.record(change.sheetId(), change.user(), before);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java b/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java
+index d76fd20..9b598c5 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java
+@@ -2,7 +2,8 @@ package net.officefloor.hq.app.setting;
+ 
+ /**
+  * A validated change of the sheet's settings: the clerk limit with two decimals ("" for no limit)
+- * the floor with two decimals and the terms in whole days; either is null when it is not changed.
++ * the floor with two decimals, the terms in whole days, the late percent and the policy date
++ * (yyyy-mm-dd, "" for blank); each is null when it is not changed.
+  */
+-public record SettingsChange(String sheetId, String user, String clerkLimit, String floor, String terms, String latePct) {
++public record SettingsChange(String sheetId, String user, String clerkLimit, String floor, String terms, String latePct, String policyDate) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index 7fa2b55..c485534 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -26,6 +26,9 @@ public class SettingsRepository {
+     /** The late percent a sheet starts with. */
+     public static final String DEFAULT_LATE_PCT = "0.00";
+ 
++    /** The date from which claims round half to even (before it, half up); blank: the sheet's today. */
++    public static final String POLICY_DATE = "policy-date";
++
+     private final JdbcTemplate jdbc;
+ 
+     public SettingsRepository(JdbcTemplate jdbc) {
+@@ -67,9 +70,14 @@ public class SettingsRepository {
+         return new BigDecimal(get(sheetId, LATE_PCT).orElse(DEFAULT_LATE_PCT));
+     }
+ 
++    /** The policy date as set (empty: blank, so the sheet's today). */
++    public Optional<LocalDate> policyDate(String sheetId) {
++        return get(sheetId, POLICY_DATE).map(LocalDate::parse);
++    }
++
+     /** What makes the late charge on the sheet as of {@code today}. */
+     public Dues.Late late(String sheetId, LocalDate today) {
+-        return new Dues.Late(terms(sheetId), today, latePct(sheetId));
++        return new Dues.Late(terms(sheetId), today, latePct(sheetId), policyDate(sheetId).orElse(today));
+     }
+ 
+     /** Every setting on the sheet, by key; one not set is absent. */
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+index 258c506..8b7975e 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+@@ -2,7 +2,7 @@ package net.officefloor.hq.app.setting;
+ 
+ /**
+  * Request body to change the sheet's settings: who is acting, the clerk limit (blank: no limit), the
+- * floor and the terms (whole days). A setting left out (null) is not changed.
++ * floor, the terms (whole days), the late percent and the policy date (yyyy-mm-dd; blank: the sheet's today). A setting left out (null) is not changed.
+  */
+-public record SettingsRequest(String user, String clerkLimit, String floor, String terms, String latePct) {
++public record SettingsRequest(String user, String clerkLimit, String floor, String terms, String latePct, String policyDate) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index 81c4941..d9d5b96 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -1,11 +1,12 @@
+ package net.officefloor.hq.app.setting;
+ 
+-/** The sheet's settings as the screen receives them: the clerk limit ("" for no limit) the floor, the terms (days) and the late percent. */
+-public record SettingsResponse(String clerkLimit, String floor, String terms, String latePct) {
++/** The sheet's settings as the screen receives them: the clerk limit ("" for no limit) the floor, the terms (days), the late percent and the policy date ("" for blank: the sheet's today). */
++public record SettingsResponse(String clerkLimit, String floor, String terms, String latePct, String policyDate) {
+     public static SettingsResponse of(String sheetId, SettingsRepository repository) {
+         return new SettingsResponse(repository.get(sheetId, SettingsRepository.CLERK_LIMIT).orElse(""),
+                 repository.floor(sheetId).setScale(2).toPlainString(),
+                 Integer.toString(repository.terms(sheetId)),
+-                repository.latePct(sheetId).setScale(2).toPlainString());
++                repository.latePct(sheetId).setScale(2).toPlainString(),
++                repository.get(sheetId, SettingsRepository.POLICY_DATE).orElse(""));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+index 2afc677..ea6e4b4 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+@@ -1,6 +1,8 @@
+ package net.officefloor.hq.app.setting;
+ 
+ import java.math.BigDecimal;
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
+ import java.util.regex.Pattern;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Out;
+@@ -15,6 +17,9 @@ public class ValidateSettings {
+     /** Whole days: digits only. */
+     private static final Pattern TERMS = Pattern.compile("^\\d{1,4}$");
+ 
++    /** A date: yyyy-mm-dd. */
++    private static final Pattern DATE = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
++
+     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody SettingsRequest request,
+             SheetRepository sheets, Out<SettingsChange> out) throws InvalidSettingException {
+         String id = sheetId == null ? "" : sheetId.trim();
+@@ -56,9 +61,20 @@ public class ValidateSettings {
+             }
+             latePct = new BigDecimal(latePct).setScale(2).toPlainString();
+         }
+-        if (limit == null && floor == null && terms == null && latePct == null) {
++        String policyDate = request.policyDate() == null ? null : request.policyDate().trim();
++        if (policyDate != null && !policyDate.isEmpty()) {
++            if (!DATE.matcher(policyDate).matches()) {
++                throw new InvalidSettingException("The policy date must be a date (yyyy-mm-dd), or blank for the sheet's today");
++            }
++            try {
++                policyDate = LocalDate.parse(policyDate).toString();
++            } catch (DateTimeParseException e) {
++                throw new InvalidSettingException("The policy date must be a date (yyyy-mm-dd), or blank for the sheet's today");
++            }
++        }
++        if (limit == null && floor == null && terms == null && latePct == null && policyDate == null) {
+             throw new InvalidSettingException("Change a setting first");
+         }
+-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct));
++        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate));
+     }
+ }
