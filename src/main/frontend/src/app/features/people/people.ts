@@ -240,6 +240,22 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
           </tbody>
         </table>
       }
+      @if (monthDue().length) {
+        <table class="month-totals">
+          <caption>Due by month</caption>
+          <thead>
+            <tr><th scope="col">Month</th><th scope="col">Due-total</th></tr>
+          </thead>
+          <tbody>
+            @for (m of monthDue(); track m.month) {
+              <tr>
+                <th scope="row">{{ m.month }}</th>
+                <td [attr.data-testid]="'month-' + m.month + '-due-total'">{{ m.total }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
       <section aria-label="Summary" data-testid="summary">
         <h3>Summary</h3>
         <table>
@@ -809,6 +825,28 @@ export class People {
     return [...by.keys()]
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
       .map((tag) => ({ tag, total: formatCents(by.get(tag) ?? 0) }));
+  });
+  /**
+   * For every calendar month (yyyy-mm, sorted) any claim of the sheet is dated in, the due of the claims
+   * dated in that month that count, added up (a claim without a figure adds nothing).
+   */
+  protected readonly monthDue = computed(() => {
+    const rates = this.rates.byGrade();
+    const floor = this.settings.floorCentsOn();
+    const late = this.late();
+    const today = this.sheets.current()?.today ?? '';
+    const claims = this.claimsByPerson();
+    const by = new Map<string, number>();
+    for (const c of this.claims()) if (c.date) by.set(c.date.slice(0, 7), 0);
+    for (const p of this.people()) {
+      for (const c of claims.get(p.id) ?? []) {
+        if (!c.date || !countsLive(c, (d) => leftOutLive(p, d, today), today)) continue;
+        const cents = claimDueCents(c, rates.get(gradeOn(p, c.date)) ?? [], floor, late) ?? 0;
+        const m = c.date.slice(0, 7);
+        by.set(m, (by.get(m) ?? 0) + cents);
+      }
+    }
+    return [...by.keys()].sort().map((month) => ({ month, total: formatCents(by.get(month) ?? 0) }));
   });
   /** The sheet's settled-total and open-total: everyone's figure added up (not trimmed). */
   protected readonly settledOpenTotals = computed(() => {
