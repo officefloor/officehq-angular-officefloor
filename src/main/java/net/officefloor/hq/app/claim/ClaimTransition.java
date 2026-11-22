@@ -86,6 +86,10 @@ public final class ClaimTransition {
                 && change.user().equals(before.openedBy())) {
             throw new InvalidClaimException("The user who opened a claim cannot settle it");
         }
+        if (action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN
+                && change.user().equals(claims.editedBy(change.sheetId(), id))) {
+            throw new InvalidClaimException("The user who last edited a claim cannot settle it");
+        }
         if ((action == ClaimStatus.Action.APPROVE || action == ClaimStatus.Action.REJECT)
                 && before.status() == ClaimStatus.PENDING) {
             if (settings.roleOf(change.sheetId(), change.user()) != Role.STEWARD) {
@@ -93,6 +97,9 @@ public final class ClaimTransition {
             }
             if (action == ClaimStatus.Action.APPROVE && change.user().equals(before.openedBy())) {
                 throw new InvalidClaimException("The user who opened a claim cannot approve it");
+            }
+            if (action == ClaimStatus.Action.APPROVE && change.user().equals(claims.editedBy(change.sheetId(), id))) {
+                throw new InvalidClaimException("The user who last edited a claim cannot approve it");
             }
         }
         if ((action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN)

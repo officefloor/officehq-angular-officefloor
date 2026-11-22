@@ -40,6 +40,7 @@ public class ApplyClaim {
         if (!claims.update(change.sheetId(), id, change.amount(), date, change.note(), change.corrects(), change.ref(), change.tags())) {
             throw new InvalidClaimException("Only a DRAFT claim can be edited; void it and add a new one");
         }
+        claims.setEditedBy(change.sheetId(), id, change.user());
         claims.unlock(change.sheetId(), id, change.user());
         Claim claim = claims.find(change.sheetId(), id).orElseThrow();
         audit.record(ClaimAudit.line("CLAIM_EDITED", change.user(),

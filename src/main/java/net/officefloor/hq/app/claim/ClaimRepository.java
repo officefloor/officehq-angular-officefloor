@@ -195,6 +195,17 @@ public class ClaimRepository {
         jdbc.update("UPDATE claim SET opened_by = ? WHERE sheet_id = ? AND id = ?", user, sheetId, id);
     }
 
+    /** Record who last edited the claim. */
+    public void setEditedBy(String sheetId, long id, String user) {
+        jdbc.update("UPDATE claim SET edited_by = ? WHERE sheet_id = ? AND id = ?", user, sheetId, id);
+    }
+
+    /** The user who last edited the claim, else null. */
+    public String editedBy(String sheetId, long id) {
+        return jdbc.queryForList("SELECT edited_by FROM claim WHERE sheet_id = ? AND id = ?", String.class, sheetId, id)
+                .stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
+    }
+
     /** Fix the claim's due as it was when settled. */
     public void setSettledDue(String sheetId, long id, BigDecimal due) {
         jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", due, sheetId, id);
