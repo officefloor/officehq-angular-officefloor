@@ -33,8 +33,8 @@ public class ApplyClaim {
         }
         Corrections.refuse(claims, change.sheetId(), current.personId(), change);
         Retirement.refuse(people.find(change.sheetId(), current.personId()).orElseThrow(), date);
-        ClosedPeriods.refuse(periods, change.sheetId(), current.date());
-        ClosedPeriods.refuse(periods, change.sheetId(), date);
+        // The claim's period follows its due-by, which an edit leaves as it is.
+        ClosedPeriods.refuse(periods, change.sheetId(), current.periodDate());
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
         if (!claims.update(change.sheetId(), id, change.amount(), date, change.note(), change.corrects())) {
             throw new InvalidClaimException("Only a DRAFT claim can be edited; void it and add a new one");

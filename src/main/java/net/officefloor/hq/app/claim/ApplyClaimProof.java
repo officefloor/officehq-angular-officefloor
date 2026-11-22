@@ -23,7 +23,7 @@ public class ApplyClaimProof {
         }
         String sheetId = change.sheetId();
         Claim before = claims.find(sheetId, id).orElseThrow(() -> new ClaimNotFoundException(claimId));
-        ClosedPeriods.refuse(periods, sheetId, before.date());
+        ClosedPeriods.refuse(periods, sheetId, before.periodDate());
         if (before.status() == ClaimStatus.SETTLED || before.status() == ClaimStatus.VOID
                 || !claims.addProof(sheetId, id)) {
             throw new InvalidClaimException("A " + before.status() + " claim cannot take a proof");

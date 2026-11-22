@@ -747,7 +747,7 @@ export class People {
       out.set(period.name, byPerson);
     }
     for (const c of this.claims()) {
-      const period = periodOf(periods, c.date);
+      const period = periodOf(periods, c.dueBy || c.date);
       if (!period || period.closed || period.soft) continue;
       const person = personOf.get(c.personId);
       if (person === undefined) continue;

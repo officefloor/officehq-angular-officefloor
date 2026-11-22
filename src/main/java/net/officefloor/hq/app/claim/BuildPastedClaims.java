@@ -36,7 +36,8 @@ public class BuildPastedClaims {
                 Person person = people.findByName(sheetId, line.name())
                         .orElseThrow(() -> new InvalidClaimException(line.name() + " is not on the sheet"));
                 Retirement.refuse(person, date);
-                ClosedPeriods.refuse(periods, sheetId, date); // also holds the sheet's row
+                ClosedPeriods.refuse(periods, sheetId,
+                        settings.dueBy(sheetId, person.gradeOn(date), person.terms(), date)); // also holds the sheet's row
                 planned.add(new Planned(person, date, c));
             } catch (InvalidClaimException e) {
                 throw new InvalidClaimException("Line " + line.number() + ": " + e.getMessage());

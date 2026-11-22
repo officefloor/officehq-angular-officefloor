@@ -38,7 +38,7 @@ public class ApplyClaimSplit {
         if (!settings.permits(sheetId, "open", change.user())) {
             throw new InvalidClaimException("Your role may not open a claim on this sheet, so it may not split one");
         }
-        ClosedPeriods.refuse(periods, sheetId, before.date());
+        ClosedPeriods.refuse(periods, sheetId, before.periodDate());
         if (before.status() != ClaimStatus.OPEN) {
             throw new InvalidClaimException("A " + before.status() + " claim cannot be split; only an OPEN one can");
         }
@@ -58,9 +58,13 @@ public class ApplyClaimSplit {
         Claim created = claims.insert(sheetId, before.personId(), change.amount(), before.date(), before.note(),
                 settings.dueBy(sheetId, person.gradeOn(before.date()), person.terms(), before.date()));
         claims.updateStatus(sheetId, created.id(), List.of(ClaimStatus.DRAFT), ClaimStatus.OPEN);
-        ClaimTransition.assignNumber(sheetId, created.id(), before.date(), claims, periods, settings, sheets);
+        ClaimTransition.assignNumber(sheetId, created.id(), created.periodDate(), claims, periods, settings, sheets);
         claims.setOpenedBy(sheetId, created.id(), change.user());
         claims.setSplitFrom(sheetId, created.id(), before.number());
+        if (before.lateEntry()) {
+            // A split is judged by the original claim alone: the split-off part is a late entry when the original is.
+            claims.markLateEntry(sheetId, created.id());
+        }
         ClaimLog.write(sheetId, created.id(), change.user(), claims, people, rates, settings, sheets);
         Claim original = claims.find(sheetId, id).orElseThrow();
         created = claims.find(sheetId, created.id()).orElseThrow();

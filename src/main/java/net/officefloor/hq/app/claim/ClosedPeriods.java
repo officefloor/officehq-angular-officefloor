@@ -3,7 +3,7 @@ package net.officefloor.hq.app.claim;
 import java.time.LocalDate;
 import net.officefloor.hq.app.period.PeriodRepository;
 
-/** No claim dated inside a closed period can be added, edited, opened, settled or voided. */
+/** No claim whose due-by falls inside a closed period can be added, edited, opened, settled or voided. */
 final class ClosedPeriods {
     private ClosedPeriods() {
     }
@@ -13,7 +13,7 @@ final class ClosedPeriods {
         periods.lockSheet(sheetId);
         var closed = periods.closedOn(sheetId, date);
         if (closed.isPresent()) {
-            throw new InvalidClaimException("The claim's date " + date + " is in the closed period " + closed.get().name());
+            throw new InvalidClaimException("The claim's due-by " + date + " is in the closed period " + closed.get().name());
         }
     }
 }

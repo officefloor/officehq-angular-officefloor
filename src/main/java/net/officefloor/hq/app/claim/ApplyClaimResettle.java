@@ -36,7 +36,7 @@ public class ApplyClaimResettle {
         if (settings.roleOf(sheetId, change.user()) != Role.STEWARD) {
             throw new InvalidClaimException("Only a steward can re-settle a claim");
         }
-        ClosedPeriods.refuse(periods, sheetId, before.date());
+        ClosedPeriods.refuse(periods, sheetId, before.periodDate());
         if (before.status() != ClaimStatus.SETTLED) {
             throw new InvalidClaimException("A " + before.status() + " claim cannot be re-settled");
         }

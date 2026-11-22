@@ -305,9 +305,9 @@ export class PersonClaims {
    * last statement bound it to, otherwise at the rate of this person's grade in force on the
    * claim's date, or n/a when none is in force then.
    */
-  /** The name of the period the claim's date falls in; '' when none. */
+  /** The name of the period the claim's due-by falls in; '' when none. */
   protected periodName(c: Claim): string {
-    return periodOf(this.periods.periods(), c.date)?.name ?? '';
+    return periodOf(this.periods.periods(), c.dueBy || c.date)?.name ?? '';
   }
 
   protected due(c: Claim): string {
@@ -597,8 +597,8 @@ export class PersonClaims {
       return 'A viewer can change nothing on this sheet.';
     }
     if (archived) return 'This sheet is archived: nothing on it can be changed.';
-    const period = periodOf(this.periods.periods(), c.date);
-    if (period?.closed) return `The claim's date ${c.date} is in the closed period ${period.name}.`;
+    const period = periodOf(this.periods.periods(), c.dueBy || c.date);
+    if (period?.closed) return `The claim's due-by ${c.dueBy || c.date} is in the closed period ${period.name}.`;
     if (c.lockedBy && c.lockedBy !== user) return `The claim is being edited by ${c.lockedBy}.`;
     return null;
   }

@@ -4,14 +4,14 @@ import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.Person;
 
-/** A claim added while the period its date falls in is soft-closed is a late entry, written as LATE_ENTRY after its CLAIM_ADDED. */
+/** A claim added while the period its due-by falls in is soft-closed is a late entry, written as LATE_ENTRY after its CLAIM_ADDED. */
 final class LateEntries {
     private LateEntries() {
     }
 
     /** Mark the just-added claim a late entry when its period is soft-closed; the claim as stored now. */
     static Claim mark(String sheetId, Claim claim, PeriodRepository periods, ClaimRepository claims) {
-        if (periods.softClosedOn(sheetId, claim.date()).isEmpty()) {
+        if (periods.softClosedOn(sheetId, claim.periodDate()).isEmpty()) {
             return claim;
         }
         claims.markLateEntry(sheetId, claim.id());

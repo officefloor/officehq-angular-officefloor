@@ -50,7 +50,7 @@ public final class ClaimTransition {
                 && !settings.permits(change.sheetId(), action.name().toLowerCase(Locale.ROOT), change.user())) {
             throw new InvalidClaimException("Your role may not " + action.name().toLowerCase(Locale.ROOT) + " a claim on this sheet");
         }
-        ClosedPeriods.refuse(periods, change.sheetId(), before.date());
+        ClosedPeriods.refuse(periods, change.sheetId(), before.periodDate());
         boolean reversing = action == ClaimStatus.Action.VOID && before.status() == ClaimStatus.SETTLED;
         if (reversing) {
             // Only a steward voids a SETTLED claim, and only within 7 days of its settlement (by the sheet's today).
@@ -133,7 +133,7 @@ public final class ClaimTransition {
         }
         boolean settled = to == ClaimStatus.SETTLED;
         if (action == ClaimStatus.Action.OPEN) {
-            assignNumber(change.sheetId(), id, before.date(), claims, periods, settings, sheets);
+            assignNumber(change.sheetId(), id, before.periodDate(), claims, periods, settings, sheets);
             claims.setOpenedBy(change.sheetId(), id, change.user());
         } else if (settled) {
             // The due is fixed at settling (rounded half to even, like the live figure): amount times the rate in force for the person's grade on the claim's date (none when no rate applies), or its statement-bound figure.
@@ -162,7 +162,7 @@ public final class ClaimTransition {
         return claim;
     }
 
-    /** Give an opened claim dated {@code date} the next number: in its period's sequence once period numbering is in force, else the sheet's. */
+    /** Give an opened claim whose due-by is {@code date} the next number: in its period's sequence once period numbering is in force, else the sheet's. */
     static void assignNumber(String sheetId, long id, LocalDate date, ClaimRepository claims, PeriodRepository periods,
             SettingsRepository settings, SheetRepository sheets) {
         LocalDate today = sheets.find(sheetId).orElseThrow().today();

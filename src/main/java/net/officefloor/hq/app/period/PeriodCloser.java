@@ -17,7 +17,7 @@ import net.officefloor.hq.app.sheet.SheetRepository;
 import org.springframework.stereotype.Service;
 
 /**
- * Close an open period, fixing its due-total, and each person's due-total for it, as they stand now: the due figures of the claims dated in it
+ * Close an open period, fixing its due-total, and each person's due-total for it, as they stand now: the due figures of the claims whose due-by falls in it
  * that count by the status they had at the end of its last day (a claim without a figure adds nothing). Refused when the user's role may not
  * close (a close by hand only: the auto close follows the sheet's today, whoever changed it), or it is missing or already closed. Used by a close by hand and by the auto close when the sheet's today passes a period's grace days.
  */
@@ -85,7 +85,7 @@ public class PeriodCloser {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (Claim c : claims.list(sheetId)) {
             Person person = personOf.get(c.personId());
-            if (person == null || !period.contains(c.date()) || !Dues.countsAsOf(c, period.to(), person::heldOn)) {
+            if (person == null || !period.contains(c.periodDate()) || !Dues.countsAsOf(c, period.to(), person::heldOn)) {
                 continue;
             }
             BigDecimal due = Dues.due(c, rates.findOn(sheetId, person.gradeOn(c.date()), c.date()).orElse(null), floor, late);

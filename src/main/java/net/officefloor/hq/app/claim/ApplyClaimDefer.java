@@ -26,7 +26,7 @@ public class ApplyClaimDefer {
         }
         String sheetId = change.sheetId();
         Claim before = claims.find(sheetId, id).orElseThrow(() -> new ClaimNotFoundException(claimId));
-        ClosedPeriods.refuse(periods, sheetId, before.date());
+        ClosedPeriods.refuse(periods, sheetId, before.periodDate());
         if (before.status() != ClaimStatus.OPEN) {
             throw new InvalidClaimException("A " + before.status() + " claim cannot be deferred");
         }

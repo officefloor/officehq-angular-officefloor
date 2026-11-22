@@ -26,7 +26,7 @@ public class ApplyClaimLock {
         if (current.status() != ClaimStatus.DRAFT) {
             throw new InvalidClaimException("A " + current.status() + " claim cannot be edited; void it and add a new one");
         }
-        ClosedPeriods.refuse(periods, change.sheetId(), current.date());
+        ClosedPeriods.refuse(periods, change.sheetId(), current.periodDate());
         if (!claims.lock(change.sheetId(), id, change.user())) {
             Claim now = claims.find(change.sheetId(), id).orElseThrow();
             throw new InvalidClaimException("The claim is being edited by " + now.lockedBy());
