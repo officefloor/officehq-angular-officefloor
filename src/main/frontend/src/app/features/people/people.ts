@@ -392,6 +392,22 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
           <span role="alert" data-testid="person-error">{{ err }}</span>
         }
       </form>
+      <form class="inline" aria-label="Compare snapshots" (submit)="$event.preventDefault(); compareSnapshots()">
+        <label for="snapshot-from">Snapshot from</label>
+        <input id="snapshot-from" type="date" data-testid="snapshot-from" [value]="snapshotFrom()"
+          (input)="snapshotFrom.set(value($event))" />
+        <label for="snapshot-to">Snapshot to</label>
+        <input id="snapshot-to" type="date" data-testid="snapshot-to" [value]="snapshotTo()"
+          (input)="snapshotTo.set(value($event))" />
+        <button type="submit" data-testid="snapshot-compare">Compare snapshots</button>
+      </form>
+      @if (snapshotLines().length > 0) {
+        <ul aria-label="Snapshot comparison">
+          @for (line of snapshotLines(); track $index) {
+            <li data-testid="snapshot-line">{{ line }}</li>
+          }
+        </ul>
+      }
       <p>Claimed in total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due in total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       <p>Settled in total: <strong data-testid="rollup-settled-total">{{ settledOpenTotals().settled }}</strong></p>
@@ -2767,6 +2783,38 @@ export class People {
   }
 
   /** The date the bulk retire takes effect from; blank: the sheet's today. */
+  protected readonly snapshotFrom = signal('');
+  protected readonly snapshotTo = signal('');
+  /** The last comparison of two snapshot dates: per person in list order, "<name> <then> <now>", trimmed. */
+  protected readonly snapshotLines = signal<string[]>([]);
+
+  /**
+   * Compare two snapshot dates: `then` is the person's due-total in the snapshot written when today was changed
+   * away from the from-date ('' when there is none), `now` likewise for the to-date, or their due-total now
+   * when the to-date is blank. The latest snapshot for a day is the one used.
+   */
+  protected compareSnapshots(): void {
+    const from = this.snapshotFrom().trim();
+    const to = this.snapshotTo().trim();
+    const due = this.due();
+    const on = (p: Person, day: string): string => {
+      if (day === '') return '';
+      let found = '';
+      for (const line of p.snapshots) {
+        const i = line.indexOf(' ');
+        if (i > 0 && line.slice(0, i) === day) found = line.slice(i + 1).trim();
+      }
+      return found;
+    };
+    this.snapshotLines.set(
+      this.sortedPeople().map((p) => {
+        const then = on(p, from);
+        const now = to === '' ? (due.get(p.id) ?? 'n/a') : on(p, to);
+        return `${p.name} ${then} ${now}`.trim();
+      }),
+    );
+  }
+
   protected readonly bulkRetireDate = signal('');
   protected readonly bulkRetireBusy = signal(false);
   /** How many people the last bulk retire retired; null while one runs or before one. */
