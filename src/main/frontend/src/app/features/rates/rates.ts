@@ -53,6 +53,23 @@ import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rate
       @if (error(); as err) {
         <p role="alert" data-testid="rate-form-error">{{ err }}</p>
       }
+      <form (submit)="importRates($event)" aria-label="Import rates">
+        <label for="import-rates">Import rates (one per line: grade,rate,from,to)</label>
+        <textarea
+          id="import-rates"
+          data-testid="import-rates"
+          rows="4"
+          [value]="importText()"
+          (input)="importText.set(value($event)); importError.set(null)"
+        ></textarea>
+        <button type="submit" data-testid="import-rates-submit" [disabled]="importBusy()">Import rates</button>
+        @if (importSet() !== null) {
+          <span role="status">Set <strong data-testid="import-rates-set">{{ importSet() }}</strong></span>
+        }
+      </form>
+      @if (importError(); as err) {
+        <p role="alert" data-testid="import-rates-error">{{ err }}</p>
+      }
       @if (listError(); as err) {
         <p role="alert" data-testid="rates-error">{{ err }}</p>
       }
@@ -156,6 +173,11 @@ export class Rates {
   protected readonly previewError = signal<string | null>(null);
   protected readonly previewResult = signal<RatePreview | null>(null);
   private previewSeq = 0;
+  protected readonly importText = signal('');
+  /** How many rates the last import set; null while an import runs or before one. */
+  protected readonly importSet = signal<number | null>(null);
+  protected readonly importError = signal<string | null>(null);
+  protected readonly importBusy = signal(false);
   /** A submit is waiting for the store: a second one is ignored, so one record is stored. */
   private submitting = false;
 
@@ -166,6 +188,8 @@ export class Rates {
       this.listError.set(null);
       this.previewError.set(null);
       this.previewResult.set(null);
+      this.importSet.set(null);
+      this.importError.set(null);
       if (sheet) {
         this.rates.reload(sheet.id).catch(() => this.listError.set('The rates could not be loaded.'));
       }
@@ -179,6 +203,31 @@ export class Rates {
   protected asGrade(event: Event): Grade {
     const v = (event.target as HTMLSelectElement).value;
     return (GRADES as readonly string[]).includes(v) ? (v as Grade) : 'A';
+  }
+
+  /** Import rates: one per line of grade,rate,from,to; one refused line sets nothing. */
+  protected async importRates(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.importBusy()) return;
+    this.importSet.set(null);
+    this.importError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.importError.set('Load a sheet first.');
+      return;
+    }
+    this.importBusy.set(true);
+    try {
+      const n = await this.rates.importRates(sheet.id, user, this.importText());
+      this.importSet.set(n);
+      this.importText.set('');
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.importError.set(msg ?? 'The rates could not be imported.');
+    } finally {
+      this.importBusy.set(false);
+    }
   }
 
   /** Preview the candidate rate for the grade: nothing is stored. The old result is cleared while it runs. */

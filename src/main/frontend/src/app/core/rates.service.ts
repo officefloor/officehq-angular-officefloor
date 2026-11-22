@@ -117,6 +117,15 @@ export class RatesService {
     );
   }
 
+  /** Import pasted lines of grade,rate,from,to: all are checked first, then each is set in order. Re-reads the rates. */
+  async importRates(sheetId: string, user: string, text: string): Promise<number> {
+    const res = await firstValueFrom(
+      this.http.post<{ set: number }>(`/api/sheets/${encodeURIComponent(sheetId)}/import-rates`, { user, text }),
+    );
+    await this.reload(sheetId);
+    return res.set;
+  }
+
   /** Set the grade's rate from `from` (blank: from the beginning of time), replacing one with that from-date. */
   async set(sheetId: string, user: string, grade: Grade, rate: string, from: string, to = ''): Promise<Rate> {
     const saved = await firstValueFrom(
