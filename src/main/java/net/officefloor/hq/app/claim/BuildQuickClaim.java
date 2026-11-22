@@ -19,7 +19,7 @@ import net.officefloor.plugin.variable.Val;
  * (grade A) when the name is not on the sheet, and the DRAFT claim dated the entry date while set, else the sheet's today.
  */
 public class BuildQuickClaim {
-    public void build(@Val QuickClaimChange change, PersonRepository people, SheetRepository sheets,
+    public void build(@Val QuickClaimChange change, PersonRepository people, net.officefloor.hq.app.person.NameTree tree, SheetRepository sheets,
             ClaimRepository claims, PeriodRepository periods, SettingsRepository settings, RateRepository rates, Audit audit, Rollup rollup, Out<QuickClaim> out)
             throws InvalidClaimException {
         ClaimChange c = change.claim();
@@ -27,6 +27,9 @@ public class BuildQuickClaim {
         LocalDate date = settings.newClaimDate(sheetId, sheets.find(sheetId).orElseThrow().today());
         periods.lockSheet(sheetId); // holds the sheet's row: one quick-add at a time
         Optional<Person> found = people.findByNameOrAlias(sheetId, change.name());
+        if (found.isEmpty() && tree.taken(sheetId, change.name())) {
+            throw new InvalidClaimException("The name " + change.name() + " is already used on a sheet of this sheet's tree");
+        }
         // The due-by the claim would be fixed with decides its period (a new person is grade A, without terms of their own).
         ClosedPeriods.refuse(periods, sheetId, found.isPresent()
                 ? settings.dueBy(sheetId, found.get().gradeOn(date), found.get().terms(), date)

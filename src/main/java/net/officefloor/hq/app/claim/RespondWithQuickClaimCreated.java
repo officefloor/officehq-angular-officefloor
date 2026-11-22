@@ -6,7 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
 public class RespondWithQuickClaimCreated {
-    public void respond(@Val QuickClaim quick, ObjectResponse<ResponseEntity<QuickClaimResponse>> response) {
-        response.send(new ResponseEntity<>(QuickClaimResponse.from(quick), HttpStatus.CREATED));
+    public void respond(@Val QuickClaim quick, net.officefloor.hq.app.person.NameTree tree, ObjectResponse<ResponseEntity<QuickClaimResponse>> response) {
+        response.send(new ResponseEntity<>(QuickClaimResponse.from(quick, tree), HttpStatus.CREATED));
     }
 }

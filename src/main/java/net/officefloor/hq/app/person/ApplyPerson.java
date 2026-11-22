@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.PathVariable;
  */
 public class ApplyPerson {
     public void apply(@PathVariable("personId") String personId, @Val PersonChange change,
-            PersonRepository repository, SheetRepository sheets, Audit audit, Rollup rollup, Out<Person> personOut) throws PersonNotFoundException, InvalidPersonException,
+            PersonRepository repository, NameTree tree, SheetRepository sheets, Audit audit, Rollup rollup, Out<Person> personOut) throws PersonNotFoundException, InvalidPersonException,
             PersonConflictException {
         long id;
         try {
@@ -32,6 +32,15 @@ public class ApplyPerson {
         }
         if (repository.aliasTaken(change.sheetId(), change.name())) {
             throw new InvalidPersonException("The name " + change.name() + " is already an alias on this sheet");
+        }
+        java.util.Set<String> used = tree.usedElsewhere(change.sheetId());
+        if (used.contains(NameTree.key(change.name()))) {
+            throw new InvalidPersonException("The name " + change.name() + " is already used on a sheet of this sheet's tree");
+        }
+        for (String alias : current.aliases()) {
+            if (used.contains(NameTree.key(alias))) {
+                throw new InvalidPersonException("The alias " + alias + " is already used on a sheet of this sheet's tree");
+            }
         }
         if (repository.contactTaken(change.sheetId(), change.contact(), id)) {
             throw new InvalidPersonException("The contact " + change.contact() + " is already on this sheet");

@@ -9,7 +9,7 @@ import java.util.List;
  * ("" when none, "n/a" when there was no figure) and date ("" when none); their own terms in days ("" when none). */
 public record PersonResponse(String id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held, List<String> patronIds,
-        List<String> patronShares, List<GradeFromResponse> grades, List<HoldResponse> holds, String terms, String contact, List<String> aliases) {
+        List<String> patronShares, List<GradeFromResponse> grades, List<HoldResponse> holds, String terms, String contact, List<String> aliases, boolean clashing) {
     /** A grade the person holds from a date (yyyy-mm-dd; null: from the beginning of time). */
     public record GradeFromResponse(String grade, String from) {
     }
@@ -18,7 +18,17 @@ public record PersonResponse(String id, String name, String grade, long version,
     public record HoldResponse(String from, String to) {
     }
 
+    /** The person, not clashing with the other sheets of the tree. */
     public static PersonResponse from(Person p) {
+        return from(p, false);
+    }
+
+    /** The person, with whether their name or an alias is used on another sheet of the sheet's tree. */
+    public static PersonResponse from(Person p, NameTree tree) {
+        return from(p, NameTree.clashing(p, tree.usedElsewhere(p.sheetId())));
+    }
+
+    public static PersonResponse from(Person p, boolean clashing) {
         return new PersonResponse(Long.toString(p.id()), p.name(), p.grade(), p.version(), p.statementCount(),
                 p.statementCount() == 0 ? "" : p.statedTotal() == null ? "n/a" : p.statedTotal().setScale(2).toPlainString(),
                 p.statementDate() == null ? "" : p.statementDate().toString(),
@@ -30,7 +40,7 @@ public record PersonResponse(String id, String name, String grade, long version,
                         h.to() == null ? null : h.to().toString())).toList(),
                 p.terms() == null ? "" : p.terms().toString(),
                 p.contact() == null ? "" : p.contact(),
-                p.aliases());
+                p.aliases(), clashing);
     }
 
     /**

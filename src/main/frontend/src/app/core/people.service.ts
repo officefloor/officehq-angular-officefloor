@@ -71,6 +71,9 @@ export interface Person {
   contact: string;
   /** The person's aliases, sorted as names are compared. */
   aliases: string[];
+  /** Whether the person's name or an alias is used on another sheet of the sheet's tree (its ancestors and
+   *  descendants); a clashing person's edit is refused until it renames them to a name that does not clash. */
+  clashing: boolean;
 }
 
 /** A statement just taken: the person and their claims (newest first) as they now stand. */

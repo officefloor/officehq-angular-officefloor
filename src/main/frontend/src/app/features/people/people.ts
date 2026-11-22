@@ -366,6 +366,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
             <th scope="col">Watched</th>
             <th scope="col">Patrons</th>
             <th scope="col">Aliases</th>
+            <th scope="col">Clashing</th>
             <th scope="col">Backing</th>
             <th scope="col">Excess</th>
             <th scope="col">Claims</th>
@@ -433,6 +434,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
               </td>
               <td data-testid="person-patrons">{{ patronNames().get(p.id) ?? '' }}</td>
               <td data-testid="person-aliases">{{ aliasNames().get(p.id) ?? '' }}</td>
+              <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
               <td data-testid="person-backing">{{ backing().get(p.id) ?? '0.00' }}</td>
               <td data-testid="person-excess">{{ excess().get(p.id) ?? '0.00' }}</td>
               <td>

@@ -6,7 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
 public class RespondWithPersonCreated {
-    public void respond(@Val Person person, ObjectResponse<ResponseEntity<PersonResponse>> response) {
-        response.send(new ResponseEntity<>(PersonResponse.from(person), HttpStatus.CREATED));
+    public void respond(@Val Person person, NameTree tree, ObjectResponse<ResponseEntity<PersonResponse>> response) {
+        response.send(new ResponseEntity<>(PersonResponse.from(person, tree), HttpStatus.CREATED));
     }
 }
