@@ -32,6 +32,7 @@ public class ListDescendantFigures {
         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
         Map<String, BigDecimal> gradeDue = new TreeMap<>();
         Map<String, Integer> statusCounts = new TreeMap<>();
+        java.util.List<DescendantFiguresResponse.PersonFigures> persons = new java.util.ArrayList<>();
         while (!queue.isEmpty()) {
             String id = queue.poll();
             if (!seen.add(id)) {
@@ -40,6 +41,7 @@ public class ListDescendantFigures {
             Rollup.Snapshot figures = snapshot(id, date, rollup, asOf);
             sheets++;
             people += figures.people().size();
+            figures.people().values().forEach(f -> persons.add(DescendantFiguresResponse.PersonFigures.from(f)));
             due = due.add(figures.dueTotal());
             overdue = overdue.add(figures.overdueTotal());
             Rollup.Breakdown parts = breakdown(id, date, rollup, asOf);
@@ -52,7 +54,8 @@ public class ListDescendantFigures {
         response.send(new DescendantFiguresResponse(sheets, people, due.setScale(2).toPlainString(),
                 overdue.setScale(2).toPlainString(), own.people().size(), own.dueTotal().setScale(2).toPlainString(),
                 own.overdueTotal().setScale(2).toPlainString(), format(gradeDue), statusCounts,
-                format(ownBreakdown.gradeDue()), ownBreakdown.statusCounts()));
+                format(ownBreakdown.gradeDue()), ownBreakdown.statusCounts(), persons,
+                own.people().values().stream().map(DescendantFiguresResponse.PersonFigures::from).toList()));
     }
 
     private static Rollup.Breakdown breakdown(String id, LocalDate date, Rollup rollup, AsOfSheets asOf) {

@@ -155,6 +155,18 @@ export interface DescendantFigures {
   ownGradeDueTotals: Record<string, string>;
   /** The sheet's own per-status claim counts as it stands now. */
   ownStatusCounts: Record<string, number>;
+  /** Every person of the descendants, with their name, aliases and figures. */
+  persons: PersonFigures[];
+  /** The sheet's own people, with their name, aliases and figures. */
+  ownPersons: PersonFigures[];
+}
+
+/** One person's figures, as their sheet shows them; dueTotal null when n/a. */
+export interface PersonFigures {
+  name: string;
+  aliases: string[];
+  dueTotal: string | null;
+  overdueTotal: string;
 }
 
 /** The people on a sheet, read from and written to the store. */

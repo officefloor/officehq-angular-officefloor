@@ -3,7 +3,7 @@ import { Component, WritableSignal, computed, effect, inject, signal } from '@an
 import { Session } from '../../core/session';
 import { ColumnsService, PEOPLE_COLUMNS } from '../../core/columns.service';
 import { SheetService } from '../../core/sheet.service';
-import { DescendantFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive, retiredOn } from '../../core/people.service';
+import { DescendantFigures, PersonFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive, retiredOn } from '../../core/people.service';
 import { AsOf } from '../../core/as-of';
 import { StoreReads } from '../../core/reads';
 import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsClaimed, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, isReviewLate, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
@@ -1589,15 +1589,28 @@ export class People {
   private readonly asOf = inject(AsOf);
   private readonly reads = inject(StoreReads);
   /**
-   * The consolidated figures over this sheet and all its descendants: the people, and each sheet's
-   * due-total and overdue-total as that sheet shows it, added up. A sheet with no children shows its own.
+   * The consolidated figures over this sheet and all its descendants: the people (people whose names or
+   * aliases match, as names are compared, counted once), and the due-total and overdue-total trimmed once over
+   * every person of the tree. A sheet with no children shows its own.
    */
   protected readonly consolidated = computed(() => {
     const below = this.descendantFigures();
     // While the sheet is shown as of a date, every sheet of the tree (its own too) is read by the store as it stood then.
     const live = this.asOf.date() !== null && below !== null;
-    const ownDue = live ? toCents(below.ownDueTotal) : toCents(this.dueTotal());
-    const ownOverdue = live ? toCents(below.ownOverdueTotal) : toCents(this.overdueTotals().total);
+    // Every person of the tree: the sheet's own (as it stands now, or as of the date) and the descendants'.
+    let persons: { names: string[]; due: number | null; overdue: number }[];
+    if (live) {
+      persons = (below.ownPersons ?? []).map(toTreePerson);
+    } else {
+      const due = this.dueCentsByPerson();
+      const overdue = this.overdue();
+      persons = this.people().map((p) => ({
+        names: [p.name, ...(p.aliases ?? [])],
+        due: due.get(p.id) ?? null,
+        overdue: overdue.get(p.id)?.cents ?? 0,
+      }));
+    }
+    persons = persons.concat((below?.persons ?? []).map(toTreePerson));
     const ownGrades = new Map(this.gradeSummary().map((g) => [g.grade as string, toCents(g.due)]));
     const ownStatuses = new Map(this.statusSummary().map((s) => [s.status as string, s.count]));
     const grades = GRADES.map((grade) => {
@@ -1611,9 +1624,10 @@ export class People {
     return {
       grades,
       statuses,
-      people: (live ? below.ownPeople : this.people().length) + (below?.people ?? 0),
-      dueTotal: formatCents(ownDue + (below ? toCents(below.dueTotal) : 0)),
-      overdueTotal: formatCents(ownOverdue + (below ? toCents(below.overdueTotal) : 0)),
+      people: countDistinctPeople(persons.map((p) => p.names)),
+      // trimmed once over every person of the tree
+      dueTotal: formatCents(trimmedSum(persons.flatMap((p) => (p.due === null ? [] : [p.due])))),
+      overdueTotal: formatCents(trimmedSum(persons.map((p) => p.overdue))),
     };
   });
   protected readonly formatCents = formatCents;
@@ -3156,6 +3170,37 @@ function roundHalfEven(n: bigint, d: bigint): bigint {
   const r = a % d;
   if (r * 2n > d || (r * 2n === d && q % 2n === 1n)) q += 1n;
   return neg ? -q : q;
+}
+
+/** A person of the tree from the store's figures: their name and aliases, due (null: n/a) and overdue in cents. */
+function toTreePerson(p: PersonFigures): { names: string[]; due: number | null; overdue: number } {
+  return {
+    names: [p.name, ...(p.aliases ?? [])],
+    due: p.dueTotal === null || p.dueTotal === undefined ? null : toCents(p.dueTotal),
+    overdue: toCents(p.overdueTotal ?? '0.00'),
+  };
+}
+
+/** How many people there are, each list of names being one entry and entries sharing a name (as names are compared) one person. */
+function countDistinctPeople(entries: readonly string[][]): number {
+  const parent = entries.map((_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  };
+  const owner = new Map<string, number>();
+  entries.forEach((names, i) => {
+    for (const n of names) {
+      const key = n.trim().toLowerCase();
+      const other = owner.get(key);
+      if (other === undefined) owner.set(key, i);
+      else parent[find(i)] = find(other);
+    }
+  });
+  return entries.filter((_, i) => find(i) === i).length;
 }
 
 function trimmedSum(figures: readonly number[]): number {

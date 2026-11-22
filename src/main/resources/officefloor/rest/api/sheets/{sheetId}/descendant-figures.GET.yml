@@ -1,5 +1,7 @@
 # GET /api/sheets/{sheetId}/descendant-figures — the figures of every sheet below this one (its children,
 # their children, and so on), each as that sheet shows them, added up: people, due-total, overdue-total.
+# Each person (theirs and the sheet's own) is also listed with name, aliases, due-total and overdue-total, so the
+# screen can trim once over the whole tree and count people matching by name or alias once.
 # While the screen shows an as-of date each sheet is read as it stood then, from a past copy of its own: no
 # transaction spans the read, so each sheet's reads take connections pointed at its copy.
 list:

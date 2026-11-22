@@ -36,7 +36,7 @@ public class Rollup {
      * One person's figures; {@code due} (held to the sheet's cap) null is n/a; {@code overdue} is the
      * due of their counted claims that are overdue (a claim without a figure adds nothing).
      */
-    public record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue) {
+    public record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue, List<String> aliases) {
     }
 
     /** The sheet's figures at one moment, people in the order they were added. */
@@ -45,16 +45,16 @@ public class Rollup {
             return people.values().stream().map(Figures::claimed).reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
         }
 
-        BigDecimal dueTotal() {
+        public BigDecimal dueTotal() {
             return trimmedSum(people.values().stream().map(Figures::due).filter(Objects::nonNull).toList());
         }
 
-        BigDecimal overdueTotal() {
+        public BigDecimal overdueTotal() {
             return trimmedSum(people.values().stream().map(Figures::overdue).toList());
         }
 
         /** The figures added up, leaving out the single highest and single lowest when there are three or more. */
-        private static BigDecimal trimmedSum(List<BigDecimal> figures) {
+        public static BigDecimal trimmedSum(List<BigDecimal> figures) {
             BigDecimal total = figures.stream().reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
             if (figures.size() >= 3) {
                 total = total.subtract(figures.stream().max(BigDecimal::compareTo).orElseThrow())
@@ -117,7 +117,8 @@ public class Rollup {
             BigDecimal due = Dues.totalFor(theirs, leftOut, today,
                     (c, date) -> rateOn(book.rates(c == null ? null : c.id()), p.gradeOn(date), date), floor, late,
                     date -> !p.gradeOn(date).equals(p.gradeOn(today)));
-            out.put(p.id(), new Figures(p.name(), claimed.setScale(2), Dues.capped(due, cap), overdue.setScale(2)));
+            out.put(p.id(), new Figures(p.name(), claimed.setScale(2), Dues.capped(due, cap), overdue.setScale(2),
+                    p.aliases() == null ? List.of() : List.copyOf(p.aliases())));
         }
         return new Snapshot(out);
     }
