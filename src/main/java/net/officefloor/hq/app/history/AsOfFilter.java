@@ -46,8 +46,26 @@ public class AsOfFilter extends OncePerRequestFilter {
         String asOf = request.getHeader(HEADER);
         String path = request.getRequestURI().substring(request.getContextPath().length());
         Matcher m = SHEET.matcher(path);
-        if (asOf == null || asOf.isBlank() || !m.matches() || isLiveRead(request, m.group(2))) {
+        if (asOf == null || asOf.isBlank() || !m.matches()) {
             chain.doFilter(request, response);
+            return;
+        }
+        if (isTreeRead(request, m.group(2))) {
+            // each sheet of the tree is read as it stood then by the read itself (AsOfSheets)
+            LocalDate date;
+            try {
+                date = LocalDate.parse(asOf.trim());
+            } catch (DateTimeParseException e) {
+                refuse(response, "The as-of date is not a date.");
+                return;
+            }
+            AsOfSheets.useDate(date);
+            try {
+                chain.doFilter(request, response);
+            } finally {
+                AsOfSheets.useDate(null);
+                AsOfSheets.leave();
+            }
             return;
         }
         boolean load = m.group(2) == null && "POST".equals(request.getMethod());
@@ -82,12 +100,12 @@ public class AsOfFilter extends OncePerRequestFilter {
         }
     }
 
-    /** The consolidated figures are always read live: an as-of date does not apply to them. */
-    private static boolean isLiveRead(HttpServletRequest request, String rest) {
+    /** The consolidated figures over the tree: every sheet of it is read as it stood on the as-of date. */
+    private static boolean isTreeRead(HttpServletRequest request, String rest) {
         return "GET".equals(request.getMethod()) && "/descendant-figures".equals(rest);
     }
 
-        private static void refuse(HttpServletResponse response, String message) throws IOException {
+    private static void refuse(HttpServletResponse response, String message) throws IOException {
         response.setStatus(HttpServletResponse.SC_CONFLICT);
         response.setContentType("text/plain;charset=UTF-8");
         response.getWriter().write(message);

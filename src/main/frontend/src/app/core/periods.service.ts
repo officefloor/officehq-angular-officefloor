@@ -19,6 +19,8 @@ export interface Period {
   soft?: boolean;
   /** The most OPEN or PENDING claims a person may have in it; null when there is no cap. */
   cap?: number | null;
+  /** Each person's carried figure for it fixed when it was closed or soft-closed (two decimals), by person id; empty while open. */
+  personCarried?: Record<string, string>;
 }
 
 /** The fiscal year (FY<yyyy>, by the calendar year its first day falls in) that `date` (yyyy-mm-dd) falls in. */

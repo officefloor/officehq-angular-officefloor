@@ -41,9 +41,16 @@ public class PeriodRepository {
                     byPeriod.computeIfAbsent(rs.getString("period_name"), k -> new LinkedHashMap<>())
                             .put(rs.getLong("person_id"), rs.getBigDecimal("total"));
                 }, sheetId);
+        Map<String, Map<Long, BigDecimal>> carriedByPeriod = new LinkedHashMap<>();
+        jdbc.query("SELECT period_name, person_id, carried FROM period_person_carried WHERE sheet_id = ? ORDER BY person_id",
+                rs -> {
+                    carriedByPeriod.computeIfAbsent(rs.getString("period_name"), k -> new LinkedHashMap<>())
+                            .put(rs.getLong("person_id"), rs.getBigDecimal("carried"));
+                }, sheetId);
         return periods.stream().map(p -> p.fixed()
                 ? new Period(p.sheetId(), p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
-                        Map.copyOf(byPeriod.getOrDefault(p.name(), Map.of())), p.soft(), p.cap())
+                        Map.copyOf(byPeriod.getOrDefault(p.name(), Map.of())), p.soft(), p.cap(),
+                        Map.copyOf(carriedByPeriod.getOrDefault(p.name(), Map.of())))
                 : p).toList();
     }
 
@@ -101,7 +108,7 @@ public class PeriodRepository {
 
     /** Close an open (or soft-closed) period with its fixed due-total and each person's; false when it is not there or already closed. */
     public boolean close(String sheetId, String name, BigDecimal total, Map<Long, BigDecimal> personTotals) {
-        return close(sheetId, name, total, personTotals, false);
+        return close(sheetId, name, total, personTotals, Map.of(), false);
     }
 
     /**
@@ -109,6 +116,12 @@ public class PeriodRepository {
      * with its fixed due-total and each person's; false when it is not there or cannot be.
      */
     public boolean close(String sheetId, String name, BigDecimal total, Map<Long, BigDecimal> personTotals, boolean soft) {
+        return close(sheetId, name, total, personTotals, Map.of(), soft);
+    }
+
+    /** As {@link #close(String, String, BigDecimal, Map, boolean)}, fixing each person's carried figure for it too. */
+    public boolean close(String sheetId, String name, BigDecimal total, Map<Long, BigDecimal> personTotals,
+            Map<Long, BigDecimal> personCarried, boolean soft) {
         String sql = soft
                 ? "UPDATE period SET soft_closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name = ? AND closed = FALSE AND soft_closed = FALSE"
                 : "UPDATE period SET closed = TRUE, soft_closed = FALSE, closed_total = ? WHERE sheet_id = ? AND name = ? AND closed = FALSE";
@@ -118,6 +131,11 @@ public class PeriodRepository {
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, name);
         for (Map.Entry<Long, BigDecimal> e : personTotals.entrySet()) {
             jdbc.update("INSERT INTO period_person_total (sheet_id, period_name, person_id, total) VALUES (?, ?, ?, ?)",
+                    sheetId, name, e.getKey(), e.getValue());
+        }
+        jdbc.update("DELETE FROM period_person_carried WHERE sheet_id = ? AND period_name = ?", sheetId, name);
+        for (Map.Entry<Long, BigDecimal> e : personCarried.entrySet()) {
+            jdbc.update("INSERT INTO period_person_carried (sheet_id, period_name, person_id, carried) VALUES (?, ?, ?, ?)",
                     sheetId, name, e.getKey(), e.getValue());
         }
         return true;
@@ -131,6 +149,7 @@ public class PeriodRepository {
             return false;
         }
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, name);
+        jdbc.update("DELETE FROM period_person_carried WHERE sheet_id = ? AND period_name = ?", sheetId, name);
         return true;
     }
 }

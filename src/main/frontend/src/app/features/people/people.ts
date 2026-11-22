@@ -1340,7 +1340,7 @@ export class People {
    */
   protected readonly consolidated = computed(() => {
     const below = this.descendantFigures();
-    // The consolidated figures are always live: while the sheet is shown as of a date, its own come from the store now.
+    // While the sheet is shown as of a date, every sheet of the tree (its own too) is read by the store as it stood then.
     const live = this.asOf.date() !== null && below !== null;
     const ownDue = live ? toCents(below.ownDueTotal) : toCents(this.dueTotal());
     const ownOverdue = live ? toCents(below.ownOverdueTotal) : toCents(this.overdueTotals().total);
@@ -1450,7 +1450,8 @@ export class People {
   /**
    * Each person's carried figure for each period, with two decimals, by period name then person id: the
    * due figures, as shown now, of their claims that count and belong to a period ending before it starts,
-   * still OPEN or PENDING by the status log at the end of its last day (0.00 when nothing is carried).
+   * still OPEN or PENDING by the status log at the end of its last day (0.00 when nothing is carried). A closed
+   * (or soft-closed) period's figures are those fixed when it was closed (a person added since has none: 0.00).
    */
   protected readonly personPeriodCarried = computed(() => {
     const periods = this.periods.periods();
@@ -1462,6 +1463,10 @@ export class People {
     const claims = this.claims().map((c) => ({ c, period: periodOf(periods, c.dueBy || c.date) }));
     const out = new Map<string, Map<string, string>>();
     for (const period of periods) {
+      if (period.closed || period.soft) {
+        out.set(period.name, new Map(Object.entries(period.personCarried ?? {})));
+        continue;
+      }
       const byPerson = new Map<string, number>();
       for (const { c, period: own } of claims) {
         if (!own || own.to >= period.from) continue;

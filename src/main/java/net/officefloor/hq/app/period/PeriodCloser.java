@@ -4,10 +4,12 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.claim.ClaimStatus;
 import net.officefloor.hq.app.claim.Dues;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
@@ -96,7 +98,35 @@ public class PeriodCloser {
                 personTotals.merge(person.id(), due, BigDecimal::add);
             }
         }
-        if (!periods.close(sheetId, period.name(), total, personTotals, soft)) {
+        // Each person's carried figure: their counting claims of a period ending before this one starts, still OPEN or
+        // PENDING at the end of its last day (as the screen shows it live).
+        Map<Long, BigDecimal> personCarried = new LinkedHashMap<>();
+        for (Long id : personOf.keySet()) {
+            personCarried.put(id, BigDecimal.ZERO.setScale(2));
+        }
+        List<Period> all = periods.list(sheetId);
+        for (Claim c : claims.list(sheetId)) {
+            Person person = personOf.get(c.personId());
+            if (person == null) {
+                continue;
+            }
+            Period own = all.stream().filter(p -> p.contains(c.periodDate())).findFirst().orElse(null);
+            if (own == null || !own.to().isBefore(period.from())) {
+                continue;
+            }
+            ClaimStatus status = Dues.statusAsOf(c, period.to());
+            if (status != ClaimStatus.OPEN && status != ClaimStatus.PENDING) {
+                continue;
+            }
+            if (!Dues.countsAsOf(c, period.to(), person.leftOutLive(today))) {
+                continue;
+            }
+            BigDecimal due = Dues.due(c, rates.findOn(sheetId, person.gradeOn(c.date()), c.date(), c.id()).orElse(null), floor, late);
+            if (due != null) {
+                personCarried.merge(person.id(), due, BigDecimal::add);
+            }
+        }
+        if (!periods.close(sheetId, period.name(), total, personTotals, personCarried, soft)) {
             throw new InvalidPeriodException("The period " + period.name() + " is already closed");
         }
         Period closed = periods.find(sheetId, period.name()).orElseThrow();

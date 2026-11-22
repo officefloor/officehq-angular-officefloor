@@ -10,9 +10,16 @@ import java.util.Map;
  * (by person id; a person added after closing has none).
  * {@code soft} when it is soft-closed: its figures are fixed as when closed, but claims dated in it can still change
  * ({@code closed} is false). {@code cap} is the most OPEN or PENDING claims a person may have in it (null: no cap).
+ * {@code personCarried} is each person's carried figure for it fixed at closing (by person id; empty while open).
  */
 public record Period(String sheetId, String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal,
-        Map<Long, BigDecimal> personTotals, boolean soft, Integer cap) {
+        Map<Long, BigDecimal> personTotals, boolean soft, Integer cap, Map<Long, BigDecimal> personCarried) {
+
+    /** A period with no fixed carried figures. */
+    public Period(String sheetId, String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal,
+            Map<Long, BigDecimal> personTotals, boolean soft, Integer cap) {
+        this(sheetId, name, from, to, closed, closedTotal, personTotals, soft, cap, Map.of());
+    }
 
     /** A period with no cap on open claims. */
     public Period(String sheetId, String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal,
