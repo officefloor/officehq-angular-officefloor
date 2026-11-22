@@ -1,0 +1,5 @@
+# GET /api/sheets/{sheetId}/rates/{grade}/preview?rate= — how many OPEN and PENDING claims on the grade would show a
+# different due at that rate on every date, and the sum of the differences. Stores and audits nothing.
+preview:
+  class: net.officefloor.hq.app.rate.PreviewRate
+  govern: [ readonly-transaction ]

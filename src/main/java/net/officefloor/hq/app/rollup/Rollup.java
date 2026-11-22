@@ -118,6 +118,43 @@ public class Rollup {
         return new Snapshot(out);
     }
 
+    /** A rate preview: how many open claims would show a different due, and the sum of (new due minus current due). */
+    public record Preview(int count, BigDecimal diff) {
+    }
+
+    /**
+     * What the OPEN and PENDING claims of people on {@code grade} (the grade in force on each claim's date) would show
+     * if {@code pct} applied to that grade on every date. A claim bound by a statement keeps its figure; nothing is stored.
+     */
+    public Preview preview(String sheetId, String grade, BigDecimal pct) {
+        LocalDate today = sheets.find(sheetId).map(Sheet::today).orElse(null);
+        List<Rate> sheetRates = rates.list(sheetId);
+        List<Claim> sheetClaims = claims.list(sheetId);
+        var floor = settings.floor(sheetId);
+        Dues.Late late = settings.late(sheetId, today);
+        Rate candidate = new Rate(sheetId, grade, pct.setScale(2), null, null);
+        Map<Long, Person> byId = new LinkedHashMap<>();
+        for (Person p : people.list(sheetId)) {
+            byId.put(p.id(), p);
+        }
+        int count = 0;
+        BigDecimal diff = BigDecimal.ZERO.setScale(2);
+        for (Claim c : sheetClaims) {
+            Person p = byId.get(c.personId());
+            if (p == null || !c.status().isOpen() || Dues.bound(c) || c.date() == null
+                    || !grade.equals(p.gradeOn(c.date()))) {
+                continue;
+            }
+            BigDecimal now = Dues.due(c, rateOn(sheetRates, grade, c.date()), floor, late);
+            BigDecimal then = Dues.due(c, candidate, floor, late);
+            if (!same(now, then)) {
+                count++;
+                diff = diff.add(then == null ? BigDecimal.ZERO : then).subtract(now == null ? BigDecimal.ZERO : now);
+            }
+        }
+        return new Preview(count, diff.setScale(2));
+    }
+
     /** Write the ROLLUP and TOTALS lines for whatever moved since {@code before}. */
     public void record(String sheetId, String user, Snapshot before) {
         Snapshot after = snapshot(sheetId);

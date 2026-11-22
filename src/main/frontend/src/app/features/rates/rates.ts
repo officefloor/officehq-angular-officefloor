@@ -3,7 +3,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { GRADES, Grade } from '../../core/people.service';
-import { RATE_PATTERN, RatesService, rateOn } from '../../core/rates.service';
+import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rates.service';
 
 // The rates for each grade on the loaded sheet: a form to set one (optionally from a date), each
 // grade's rate in force on the sheet's today (n/a when none is), and every rate set. Re-reads the rates from the store whenever the sheet is (re)loaded.
@@ -55,6 +55,37 @@ import { RATE_PATTERN, RatesService, rateOn } from '../../core/rates.service';
       }
       @if (listError(); as err) {
         <p role="alert" data-testid="rates-error">{{ err }}</p>
+      }
+      <form (submit)="runPreview($event)" aria-label="Rate preview">
+        <label for="rate-preview-grade">Preview grade</label>
+        <select
+          id="rate-preview-grade"
+          data-testid="rate-preview-grade"
+          [value]="previewGrade()"
+          (change)="previewGrade.set(asGrade($event)); previewError.set(null)"
+        >
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
+          }
+        </select>
+        <label for="rate-preview-pct">Candidate rate (%)</label>
+        <input
+          id="rate-preview-pct"
+          data-testid="rate-preview-pct"
+          inputmode="decimal"
+          [value]="previewPct()"
+          (input)="previewPct.set(value($event)); previewError.set(null)"
+        />
+        <button type="submit" data-testid="rate-preview">Preview</button>
+      </form>
+      @if (previewError(); as err) {
+        <p role="alert" data-testid="rate-preview-error">{{ err }}</p>
+      }
+      @if (previewResult(); as res) {
+        <p aria-live="polite">
+          Claims that would change: <span data-testid="rate-preview-count">{{ res.count }}</span>;
+          difference: <span data-testid="rate-preview-diff">{{ res.diff }}</span>
+        </p>
       }
       <table data-testid="rates-current">
         <caption>In force on {{ today() }}</caption>
@@ -120,6 +151,11 @@ export class Rates {
   });
   protected readonly error = signal<string | null>(null);
   protected readonly listError = signal<string | null>(null);
+  protected readonly previewGrade = signal<Grade>('A');
+  protected readonly previewPct = signal('');
+  protected readonly previewError = signal<string | null>(null);
+  protected readonly previewResult = signal<RatePreview | null>(null);
+  private previewSeq = 0;
   /** A submit is waiting for the store: a second one is ignored, so one record is stored. */
   private submitting = false;
 
@@ -128,6 +164,8 @@ export class Rates {
       const sheet = this.sheets.current();
       this.error.set(null);
       this.listError.set(null);
+      this.previewError.set(null);
+      this.previewResult.set(null);
       if (sheet) {
         this.rates.reload(sheet.id).catch(() => this.listError.set('The rates could not be loaded.'));
       }
@@ -141,6 +179,36 @@ export class Rates {
   protected asGrade(event: Event): Grade {
     const v = (event.target as HTMLSelectElement).value;
     return (GRADES as readonly string[]).includes(v) ? (v as Grade) : 'A';
+  }
+
+  /** Preview the candidate rate for the grade: nothing is stored. The old result is cleared while it runs. */
+  protected async runPreview(event: Event): Promise<void> {
+    event.preventDefault();
+    const seq = ++this.previewSeq;
+    this.previewError.set(null);
+    this.previewResult.set(null);
+    const sheet = this.sheets.current();
+    if (!sheet) {
+      this.previewError.set('Load a sheet first.');
+      return;
+    }
+    const pct = this.previewPct().trim();
+    if (!pct) {
+      this.previewError.set('Type a candidate rate.');
+      return;
+    }
+    if (!RATE_PATTERN.test(pct)) {
+      this.previewError.set('The rate must be a percent, 0.00 or more, with at most two decimals.');
+      return;
+    }
+    try {
+      const res = await this.rates.preview(sheet.id, this.previewGrade(), pct);
+      if (seq === this.previewSeq) this.previewResult.set(res);
+    } catch (e) {
+      if (seq !== this.previewSeq) return;
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.previewError.set(msg ?? 'The preview could not be made.');
+    }
   }
 
   protected async submit(event: Event): Promise<void> {

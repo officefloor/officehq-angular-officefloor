@@ -13,6 +13,12 @@ export interface Rate {
   to: string | null;
 }
 
+/** A rate preview: claims whose due would differ, and new due minus current due (two decimals). */
+export interface RatePreview {
+  count: number;
+  diff: string;
+}
+
 /**
  * The rate in force on `date` (yyyy-mm-dd) among one grade's rates: the one with the latest
  * from-date on or before it, a rate without a from-date applying from the beginning of time.
@@ -81,6 +87,13 @@ export class RatesService {
     this.rates.set([]);
     const list = await firstValueFrom(this.http.get<Rate[]>(this.base(sheetId)));
     if (seq === this.loadSeq) this.rates.set([...list].sort(byGradeThenFrom));
+  }
+
+  /** How many OPEN and PENDING claims on the grade would show a different due at `rate` on every date, and the sum of the differences. Stores nothing. */
+  preview(sheetId: string, grade: Grade, rate: string): Promise<RatePreview> {
+    return firstValueFrom(
+      this.http.get<RatePreview>(`${this.base(sheetId)}/${encodeURIComponent(grade)}/preview`, { params: { rate } }),
+    );
   }
 
   /** Set the grade's rate from `from` (blank: from the beginning of time), replacing one with that from-date. */
