@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.claim.Dues;
@@ -20,7 +21,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class ApplyStatement {
     public void apply(@PathVariable("personId") String personId, @Val StatementChange change,
             PersonRepository people, ClaimRepository claims, RateRepository rates, SheetRepository sheets,
-            Audit audit, Out<Person> personOut) throws PersonNotFoundException {
+            Audit audit, Rollup rollup, Out<Person> personOut) throws PersonNotFoundException {
         long id;
         try {
             id = Long.parseLong(personId.trim());
@@ -32,6 +33,7 @@ public class ApplyStatement {
         List<Claim> theirs = claims.listForPerson(change.sheetId(), id);
         BigDecimal total = Dues.total(theirs, today,
                 date -> rates.findOn(change.sheetId(), person.grade(), date).orElse(null));
+        Rollup.Snapshot before = rollup.snapshot(change.sheetId());
         int counted = 0;
         for (Claim c : theirs) {
             if (Dues.counts(c)) {
@@ -45,6 +47,7 @@ public class ApplyStatement {
         people.recordStatement(change.sheetId(), id, total, today);
         audit.record("STATEMENT sheet=" + change.sheetId() + " by=" + change.user() + " name=" + person.name()
                 + " due-total=" + (total == null ? "n/a" : total.toPlainString()) + " claims=" + counted);
+        rollup.record(change.sheetId(), change.user(), before);
         personOut.set(people.find(change.sheetId(), id).orElseThrow());
     }
 }

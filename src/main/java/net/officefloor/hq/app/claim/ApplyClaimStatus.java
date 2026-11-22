@@ -3,6 +3,7 @@ package net.officefloor.hq.app.claim;
 import java.math.BigDecimal;
 import java.util.Locale;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rate.RateRepository;
@@ -13,7 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 /** Move the claim to its next status when the stored status allows it; otherwise refuse and change nothing. */
 public class ApplyClaimStatus {
     public void apply(@PathVariable("claimId") String claimId, @Val ClaimStatusChange change,
-            ClaimRepository claims, PersonRepository people, RateRepository rates, Audit audit, Out<Claim> claimOut)
+            ClaimRepository claims, PersonRepository people, RateRepository rates, Audit audit, Rollup rollup, Out<Claim> claimOut)
             throws ClaimNotFoundException, InvalidClaimException {
         long id;
         try {
@@ -21,6 +22,7 @@ public class ApplyClaimStatus {
         } catch (NumberFormatException e) {
             throw new ClaimNotFoundException(claimId);
         }
+        Rollup.Snapshot figures = rollup.snapshot(change.sheetId());
         Claim before = claims.find(change.sheetId(), id).orElseThrow(() -> new ClaimNotFoundException(claimId));
         ClaimStatus.Action action = change.action();
         if (action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN
@@ -57,6 +59,7 @@ public class ApplyClaimStatus {
             line += " due=" + (claim.settledDue() == null ? "n/a" : claim.settledDue().toPlainString());
         }
         audit.record(line);
+        rollup.record(change.sheetId(), change.user(), figures);
         claimOut.set(claim);
     }
 }
