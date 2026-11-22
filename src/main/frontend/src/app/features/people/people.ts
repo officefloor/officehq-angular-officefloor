@@ -196,6 +196,9 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
             <th scope="col">Grade</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due</th>
+            @for (pd of periods.periods(); track pd.name) {
+              <th scope="col">Due in {{ pd.name }}</th>
+            }
             <th scope="col">Overdue</th>
             <th scope="col">Overdue due</th>
             <th scope="col">Statements</th>
@@ -218,6 +221,11 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
               <td data-testid="person-claimed">{{ claimed().get(p.id) ?? '0.00' }}</td>
               <td data-testid="person-due-total">{{ due().get(p.id) ?? 'n/a' }}</td>
+              @for (pd of periods.periods(); track pd.name) {
+                <td [attr.data-testid]="'person-period-' + pd.name + '-due-total'">
+                  {{ personPeriodDue().get(pd.name)?.get(p.id) ?? '0.00' }}
+                </td>
+              }
               <td data-testid="person-overdue-count">{{ overdue().get(p.id)?.count ?? 0 }}</td>
               <td data-testid="person-overdue-total">{{ formatCents(overdue().get(p.id)?.cents ?? 0) }}</td>
               <td data-testid="person-statement-count">{{ p.statementCount }}</td>
@@ -351,7 +359,7 @@ export class People {
   private readonly service = inject(PeopleService);
   private readonly claimsService = inject(ClaimsService);
   protected readonly rates = inject(RatesService);
-  private readonly periods = inject(PeriodsService);
+  protected readonly periods = inject(PeriodsService);
   private readonly settings = inject(SettingsService);
   private loadSeq = 0;
 
@@ -564,26 +572,55 @@ export class People {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   /**
-   * Each period's due-total, with two decimals: the due figures of the claims that count dated in
-   * it (a claim without a figure adds nothing).
+   * Each person's due-total for each period, in whole cents, by period name then person id: the due
+   * figures of their claims that count dated in it (a claim without a figure adds nothing). A closed
+   * period's figures are those fixed when it was closed (a person added since has none: 0).
    */
-  protected readonly periodDue = computed(() => {
+  private readonly personPeriodCents = computed(() => {
     const periods = this.periods.periods();
     const rates = this.rates.byGrade();
     const floor = toCents(this.settings.floor());
     const late = this.late();
-    const personOf = new Map(this.people().map((p) => [p.id, p]));
-    const cents = new Map<string, number>(periods.map((p) => [p.name, 0]));
+    const people = this.people();
+    const personOf = new Map(people.map((p) => [p.id, p]));
+    const out = new Map<string, Map<string, number>>();
+    for (const period of periods) {
+      const byPerson = new Map<string, number>(people.map((p) => [p.id, 0]));
+      if (period.closed) {
+        for (const [id, total] of Object.entries(period.personTotals ?? {})) {
+          if (byPerson.has(id)) byPerson.set(id, toCents(total));
+        }
+      }
+      out.set(period.name, byPerson);
+    }
     for (const c of this.claims()) {
-      if (!countsLive(c, (d) => this.heldOn(c.personId, d))) continue;
+      const period = periodOf(periods, c.date);
+      if (!period || period.closed) continue;
       const person = personOf.get(c.personId);
       if (person === undefined) continue;
-      const period = periodOf(periods, c.date);
-      if (!period) continue;
-      cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, rates.get(gradeOn(person, c.date)) ?? [], floor, late) ?? 0));
+      if (!countsLive(c, (d) => this.heldOn(c.personId, d))) continue;
+      const byPerson = out.get(period.name)!;
+      const due = claimDueCents(c, rates.get(gradeOn(person, c.date)) ?? [], floor, late) ?? 0;
+      byPerson.set(person.id, (byPerson.get(person.id) ?? 0) + due);
     }
+    return out;
+  });
+  /** Each person's due-total for each period, with two decimals, by period name then person id. */
+  protected readonly personPeriodDue = computed(() => {
+    const out = new Map<string, Map<string, string>>();
+    for (const [name, byPerson] of this.personPeriodCents()) {
+      out.set(name, new Map([...byPerson].map(([id, cents]) => [id, formatCents(cents)])));
+    }
+    return out;
+  });
+  /** Each period's due-total, with two decimals: the sum of the people's figures for it. */
+  protected readonly periodDue = computed(() => {
     const out = new Map<string, string>();
-    for (const [name, total] of cents) out.set(name, formatCents(total));
+    for (const [name, byPerson] of this.personPeriodCents()) {
+      let total = 0;
+      for (const cents of byPerson.values()) total += cents;
+      out.set(name, formatCents(total));
+    }
     return out;
   });
   /**
@@ -604,12 +641,12 @@ export class People {
       return { grade, count, due: formatCents(cents) };
     });
   });
-  /** Per period: its due-total, as the periods list shows it (a closed period's fixed when it was closed). */
+  /** Per period: its due-total, as the periods list shows it (the sum of the people's figures for it). */
   protected readonly periodSummary = computed(() => {
     const due = this.periodDue();
     return this.periods.periods().map((p) => ({
       name: p.name,
-      due: p.closed ? (p.closedTotal ?? '0.00') : (due.get(p.name) ?? '0.00'),
+      due: due.get(p.name) ?? '0.00',
     }));
   });
   /** Per status: how many claims on the sheet have it. */

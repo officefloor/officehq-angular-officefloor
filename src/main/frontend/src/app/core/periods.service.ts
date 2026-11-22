@@ -13,6 +13,8 @@ export interface Period {
   closed: boolean;
   /** The due-total fixed when it was closed (two decimals); null while open. */
   closedTotal: string | null;
+  /** Each person's due-total for it fixed when it was closed (two decimals), by person id; empty while open. */
+  personTotals?: Record<string, string>;
 }
 
 /** The period whose dates (inclusive) contain `date` (yyyy-mm-dd); null when none does. Periods never overlap. */

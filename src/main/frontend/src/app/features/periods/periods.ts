@@ -63,7 +63,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               <td data-testid="period-from">{{ p.from }}</td>
               <td data-testid="period-to">{{ p.to }}</td>
               <td data-testid="period-due-total">
-                {{ p.closed ? (p.closedTotal ?? '0.00') : (dueTotals().get(p.name) ?? '0.00') }}
+                {{ dueTotals().get(p.name) ?? '0.00' }}
               </td>
               <td data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</td>
               <td>
@@ -101,7 +101,7 @@ export class Periods {
   private readonly sheets = inject(SheetService);
   protected readonly periods = inject(PeriodsService);
 
-  /** Each period's due-total (two decimals), by name. */
+  /** Each period's due-total (two decimals), by name: the sum of the people's figures for it. */
   readonly dueTotals = input<ReadonlyMap<string, string>>(new Map());
 
   protected readonly name = signal('');

@@ -1,9 +1,18 @@
 package net.officefloor.hq.app.period;
 
-/** A period as the screen receives it; {@code closedTotal} is the due-total fixed at closing (null while open). */
-public record PeriodResponse(String name, String from, String to, boolean closed, String closedTotal) {
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * A period as the screen receives it; {@code closedTotal} is the due-total fixed at closing (null while open),
+ * {@code personTotals} each person's due-total fixed at closing, by person id (empty while open).
+ */
+public record PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
+        Map<String, String> personTotals) {
     public static PeriodResponse from(Period p) {
+        Map<String, String> totals = new LinkedHashMap<>();
+        p.personTotals().forEach((id, t) -> totals.put(Long.toString(id), t.setScale(2).toPlainString()));
         return new PeriodResponse(p.name(), p.from().toString(), p.to().toString(), p.closed(),
-                p.closedTotal() == null ? null : p.closedTotal().toPlainString());
+                p.closedTotal() == null ? null : p.closedTotal().toPlainString(), totals);
     }
 }

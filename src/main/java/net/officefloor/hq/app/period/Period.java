@@ -2,12 +2,15 @@ package net.officefloor.hq.app.period;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Map;
 
 /**
  * A period on a sheet: a name unique on the sheet, from and to inclusive. Once closed, its
- * due-total is fixed at {@code closedTotal}.
+ * due-total is fixed at {@code closedTotal}, and each person's due-total for it at {@code personTotals}
+ * (by person id; a person added after closing has none).
  */
-public record Period(String sheetId, String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal) {
+public record Period(String sheetId, String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal,
+        Map<Long, BigDecimal> personTotals) {
 
     /** Whether {@code date} falls inside this period (inclusive). */
     public boolean contains(LocalDate date) {

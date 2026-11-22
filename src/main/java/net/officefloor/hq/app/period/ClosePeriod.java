@@ -2,6 +2,7 @@ package net.officefloor.hq.app.period;
 
 import java.math.BigDecimal;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.claim.Claim;
@@ -16,7 +17,7 @@ import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
 /**
- * Close an open period, fixing its due-total as it stands now: the due figures of the claims that
+ * Close an open period, fixing its due-total, and each person's due-total for it, as they stand now: the due figures of the claims that
  * count dated in it (a claim without a figure adds nothing). Refused when it is missing or already closed.
  */
 public class ClosePeriod {
@@ -30,8 +31,10 @@ public class ClosePeriod {
             throw new InvalidPeriodException("The period " + period.name() + " is already closed");
         }
         Map<Long, Person> personOf = new HashMap<>();
+        Map<Long, BigDecimal> personTotals = new LinkedHashMap<>();
         for (Person p : people.list(change.sheetId())) {
             personOf.put(p.id(), p);
+            personTotals.put(p.id(), BigDecimal.ZERO.setScale(2));
         }
         BigDecimal floor = settings.floor(change.sheetId());
         Dues.Late late = settings.late(change.sheetId(), sheets.find(change.sheetId()).orElseThrow().today());
@@ -44,9 +47,10 @@ public class ClosePeriod {
             BigDecimal due = Dues.due(c, rates.findOn(change.sheetId(), person.gradeOn(c.date()), c.date()).orElse(null), floor, late);
             if (due != null) {
                 total = total.add(due);
+                personTotals.merge(person.id(), due, BigDecimal::add);
             }
         }
-        if (!periods.close(change.sheetId(), period.name(), total)) {
+        if (!periods.close(change.sheetId(), period.name(), total, personTotals)) {
             throw new InvalidPeriodException("The period " + period.name() + " is already closed");
         }
         Period closed = periods.find(change.sheetId(), period.name()).orElseThrow();
