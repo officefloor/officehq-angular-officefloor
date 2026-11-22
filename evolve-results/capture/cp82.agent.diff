@@ -1,0 +1,74 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 3f5eef8..55edf1c 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -194,6 +194,8 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+       </form>
+       <p>Claimed in total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
+       <p>Due in total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
++      <p>Settled in total: <strong data-testid="rollup-settled-total">{{ settledOpenTotals().settled }}</strong></p>
++      <p>Open in total: <strong data-testid="rollup-open-total">{{ settledOpenTotals().open }}</strong></p>
+       <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong></p>
+       <p>Overdue in total: <strong data-testid="rollup-overdue-total">{{ overdueTotals().total }}</strong></p>
+       <section aria-label="Summary" data-testid="summary">
+@@ -253,6 +255,8 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+             <th scope="col">Active</th>
+             <th scope="col">Claimed</th>
+             <th scope="col">Due</th>
++            <th scope="col">Settled</th>
++            <th scope="col">Open</th>
+             @for (pd of periods.periods(); track pd.name) {
+               <th scope="col">Due in {{ pd.name }}</th>
+             }
+@@ -293,6 +297,8 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+               <td data-testid="person-active">{{ active().has(p.id) ? 'yes' : 'no' }}</td>
+               <td data-testid="person-claimed">{{ claimed().get(p.id) ?? '0.00' }}</td>
+               <td data-testid="person-due-total">{{ due().get(p.id) ?? 'n/a' }}</td>
++              <td data-testid="person-settled-total">{{ formatCents(settledOpen().get(p.id)?.settled ?? 0) }}</td>
++              <td data-testid="person-open-total">{{ formatCents(settledOpen().get(p.id)?.open ?? 0) }}</td>
+               @for (pd of periods.periods(); track pd.name) {
+                 <td [attr.data-testid]="'person-period-' + pd.name + '-due-total'">
+                   {{ personPeriodDue().get(pd.name)?.get(p.id) ?? '0.00' }}
+@@ -688,6 +694,42 @@ export class People {
+     }
+     return by;
+   });
++  /**
++   * Each person's settled-total and open-total in whole cents: the due of their SETTLED claims that count
++   * (at their frozen figures, corrections included) and of their OPEN and PENDING claims that count
++   * (held, deferred and retired-and-excluded claims left out, as from the due-total). Together they make
++   * the untrimmed due-total before the cap.
++   */
++  protected readonly settledOpen = computed(() => {
++    const rates = this.rates.byGrade();
++    const floor = this.settings.floorCentsOn();
++    const late = this.late();
++    const today = this.sheets.current()?.today ?? '';
++    const claims = this.claimsByPerson();
++    const by = new Map<string, { settled: number; open: number }>();
++    for (const p of this.people()) {
++      let settled = 0;
++      let open = 0;
++      for (const c of claims.get(p.id) ?? []) {
++        if (!countsLive(c, (d) => leftOutLive(p, d, today), today)) continue;
++        const cents = claimDueCents(c, rates.get(gradeOn(p, c.date)) ?? [], floor, late) ?? 0;
++        if (c.status === 'SETTLED') settled += cents;
++        else if (isOpen(c)) open += cents;
++      }
++      by.set(p.id, { settled, open });
++    }
++    return by;
++  });
++  /** The sheet's settled-total and open-total: everyone's figure added up (not trimmed). */
++  protected readonly settledOpenTotals = computed(() => {
++    let settled = 0;
++    let open = 0;
++    for (const f of this.settledOpen().values()) {
++      settled += f.settled;
++      open += f.open;
++    }
++    return { settled: formatCents(settled), open: formatCents(open) };
++  });
+   /** The sheet's overdue count (everyone's added up) and overdue-total (trimmed, see {@link trimmedSum}). */
+   protected readonly overdueTotals = computed(() => {
+     let count = 0;
