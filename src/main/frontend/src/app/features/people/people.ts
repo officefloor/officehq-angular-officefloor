@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, WritableSignal, computed, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { GRADES, Grade, PeopleService, Person, gradeOn, heldOn } from '../../core/people.service';
+import { GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, heldOn } from '../../core/people.service';
 import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isOpen, isOverdue, toCents } from '../../core/claims.service';
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
@@ -319,6 +319,15 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
                   (click)="statement(p)"
                 >
                   Statement
+                </button>
+                <button
+                  type="button"
+                  data-testid="person-unstate"
+                  [attr.aria-label]="'Cancel last statement for ' + p.name"
+                  [disabled]="statementBusy() === p.id"
+                  (click)="unstate(p)"
+                >
+                  Cancel statement
                 </button>
                 <label [for]="'person-retire-date-' + p.id">Retire from</label>
                 <input
@@ -1055,7 +1064,22 @@ export class People {
   }
 
   /** Take the person's statement, then show the person and their claims as the store now has them. */
-  protected async statement(p: Person): Promise<void> {
+  protected statement(p: Person): Promise<void> {
+    return this.runStatement(p, (sheetId, user) => this.service.statement(sheetId, p.id, user),
+      'The statement could not be taken.');
+  }
+
+  /** Cancel the person's last statement, then show the person and their claims as the store now has them. */
+  protected unstate(p: Person): Promise<void> {
+    return this.runStatement(p, (sheetId, user) => this.service.unstate(sheetId, p.id, user),
+      'The statement could not be cancelled.');
+  }
+
+  private async runStatement(
+    p: Person,
+    call: (sheetId: string, user: string) => Promise<StatementResult>,
+    fallback: string,
+  ): Promise<void> {
     if (this.statementBusy() !== null) return;
     this.rowError.set(null);
     this.patronError.set(null);
@@ -1067,14 +1091,14 @@ export class People {
     }
     this.statementBusy.set(p.id);
     try {
-      const result = await this.service.statement(sheet.id, p.id, user);
+      const result = await call(sheet.id, user);
       if (this.sheets.current()?.id !== sheet.id) return;
       const byId = new Map(result.claims.map((c) => [c.id, c]));
       this.claims.update((list) => list.map((c) => byId.get(c.id) ?? c));
       this.people.update((list) => list.map((x) => (x.id === result.person.id ? result.person : x)));
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
-      this.rowError.set({ id: p.id, message: msg ?? 'The statement could not be taken.' });
+      this.rowError.set({ id: p.id, message: msg ?? fallback });
     } finally {
       this.statementBusy.set(null);
     }

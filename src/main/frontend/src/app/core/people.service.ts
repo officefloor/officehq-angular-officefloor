@@ -120,6 +120,13 @@ export class PeopleService {
     );
   }
 
+  /** Cancel the person's last statement (a steward only): the claims it bound are live again. */
+  unstate(sheetId: string, personId: string, user: string): Promise<StatementResult> {
+    return firstValueFrom(
+      this.http.post<StatementResult>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/unstate`, { user }),
+    );
+  }
+
   /** Retire the person from a date (yyyy-mm-dd); blank takes the sheet's today. */
   retire(sheetId: string, personId: string, user: string, from: string): Promise<Person> {
     return firstValueFrom(

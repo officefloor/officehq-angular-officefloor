@@ -150,6 +150,24 @@ public class PersonRepository {
     public void recordStatement(String sheetId, long id, BigDecimal dueTotal, LocalDate date) {
         jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ?"
                 + " WHERE sheet_id = ? AND id = ?", dueTotal, date, sheetId, id);
+        jdbc.update("INSERT INTO person_statement (person_id, seq, due_total, statement_date)"
+                + " SELECT id, statement_count, stated_total, statement_date FROM person WHERE sheet_id = ? AND id = ?",
+                sheetId, id);
+    }
+
+    /**
+     * Cancel the person's last statement: one fewer, and the row shows the statement before it (none when it is
+     * not recorded). The caller has checked the person has a statement.
+     */
+    public void cancelStatement(String sheetId, long id, int count) {
+        jdbc.update("DELETE FROM person_statement WHERE person_id = ? AND seq = ?", id, count);
+        var before = jdbc.queryForList("SELECT due_total, statement_date FROM person_statement WHERE person_id = ? AND seq = ?",
+                id, count - 1);
+        BigDecimal total = before.isEmpty() ? null : (BigDecimal) before.get(0).get("DUE_TOTAL");
+        Object rawDate = before.isEmpty() ? null : before.get(0).get("STATEMENT_DATE");
+        LocalDate date = rawDate instanceof java.sql.Date d ? d.toLocalDate() : rawDate instanceof LocalDate l ? l : null;
+        jdbc.update("UPDATE person SET statement_count = ?, stated_total = ?, statement_date = ? WHERE sheet_id = ? AND id = ?",
+                count - 1, total, date, sheetId, id);
     }
 
     /** Name another person as this person's patron; false when they already were. */

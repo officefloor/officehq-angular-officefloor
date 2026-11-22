@@ -1,0 +1,12 @@
+# POST /api/sheets/{sheetId}/people/{personId}/unstate — cancel the person's last statement, by a steward:
+# the claims it bound are live again and the row shows the statement before it (or none).
+validate:
+  class: net.officefloor.hq.app.person.ValidateUnstate
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.ApplyUnstate
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithStatement
+  govern: [ transaction ]

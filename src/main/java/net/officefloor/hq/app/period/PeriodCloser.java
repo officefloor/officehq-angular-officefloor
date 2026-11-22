@@ -105,7 +105,8 @@ public class PeriodCloser {
 
     /**
      * Close, in order of their to-dates, every open period whose to-date plus the sheet's grace days is before {@code today}
-     * (none when the grace days are blank). A period the close would refuse is left open.
+     * (none when the grace days are blank). A period the close would refuse is left open; a soft-closed period keeps the
+     * figures fixed when it was soft-closed and is closed by hand only.
      */
     public void autoClose(String sheetId, String user, LocalDate today) {
         var grace = settings.graceDays(sheetId);
@@ -113,7 +114,7 @@ public class PeriodCloser {
             return;
         }
         var due = periods.list(sheetId).stream()
-                .filter(p -> !p.closed() && p.to().plusDays(grace.get()).isBefore(today))
+                .filter(p -> !p.closed() && !p.soft() && p.to().plusDays(grace.get()).isBefore(today))
                 .sorted(java.util.Comparator.comparing(Period::to).thenComparing(Period::name))
                 .toList();
         for (Period p : due) {
