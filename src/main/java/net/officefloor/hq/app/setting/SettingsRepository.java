@@ -48,6 +48,22 @@ public class SettingsRepository {
     /** The due above which a claim of a date cannot be settled or approved without a proof (two decimals); blank: none. */
     public static final String PROOF_THRESHOLD = "proof-threshold";
 
+    /** The actions whose permitted roles are set (setting perm-<action>, undated). */
+    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+
+    /** The key of an action's permitted roles. */
+    public static String permKey(String action) {
+        return "perm-" + action;
+    }
+
+    /** The standing rule for an action whose permission entry is blank. */
+    public static List<Role> defaultPermitted(String action) {
+        return switch (action) {
+            case "reassign", "reopen" -> List.of(Role.STEWARD);
+            default -> List.of(Role.CLERK, Role.STEWARD);
+        };
+    }
+
     private final JdbcTemplate jdbc;
 
     public SettingsRepository(JdbcTemplate jdbc) {
@@ -203,6 +219,28 @@ public class SettingsRepository {
         return jdbc.query("SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?",
                 (rs, n) -> Role.parse(rs.getString(1)).orElse(Role.CLERK), sheetId, user)
                 .stream().findFirst().orElse(Role.CLERK);
+    }
+
+    /** Whether the user's role on the sheet may take the action: the roles set for it, or the standing rule when blank. */
+    public boolean permits(String sheetId, String action, String user) {
+        Role role = roleOf(sheetId, user);
+        String set = get(sheetId, permKey(action)).orElse("").trim();
+        if (set.isEmpty()) {
+            return defaultPermitted(action).contains(role);
+        }
+        for (String part : set.split(",")) {
+            if (Role.parse(part).orElse(null) == role) return true;
+        }
+        return false;
+    }
+
+    /** Each action's permitted roles as set on the sheet ("" for the standing rule), by action. */
+    public Map<String, String> perms(String sheetId) {
+        Map<String, String> m = new LinkedHashMap<>();
+        for (String action : PERM_ACTIONS) {
+            m.put(action, get(sheetId, permKey(action)).orElse(""));
+        }
+        return m;
     }
 
     /** Assign (insert or replace) the user's role on the sheet. */

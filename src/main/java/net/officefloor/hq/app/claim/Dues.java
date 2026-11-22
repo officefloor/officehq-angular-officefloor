@@ -44,14 +44,14 @@ public final class Dues {
 
     /**
      * Whether the claim counts in a period ending {@code end}: by the status it had then (OPEN, PENDING or SETTLED), not deferred now,
-     * and not (open then, unbound) dated within one of its person's holds.
+     * and not (open now, unbound) dated within one of its person's holds.
      */
     public static boolean countsAsOf(Claim c, LocalDate end, Predicate<LocalDate> heldOn) {
         ClaimStatus status = statusAsOf(c, end);
         if (status == null || !(status.isOpen() || status == ClaimStatus.SETTLED) || c.deferred()) {
             return false;
         }
-        return !(status.isOpen() && !bound(c) && heldOn.test(c.date()));
+        return !(c.status().isOpen() && !bound(c) && heldOn.test(c.date()));
     }
 
     /** Whether a statement binds the claim's figure now: it was bound, and is not PENDING (a PENDING claim shows its live figure). */

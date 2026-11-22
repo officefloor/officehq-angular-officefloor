@@ -1,7 +1,6 @@
 package net.officefloor.hq.app.period;
 
 import net.officefloor.hq.app.Audit;
-import net.officefloor.hq.app.setting.Role;
 import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
@@ -15,8 +14,8 @@ public class ReopenPeriod {
     public void reopen(@Val PeriodClose change, PeriodRepository periods, SettingsRepository settings, Audit audit,
             Out<Period> periodOut) throws InvalidPeriodException {
         periods.lockSheet(change.sheetId());
-        if (settings.roleOf(change.sheetId(), change.user()) != Role.STEWARD) {
-            throw new InvalidPeriodException("Only a steward can reopen a period");
+        if (!settings.permits(change.sheetId(), "reopen", change.user())) {
+            throw new InvalidPeriodException("Your role may not reopen a period on this sheet");
         }
         Period period = periods.find(change.sheetId(), change.name())
                 .orElseThrow(() -> new InvalidPeriodException("No period named " + change.name() + " is on the sheet"));

@@ -35,8 +35,12 @@ public final class ClaimTransition {
         // The late charge as of the sheet's today: part of the due, frozen in when the claim is settled.
         Dues.Late late = settings.late(change.sheetId(), sheets.find(change.sheetId()).orElseThrow().today());
         Claim before = claims.find(change.sheetId(), id).orElseThrow(() -> new ClaimNotFoundException(claimId));
-        ClosedPeriods.refuse(periods, change.sheetId(), before.date());
         ClaimStatus.Action action = change.action();
+        if ((action == ClaimStatus.Action.OPEN || action == ClaimStatus.Action.SETTLE || action == ClaimStatus.Action.VOID)
+                && !settings.permits(change.sheetId(), action.name().toLowerCase(Locale.ROOT), change.user())) {
+            throw new InvalidClaimException("Your role may not " + action.name().toLowerCase(Locale.ROOT) + " a claim on this sheet");
+        }
+        ClosedPeriods.refuse(periods, change.sheetId(), before.date());
         // The status the claim goes to and the audit event: a clerk settling above the clerk limit sends it to PENDING.
         ClaimStatus to = action.to();
         String event = action.event();

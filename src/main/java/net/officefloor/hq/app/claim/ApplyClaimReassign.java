@@ -6,7 +6,6 @@ import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rollup.Rollup;
-import net.officefloor.hq.app.setting.Role;
 import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
@@ -32,8 +31,8 @@ public class ApplyClaimReassign {
         String sheetId = change.sheetId();
         Rollup.Snapshot figures = rollup.snapshot(sheetId);
         Claim before = claims.find(sheetId, id).orElseThrow(() -> new ClaimNotFoundException(claimId));
-        if (settings.roleOf(sheetId, change.user()) != Role.STEWARD) {
-            throw new InvalidClaimException("Only a steward can move a claim to another person");
+        if (!settings.permits(sheetId, "reassign", change.user())) {
+            throw new InvalidClaimException("Your role may not move a claim to another person on this sheet");
         }
         if (!MOVABLE.contains(before.status())) {
             throw new InvalidClaimException("A " + before.status() + " claim cannot be moved to another person");

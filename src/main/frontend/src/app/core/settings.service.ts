@@ -22,6 +22,8 @@ export interface Settings {
   cap: string;
   /** The due above which a claim needs a proof to be settled or approved (two decimals); '' for none. */
   proofThreshold: string;
+  /** The roles permitted each action (comma separated), by action; '' for the standing rule. */
+  perms: Record<string, string>;
   /** Every dated setting's recorded values, by key, oldest from-date first (a value '' is blank). */
   history: Record<string, DatedValue[]>;
 }
@@ -40,6 +42,18 @@ export function valueOn(history: readonly DatedValue[] | undefined, date: string
   }
   return found;
 }
+
+/** The actions whose permitted roles are set (setting perm-<action>, undated). */
+export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+
+/** The standing rule for an action whose permission entry is blank. */
+export const PERM_DEFAULTS: Record<string, string> = {
+  open: 'clerk and steward', settle: 'clerk and steward', void: 'clerk and steward',
+  reassign: 'steward', close: 'clerk and steward', reopen: 'steward',
+};
+
+/** A permission entry: roles (clerk, steward) separated by commas, or blank. */
+export const PERM_PATTERN = /^\s*((clerk|steward)\s*(,\s*(clerk|steward)\s*)*)?$/i;
 
 /** The grades that may have terms of their own. */
 export const TERM_GRADES = ['A', 'B', 'C'] as const;
@@ -124,7 +138,7 @@ export class SettingsService {
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Record<string, string>; cap?: string; proofThreshold?: string; from?: Record<string, string> }): Promise<Settings> {
+  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Record<string, string>; cap?: string; proofThreshold?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
     const saved = await firstValueFrom(
       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
     );

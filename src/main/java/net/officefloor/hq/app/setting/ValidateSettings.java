@@ -118,6 +118,25 @@ public class ValidateSettings {
                 gradeTerms.put(grade, days);
             }
         }
+        Map<String, String> perms = new LinkedHashMap<>();
+        if (request.perms() != null) {
+            for (Map.Entry<String, String> e : request.perms().entrySet()) {
+                String action = e.getKey() == null ? "" : e.getKey().trim().toLowerCase(java.util.Locale.ROOT);
+                if (!SettingsRepository.PERM_ACTIONS.contains(action)) {
+                    throw new InvalidSettingException("Permissions can be set only for open, settle, void, reassign, close and reopen");
+                }
+                if (e.getValue() == null) continue;
+                java.util.LinkedHashSet<String> roles = new java.util.LinkedHashSet<>();
+                for (String part : e.getValue().split(",", -1)) {
+                    String r = part.trim();
+                    if (r.isEmpty()) continue;
+                    Role role = Role.parse(r).orElseThrow(() -> new InvalidSettingException(
+                            "The roles permitted to " + action + " must be clerk or steward, comma separated, or blank for the standing rule"));
+                    roles.add(role.label());
+                }
+                perms.put(action, String.join(",", roles));
+            }
+        }
         Map<String, LocalDate> from = new LinkedHashMap<>();
         if (request.from() != null) {
             for (Map.Entry<String, String> e : request.from().entrySet()) {
@@ -138,9 +157,9 @@ public class ValidateSettings {
             }
         }
         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
-                && gradeTerms.isEmpty() && cap == null && proofThreshold == null) {
+                && gradeTerms.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms));
     }
 }

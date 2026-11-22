@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { DATE_PATTERN, LIMIT_PATTERN, SettingsService, TERMS_PATTERN, TERM_GRADES } from '../../core/settings.service';
+import { DATE_PATTERN, LIMIT_PATTERN, PERM_ACTIONS, PERM_DEFAULTS, PERM_PATTERN, SettingsService, TERMS_PATTERN, TERM_GRADES } from '../../core/settings.service';
 
 function messageOf(e: unknown): string | null {
   return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
@@ -165,6 +165,26 @@ function messageOf(e: unknown): string | null {
           [value]="fromOf('proof-threshold')"
           (input)="setFrom('proof-threshold', value($event)); proofThresholdEdited = true"
         />
+        <fieldset>
+          <legend>Permissions (roles that may take each action, comma separated: clerk, steward; blank: the standing rule)</legend>
+          @for (a of permActions; track a) {
+            <label [for]="'setting-perm-' + a">Who may {{ a }} (blank: {{ permDefaults[a] }})</label>
+            <input
+              [id]="'setting-perm-' + a"
+              [attr.data-testid]="'setting-perm-' + a"
+              list="perm-options"
+              [value]="perms()[a] ?? ''"
+              (input)="setPerm(a, value($event))"
+              (keydown.delete)="permsEdited.add(a); settingsError.set(null)"
+              (keydown.backspace)="permsEdited.add(a); settingsError.set(null)"
+            />
+          }
+          <datalist id="perm-options">
+            <option value="clerk"></option>
+            <option value="steward"></option>
+            <option value="clerk,steward"></option>
+          </datalist>
+        </fieldset>
         <button type="submit" data-testid="settings-save">Save settings</button>
       </form>
       @if (settingsError(); as err) {
@@ -209,6 +229,12 @@ function messageOf(e: unknown): string | null {
         Proof threshold in force (blank: none):
         <strong data-testid="setting-proof-threshold-current">{{ service.settings()?.proofThreshold ?? '' }}</strong>
       </p>
+      @for (a of permActions; track a) {
+        <p>
+          Who may {{ a }} (blank: {{ permDefaults[a] }}):
+          <strong [attr.data-testid]="'setting-perm-' + a + '-current'">{{ service.settings()?.perms?.[a] ?? '' }}</strong>
+        </p>
+      }
 
       <h3 id="roles-heading">Roles</h3>
       <form (submit)="assign($event)" aria-labelledby="roles-heading">
@@ -273,6 +299,12 @@ export class Settings {
   protected readonly gradeTerms = signal<Record<string, string>>({});
   /** The grades whose own terms were edited since the last save. */
   protected gradeTermsEdited = new Set<string>();
+  protected readonly permActions = PERM_ACTIONS;
+  protected readonly permDefaults = PERM_DEFAULTS;
+  /** Each action's permitted roles as typed, by action. */
+  protected readonly perms = signal<Record<string, string>>({});
+  /** The actions whose permitted roles were edited since the last save. */
+  protected permsEdited = new Set<string>();
   protected readonly policyDate = signal('');
   protected readonly periodNumberingFrom = signal('');
   protected readonly cap = signal('');
@@ -314,6 +346,8 @@ export class Settings {
             this.terms.set(this.service.settings()?.terms ?? '');
             this.gradeTerms.set({ ...(this.service.settings()?.gradeTerms ?? {}) });
             this.gradeTermsEdited = new Set();
+            this.perms.set({ ...(this.service.settings()?.perms ?? {}) });
+            this.permsEdited = new Set();
             this.latePct.set(this.service.settings()?.latePct ?? '');
             this.policyDate.set(this.service.settings()?.policyDate ?? '');
             this.clerkLimitEdited = false;
@@ -349,6 +383,12 @@ export class Settings {
     this.settingsError.set(null);
   }
 
+  protected setPerm(action: string, roles: string): void {
+    this.perms.update((m) => ({ ...m, [action]: roles }));
+    this.permsEdited.add(action);
+    this.settingsError.set(null);
+  }
+
   protected value(event: Event): string {
     return (event.target as HTMLInputElement).value;
   }
@@ -370,7 +410,8 @@ export class Settings {
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
-      && !this.periodNumberingFromEdited && !this.capEdited && !this.proofThresholdEdited && this.gradeTermsEdited.size === 0;
+      && !this.periodNumberingFromEdited && !this.capEdited && !this.proofThresholdEdited && this.gradeTermsEdited.size === 0
+      && this.permsEdited.size === 0;
     const floor = this.floor().trim();
     const terms = this.terms().trim();
     const latePct = this.latePct().trim();
@@ -387,7 +428,17 @@ export class Settings {
         return;
       }
     }
+    // An action's permitted roles are saved only when edited (blank: the standing rule again).
+    const perms: Record<string, string> = {};
+    for (const a of this.permsEdited) perms[a] = (this.perms()[a] ?? '').trim();
+    for (const [a, roles] of Object.entries(perms)) {
+      if (!PERM_PATTERN.test(roles)) {
+        this.settingsError.set(`The roles that may ${a} must be clerk or steward, comma separated, or blank for the standing rule.`);
+        return;
+      }
+    }
     const changes = {
+      perms: Object.keys(perms).length ? perms : undefined,
       gradeTerms: Object.keys(gradeTerms).length ? gradeTerms : undefined,
       clerkLimit: all || this.clerkLimitEdited ? limit : undefined,
       floor: all || this.floorEdited ? floor : undefined,
@@ -450,6 +501,8 @@ export class Settings {
       this.terms.set(saved.terms);
       this.gradeTerms.set({ ...(saved.gradeTerms ?? {}) });
       this.gradeTermsEdited = new Set();
+      this.perms.set({ ...(saved.perms ?? {}) });
+      this.permsEdited = new Set();
       this.latePct.set(saved.latePct);
       this.policyDate.set(saved.policyDate);
       this.clerkLimitEdited = false;

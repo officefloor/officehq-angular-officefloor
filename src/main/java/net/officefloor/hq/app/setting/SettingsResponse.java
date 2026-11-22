@@ -15,7 +15,8 @@ import java.util.NavigableMap;
  * by key, oldest from-date first.
  */
 public record SettingsResponse(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
-        Map<String, String> gradeTerms, String cap, Map<String, List<DatedValue>> history, String proofThreshold) {
+        Map<String, String> gradeTerms, String cap, Map<String, List<DatedValue>> history, String proofThreshold,
+        Map<String, String> perms) {
 
     /** A dated setting's value from a from-date ("" for blank). */
     public record DatedValue(String from, String value) {
@@ -45,6 +46,7 @@ public record SettingsResponse(String clerkLimit, String floor, String terms, St
                 gradeTerms,
                 SettingsRepository.on(h.get(SettingsRepository.CAP), today).orElse(""),
                 history,
-                SettingsRepository.on(h.get(SettingsRepository.PROOF_THRESHOLD), today).orElse(""));
+                SettingsRepository.on(h.get(SettingsRepository.PROOF_THRESHOLD), today).orElse(""),
+                repository.perms(sheetId));
     }
 }

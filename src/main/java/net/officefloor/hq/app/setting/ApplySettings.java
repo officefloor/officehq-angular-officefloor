@@ -48,6 +48,16 @@ public class ApplySettings {
         if (change.proofThreshold() != null) {
             dated(change, repository, audit, today, SettingsRepository.PROOF_THRESHOLD, change.proofThreshold());
         }
+        if (change.perms() != null) {
+            for (String action : SettingsRepository.PERM_ACTIONS) {
+                String roles = change.perms().get(action);
+                if (roles != null) {
+                    String key = SettingsRepository.permKey(action);
+                    repository.set(change.sheetId(), key, roles);
+                    record(audit, change, key, roles, null);
+                }
+            }
+        }
         rollup.record(change.sheetId(), change.user(), before);
     }
 

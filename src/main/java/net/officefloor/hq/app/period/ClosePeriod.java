@@ -25,6 +25,9 @@ public class ClosePeriod {
             PersonRepository people, RateRepository rates, SettingsRepository settings, SheetRepository sheets, Audit audit, Out<Period> periodOut)
             throws InvalidPeriodException {
         periods.lockSheet(change.sheetId());
+        if (!settings.permits(change.sheetId(), "close", change.user())) {
+            throw new InvalidPeriodException("Your role may not close a period on this sheet");
+        }
         Period period = periods.find(change.sheetId(), change.name())
                 .orElseThrow(() -> new InvalidPeriodException("No period named " + change.name() + " is on the sheet"));
         if (period.closed()) {

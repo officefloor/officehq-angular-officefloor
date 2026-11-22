@@ -81,7 +81,7 @@ export function statusAsOf(c: Claim, end: string): ClaimStatus | null {
 
 /**
  * Whether the claim counts in a period ending `end`: by the status it had then (OPEN, PENDING or
- * SETTLED), and not deferred now nor (open then, unbound) dated within one of its person's holds.
+ * SETTLED), and not deferred now nor (open now, unbound) dated within one of its person's holds.
  */
 export function countsAsOf(c: Claim, end: string, heldOn: (date: string) => boolean, today: string): boolean {
   const status = statusAsOf(c, end);
@@ -89,7 +89,8 @@ export function countsAsOf(c: Claim, end: string, heldOn: (date: string) => bool
   const open = status === 'OPEN' || status === 'PENDING';
   if (!open && status !== 'SETTLED') return false;
   if (isDeferred(c, today)) return false;
-  return !(open && !isBound(c) && heldOn(c.date));
+  // A hold leaves out a claim that is still open (OPEN or PENDING) now, unbound; one since voided or settled is not held back.
+  return !(isOpen(c) && !isBound(c) && heldOn(c.date));
 }
 
 /** Whether a statement binds the claim's figure now: it was bound and is not PENDING (which shows its live figure). */
