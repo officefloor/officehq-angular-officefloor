@@ -204,7 +204,7 @@ public final class ClaimTransition {
             claims.setOpenedBy(change.sheetId(), id, change.user());
         } else if (settled) {
             // The due is fixed at settling (rounded half to even, like the live figure): amount times the rate in force for the person's grade on the claim's date (none when no rate applies), or its statement-bound figure.
-            // An approved claim was PENDING, so it is fixed at its live figure (a statement does not bind a PENDING claim).
+            // An approved claim was PENDING, so it is fixed at its statement-bound figure when a statement binds it, else its live figure.
             Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
             BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date(), before.id()).orElse(null),
                         settings.floor(change.sheetId()), late);

@@ -142,9 +142,9 @@ export function keepsSettledDue(c: Claim): boolean {
   return c.status === 'SETTLED' || (c.status === 'VOID' && !!c.settledDue);
 }
 
-/** Whether a statement binds the claim's figure now: it was bound and is not PENDING (which shows its live figure). */
+/** Whether a statement binds the claim's figure now: it was bound (a PENDING claim too, like any claim that counts). */
 export function isBound(c: Claim): boolean {
-  return c.stated && c.status !== 'PENDING';
+  return c.stated;
 }
 
 export interface ClaimFields {

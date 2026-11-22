@@ -84,9 +84,9 @@ public final class Dues {
         return on;
     }
 
-    /** Whether a statement binds the claim's figure now: it was bound, and is not PENDING (a PENDING claim shows its live figure). */
+    /** Whether a statement binds the claim's figure now: it was bound (a PENDING claim too, like any claim that counts). */
     public static boolean bound(Claim c) {
-        return c.stated() && c.status() != ClaimStatus.PENDING;
+        return c.stated();
     }
 
     /** Whether the claim is a correction (a negative amount naming the settled claim it corrects): no floor, no late charge. */
