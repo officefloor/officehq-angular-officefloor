@@ -470,6 +470,7 @@ export class PersonClaims {
       today: this.sheets.current()?.today ?? '',
       pct: this.settings.latePctOn(),
       policy: this.settings.policyDate() || (this.sheets.current()?.today ?? ''),
+    mode: this.settings.roundingOn(),
       grace: (claim) => this.grace(claim),
     });
     return cents === null ? 'n/a' : formatCents(cents);

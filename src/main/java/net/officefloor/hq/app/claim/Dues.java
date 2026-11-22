@@ -123,7 +123,13 @@ public final class Dues {
      * overdue claim is charged the one in force on it); with the policy date that decides how a claim's figures round.
      */
     public record Late(LocalDate today, Function<LocalDate, BigDecimal> pctOn, LocalDate policy,
-            java.util.function.ToIntFunction<Claim> graceOf) {
+            java.util.function.ToIntFunction<Claim> graceOf, Function<LocalDate, RoundingMode> modeOn) {
+        /** Without a rounding mode by date (the policy date decides). */
+        public Late(LocalDate today, Function<LocalDate, BigDecimal> pctOn, LocalDate policy,
+                java.util.function.ToIntFunction<Claim> graceOf) {
+            this(today, pctOn, policy, graceOf, null);
+        }
+
         /** No late charge at all (and every figure rounds half to even). */
         public static final Late NONE = new Late(null, date -> BigDecimal.ZERO, null);
 
@@ -179,10 +185,15 @@ public final class Dues {
     }
 
     /**
-     * How the claim's live figures round: half up when the date deciding it (the date of the claim a
+     * How the claim's live figures round: by the sheet's rounding mode in force on the claim's date when one is;
+     * else half up when the date deciding it (the date of the claim a
      * correction corrects, else its own) is before the sheet's policy date, else half to even.
      */
     public static RoundingMode rounding(Claim c, Late late) {
+        RoundingMode set = late.modeOn() == null || c.date() == null ? null : late.modeOn().apply(c.date());
+        if (set != null) {
+            return set;
+        }
         LocalDate date = c.roundDate() != null ? c.roundDate() : c.date();
         return late.policy() != null && date != null && date.isBefore(late.policy()) ? RoundingMode.HALF_UP
                 : RoundingMode.HALF_EVEN;

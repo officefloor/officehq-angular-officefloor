@@ -918,6 +918,7 @@ export class People {
     today: this.sheets.current()?.today ?? '',
     pct: this.settings.latePctOn(),
     policy: this.settings.policyDate() || (this.sheets.current()?.today ?? ''),
+    mode: this.settings.roundingOn(),
     grace: this.graceOf(),
   }));
   /** The grace days of a claim: those of its person's grade in force on its date, in force on that date. */

@@ -19,5 +19,5 @@ public record SettingsChange(String sheetId, String user, String clerkLimit, Str
         java.util.Map<String, String> gradeTerms, String cap,
         java.util.Map<String, java.time.LocalDate> from, String proofThreshold,
         java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
-        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold) {
+        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding) {
 }

@@ -123,6 +123,10 @@ public class ValidateSettings {
             }
             noteThreshold = new BigDecimal(noteThreshold).setScale(2).toPlainString();
         }
+        String rounding = request.rounding() == null ? null : request.rounding().trim();
+        if (rounding != null && !rounding.isEmpty() && !SettingsRepository.ROUNDING_MODES.contains(rounding)) {
+            throw new InvalidSettingException("The rounding mode must be half-up or half-even, or blank for none");
+        }
         String graceDays = request.graceDays() == null ? null : request.graceDays().trim();
         if (graceDays != null && !graceDays.isEmpty()) {
             if (!TERMS.matcher(graceDays).matches() || Integer.parseInt(graceDays) > 3650) {
@@ -265,9 +269,9 @@ public class ValidateSettings {
         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
                 && gradeTerms.isEmpty() && gradeGrace.isEmpty() && gradeProof.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
                 && graceDays == null && noteThreshold == null && entryDate == null && pot == null && parent == null && fiscalStartMonth == null
-                && alertThreshold == null) {
+                && alertThreshold == null && rounding == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding));
     }
 }

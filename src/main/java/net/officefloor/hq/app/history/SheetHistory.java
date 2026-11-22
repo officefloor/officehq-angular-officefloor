@@ -191,6 +191,7 @@ public class SheetHistory {
         /** What makes the late charge with the date standing in for the sheet's today. */
         public Dues.Late late() {
             NavigableMap<LocalDate, String> h = history(SettingsRepository.LATE_PCT);
+            NavigableMap<LocalDate, String> modes = history(SettingsRepository.ROUNDING);
             String policy = settings.get(SettingsRepository.POLICY_DATE);
             return new Dues.Late(date,
                     on -> new BigDecimal(SettingsRepository.on(h, on).orElse(SettingsRepository.DEFAULT_LATE_PCT)),
@@ -200,7 +201,8 @@ public class SheetHistory {
                         if (p == null) return 0;
                         return SettingsRepository.on(history(SettingsRepository.graceKey(p.gradeOn(c.date()))), c.date())
                                 .map(Integer::parseInt).orElse(0);
-                    });
+                    },
+                    on -> SettingsRepository.roundingMode(SettingsRepository.on(modes, on).orElse(null)));
         }
     }
 

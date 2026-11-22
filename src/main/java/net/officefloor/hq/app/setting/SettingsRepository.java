@@ -79,6 +79,12 @@ public class SettingsRepository {
     /** The due above which a claim of a date cannot be opened with an empty note (two decimals); blank: none. */
     public static final String NOTE_THRESHOLD = "note-threshold";
 
+    /** How a claim of a date rounds its live figures: half-up or half-even (dated; blank: none, the policy date decides). */
+    public static final String ROUNDING = "rounding";
+
+    /** The rounding modes a sheet may set. */
+    public static final List<String> ROUNDING_MODES = List.of("half-up", "half-even");
+
     /** The actions whose permitted roles are set (setting perm-<action>, undated). */
     public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
 
@@ -136,7 +142,7 @@ public class SettingsRepository {
     /** The settings that carry a figure: each is dated, kept as values from from-dates. */
     public static final List<String> DATED = List.of(CLERK_LIMIT, FLOOR, TERMS, termsKey("A"), termsKey("B"),
             termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, graceKey("A"), graceKey("B"), graceKey("C"),
-            proofKey("A"), proofKey("B"), proofKey("C"));
+            proofKey("A"), proofKey("B"), proofKey("C"), ROUNDING);
 
     /** Whether the key is a dated setting. */
     public static boolean isDated(String key) {
@@ -341,7 +347,20 @@ public class SettingsRepository {
 
     /** What makes the late charge on the sheet as of {@code today}. */
     public Dues.Late late(String sheetId, LocalDate today) {
-        return new Dues.Late(today, latePct(sheetId), policyDate(sheetId).orElse(today), graceOf(sheetId));
+        return new Dues.Late(today, latePct(sheetId), policyDate(sheetId).orElse(today), graceOf(sheetId), roundingOn(sheetId));
+    }
+
+    /** The rounding mode by date: the one in force on a claim's date (null: none, the policy date decides). */
+    public Function<LocalDate, java.math.RoundingMode> roundingOn(String sheetId) {
+        NavigableMap<LocalDate, String> h = history(sheetId, ROUNDING);
+        return date -> roundingMode(on(h, date).orElse(null));
+    }
+
+    /** The rounding mode a setting value names (null: blank or none). */
+    public static java.math.RoundingMode roundingMode(String value) {
+        if ("half-up".equals(value)) return java.math.RoundingMode.HALF_UP;
+        if ("half-even".equals(value)) return java.math.RoundingMode.HALF_EVEN;
+        return null;
     }
 
     /**

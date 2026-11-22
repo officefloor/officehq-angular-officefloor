@@ -40,6 +40,8 @@ export interface Settings {
   parent: string;
   /** The month (1 to 12) the sheet's fiscal year starts in; 1 unless set. */
   fiscalStartMonth: string;
+  /** The rounding mode in force on the sheet's today: 'half-up' or 'half-even'; '' for none (the policy date decides). */
+  rounding: string;
   /** The roles permitted each action (comma separated), by action; '' for the standing rule. */
   perms: Record<string, string>;
   /** Every dated setting's recorded values, by key, oldest from-date first (a value '' is blank). */
@@ -155,6 +157,12 @@ export class SettingsService {
     return (grade: string, date: string) => Number(valueOn(history['grace-' + grade], date) || 0);
   });
 
+  /** The rounding mode in force on a date: 'half-up' or 'half-even'; '' for none (the policy date decides). */
+  readonly roundingOn = computed(() => {
+    const history = this.settings()?.history?.['rounding'];
+    return (date: string) => valueOn(history, date);
+  });
+
   /** The policy date as set on the loaded sheet ('' when blank: the sheet's today is the policy date). */
   readonly policyDate = computed(() => this.settings()?.policyDate ?? '');
 
@@ -195,7 +203,7 @@ export class SettingsService {
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; gradeGrace?: Record<string, string>; gradeProof?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; graceDays?: string; pot?: string; alertThreshold?: string; parent?: string; fiscalStartMonth?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
+  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; gradeGrace?: Record<string, string>; gradeProof?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; graceDays?: string; pot?: string; alertThreshold?: string; rounding?: string; parent?: string; fiscalStartMonth?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
     const saved = await firstValueFrom(
       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
     );

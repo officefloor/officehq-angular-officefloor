@@ -181,6 +181,8 @@ export interface Late {
   pct: (date: string) => string;
   /** The policy date in force (yyyy-mm-dd): a claim dated before it rounds half up, on or after it half to even. */
   policy: string;
+  /** The rounding mode in force on a claim's date ('half-up', 'half-even'; '' or absent: none, the policy date decides). */
+  mode?: (date: string) => string;
   /** The grace days of a claim: those of its person's grade in force on its date, in force on that date (0: none). */
   grace?: (c: Claim) => number;
 }
@@ -195,8 +197,11 @@ export function graceDueBy(c: Claim, grace = 0): string {
   return c.dueBy ? plusDays(c.dueBy, grace) : c.dueBy;
 }
 
-/** Whether the claim's figures round half up: the date deciding it is before the policy date (else half to even). */
+/** Whether the claim's figures round half up: the rounding mode in force on its date when one is; else the date deciding it is before the policy date (else half to even). */
 export function roundsHalfUp(c: Claim, late: Late): boolean {
+  const mode = c.date ? late.mode?.(c.date) : '';
+  if (mode === 'half-up') return true;
+  if (mode === 'half-even') return false;
   const date = c.roundDate || c.date;
   return !!late.policy && !!date && date < late.policy;
 }

@@ -287,6 +287,28 @@ function messageOf(e: unknown): string | null {
           [value]="fromOf('note-threshold')"
           (input)="setFrom('note-threshold', value($event)); noteThresholdEdited = true"
         />
+        <label for="setting-rounding">Rounding mode (half-up or half-even; a claim dated while one is in force rounds by it; blank: none, the policy date decides)</label>
+        <input
+          id="setting-rounding"
+          data-testid="setting-rounding"
+          list="rounding-options"
+          [value]="rounding()"
+          (input)="rounding.set(value($event)); roundingEdited = true; settingsError.set(null)"
+          (keydown.delete)="roundingEdited = true; settingsError.set(null)"
+          (keydown.backspace)="roundingEdited = true; settingsError.set(null)"
+        />
+        <datalist id="rounding-options">
+          <option value="half-up"></option>
+          <option value="half-even"></option>
+        </datalist>
+        <label for="setting-rounding-from">Rounding mode from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-rounding-from"
+          data-testid="setting-rounding-from"
+          placeholder="yyyy-mm-dd"
+          [value]="fromOf('rounding')"
+          (input)="setFrom('rounding', value($event)); roundingEdited = true"
+        />
         <fieldset>
           <legend>Permissions (roles that may take each action, comma separated: clerk, steward; blank: the standing rule)</legend>
           @for (a of permActions; track a) {
@@ -391,6 +413,10 @@ function messageOf(e: unknown): string | null {
         Note threshold in force (blank: none):
         <strong data-testid="setting-note-threshold-current">{{ service.settings()?.noteThreshold ?? '' }}</strong>
       </p>
+      <p>
+        Rounding mode in force (blank: none, the policy date decides):
+        <strong data-testid="setting-rounding-current">{{ service.settings()?.rounding ?? '' }}</strong>
+      </p>
       @for (a of permActions; track a) {
         <p>
           Who may {{ a }} (blank: {{ permDefaults[a] }}):
@@ -491,6 +517,7 @@ export class Settings {
   protected readonly fiscalStartMonth = signal('');
   protected readonly proofThreshold = signal('');
   protected readonly noteThreshold = signal('');
+  protected readonly rounding = signal('');
   /** The from-date typed for each dated setting, by key ('' or absent: the sheet's today). */
   protected readonly from = signal<Record<string, string>>({});
   /**
@@ -512,6 +539,7 @@ export class Settings {
   protected fiscalStartMonthEdited = false;
   protected proofThresholdEdited = false;
   protected noteThresholdEdited = false;
+  protected roundingEdited = false;
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -568,6 +596,8 @@ export class Settings {
             this.proofThresholdEdited = false;
             this.noteThreshold.set(this.service.settings()?.noteThreshold ?? '');
             this.noteThresholdEdited = false;
+            this.rounding.set(this.service.settings()?.rounding ?? '');
+            this.roundingEdited = false;
             this.from.set({});
           })
           .catch(() => this.listError.set('The settings could not be loaded.'));
@@ -629,7 +659,7 @@ export class Settings {
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
-      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && this.gradeTermsEdited.size === 0
+      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
       && this.gradeGraceEdited.size === 0
       && this.gradeProofEdited.size === 0
       && this.permsEdited.size === 0;
@@ -701,7 +731,12 @@ export class Settings {
       fiscalStartMonth: this.fiscalStartMonthEdited ? this.fiscalStartMonth().trim() : undefined,
       proofThreshold: all || this.proofThresholdEdited ? proofThreshold : undefined,
       noteThreshold: all || this.noteThresholdEdited ? noteThreshold : undefined,
+      rounding: this.roundingEdited ? this.rounding().trim() : undefined,
     };
+    if (changes.rounding && changes.rounding !== 'half-up' && changes.rounding !== 'half-even') {
+      this.settingsError.set('The rounding mode must be half-up or half-even, or blank for none.');
+      return;
+    }
     if (changes.cap && !LIMIT_PATTERN.test(cap)) {
       this.settingsError.set('The cap must be a number, 0.00 or more, with at most two decimals, or blank for no cap.');
       return;
@@ -760,7 +795,7 @@ export class Settings {
     const dated: [string, string | undefined][] = [
       ['clerk-limit', changes.clerkLimit], ['floor', changes.floor], ['terms', changes.terms],
       ['late-pct', changes.latePct], ['cap', changes.cap], ['proof-threshold', changes.proofThreshold],
-      ['note-threshold', changes.noteThreshold],
+      ['note-threshold', changes.noteThreshold], ['rounding', changes.rounding],
       ...Object.keys(gradeTerms).map((g): [string, string] => ['terms-' + g, gradeTerms[g]]),
       ...Object.keys(gradeGrace).map((g): [string, string] => ['grace-' + g, gradeGrace[g]]),
       ...Object.keys(gradeProof).map((g): [string, string] => ['proof-threshold-' + g, gradeProof[g]]),
@@ -818,6 +853,8 @@ export class Settings {
       this.proofThresholdEdited = false;
       this.noteThreshold.set(saved.noteThreshold);
       this.noteThresholdEdited = false;
+      this.rounding.set(saved.rounding);
+      this.roundingEdited = false;
       this.from.set({});
     } catch (e) {
       this.settingsError.set(messageOf(e) ?? 'The settings could not be saved.');

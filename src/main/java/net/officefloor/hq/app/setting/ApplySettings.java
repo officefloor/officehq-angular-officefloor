@@ -71,6 +71,9 @@ public class ApplySettings {
         if (change.noteThreshold() != null) {
             dated(change, repository, audit, today, SettingsRepository.NOTE_THRESHOLD, change.noteThreshold());
         }
+        if (change.rounding() != null) {
+            dated(change, repository, audit, today, SettingsRepository.ROUNDING, change.rounding());
+        }
         if (change.graceDays() != null) {
             repository.set(change.sheetId(), SettingsRepository.GRACE_DAYS, change.graceDays());
             record(audit, change, SettingsRepository.GRACE_DAYS, change.graceDays(), null);
