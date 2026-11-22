@@ -7,10 +7,11 @@ package net.officefloor.hq.app.setting;
  * The grace days (whole days; blank: off). A grade's own grace days (by grade; blank: none). The note threshold (blank: none).
  * A grade's own proof threshold (by grade; blank: none, the sheet's threshold applies).
  * The entry date (yyyy-mm-dd; blank: off, a new claim takes the sheet's today).
+ * The pot (two decimals; blank: none).
  * The from-date of each dated setting saved, by key (yyyy-mm-dd; blank or left out: the sheet's today).
  */
 public record SettingsRequest(String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
         java.util.Map<String, String> gradeTerms, String cap, java.util.Map<String, String> from, String proofThreshold,
         java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
-        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof) {
+        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot) {
 }

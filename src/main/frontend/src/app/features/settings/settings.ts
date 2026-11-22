@@ -193,6 +193,16 @@ function messageOf(e: unknown): string | null {
           (keydown.delete)="graceDaysEdited = true; settingsError.set(null)"
           (keydown.backspace)="graceDaysEdited = true; settingsError.set(null)"
         />
+        <label for="setting-pot">Pot (shared out among each balanced pool's members; blank: none)</label>
+        <input
+          id="setting-pot"
+          data-testid="setting-pot"
+          inputmode="decimal"
+          [value]="pot()"
+          (input)="pot.set(value($event)); potEdited = true; settingsError.set(null)"
+          (keydown.delete)="potEdited = true; settingsError.set(null)"
+          (keydown.backspace)="potEdited = true; settingsError.set(null)"
+        />
         <label for="setting-cap">Cap (the most a person's due-total can be; blank: no cap)</label>
         <input
           id="setting-cap"
@@ -318,6 +328,10 @@ function messageOf(e: unknown): string | null {
         <strong data-testid="setting-grace-days-current">{{ service.settings()?.graceDays ?? '' }}</strong>
       </p>
       <p>
+        Pot (blank: none):
+        <strong data-testid="setting-pot-current">{{ service.settings()?.pot ?? '' }}</strong>
+      </p>
+      <p>
         Cap in force (blank: no cap):
         <strong data-testid="setting-cap-current">{{ service.settings()?.cap ?? '' }}</strong>
       </p>
@@ -428,6 +442,7 @@ export class Settings {
   protected readonly entryDate = signal('');
   protected readonly cap = signal('');
   protected readonly graceDays = signal('');
+  protected readonly pot = signal('');
   protected readonly proofThreshold = signal('');
   protected readonly noteThreshold = signal('');
   /** The from-date typed for each dated setting, by key ('' or absent: the sheet's today). */
@@ -445,6 +460,7 @@ export class Settings {
   protected entryDateEdited = false;
   protected capEdited = false;
   protected graceDaysEdited = false;
+  protected potEdited = false;
   protected proofThresholdEdited = false;
   protected noteThresholdEdited = false;
   protected readonly roleUser = signal('');
@@ -491,6 +507,8 @@ export class Settings {
             this.capEdited = false;
             this.graceDays.set(this.service.settings()?.graceDays ?? '');
             this.graceDaysEdited = false;
+            this.pot.set(this.service.settings()?.pot ?? '');
+            this.potEdited = false;
             this.proofThreshold.set(this.service.settings()?.proofThreshold ?? '');
             this.proofThresholdEdited = false;
             this.noteThreshold.set(this.service.settings()?.noteThreshold ?? '');
@@ -556,7 +574,7 @@ export class Settings {
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
-      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && this.gradeTermsEdited.size === 0
+      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.potEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && this.gradeTermsEdited.size === 0
       && this.gradeGraceEdited.size === 0
       && this.gradeProofEdited.size === 0
       && this.permsEdited.size === 0;
@@ -568,6 +586,7 @@ export class Settings {
     const entryDate = this.entryDate().trim();
     const cap = this.cap().trim();
     const graceDays = this.graceDays().trim();
+    const pot = this.pot().trim();
     const proofThreshold = this.proofThreshold().trim();
     const noteThreshold = this.noteThreshold().trim();
     // A grade's own terms are saved only when edited (blank: the grade uses the sheet's terms again).
@@ -620,6 +639,7 @@ export class Settings {
       entryDate: all || this.entryDateEdited ? entryDate : undefined,
       cap: all || this.capEdited ? cap : undefined,
       graceDays: all || this.graceDaysEdited ? graceDays : undefined,
+      pot: all || this.potEdited ? pot : undefined,
       proofThreshold: all || this.proofThresholdEdited ? proofThreshold : undefined,
       noteThreshold: all || this.noteThresholdEdited ? noteThreshold : undefined,
     };
@@ -633,6 +653,10 @@ export class Settings {
     }
     if (changes.noteThreshold && !LIMIT_PATTERN.test(noteThreshold)) {
       this.settingsError.set('The note threshold must be a number, 0.00 or more, with at most two decimals, or blank for none.');
+      return;
+    }
+    if (changes.pot && !LIMIT_PATTERN.test(pot)) {
+      this.settingsError.set('The pot must be a number, 0.00 or more, with at most two decimals, or blank for none.');
       return;
     }
     if (changes.graceDays && (!TERMS_PATTERN.test(graceDays) || Number(graceDays) > 3650)) {
@@ -711,6 +735,8 @@ export class Settings {
       this.capEdited = false;
       this.graceDays.set(saved.graceDays);
       this.graceDaysEdited = false;
+      this.pot.set(saved.pot);
+      this.potEdited = false;
       this.proofThreshold.set(saved.proofThreshold);
       this.proofThresholdEdited = false;
       this.noteThreshold.set(saved.noteThreshold);

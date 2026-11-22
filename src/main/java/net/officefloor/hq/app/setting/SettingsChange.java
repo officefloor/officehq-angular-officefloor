@@ -9,11 +9,12 @@ package net.officefloor.hq.app.setting;
  * the grade grace days changed, by grade ("" for none; empty when none changed);
  * the grade proof thresholds changed, by grade (two decimals, "" for none: the sheet's threshold; empty when none changed);
  * the entry date (yyyy-mm-dd, "" for off; null when not changed);
+ * the pot with two decimals ("" for none; null when not changed);
  * the from-date given for each dated setting, by key (one not given is from the sheet's today).
  */
 public record SettingsChange(String sheetId, String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
         java.util.Map<String, String> gradeTerms, String cap,
         java.util.Map<String, java.time.LocalDate> from, String proofThreshold,
         java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
-        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof) {
+        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot) {
 }

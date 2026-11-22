@@ -58,6 +58,9 @@ public class SettingsRepository {
     /** The whole days after a period's to-date before a change of today closes it; blank: off (undated). */
     public static final String GRACE_DAYS = "grace-days";
 
+    /** The pot shared out among a balanced pool's members (two decimals); blank: none (undated). */
+    public static final String POT = "pot";
+
     /** The most a person's due-total can be (two decimals); blank: no cap. */
     public static final String CAP = "cap";
 

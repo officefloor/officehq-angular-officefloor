@@ -32,6 +32,8 @@ export interface Settings {
   noteThreshold: string;
   /** The whole days after a period's to-date before a change of today closes it; '' for off. */
   graceDays: string;
+  /** The pot shared out among a balanced pool's members (two decimals); '' for none. */
+  pot: string;
   /** The roles permitted each action (comma separated), by action; '' for the standing rule. */
   perms: Record<string, string>;
   /** Every dated setting's recorded values, by key, oldest from-date first (a value '' is blank). */
@@ -150,6 +152,9 @@ export class SettingsService {
   /** The policy date as set on the loaded sheet ('' when blank: the sheet's today is the policy date). */
   readonly policyDate = computed(() => this.settings()?.policyDate ?? '');
 
+  /** The pot on the loaded sheet ('' when blank: none). */
+  readonly pot = computed(() => this.settings()?.pot ?? '');
+
   /** The cap in force on the loaded sheet ('' when blank: no cap). */
   readonly cap = computed(() => this.settings()?.cap ?? '');
 
@@ -181,7 +186,7 @@ export class SettingsService {
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; gradeGrace?: Record<string, string>; gradeProof?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; graceDays?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
+  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; gradeGrace?: Record<string, string>; gradeProof?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; graceDays?: string; pot?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
     const saved = await firstValueFrom(
       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
     );

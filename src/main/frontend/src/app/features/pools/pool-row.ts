@@ -27,6 +27,7 @@ function messageOf(e: unknown): string | null {
           <li [attr.data-testid]="'pool-member-' + v.pool.name + '-' + m.personId">
             <span data-testid="pool-member-name">{{ m.name }}</span>:
             <span data-testid="pool-share">{{ m.share }}</span>%
+            · Cut: <span data-testid="pool-cut">{{ v.cuts[m.personId] ?? '' }}</span>
           </li>
         }
       </ul>
