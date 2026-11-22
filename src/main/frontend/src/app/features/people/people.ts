@@ -5,6 +5,7 @@ import { ColumnsService, PEOPLE_COLUMNS } from '../../core/columns.service';
 import { SheetService } from '../../core/sheet.service';
 import { DescendantFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive } from '../../core/people.service';
 import { AsOf } from '../../core/as-of';
+import { StoreReads } from '../../core/reads';
 import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
@@ -1334,6 +1335,7 @@ export class People {
   /** The figures of the sheets below this one, added up, as the store last gave them (null: none read yet). */
   protected readonly descendantFigures = signal<DescendantFigures | null>(null);
   private readonly asOf = inject(AsOf);
+  private readonly reads = inject(StoreReads);
   /**
    * The consolidated figures over this sheet and all its descendants: the people, and each sheet's
    * due-total and overdue-total as that sheet shows it, added up. A sheet with no children shows its own.
@@ -1389,13 +1391,15 @@ export class People {
     return lines.map((l) => l + '\n').join('');
   }
 
-  /** Download the claims as a CSV file. */
-  protected exportClaimsCsv(): void {
+  /** Download the claims as a CSV file, once the screen's reads (as of its date) are in. */
+  protected async exportClaimsCsv(): Promise<void> {
+    await this.reads.idle();
     this.download(this.claimsCsv(), 'claims.csv');
   }
 
-  /** Download the people as a CSV file. */
-  protected exportCsv(): void {
+  /** Download the people as a CSV file, once the screen's reads (as of its date) are in. */
+  protected async exportCsv(): Promise<void> {
+    await this.reads.idle();
     this.download(this.peopleCsv(), 'people.csv');
   }
 

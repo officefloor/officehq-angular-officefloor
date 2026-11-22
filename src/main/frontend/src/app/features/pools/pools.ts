@@ -6,6 +6,7 @@ import { Person, heldOn } from '../../core/people.service';
 import { formatCents, toCents } from '../../core/claims.service';
 import { Pool, PoolMember, PoolsService, memberKey, memberOn } from '../../core/pools.service';
 import { SettingsService } from '../../core/settings.service';
+import { StoreReads } from '../../core/reads';
 import { PoolRow } from './pool-row';
 
 /** A CSV value: wrapped in double quotes (inner quotes doubled) when it holds a comma, quote or line break. */
@@ -171,6 +172,7 @@ export class Pools {
   protected readonly service = inject(PoolsService);
   private readonly session = inject(Session);
   private readonly settings = inject(SettingsService);
+  private readonly reads = inject(StoreReads);
 
   /** The sheet's people, to choose members from and to know who is retired now. */
   readonly people = input<Person[]>([]);
@@ -196,8 +198,9 @@ export class Pools {
     });
   }
 
-  /** Download the pools as a CSV file (see {@link poolsCsv}). */
-  protected exportCsv(): void {
+  /** Download the pools as a CSV file (see {@link poolsCsv}), once the screen's reads (as of its date) are in. */
+  protected async exportCsv(): Promise<void> {
+    await this.reads.idle();
     const blob = new Blob([poolsCsv(this.views())], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
