@@ -1,0 +1,79 @@
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index c7fb818..7968676 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -27,13 +27,16 @@ import org.springframework.stereotype.Service;
+  * shows them. A change takes a {@link Snapshot} before it alters the store and calls
+  * {@link #record} after its own audit line: one ROLLUP line per person whose figures moved (people
+  * in the order they were added; a new person counts as moved), then a TOTALS line when the sheet's
+- * totals moved.
++ * totals moved. A change that moves only someone's overdue-total (a new today, say) counts as moved.
+  */
+ @Service
+ public class Rollup {
+ 
+-    /** One person's figures; {@code due} (held to the sheet's cap) null is n/a. */
+-    public record Figures(String name, BigDecimal claimed, BigDecimal due) {
++    /**
++     * One person's figures; {@code due} (held to the sheet's cap) null is n/a; {@code overdue} is the
++     * due of their counted claims that are overdue (a claim without a figure adds nothing).
++     */
++    public record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue) {
+     }
+ 
+     /** The sheet's figures at one moment, people in the order they were added. */
+@@ -46,6 +49,10 @@ public class Rollup {
+             return people.values().stream().map(Figures::due).filter(Objects::nonNull)
+                     .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+         }
++
++        BigDecimal overdueTotal() {
++            return people.values().stream().map(Figures::overdue).reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
++        }
+     }
+ 
+     private final PersonRepository people;
+@@ -82,14 +89,21 @@ public class Rollup {
+                 }
+             }
+             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
++            BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+             for (Claim c : theirs) {
+                 if (Dues.countsLive(c, p::heldOn)) {
+                     claimed = claimed.add(c.amount());
++                    if (Dues.overdue(c, late)) {
++                        BigDecimal d = Dues.due(c, rateOn(sheetRates, p.gradeOn(c.date()), c.date()), floor, late);
++                        if (d != null) {
++                            overdue = overdue.add(d);
++                        }
++                    }
+                 }
+             }
+             BigDecimal due = Dues.total(theirs, p::heldOn, today, date -> rateOn(sheetRates, p.gradeOn(date), date), floor, late,
+                     date -> !p.gradeOn(date).equals(p.gradeOn(today)));
+-            out.put(p.id(), new Figures(p.name(), claimed.setScale(2), Dues.capped(due, cap)));
++            out.put(p.id(), new Figures(p.name(), claimed.setScale(2), Dues.capped(due, cap), overdue.setScale(2)));
+         }
+         return new Snapshot(out);
+     }
+@@ -101,14 +115,16 @@ public class Rollup {
+         for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+             Figures now = e.getValue();
+             Figures was = before.people().get(e.getKey());
+-            if (was == null || !same(was.claimed(), now.claimed()) || !same(was.due(), now.due())) {
++            if (was == null || !same(was.claimed(), now.claimed()) || !same(was.due(), now.due())
++                    || !same(was.overdue(), now.overdue())) {
+                 audit.record("ROLLUP" + prefix + " person=" + now.name() + " claimed=" + format(now.claimed())
+-                        + " due-total=" + format(now.due()));
++                        + " due-total=" + format(now.due()) + " overdue-total=" + format(now.overdue()));
+             }
+         }
+-        if (!same(before.claimedTotal(), after.claimedTotal()) || !same(before.dueTotal(), after.dueTotal())) {
++        if (!same(before.claimedTotal(), after.claimedTotal()) || !same(before.dueTotal(), after.dueTotal())
++                || !same(before.overdueTotal(), after.overdueTotal())) {
+             audit.record("TOTALS" + prefix + " claimed-total=" + format(after.claimedTotal())
+-                    + " due-total=" + format(after.dueTotal()));
++                    + " due-total=" + format(after.dueTotal()) + " overdue-total=" + format(after.overdueTotal()));
+         }
+     }
+ 
