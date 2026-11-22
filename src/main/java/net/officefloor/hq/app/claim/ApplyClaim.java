@@ -1,0 +1,26 @@
+package net.officefloor.hq.app.claim;
+
+import java.time.LocalDate;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.plugin.variable.Out;
+import net.officefloor.plugin.variable.Val;
+import org.springframework.web.bind.annotation.PathVariable;
+
+/** Change the claim's amount, date and note; a blank date takes the sheet's today. */
+public class ApplyClaim {
+    public void apply(@PathVariable("claimId") String claimId, @Val ClaimChange change,
+            SheetRepository sheets, ClaimRepository claims, Out<Claim> claimOut) throws ClaimNotFoundException {
+        long id;
+        try {
+            id = Long.parseLong(claimId.trim());
+        } catch (NumberFormatException e) {
+            throw new ClaimNotFoundException(claimId);
+        }
+        LocalDate date = change.date() != null ? change.date()
+                : sheets.find(change.sheetId()).orElseThrow().today();
+        if (!claims.update(change.sheetId(), id, change.amount(), date, change.note())) {
+            throw new ClaimNotFoundException(claimId);
+        }
+        claimOut.set(claims.find(change.sheetId(), id).orElseThrow());
+    }
+}

@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/people/{personId}/claims — add a claim to a person.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaim
+  next: build
+build:
+  class: net.officefloor.hq.app.claim.BuildClaim
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaimCreated
+  govern: [ transaction ]

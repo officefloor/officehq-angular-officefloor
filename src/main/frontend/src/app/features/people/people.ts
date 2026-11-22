@@ -1,13 +1,16 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { GRADES, Grade, PeopleService, Person } from '../../core/people.service';
+import { Claim, ClaimsService, formatCents, toCents } from '../../core/claims.service';
+import { PersonClaims } from './person-claims';
 
 // The people on the loaded sheet: a form to add a person or edit one, and the list in the order
-// they were added. Re-reads the list from the store whenever the sheet is (re)loaded.
+// they were added, each with their claims and what they have claimed. Re-reads the list from the store whenever the sheet is (re)loaded.
 @Component({
   selector: 'app-people',
+  imports: [PersonClaims],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -43,11 +46,14 @@ import { GRADES, Grade, PeopleService, Person } from '../../core/people.service'
       @if (listError(); as err) {
         <p role="alert" data-testid="people-error">{{ err }}</p>
       }
+      <p>Claimed in total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <table data-testid="people-list">
         <thead>
           <tr>
             <th scope="col">Name</th>
             <th scope="col">Grade</th>
+            <th scope="col">Claimed</th>
+            <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
@@ -56,6 +62,14 @@ import { GRADES, Grade, PeopleService, Person } from '../../core/people.service'
             <tr [attr.data-testid]="'person-row-' + p.id">
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ p.grade }}</td>
+              <td data-testid="person-claimed">{{ claimed().get(p.id) ?? '0.00' }}</td>
+              <td>
+                <app-person-claims
+                  [person]="p"
+                  [claims]="claimsByPerson().get(p.id) ?? []"
+                  (saved)="claimSaved($event)"
+                />
+              </td>
               <td>
                 <button
                   type="button"
@@ -77,10 +91,39 @@ export class People {
   private readonly session = inject(Session);
   private readonly sheets = inject(SheetService);
   private readonly service = inject(PeopleService);
+  private readonly claimsService = inject(ClaimsService);
   private loadSeq = 0;
 
   protected readonly grades = GRADES;
   protected readonly people = signal<Person[]>([]);
+  /** Every claim on the sheet, newest first. */
+  protected readonly claims = signal<Claim[]>([]);
+  protected readonly claimsByPerson = computed(() => {
+    const by = new Map<string, Claim[]>();
+    for (const c of this.claims()) {
+      const list = by.get(c.personId);
+      if (list) list.push(c);
+      else by.set(c.personId, [c]);
+    }
+    return by;
+  });
+  private readonly claimedCents = computed(() => {
+    const by = new Map<string, number>();
+    for (const c of this.claims()) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
+    return by;
+  });
+  /** Each person's claimed, with two decimals. */
+  protected readonly claimed = computed(() => {
+    const out = new Map<string, string>();
+    for (const [id, cents] of this.claimedCents()) out.set(id, formatCents(cents));
+    return out;
+  });
+  protected readonly claimedTotal = computed(() => {
+    const ids = new Set(this.people().map((p) => p.id));
+    let total = 0;
+    for (const [id, cents] of this.claimedCents()) if (ids.has(id)) total += cents;
+    return formatCents(total);
+  });
   protected readonly name = signal('');
   protected readonly grade = signal<Grade>('A');
   protected readonly editingId = signal<string | null>(null);
@@ -92,6 +135,7 @@ export class People {
       const sheet = this.sheets.current();
       this.reset();
       this.people.set([]);
+      this.claims.set([]);
       if (sheet) void this.reload(sheet.id);
     });
   }
@@ -109,11 +153,25 @@ export class People {
     const seq = ++this.loadSeq;
     this.listError.set(null);
     try {
-      const list = await this.service.list(sheetId);
-      if (seq === this.loadSeq) this.people.set(list);
+      const [list, claims] = await Promise.all([
+        this.service.list(sheetId),
+        this.claimsService.list(sheetId),
+      ]);
+      if (seq === this.loadSeq) {
+        this.people.set(list);
+        this.claims.set(claims);
+      }
     } catch {
       if (seq === this.loadSeq) this.listError.set('The people could not be loaded.');
     }
+  }
+
+  protected claimSaved(claim: Claim): void {
+    this.claims.update((list) =>
+      list.some((c) => c.id === claim.id)
+        ? list.map((c) => (c.id === claim.id ? claim : c))
+        : [claim, ...list],
+    );
   }
 
   private reset(): void {

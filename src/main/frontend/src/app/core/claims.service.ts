@@ -1,0 +1,63 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+
+export interface Claim {
+  id: string;
+  personId: string;
+  /** Two decimals, e.g. "10.50". */
+  amount: string;
+  /** yyyy-mm-dd */
+  date: string;
+  note: string;
+}
+
+export interface ClaimFields {
+  amount: string;
+  /** Blank takes the sheet's today. */
+  date: string;
+  note: string;
+}
+
+/** An amount 0.00 or more with at most two decimals. */
+export const AMOUNT_PATTERN = /^(\d{1,12}(\.\d{0,2})?|\.\d{1,2})$/;
+
+/** An amount ("12.3") in whole cents, so sums are exact. */
+export function toCents(amount: string): number {
+  const [whole, frac = ''] = amount.trim().split('.');
+  return Number(whole || '0') * 100 + Number((frac + '00').slice(0, 2));
+}
+
+/** Whole cents shown with two decimals. */
+export function formatCents(cents: number): string {
+  const whole = Math.floor(cents / 100);
+  const frac = String(cents % 100).padStart(2, '0');
+  return `${whole}.${frac}`;
+}
+
+/** The claims on a sheet, read from and written to the store. */
+@Injectable({ providedIn: 'root' })
+export class ClaimsService {
+  private readonly http = inject(HttpClient);
+
+  private base(sheetId: string): string {
+    return `/api/sheets/${encodeURIComponent(sheetId)}`;
+  }
+
+  /** Every claim on the sheet, newest first. */
+  list(sheetId: string): Promise<Claim[]> {
+    return firstValueFrom(this.http.get<Claim[]>(`${this.base(sheetId)}/claims`));
+  }
+
+  add(sheetId: string, personId: string, user: string, f: ClaimFields): Promise<Claim> {
+    return firstValueFrom(
+      this.http.post<Claim>(`${this.base(sheetId)}/people/${encodeURIComponent(personId)}/claims`, { user, ...f }),
+    );
+  }
+
+  update(sheetId: string, claimId: string, user: string, f: ClaimFields): Promise<Claim> {
+    return firstValueFrom(
+      this.http.put<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}`, { user, ...f }),
+    );
+  }
+}
