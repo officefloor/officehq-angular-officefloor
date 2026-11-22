@@ -1,0 +1,64 @@
+{
+  "checkpoint": 46,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp46_re-settle",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can re-settle a SETTLED claim (anyone else, or any other status, or a claim in a closed\nperiod, is refused with an error on the claim). Re-settling freezes the claim again at the figure\nit would have today as an open claim bound by no statement: today's rates, grades, floor and late\ncharge. The status log gains a SETTLED line for it, and CLAIM_RESETTLED is written, naming the\nclaim like every claim line, ending old=<previous figure> new=<new figure>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can re-settle a SETTLED claim (anyone else, or any other status, or a claim in a closed\nperiod, is refused with an error on the claim). Re-settling freezes the claim again at the figure\nit would have today as an open claim bound by no statement: today's rates, grades, floor and late\ncharge. The status log gains a SETTLED line for it, and CLAIM_RESETTLED is written, naming the\nclaim like every claim line, ending old=<previous figure> new=<new figure>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "443926e061286ec9c5f3d8563e8dd3b02dc78754",
+  "reset_sha": "",
+  "preagent_sha": "4d1055997f18960096a1cdaf4d04b920743786fe",
+  "prev_sha": "4d1055997f18960096a1cdaf4d04b920743786fe",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7472293999999999,
+    "input_tokens": 24,
+    "output_tokens": 6993,
+    "cache_read_tokens": 484887,
+    "cache_creation_tokens": 63787,
+    "num_turns": 13,
+    "duration_ms": 154159,
+    "duration_api_ms": 61815,
+    "model": "claude-opus-5-5",
+    "session_id": "33da1b64-cc0b-46e3-9a93-cced5bdace35",
+    "stop_reason": "success",
+    "result_text": "A steward can now re-settle a settled claim, and all 4 acceptance tests pass with `bin/e2e`.\n\n**What it does**\n- Re-settling works out the claim's figure as if it were an open claim with no statement binding it: today's rates, grade, floor and late charge. It then stores that as the claim's settled amount.\n- It adds a `SETTLED` line to the claim's status log and writes `CLAIM_RESETTLED \u2026 old=<previous> new=<new>` to the audit file.\n- After that comes the usual `ROLLUP` and `TOTALS` lines, but only when the figures actually changed. In one test the old and new figures were both 0.50, so no rollup line was written.\n- It is refused, with the error shown on the claim and nothing written, when:\n  - the user isn't a steward,\n  - the claim isn't `SETTLED`,\n  - or the claim's date falls in a closed period.\n\n**Where the changes are**\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/claims/{claimId}/resettle`, made of a validate step, an apply step and a respond step. The main logic is in `claim/ApplyClaimResettle.java`. I also added `ClaimRepository.resettle`, which only changes the figure if the claim is still `SETTLED` when it saves. That way two users acting at the same moment can't both get through.\n- **Front end:** a `claim-resettle` button on each claim row, which calls a new `resettle` method in `claims.service.ts`. Any refusal shows in the row's existing `claim-error`.\n- **Database:** no schema change was needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7472293999999999,
+        "num_turns": 13,
+        "duration_ms": 154159,
+        "duration_api_ms": 61815,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp46.agent.jsonl",
+  "agent_diff_file": "cp46.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
