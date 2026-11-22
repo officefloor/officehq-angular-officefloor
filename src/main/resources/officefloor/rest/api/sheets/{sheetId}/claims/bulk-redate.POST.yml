@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/claims/bulk-redate — re-date the selected claims in list order; report re-dated and refused.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateBulkRedate
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyBulkRedate
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithBulkRedate
+  govern: [ transaction ]

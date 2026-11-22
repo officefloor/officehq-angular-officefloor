@@ -28,13 +28,22 @@ public class ApplyClaimRedate {
         } catch (NumberFormatException e) {
             throw new ClaimNotFoundException(claimId);
         }
-        String sheetId = change.sheetId();
-        Claim before = claims.find(sheetId, id).orElseThrow(() -> new ClaimNotFoundException(claimId));
+        Claim before = claims.find(change.sheetId(), id).orElseThrow(() -> new ClaimNotFoundException(claimId));
+        Claim claim = redate(change.sheetId(), change.user(), before, change.date(), claims, people, periods, audit, rollup);
+        claimOut.set(claim);
+    }
+
+    /**
+     * Re-date one claim by the row's rules (status, closed period, retirement), writing CLAIM_REDATED and the rollup
+     * lines; refused with nothing written. Shared with the bulk re-date.
+     */
+    static Claim redate(String sheetId, String user, Claim before, LocalDate date, ClaimRepository claims,
+            PersonRepository people, PeriodRepository periods, Audit audit, Rollup rollup) throws InvalidClaimException {
+        long id = before.id();
         if (before.status() != ClaimStatus.OPEN && before.status() != ClaimStatus.PENDING) {
             throw new InvalidClaimException("A " + before.status() + " claim cannot be re-dated");
         }
         ClosedPeriods.refuse(periods, sheetId, before.periodDate());
-        LocalDate date = change.date();
         Person person = people.find(sheetId, before.personId()).orElseThrow();
         Retirement.refuse(person, date);
         Rollup.Snapshot figures = rollup.snapshot(sheetId);
@@ -42,9 +51,9 @@ public class ApplyClaimRedate {
             throw new InvalidClaimException("Only an OPEN or PENDING claim can be re-dated");
         }
         Claim claim = claims.find(sheetId, id).orElseThrow();
-        audit.record(ClaimAudit.line("CLAIM_REDATED", change.user(), person, claim)
+        audit.record(ClaimAudit.line("CLAIM_REDATED", user, person, claim)
                 + " old=" + before.date() + " new=" + date);
-        rollup.record(sheetId, change.user(), figures);
-        claimOut.set(claim);
+        rollup.record(sheetId, user, figures);
+        return claim;
     }
 }

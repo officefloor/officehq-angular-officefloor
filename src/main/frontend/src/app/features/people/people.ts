@@ -259,6 +259,28 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
           <span role="alert" data-testid="bulk-reassign-error">{{ err }}</span>
         }
       </p>
+      <p>
+        <label for="bulk-redate-date">Re-date selected claims to</label>
+        <input
+          id="bulk-redate-date"
+          type="date"
+          data-testid="bulk-redate-date"
+          [value]="bulkRedateDate()"
+          (input)="bulkRedateDate.set(value($event)); bulkRedateError.set(null)"
+        />
+        <button type="button" data-testid="bulk-redate" [disabled]="bulkRedateBusy()" (click)="bulkRedate()">
+          Re-date selected claims
+        </button>
+        @if (bulkRedateResult(); as r) {
+          <span role="status">
+            Re-dated <strong data-testid="bulk-redated">{{ r.redated }}</strong>,
+            refused <strong data-testid="bulk-redate-refused">{{ r.refused }}</strong>
+          </span>
+        }
+        @if (bulkRedateError(); as err) {
+          <span role="alert" data-testid="bulk-redate-error">{{ err }}</span>
+        }
+      </p>
       <form (submit)="bulkGrade($event)" aria-label="Grade selected people">
         <label for="bulk-grade">Grade for selected people</label>
         <select
@@ -1482,6 +1504,9 @@ export class People {
       this.bulkReassignTo.set('');
       this.bulkReassignResult.set(null);
       this.bulkReassignError.set(null);
+      this.bulkRedateDate.set('');
+      this.bulkRedateResult.set(null);
+      this.bulkRedateError.set(null);
       this.selectedPeople.set(new Set());
       this.bulkGradeValue.set('A');
       this.bulkGradeFrom.set('');
@@ -1920,6 +1945,11 @@ export class People {
   protected readonly bulkReassignBusy = signal(false);
   protected readonly bulkReassignResult = signal<{ reassigned: number; refused: number } | null>(null);
   protected readonly bulkReassignError = signal<string | null>(null);
+  /** The date the selected claims are re-dated to; blank: the sheet's today. */
+  protected readonly bulkRedateDate = signal('');
+  protected readonly bulkRedateBusy = signal(false);
+  protected readonly bulkRedateResult = signal<{ redated: number; refused: number } | null>(null);
+  protected readonly bulkRedateError = signal<string | null>(null);
 
   protected toggleClaim(id: string, checked: boolean): void {
     this.selectedClaims.update((s) => {
@@ -2026,6 +2056,37 @@ export class People {
       this.bulkReassignError.set(msg ?? 'The claims could not be moved.');
     } finally {
       this.bulkReassignBusy.set(false);
+    }
+  }
+
+  /** Re-date every selected claim that can be re-dated (in list order), then show the claims as stored. */
+  protected async bulkRedate(): Promise<void> {
+    if (this.bulkRedateBusy()) return;
+    this.bulkRedateResult.set(null);
+    this.bulkRedateError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.bulkRedateError.set('Load a sheet first.');
+      return;
+    }
+    const ids = [...this.selectedClaims()];
+    if (ids.length === 0) {
+      this.bulkRedateError.set('Select the claims to re-date first.');
+      return;
+    }
+    this.bulkRedateBusy.set(true);
+    try {
+      const result = await this.claimsService.bulkRedate(sheet.id, user, this.bulkRedateDate(), ids);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.selectedClaims.set(new Set());
+      await this.reload(sheet.id);
+      this.bulkRedateResult.set(result);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.bulkRedateError.set(msg ?? 'The claims could not be re-dated.');
+    } finally {
+      this.bulkRedateBusy.set(false);
     }
   }
 

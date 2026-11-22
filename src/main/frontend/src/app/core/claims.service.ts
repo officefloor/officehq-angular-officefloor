@@ -417,4 +417,15 @@ export class ClaimsService {
       }),
     );
   }
+
+  /** Re-date the selected claims in list order by the row's re-date rules; each that cannot is refused. Blank date: the sheet's today. */
+  bulkRedate(sheetId: string, user: string, date: string, claimIds: string[]): Promise<{ redated: number; refused: number }> {
+    return firstValueFrom(
+      this.http.post<{ redated: number; refused: number }>(`${this.base(sheetId)}/claims/bulk-redate`, {
+        user,
+        date,
+        claimIds,
+      }),
+    );
+  }
 }
