@@ -1,0 +1,366 @@
+diff --git a/src/main/frontend/src/app/core/settings.service.ts b/src/main/frontend/src/app/core/settings.service.ts
+index 417f62a..499bee5 100644
+--- a/src/main/frontend/src/app/core/settings.service.ts
++++ b/src/main/frontend/src/app/core/settings.service.ts
+@@ -115,6 +115,8 @@ export class SettingsService {
+   readonly roles = signal<RoleAssignment[]>([]);
+   /** The delegations of the steward role made on the loaded sheet, in the order made. */
+   readonly delegations = signal<Delegation[]>([]);
++  /** The holidays (yyyy-mm-dd) on the loaded sheet, by date. */
++  readonly holidays = signal<string[]>([]);
+   /** The terms (days) in force on the loaded sheet. */
+   readonly terms = computed(() => Number(this.settings()?.terms ?? DEFAULT_TERMS));
+ 
+@@ -149,15 +151,18 @@ export class SettingsService {
+     this.settings.set(null);
+     this.roles.set([]);
+     this.delegations.set([]);
+-    const [settings, roles, delegations] = await Promise.all([
++    this.holidays.set([]);
++    const [settings, roles, delegations, holidays] = await Promise.all([
+       firstValueFrom(this.http.get<Settings>(`${this.base(sheetId)}/settings`)),
+       firstValueFrom(this.http.get<RoleAssignment[]>(`${this.base(sheetId)}/roles`)),
+       firstValueFrom(this.http.get<Delegation[]>(`${this.base(sheetId)}/delegations`)),
++      firstValueFrom(this.http.get<string[]>(`${this.base(sheetId)}/holidays`)),
+     ]);
+     if (seq !== this.loadSeq) return;
+     this.settings.set(settings);
+     this.roles.set(roles);
+     this.delegations.set(delegations);
++    this.holidays.set(holidays);
+   }
+ 
+   /** Save the settings given; one left out (undefined) is not changed. */
+@@ -187,4 +192,13 @@ export class SettingsService {
+     this.delegations.set(list);
+     return list;
+   }
++
++  /** Add a date to the sheet's holidays; the store refuses a date already on the list. */
++  async addHoliday(sheetId: string, user: string, date: string): Promise<string[]> {
++    const list = await firstValueFrom(
++      this.http.post<string[]>(`${this.base(sheetId)}/holidays`, { user, date }),
++    );
++    this.holidays.set(list);
++    return list;
++  }
+ }
+diff --git a/src/main/frontend/src/app/features/settings/holidays.ts b/src/main/frontend/src/app/features/settings/holidays.ts
+new file mode 100644
+index 0000000..94955b3
+--- /dev/null
++++ b/src/main/frontend/src/app/features/settings/holidays.ts
+@@ -0,0 +1,87 @@
++import { HttpErrorResponse } from '@angular/common/http';
++import { Component, effect, inject, signal } from '@angular/core';
++import { Session } from '../../core/session';
++import { SheetService } from '../../core/sheet.service';
++import { DATE_PATTERN, SettingsService } from '../../core/settings.service';
++
++function messageOf(e: unknown): string | null {
++  return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
++}
++
++// The sheet's holidays: a claim's due-by fixed at creation that falls on one moves to the next day
++// that is not a holiday. The store refuses a date already on the list.
++@Component({
++  selector: 'app-holidays',
++  template: `
++    <h3 id="holiday-heading">Holidays</h3>
++    <form (submit)="add($event)" aria-labelledby="holiday-heading">
++      <label for="holiday-date">Date (yyyy-mm-dd)</label>
++      <input
++        id="holiday-date"
++        data-testid="holiday-date"
++        placeholder="yyyy-mm-dd"
++        [value]="date()"
++        (input)="date.set(value($event)); error.set(null)"
++      />
++      <button type="submit" data-testid="holiday-add">Add holiday</button>
++      @if (error(); as err) {
++        <p role="alert" data-testid="holiday-error">{{ err }}</p>
++      }
++    </form>
++    <ul data-testid="holiday-list" aria-label="Holidays">
++      @for (d of service.holidays(); track d) {
++        <li [attr.data-testid]="'holiday-row-' + d">{{ d }}</li>
++      }
++    </ul>
++  `,
++})
++export class Holidays {
++  private readonly session = inject(Session);
++  private readonly sheets = inject(SheetService);
++  protected readonly service = inject(SettingsService);
++
++  protected readonly date = signal('');
++  protected readonly error = signal<string | null>(null);
++  private busy = false;
++
++  constructor() {
++    effect(() => {
++      this.sheets.current();
++      this.error.set(null);
++    });
++  }
++
++  protected value(event: Event): string {
++    return (event.target as HTMLInputElement).value;
++  }
++
++  protected async add(event: Event): Promise<void> {
++    event.preventDefault();
++    if (this.busy) return;
++    this.error.set(null);
++    const sheet = this.sheets.current();
++    const actor = this.session.user();
++    if (!sheet || !actor) {
++      this.error.set('Load a sheet first.');
++      return;
++    }
++    const date = this.date().trim();
++    if (!DATE_PATTERN.test(date)) {
++      this.error.set('A holiday must be a date (yyyy-mm-dd).');
++      return;
++    }
++    if (this.service.holidays().includes(date)) {
++      this.error.set(`${date} is already a holiday.`);
++      return;
++    }
++    this.busy = true;
++    try {
++      await this.service.addHoliday(sheet.id, actor, date);
++      this.date.set('');
++    } catch (e) {
++      this.error.set(messageOf(e) ?? 'The holiday could not be added.');
++    } finally {
++      this.busy = false;
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index d092276..ebf1617 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -3,6 +3,7 @@ import { Component, effect, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+ import { Delegations } from './delegations';
++import { Holidays } from './holidays';
+ import { DATE_PATTERN, LIMIT_PATTERN, PERM_ACTIONS, PERM_DEFAULTS, PERM_PATTERN, SettingsService, TERMS_PATTERN, TERM_GRADES } from '../../core/settings.service';
+ 
+ function messageOf(e: unknown): string | null {
+@@ -14,7 +15,7 @@ function messageOf(e: unknown): string | null {
+ // Re-reads both from the store whenever the sheet is (re)loaded.
+ @Component({
+   selector: 'app-settings',
+-  imports: [Delegations],
++  imports: [Delegations, Holidays],
+   template: `
+     <section aria-labelledby="settings-heading">
+       <h2 id="settings-heading">Settings</h2>
+@@ -336,6 +337,7 @@ function messageOf(e: unknown): string | null {
+         </tbody>
+       </table>
+       <app-delegations />
++      <app-holidays />
+     </section>
+   `,
+ })
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ApplyHoliday.java b/src/main/java/net/officefloor/hq/app/setting/ApplyHoliday.java
+new file mode 100644
+index 0000000..3d64ebd
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ApplyHoliday.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.setting;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Val;
++
++/** Store the holiday and record it. */
++public class ApplyHoliday {
++    public void apply(@Val HolidayChange change, SettingsRepository repository, Audit audit) {
++        repository.addHoliday(change.sheetId(), change.date());
++        audit.record("HOLIDAY_ADDED sheet=" + change.sheetId() + " by=" + change.user() + " date=" + change.date());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/HolidayChange.java b/src/main/java/net/officefloor/hq/app/setting/HolidayChange.java
+new file mode 100644
+index 0000000..1650038
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/HolidayChange.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.setting;
++
++import java.time.LocalDate;
++
++/** A validated holiday to add to a sheet by a user. */
++public record HolidayChange(String sheetId, String user, LocalDate date) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/HolidayRequest.java b/src/main/java/net/officefloor/hq/app/setting/HolidayRequest.java
+new file mode 100644
+index 0000000..701f29a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/HolidayRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.setting;
++
++/** Request body to add a holiday: who is acting and the date (yyyy-mm-dd). */
++public record HolidayRequest(String user, String date) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ListHolidays.java b/src/main/java/net/officefloor/hq/app/setting/ListHolidays.java
+new file mode 100644
+index 0000000..ec8177f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ListHolidays.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.setting;
++
++import java.util.List;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** The sheet's holidays (yyyy-mm-dd), by date. */
++public class ListHolidays {
++    public void list(@PathVariable("sheetId") String sheetId, SettingsRepository repository,
++            ObjectResponse<List<String>> response) {
++        response.send(repository.holidays(sheetId == null ? "" : sheetId.trim()).stream().map(Object::toString).toList());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/RespondWithHolidays.java b/src/main/java/net/officefloor/hq/app/setting/RespondWithHolidays.java
+new file mode 100644
+index 0000000..688dff6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/RespondWithHolidays.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.setting;
++
++import java.util.List;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++/** The sheet's holidays, after the one just added. */
++public class RespondWithHolidays {
++    public void respond(@Val HolidayChange change, SettingsRepository repository, ObjectResponse<List<String>> response) {
++        response.send(repository.holidays(change.sheetId()).stream().map(Object::toString).toList());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index 5bc902b..02ff2cf 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -192,9 +192,25 @@ public class SettingsRepository {
+                 .orElseGet(() -> terms(sheetId, date));
+     }
+ 
+-    /** A claim's due-by as fixed when it is created: its date plus the person's own terms when they have them, else the terms of their grade on that date. */
++    /** A claim's due-by as fixed when it is created: its date plus the person's own terms when they have them, else the terms of their grade on that date; moved to the next day that is not one of the sheet's holidays now. */
+     public LocalDate dueBy(String sheetId, String grade, Integer personTerms, LocalDate date) {
+-        return date.plusDays(personTerms != null ? personTerms : termsFor(sheetId, grade, date));
++        LocalDate due = date.plusDays(personTerms != null ? personTerms : termsFor(sheetId, grade, date));
++        java.util.Set<LocalDate> off = holidays(sheetId);
++        while (off.contains(due)) {
++            due = due.plusDays(1);
++        }
++        return due;
++    }
++
++    /** The sheet's holidays, by date. */
++    public java.util.SortedSet<LocalDate> holidays(String sheetId) {
++        return new java.util.TreeSet<>(jdbc.query("SELECT holiday_date FROM sheet_holiday WHERE sheet_id = ?",
++                (rs, n) -> rs.getObject(1, LocalDate.class), sheetId));
++    }
++
++    /** Add a date to the sheet's holidays. */
++    public void addHoliday(String sheetId, LocalDate date) {
++        jdbc.update("INSERT INTO sheet_holiday (sheet_id, holiday_date) VALUES (?, ?)", sheetId, date);
+     }
+ 
+     /** The late percent by date: charged on an overdue claim for each full 30-day boundary falling on that date (0.00 before any from-date). */
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateHoliday.java b/src/main/java/net/officefloor/hq/app/setting/ValidateHoliday.java
+new file mode 100644
+index 0000000..75547d2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateHoliday.java
+@@ -0,0 +1,40 @@
++package net.officefloor.hq.app.setting;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Bind and validate a holiday for a sheet that exists: a date (yyyy-mm-dd) not already on its list. */
++public class ValidateHoliday {
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody HolidayRequest request,
++            SettingsRepository settings, SheetRepository sheets, Out<HolidayChange> out) throws InvalidSettingException {
++        String id = sheetId == null ? "" : sheetId.trim();
++        if (id.isEmpty() || sheets.find(id).isEmpty()) {
++            throw new InvalidSettingException("Load the sheet first");
++        }
++        if (request == null || request.user() == null || request.user().isBlank()) {
++            throw new InvalidSettingException("Sign in first");
++        }
++        String user = request.user().trim();
++        if (settings.isArchived(id)) {
++            throw new InvalidSettingException(SettingsRepository.ARCHIVED_REFUSED);
++        }
++        if (settings.isViewer(id, user)) {
++            throw new InvalidSettingException(SettingsRepository.VIEWER_REFUSED);
++        }
++        String raw = request.date() == null ? "" : request.date().trim();
++        LocalDate date;
++        try {
++            date = LocalDate.parse(raw);
++        } catch (DateTimeParseException e) {
++            throw new InvalidSettingException("A holiday must be a date (yyyy-mm-dd)");
++        }
++        if (settings.holidays(id).contains(date)) {
++            throw new InvalidSettingException(date + " is already a holiday");
++        }
++        out.set(new HolidayChange(id, user, date));
++    }
++}
+diff --git a/src/main/resources/db/migration/V44__holiday.sql b/src/main/resources/db/migration/V44__holiday.sql
+new file mode 100644
+index 0000000..6a90113
+--- /dev/null
++++ b/src/main/resources/db/migration/V44__holiday.sql
+@@ -0,0 +1,7 @@
++-- A sheet's holidays: a claim's due-by fixed at creation that falls on one moves to the next day
++-- that is not a holiday. A date is on a sheet's list at most once.
++CREATE TABLE sheet_holiday (
++  sheet_id     VARCHAR(200) NOT NULL REFERENCES sheet(id) ON DELETE CASCADE,
++  holiday_date DATE NOT NULL,
++  PRIMARY KEY (sheet_id, holiday_date)
++);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.GET.yml
+new file mode 100644
+index 0000000..607e699
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.GET.yml
+@@ -0,0 +1,4 @@
++# GET /api/sheets/{sheetId}/holidays — the sheet's holidays, by date.
++list:
++  class: net.officefloor.hq.app.setting.ListHolidays
++  govern: [ readonly-transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.POST.yml
+new file mode 100644
+index 0000000..3df9f59
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.POST.yml
+@@ -0,0 +1,11 @@
++# POST /api/sheets/{sheetId}/holidays — add a date to the sheet's holidays (a date already on it is refused).
++validate:
++  class: net.officefloor.hq.app.setting.ValidateHoliday
++  next: apply
++apply:
++  class: net.officefloor.hq.app.setting.ApplyHoliday
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.setting.RespondWithHolidays
++  govern: [ transaction ]
