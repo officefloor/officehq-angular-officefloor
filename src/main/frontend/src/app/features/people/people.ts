@@ -101,6 +101,8 @@ import { SettingsService } from '../../core/settings.service';
             <th scope="col">Retired</th>
             <th scope="col">Retired from</th>
             <th scope="col">On hold</th>
+            <th scope="col">Patrons</th>
+            <th scope="col">Backing</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -120,6 +122,8 @@ import { SettingsService } from '../../core/settings.service';
               <td data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</td>
               <td data-testid="person-retired-from">{{ p.retiredFrom }}</td>
               <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
+              <td data-testid="person-patrons">{{ patronNames().get(p.id) ?? '' }}</td>
+              <td data-testid="person-backing">{{ backing().get(p.id) ?? '0.00' }}</td>
               <td>
                 <app-person-claims
                   [person]="p"
@@ -133,7 +137,7 @@ import { SettingsService } from '../../core/settings.service';
                   type="button"
                   [attr.data-testid]="'person-edit-' + p.id"
                   [attr.aria-label]="'Edit ' + p.name"
-                  (click)="rowError.set(null); edit(p)"
+                  (click)="rowError.set(null); patronError.set(null); edit(p)"
                 >
                   Edit
                 </button>
@@ -172,6 +176,30 @@ import { SettingsService } from '../../core/settings.service';
                 >
                   {{ p.held ? 'Release' : 'Hold' }}
                 </button>
+                <label [for]="'person-patron-select-' + p.id">Patron</label>
+                <select
+                  [id]="'person-patron-select-' + p.id"
+                  data-testid="person-patron-select"
+                  [value]="patronChoices().get(p.id) ?? ''"
+                  (change)="setPatronChoice(p.id, value($event))"
+                >
+                  <option value="">Choose a person</option>
+                  @for (o of people(); track o.id) {
+                    <option [value]="o.id">{{ o.name }}</option>
+                  }
+                </select>
+                <button
+                  type="button"
+                  data-testid="person-patron-add"
+                  [attr.aria-label]="'Add patron for ' + p.name"
+                  [disabled]="patronBusy() === p.id"
+                  (click)="addPatron(p)"
+                >
+                  Add patron
+                </button>
+                @if (patronError()?.id === p.id) {
+                  <span role="alert" data-testid="person-patron-error">{{ patronError()?.message }}</span>
+                }
                 @if (rowError()?.id === p.id) {
                   <span role="alert" data-testid="person-error">{{ rowError()?.message }}</span>
                 }
@@ -205,6 +233,12 @@ export class People {
   protected readonly retireDates = signal<ReadonlyMap<string, string>>(new Map());
   /** The person being retired. */
   protected readonly retireBusy = signal<string | null>(null);
+  /** The patron chosen on each person's row (a person id). */
+  protected readonly patronChoices = signal<ReadonlyMap<string, string>>(new Map());
+  /** The person a patron is being added for. */
+  protected readonly patronBusy = signal<string | null>(null);
+  /** A refused patron add, on its person's row. */
+  protected readonly patronError = signal<{ id: string; message: string } | null>(null);
   /** The person being put on or taken off hold. */
   protected readonly holdBusy = signal<string | null>(null);
   /** Every claim on the sheet, newest first. */
@@ -270,6 +304,28 @@ export class People {
   protected readonly due = computed(() => {
     const out = new Map<string, string>();
     for (const [id, cents] of this.dueCentsByPerson()) out.set(id, formatCents(cents));
+    return out;
+  });
+  /** Each person's patrons by name, sorted, comma and space separated. */
+  protected readonly patronNames = computed(() => {
+    const names = new Map(this.people().map((p) => [p.id, p.name] as const));
+    const out = new Map<string, string>();
+    for (const p of this.people()) {
+      const list = (p.patronIds ?? []).map((id) => names.get(id)).filter((n): n is string => !!n);
+      list.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      out.set(p.id, list.join(', '));
+    }
+    return out;
+  });
+  /** Each person's backing: their patrons' due-totals added up, skipping n/a; 0.00 with no patrons. */
+  protected readonly backing = computed(() => {
+    const due = this.dueCentsByPerson();
+    const out = new Map<string, string>();
+    for (const p of this.people()) {
+      let total = 0;
+      for (const id of p.patronIds ?? []) total += due.get(id) ?? 0;
+      out.set(p.id, formatCents(total));
+    }
     return out;
   });
   /** The sheet's due-total: everyone's due-total added up, skipping n/a. */
@@ -363,7 +419,9 @@ export class People {
       this.reset();
       this.people.set([]);
       this.rowError.set(null);
+      this.patronError.set(null);
       this.retireDates.set(new Map());
+      this.patronChoices.set(new Map());
       this.quickName.set('');
       this.quickAmount.set('');
       this.quickError.set(null);
@@ -389,6 +447,7 @@ export class People {
   protected async retire(p: Person): Promise<void> {
     if (this.retireBusy() !== null) return;
     this.rowError.set(null);
+    this.patronError.set(null);
     const sheet = this.sheets.current();
     const user = this.session.user();
     if (!sheet || !user) {
@@ -413,10 +472,46 @@ export class People {
     }
   }
 
+  protected setPatronChoice(id: string, patronId: string): void {
+    this.patronChoices.update((m) => new Map(m).set(id, patronId));
+    if (this.patronError()?.id === id) this.patronError.set(null);
+  }
+
+  /** Name the person chosen on the row as this person's patron. */
+  protected async addPatron(p: Person): Promise<void> {
+    if (this.patronBusy() !== null) return;
+    this.patronError.set(null);
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.patronError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const patronId = (this.patronChoices().get(p.id) ?? '').trim();
+    if (!patronId) {
+      this.patronError.set({ id: p.id, message: 'Choose a patron.' });
+      return;
+    }
+    this.patronBusy.set(p.id);
+    try {
+      const saved = await this.service.addPatron(sheet.id, p.id, user, patronId);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.people.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.patronError.set({ id: p.id, message: msg ?? 'The patron could not be added.' });
+    } finally {
+      this.patronBusy.set(null);
+    }
+  }
+
   /** Put the person on hold, or take them off it when they are held. */
   protected async toggleHold(p: Person): Promise<void> {
     if (this.holdBusy() !== null) return;
     this.rowError.set(null);
+    this.patronError.set(null);
     const sheet = this.sheets.current();
     const user = this.session.user();
     if (!sheet || !user) {
@@ -470,6 +565,7 @@ export class People {
   protected async statement(p: Person): Promise<void> {
     if (this.statementBusy() !== null) return;
     this.rowError.set(null);
+    this.patronError.set(null);
     const sheet = this.sheets.current();
     const user = this.session.user();
     if (!sheet || !user) {

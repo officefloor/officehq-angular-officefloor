@@ -24,6 +24,8 @@ export interface Person {
   retiredFrom: string;
   /** Whether the person is on hold: their OPEN claims then count in no live total. */
   held: boolean;
+  /** The ids of the people on the sheet named as the person's patrons. */
+  patronIds: string[];
 }
 
 /** A statement just taken: the person and their claims (newest first) as they now stand. */
@@ -86,6 +88,13 @@ export class PeopleService {
   hold(sheetId: string, personId: string, user: string, held: boolean): Promise<Person> {
     return firstValueFrom(
       this.http.put<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/hold`, { user, held }),
+    );
+  }
+
+  /** Name another person on the sheet (by id) as the person's patron. */
+  addPatron(sheetId: string, personId: string, user: string, patronId: string): Promise<Person> {
+    return firstValueFrom(
+      this.http.post<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/patrons`, { user, patronId }),
     );
   }
 

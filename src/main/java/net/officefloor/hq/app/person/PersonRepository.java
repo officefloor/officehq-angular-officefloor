@@ -5,6 +5,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,7 +17,9 @@ import org.springframework.stereotype.Repository;
 public class PersonRepository {
 
     private static final String SELECT =
-            "SELECT id, sheet_id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held ";
+            "SELECT id, sheet_id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held,"
+            + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') WITHIN GROUP (ORDER BY pp.patron_id)"
+            + " FROM person_patron pp WHERE pp.person_id = person.id) AS patron_ids ";
 
     private final JdbcTemplate jdbc;
 
@@ -27,7 +30,12 @@ public class PersonRepository {
     private static Person map(ResultSet rs, int n) throws SQLException {
         return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
                 rs.getInt("statement_count"), rs.getBigDecimal("stated_total"), rs.getObject("statement_date", LocalDate.class),
-                rs.getObject("retired_from", LocalDate.class), rs.getBoolean("held"));
+                rs.getObject("retired_from", LocalDate.class), rs.getBoolean("held"), ids(rs.getString("patron_ids")));
+    }
+
+    private static List<Long> ids(String csv) {
+        if (csv == null || csv.isBlank()) return List.of();
+        return Arrays.stream(csv.split(",")).map(String::trim).map(Long::parseLong).toList();
     }
 
     /** Everyone on the sheet, in the order they were added. */
@@ -70,7 +78,7 @@ public class PersonRepository {
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
-        return new Person(id, sheetId, name, grade, 0, 0, null, null, null, false);
+        return new Person(id, sheetId, name, grade, 0, 0, null, null, null, false, List.of());
     }
 
     /**
@@ -101,5 +109,13 @@ public class PersonRepository {
     public void recordStatement(String sheetId, long id, BigDecimal dueTotal, LocalDate date) {
         jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ?"
                 + " WHERE sheet_id = ? AND id = ?", dueTotal, date, sheetId, id);
+    }
+
+    /** Name another person as this person's patron; false when they already were. */
+    public boolean addPatron(long personId, long patronId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person_patron WHERE person_id = ? AND patron_id = ?",
+                Integer.class, personId, patronId);
+        if (n != null && n > 0) return false;
+        return jdbc.update("INSERT INTO person_patron (person_id, patron_id) VALUES (?, ?)", personId, patronId) == 1;
     }
 }
