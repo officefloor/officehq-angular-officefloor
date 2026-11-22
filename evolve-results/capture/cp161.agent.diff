@@ -1,0 +1,143 @@
+diff --git a/src/main/frontend/src/app/app.config.ts b/src/main/frontend/src/app/app.config.ts
+index 9c363d4..2942db6 100644
+--- a/src/main/frontend/src/app/app.config.ts
++++ b/src/main/frontend/src/app/app.config.ts
+@@ -3,8 +3,9 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
+ import { provideRouter } from '@angular/router';
+ import { routes } from './app.routes';
+ import { asOfInterceptor } from './core/as-of';
++import { storeReadsInterceptor } from './core/reads';
+ 
+-// The app's wiring: the router and the HTTP client (which sends the screen's as-of date).
++// The app's wiring: the router and the HTTP client (which sends the screen's as-of date and counts the reads in flight).
+ export const appConfig: ApplicationConfig = {
+-  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes), provideHttpClient(withInterceptors([asOfInterceptor]))],
++  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes), provideHttpClient(withInterceptors([asOfInterceptor, storeReadsInterceptor]))],
+ };
+diff --git a/src/main/frontend/src/app/core/reads.ts b/src/main/frontend/src/app/core/reads.ts
+new file mode 100644
+index 0000000..bce77f9
+--- /dev/null
++++ b/src/main/frontend/src/app/core/reads.ts
+@@ -0,0 +1,49 @@
++import { HttpInterceptorFn } from '@angular/common/http';
++import { Injectable, inject } from '@angular/core';
++import { finalize } from 'rxjs';
++
++/**
++ * Counts the requests to the store still in flight. A screen re-reads the sheet in many parts (people, claims,
++ * rates, settings, pools…) after its sheet or as-of date changes; an export waits for {@link idle} so it is built
++ * from the figures the screen now stands for, never from a half-done reload.
++ */
++@Injectable({ providedIn: 'root' })
++export class StoreReads {
++  private inFlight = 0;
++  private waiters: (() => void)[] = [];
++
++  /** @internal by {@link storeReadsInterceptor}. */
++  started(): void {
++    this.inFlight++;
++  }
++
++  /** @internal by {@link storeReadsInterceptor}. */
++  ended(): void {
++    this.inFlight = Math.max(0, this.inFlight - 1);
++    if (this.inFlight === 0) {
++      const waiters = this.waiters;
++      this.waiters = [];
++      waiters.forEach((w) => w());
++    }
++  }
++
++  /**
++   * Resolves once no request is in flight and the answers have been taken in (including any reads those answers
++   * started in turn).
++   */
++  async idle(): Promise<void> {
++    for (;;) {
++      if (this.inFlight > 0) await new Promise<void>((resolve) => this.waiters.push(resolve));
++      // let the answers' handlers run (they may start further reads)
++      await new Promise<void>((resolve) => setTimeout(resolve, 0));
++      if (this.inFlight === 0) return;
++    }
++  }
++}
++
++/** Keeps {@link StoreReads} counting every request to the store. */
++export const storeReadsInterceptor: HttpInterceptorFn = (req, next) => {
++  const reads = inject(StoreReads);
++  reads.started();
++  return next(req).pipe(finalize(() => reads.ended()));
++};
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 5285334..c7d953b 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -5,6 +5,7 @@ import { ColumnsService, PEOPLE_COLUMNS } from '../../core/columns.service';
+ import { SheetService } from '../../core/sheet.service';
+ import { DescendantFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive } from '../../core/people.service';
+ import { AsOf } from '../../core/as-of';
++import { StoreReads } from '../../core/reads';
+ import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
+ import { Rate, RatesService, rateOn } from '../../core/rates.service';
+ import { PersonClaims } from './person-claims';
+@@ -1334,6 +1335,7 @@ export class People {
+   /** The figures of the sheets below this one, added up, as the store last gave them (null: none read yet). */
+   protected readonly descendantFigures = signal<DescendantFigures | null>(null);
+   private readonly asOf = inject(AsOf);
++  private readonly reads = inject(StoreReads);
+   /**
+    * The consolidated figures over this sheet and all its descendants: the people, and each sheet's
+    * due-total and overdue-total as that sheet shows it, added up. A sheet with no children shows its own.
+@@ -1389,13 +1391,15 @@ export class People {
+     return lines.map((l) => l + '\n').join('');
+   }
+ 
+-  /** Download the claims as a CSV file. */
+-  protected exportClaimsCsv(): void {
++  /** Download the claims as a CSV file, once the screen's reads (as of its date) are in. */
++  protected async exportClaimsCsv(): Promise<void> {
++    await this.reads.idle();
+     this.download(this.claimsCsv(), 'claims.csv');
+   }
+ 
+-  /** Download the people as a CSV file. */
+-  protected exportCsv(): void {
++  /** Download the people as a CSV file, once the screen's reads (as of its date) are in. */
++  protected async exportCsv(): Promise<void> {
++    await this.reads.idle();
+     this.download(this.peopleCsv(), 'people.csv');
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index e1a24c0..0c66134 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -6,6 +6,7 @@ import { Person, heldOn } from '../../core/people.service';
+ import { formatCents, toCents } from '../../core/claims.service';
+ import { Pool, PoolMember, PoolsService, memberKey, memberOn } from '../../core/pools.service';
+ import { SettingsService } from '../../core/settings.service';
++import { StoreReads } from '../../core/reads';
+ import { PoolRow } from './pool-row';
+ 
+ /** A CSV value: wrapped in double quotes (inner quotes doubled) when it holds a comma, quote or line break. */
+@@ -171,6 +172,7 @@ export class Pools {
+   protected readonly service = inject(PoolsService);
+   private readonly session = inject(Session);
+   private readonly settings = inject(SettingsService);
++  private readonly reads = inject(StoreReads);
+ 
+   /** The sheet's people, to choose members from and to know who is retired now. */
+   readonly people = input<Person[]>([]);
+@@ -196,8 +198,9 @@ export class Pools {
+     });
+   }
+ 
+-  /** Download the pools as a CSV file (see {@link poolsCsv}). */
+-  protected exportCsv(): void {
++  /** Download the pools as a CSV file (see {@link poolsCsv}), once the screen's reads (as of its date) are in. */
++  protected async exportCsv(): Promise<void> {
++    await this.reads.idle();
+     const blob = new Blob([poolsCsv(this.views())], { type: 'text/csv;charset=utf-8' });
+     const url = URL.createObjectURL(blob);
+     const a = document.createElement('a');
