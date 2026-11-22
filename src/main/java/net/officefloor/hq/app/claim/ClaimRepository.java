@@ -248,7 +248,7 @@ public class ClaimRepository {
     }
 
     /**
-     * Move a DRAFT, OPEN or PENDING claim to another person: it keeps its number and date, is released
+     * Move a DRAFT, OPEN or PENDING claim to another person: it keeps its date (the caller renumbers it), is released
      * from any statement binding and is listed as the newest claim. False when its status does not allow it (nothing changes).
      */
     public boolean reassign(String sheetId, long id, long personId) {

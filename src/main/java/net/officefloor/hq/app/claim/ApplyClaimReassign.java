@@ -7,20 +7,21 @@ import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.setting.SettingsRepository;
+import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * A steward moves a DRAFT, OPEN or PENDING claim to another person on the sheet. The claim keeps its
- * number and date, is released from any statement binding (live until its new person's next
+ * date, takes the next number in the sequence it would be numbered in (a draft, having none, gets none), is released from any statement binding (live until its new person's next
  * statement) and is listed as its new person's newest claim. Anything else is refused before writing.
  */
 public class ApplyClaimReassign {
     private static final Set<ClaimStatus> MOVABLE = Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING);
 
     public void apply(@PathVariable("claimId") String claimId, @Val ClaimReassignChange change,
-            ClaimRepository claims, PersonRepository people, PeriodRepository periods, SettingsRepository settings,
+            ClaimRepository claims, PersonRepository people, PeriodRepository periods, SettingsRepository settings, SheetRepository sheets,
             Audit audit, Rollup rollup, Out<Claim> claimOut) throws ClaimNotFoundException, InvalidClaimException {
         long id;
         try {
@@ -46,6 +47,9 @@ public class ApplyClaimReassign {
         ClosedPeriods.refuse(periods, sheetId, before.periodDate());
         if (!claims.reassign(sheetId, id, to.id())) {
             throw new InvalidClaimException("The claim cannot be moved to another person");
+        }
+        if (before.number() != null) {
+            ClaimTransition.assignNumber(sheetId, id, before.periodDate(), claims, periods, settings, sheets);
         }
         Claim claim = claims.find(sheetId, id).orElseThrow();
         audit.record(ClaimAudit.line("CLAIM_REASSIGNED", change.user(), to, claim)

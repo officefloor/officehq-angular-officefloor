@@ -7,6 +7,7 @@ import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.setting.SettingsRepository;
+import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
@@ -20,7 +21,7 @@ public class ApplyBulkReassign {
     private static final Set<ClaimStatus> MOVABLE = Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING);
 
     public void apply(@Val BulkReassignChange change, ClaimRepository claims, PersonRepository people,
-            PeriodRepository periods, SettingsRepository settings, Audit audit, Rollup rollup,
+            PeriodRepository periods, SettingsRepository settings, SheetRepository sheets, Audit audit, Rollup rollup,
             Out<BulkReassignResponse> out) throws InvalidClaimException {
         String sheetId = change.sheetId();
         Person to = people.find(sheetId, change.personId())
@@ -44,6 +45,9 @@ public class ApplyBulkReassign {
                 Retirement.refuse(to, before.date());
                 if (!claims.reassign(sheetId, before.id(), to.id())) {
                     throw new InvalidClaimException("The claim cannot be moved to another person");
+                }
+                if (before.number() != null) {
+                    ClaimTransition.assignNumber(sheetId, before.id(), before.periodDate(), claims, periods, settings, sheets);
                 }
                 Claim claim = claims.find(sheetId, before.id()).orElseThrow();
                 audit.record(ClaimAudit.line("CLAIM_REASSIGNED", change.user(), to, claim)
