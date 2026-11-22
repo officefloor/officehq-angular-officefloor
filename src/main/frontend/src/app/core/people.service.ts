@@ -18,6 +18,10 @@ export interface Person {
   statedTotal: string;
   /** The date (yyyy-mm-dd) of the last statement: the sheet's today then; '' when none was taken. */
   statementDate: string;
+  /** Whether the person is retired: set as soon as a retirement date is, whatever the date. */
+  retired: boolean;
+  /** The date (yyyy-mm-dd) the person is retired from; '' when not retired. */
+  retiredFrom: string;
 }
 
 /** A statement just taken: the person and their claims (newest first) as they now stand. */
@@ -66,6 +70,13 @@ export class PeopleService {
   statement(sheetId: string, personId: string, user: string): Promise<StatementResult> {
     return firstValueFrom(
       this.http.post<StatementResult>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/statements`, { user }),
+    );
+  }
+
+  /** Retire the person from a date (yyyy-mm-dd); blank takes the sheet's today. */
+  retire(sheetId: string, personId: string, user: string, from: string): Promise<Person> {
+    return firstValueFrom(
+      this.http.post<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/retire`, { user, from }),
     );
   }
 

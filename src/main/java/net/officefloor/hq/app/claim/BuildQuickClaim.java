@@ -25,6 +25,9 @@ public class BuildQuickClaim {
         LocalDate date = sheets.find(sheetId).orElseThrow().today();
         ClosedPeriods.refuse(periods, sheetId, date); // also holds the sheet's row: one quick-add at a time
         Optional<Person> found = people.findByName(sheetId, change.name());
+        if (found.isPresent()) {
+            Retirement.refuse(found.get(), date);
+        }
         Person person;
         if (found.isPresent()) {
             person = found.get();

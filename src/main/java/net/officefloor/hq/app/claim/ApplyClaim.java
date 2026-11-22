@@ -27,6 +27,7 @@ public class ApplyClaim {
         if (current.status() != ClaimStatus.DRAFT) {
             throw new InvalidClaimException("A " + current.status() + " claim cannot be edited; void it and add a new one");
         }
+        Retirement.refuse(people.find(change.sheetId(), current.personId()).orElseThrow(), date);
         ClosedPeriods.refuse(periods, change.sheetId(), current.date());
         ClosedPeriods.refuse(periods, change.sheetId(), date);
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());

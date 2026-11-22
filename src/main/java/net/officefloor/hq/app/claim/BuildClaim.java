@@ -27,6 +27,7 @@ public class BuildClaim {
                 .orElseThrow(() -> new PersonNotFoundException(personId));
         LocalDate date = change.date() != null ? change.date()
                 : sheets.find(change.sheetId()).orElseThrow().today();
+        Retirement.refuse(person, date);
         ClosedPeriods.refuse(periods, change.sheetId(), date);
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
         Claim claim = claims.insert(change.sheetId(), id, change.amount(), date, change.note());

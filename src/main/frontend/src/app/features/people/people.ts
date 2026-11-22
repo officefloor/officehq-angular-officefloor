@@ -71,6 +71,16 @@ import { PeriodsService, periodOf } from '../../core/periods.service';
       @if (listError(); as err) {
         <p role="alert" data-testid="people-error">{{ err }}</p>
       }
+      <p>
+        <input
+          id="show-retired"
+          type="checkbox"
+          data-testid="show-retired"
+          [checked]="showRetired()"
+          (change)="showRetired.set(checked($event))"
+        />
+        <label for="show-retired">Show retired</label>
+      </p>
       <p>Claimed in total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due in total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       <table data-testid="people-list">
@@ -83,12 +93,14 @@ import { PeriodsService, periodOf } from '../../core/periods.service';
             <th scope="col">Statements</th>
             <th scope="col">Last stated</th>
             <th scope="col">Stated on</th>
+            <th scope="col">Retired</th>
+            <th scope="col">Retired from</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody>
-          @for (p of people(); track p.id) {
+          @for (p of shownPeople(); track p.id) {
             <tr [attr.data-testid]="'person-row-' + p.id">
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ p.grade }}</td>
@@ -97,6 +109,8 @@ import { PeriodsService, periodOf } from '../../core/periods.service';
               <td data-testid="person-statement-count">{{ p.statementCount }}</td>
               <td data-testid="person-stated-total">{{ p.statedTotal }}</td>
               <td data-testid="person-statement-date">{{ p.statementDate }}</td>
+              <td data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</td>
+              <td data-testid="person-retired-from">{{ p.retiredFrom }}</td>
               <td>
                 <app-person-claims
                   [person]="p"
@@ -123,6 +137,23 @@ import { PeriodsService, periodOf } from '../../core/periods.service';
                 >
                   Statement
                 </button>
+                <label [for]="'person-retire-date-' + p.id">Retire from</label>
+                <input
+                  [id]="'person-retire-date-' + p.id"
+                  type="date"
+                  data-testid="person-retire-date"
+                  [value]="retireDates().get(p.id) ?? ''"
+                  (input)="setRetireDate(p.id, value($event))"
+                />
+                <button
+                  type="button"
+                  data-testid="person-retire"
+                  [attr.aria-label]="'Retire ' + p.name"
+                  [disabled]="retireBusy() === p.id"
+                  (click)="retire(p)"
+                >
+                  Retire
+                </button>
                 @if (rowError()?.id === p.id) {
                   <span role="alert" data-testid="person-error">{{ rowError()?.message }}</span>
                 }
@@ -145,6 +176,16 @@ export class People {
 
   protected readonly grades = GRADES;
   protected readonly people = signal<Person[]>([]);
+  /** Whether retired people are listed; off when the screen opens, kept across sheet loads. */
+  protected readonly showRetired = signal(false);
+  /** The people listed: everyone, or (show retired off) those not retired. Totals count everyone. */
+  protected readonly shownPeople = computed(() =>
+    this.showRetired() ? this.people() : this.people().filter((p) => !p.retired),
+  );
+  /** The retirement date typed on each person's row. */
+  protected readonly retireDates = signal<ReadonlyMap<string, string>>(new Map());
+  /** The person being retired. */
+  protected readonly retireBusy = signal<string | null>(null);
   /** Every claim on the sheet, newest first. */
   protected readonly claims = signal<Claim[]>([]);
   protected readonly claimsByPerson = computed(() => {
@@ -251,6 +292,7 @@ export class People {
       this.reset();
       this.people.set([]);
       this.rowError.set(null);
+      this.retireDates.set(new Map());
       this.quickName.set('');
       this.quickAmount.set('');
       this.quickError.set(null);
@@ -261,6 +303,43 @@ export class People {
 
   protected value(event: Event): string {
     return (event.target as HTMLInputElement).value;
+  }
+
+  protected checked(event: Event): boolean {
+    return (event.target as HTMLInputElement).checked;
+  }
+
+  protected setRetireDate(id: string, date: string): void {
+    this.retireDates.update((m) => new Map(m).set(id, date));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Retire the person from the date typed on their row (blank: the sheet's today). */
+  protected async retire(p: Person): Promise<void> {
+    if (this.retireBusy() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.retireBusy.set(p.id);
+    try {
+      const saved = await this.service.retire(sheet.id, p.id, user, (this.retireDates().get(p.id) ?? '').trim());
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.people.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+      this.retireDates.update((m) => {
+        const next = new Map(m);
+        next.delete(p.id);
+        return next;
+      });
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: p.id, message: msg ?? 'The person could not be retired.' });
+    } finally {
+      this.retireBusy.set(null);
+    }
   }
 
   protected asGrade(event: Event): Grade {
