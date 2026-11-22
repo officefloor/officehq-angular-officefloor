@@ -34,6 +34,18 @@ public class PersonRepository {
                 PersonRepository::map, sheetId, id).stream().findFirst();
     }
 
+    /** Pass as {@code exceptId} to {@link #nameTaken} when no existing person is being changed. */
+    public static final long NO_PERSON = -1;
+
+    /** Whether another person on the sheet has this name, ignoring case and surrounding spaces. */
+    public boolean nameTaken(String sheetId, String name, long exceptId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?))"
+                        + " AND id <> ?",
+                Integer.class, sheetId, name, exceptId);
+        return n != null && n > 0;
+    }
+
     public Person insert(String sheetId, String name, String grade) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
