@@ -356,6 +356,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
             <th scope="col">On hold</th>
             <th scope="col">Watched</th>
             <th scope="col">Patrons</th>
+            <th scope="col">Aliases</th>
             <th scope="col">Backing</th>
             <th scope="col">Excess</th>
             <th scope="col">Claims</th>
@@ -422,6 +423,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
                 </button>
               </td>
               <td data-testid="person-patrons">{{ patronNames().get(p.id) ?? '' }}</td>
+              <td data-testid="person-aliases">{{ aliasNames().get(p.id) ?? '' }}</td>
               <td data-testid="person-backing">{{ backing().get(p.id) ?? '0.00' }}</td>
               <td data-testid="person-excess">{{ excess().get(p.id) ?? '0.00' }}</td>
               <td>
@@ -534,6 +536,23 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
                 >
                   Add patron
                 </button>
+                <label [for]="'person-alias-input-' + p.id">Alias</label>
+                <input
+                  [id]="'person-alias-input-' + p.id"
+                  type="text"
+                  data-testid="person-alias-input"
+                  [value]="aliasInputs().get(p.id) ?? ''"
+                  (input)="setAliasInput(p.id, value($event))"
+                />
+                <button
+                  type="button"
+                  data-testid="person-alias-add"
+                  [attr.aria-label]="'Add alias for ' + p.name"
+                  [disabled]="aliasBusy() === p.id"
+                  (click)="addAlias(p)"
+                >
+                  Add alias
+                </button>
                 @if (patronError()?.id === p.id) {
                   <span role="alert" data-testid="person-patron-error">{{ patronError()?.message }}</span>
                 }
@@ -576,6 +595,10 @@ export class People {
   protected readonly patronChoices = signal<ReadonlyMap<string, string>>(new Map());
   /** The person a patron is being added for. */
   protected readonly patronBusy = signal<string | null>(null);
+  /** The alias typed on each person's row. */
+  protected readonly aliasInputs = signal<ReadonlyMap<string, string>>(new Map());
+  /** The person an alias is being added for. */
+  protected readonly aliasBusy = signal<string | null>(null);
   /** A refused patron add, on its person's row. */
   protected readonly patronError = signal<{ id: string; message: string } | null>(null);
   /** The person being put on hold. */
@@ -695,6 +718,17 @@ export class People {
   protected readonly due = computed(() => {
     const out = new Map<string, string>();
     for (const [id, cents] of this.dueCentsByPerson()) out.set(id, formatCents(cents));
+    return out;
+  });
+  /** Each person's aliases, sorted as names are compared, comma and space separated. */
+  protected readonly aliasNames = computed(() => {
+    const key = (n: string) => n.trim().toLowerCase();
+    const out = new Map<string, string>();
+    for (const p of this.people()) {
+      const list = [...(p.aliases ?? [])];
+      list.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+      out.set(p.id, list.join(', '));
+    }
     return out;
   });
   /** Each person's patrons by name, sorted, comma and space separated. */
@@ -1064,6 +1098,7 @@ export class People {
       this.retireDates.set(new Map());
       this.statementAsOfs.set(new Map());
       this.patronChoices.set(new Map());
+      this.aliasInputs.set(new Map());
       this.quickName.set('');
       this.quickAmount.set('');
       this.quickError.set(null);
@@ -1172,6 +1207,45 @@ export class People {
       this.patronError.set({ id: p.id, message: msg ?? 'The patron could not be added.' });
     } finally {
       this.patronBusy.set(null);
+    }
+  }
+
+  protected setAliasInput(id: string, alias: string): void {
+    this.aliasInputs.update((m) => new Map(m).set(id, alias));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Give the person the alias typed on their row. */
+  protected async addAlias(p: Person): Promise<void> {
+    if (this.aliasBusy() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const alias = (this.aliasInputs().get(p.id) ?? '').trim();
+    if (!alias) {
+      this.rowError.set({ id: p.id, message: 'An alias is required.' });
+      return;
+    }
+    this.aliasBusy.set(p.id);
+    try {
+      const saved = await this.service.addAlias(sheet.id, p.id, user, alias);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.people.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+      this.aliasInputs.update((m) => {
+        const next = new Map(m);
+        next.delete(p.id);
+        return next;
+      });
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: p.id, message: msg ?? 'The alias could not be added.' });
+    } finally {
+      this.aliasBusy.set(null);
     }
   }
 

@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/people/{personId}/aliases — give a person an alias.
+validate:
+  class: net.officefloor.hq.app.person.ValidateAlias
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.ApplyAlias
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]

@@ -422,9 +422,13 @@ export class PersonClaims {
     return this.settings.graceOn()(gradeOn(this.person(), c.date), c.date);
   }
 
-  /** Whether the claim is deferred as of the sheet's today. */
+  /**
+   * Whether the claim shows as deferred: its deferral reaches past the sheet's today, whatever its status
+   * (a claim voided while deferred still shows the deferral). Only an OPEN one is left out of totals ({@link isDeferred}).
+   */
   protected deferred(c: Claim): boolean {
-    return isDeferred(c, this.sheets.current()?.today ?? '');
+    const today = this.sheets.current()?.today ?? '';
+    return isDeferred(c, today) || (!!c.deferredUntil && !!today && today < c.deferredUntil);
   }
 
   protected setDeferDate(id: string, date: string): void {

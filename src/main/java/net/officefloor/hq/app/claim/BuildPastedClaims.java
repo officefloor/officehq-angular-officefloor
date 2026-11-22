@@ -33,7 +33,7 @@ public class BuildPastedClaims {
             ClaimChange c = line.claim();
             LocalDate date = c.date() != null ? c.date() : today;
             try {
-                Person person = people.findByName(sheetId, line.name())
+                Person person = people.findByNameOrAlias(sheetId, line.name())
                         .orElseThrow(() -> new InvalidClaimException(line.name() + " is not on the sheet"));
                 Retirement.refuse(person, date);
                 ClosedPeriods.refuse(periods, sheetId,

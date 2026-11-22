@@ -67,6 +67,8 @@ export interface Person {
   terms: string;
   /** The person's contact, trimmed and lower-cased; '' when they have none. */
   contact: string;
+  /** The person's aliases, sorted as names are compared. */
+  aliases: string[];
 }
 
 /** A statement just taken: the person and their claims (newest first) as they now stand. */
@@ -179,6 +181,13 @@ export class PeopleService {
   addPatron(sheetId: string, personId: string, user: string, patronId: string): Promise<Person> {
     return firstValueFrom(
       this.http.post<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/patrons`, { user, patronId }),
+    );
+  }
+
+  /** Give the person an alias. */
+  addAlias(sheetId: string, personId: string, user: string, alias: string): Promise<Person> {
+    return firstValueFrom(
+      this.http.post<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/aliases`, { user, alias }),
     );
   }
 

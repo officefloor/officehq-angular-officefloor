@@ -30,6 +30,9 @@ public class ApplyPerson {
         if (repository.nameTaken(change.sheetId(), change.name(), id)) {
             throw new InvalidPersonException("The name " + change.name() + " is already on this sheet");
         }
+        if (repository.aliasTaken(change.sheetId(), change.name())) {
+            throw new InvalidPersonException("The name " + change.name() + " is already an alias on this sheet");
+        }
         if (repository.contactTaken(change.sheetId(), change.contact(), id)) {
             throw new InvalidPersonException("The contact " + change.contact() + " is already on this sheet");
         }

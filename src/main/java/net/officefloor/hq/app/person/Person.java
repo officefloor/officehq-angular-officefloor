@@ -9,11 +9,26 @@ import java.util.List;
 /** {@code holds}: their holds, oldest first; their OPEN claims dated within one (and not bound by a statement) count in no live total. */
 /** {@code patronIds}: the ids of the people on the sheet named as their patrons. */
 /** {@code terms}: their own terms in days (null: none, so their grade's or the sheet's apply). */
+/** {@code aliases}: their aliases, trimmed, sorted as names are compared. */
 /** {@code contact}: their contact, trimmed and lower-cased (null: none). */
 /** {@code retiredFrom}: null when not retired; a person with one set counts as retired at once. */
 public record Person(long id, String sheetId, String name, String grade, long version, int statementCount,
         BigDecimal statedTotal, LocalDate statementDate, LocalDate retiredFrom, List<HoldSpan> holds, List<Long> patronIds,
-        List<GradeFrom> grades, Integer terms, String contact) {
+        List<GradeFrom> grades, Integer terms, String contact, List<String> aliases) {
+    /** A person without aliases. */
+    public Person(long id, String sheetId, String name, String grade, long version, int statementCount,
+            BigDecimal statedTotal, LocalDate statementDate, LocalDate retiredFrom, List<HoldSpan> holds, List<Long> patronIds,
+            List<GradeFrom> grades, Integer terms, String contact) {
+        this(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds, patronIds,
+                grades, terms, contact, List.of());
+    }
+
+    /** The person with these aliases. */
+    public Person withAliases(List<String> list) {
+        return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds,
+                patronIds, grades, terms, contact, List.copyOf(list));
+    }
+
     /** Whether the person has any hold. */
     public boolean held() {
         return !holds.isEmpty();

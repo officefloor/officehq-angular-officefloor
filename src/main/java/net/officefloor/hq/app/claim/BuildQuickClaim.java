@@ -26,7 +26,7 @@ public class BuildQuickClaim {
         String sheetId = c.sheetId();
         LocalDate date = settings.newClaimDate(sheetId, sheets.find(sheetId).orElseThrow().today());
         periods.lockSheet(sheetId); // holds the sheet's row: one quick-add at a time
-        Optional<Person> found = people.findByName(sheetId, change.name());
+        Optional<Person> found = people.findByNameOrAlias(sheetId, change.name());
         // The due-by the claim would be fixed with decides its period (a new person is grade A, without terms of their own).
         ClosedPeriods.refuse(periods, sheetId, found.isPresent()
                 ? settings.dueBy(sheetId, found.get().gradeOn(date), found.get().terms(), date)

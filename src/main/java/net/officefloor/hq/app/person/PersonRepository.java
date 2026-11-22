@@ -5,10 +5,15 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
 
@@ -66,21 +71,64 @@ public class PersonRepository {
         return Arrays.stream(csv.split(",")).map(String::trim).map(Long::parseLong).toList();
     }
 
+    /** Each person's aliases on the sheet, sorted as names are compared. */
+    private Map<Long, List<String>> aliases(String sheetId) {
+        Map<Long, List<String>> out = new HashMap<>();
+        jdbc.query("SELECT person_id, alias FROM person_alias WHERE sheet_id = ? ORDER BY alias_key, alias",
+                (RowCallbackHandler) rs -> out.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
+                        .add(rs.getString("alias")),
+                sheetId);
+        return out;
+    }
+
+    private List<Person> withAliases(String sheetId, List<Person> found) {
+        if (found.isEmpty()) return found;
+        Map<Long, List<String>> all = aliases(sheetId);
+        return found.stream().map(p -> p.withAliases(all.getOrDefault(p.id(), List.of()))).toList();
+    }
+
     /** Everyone on the sheet, in the order they were added. */
     public List<Person> list(String sheetId) {
-        return jdbc.query(SELECT + "FROM person WHERE sheet_id = ? ORDER BY id",
-                PersonRepository::map, sheetId);
+        return withAliases(sheetId, jdbc.query(SELECT + "FROM person WHERE sheet_id = ? ORDER BY id",
+                PersonRepository::map, sheetId));
     }
 
     public Optional<Person> find(String sheetId, long id) {
-        return jdbc.query(SELECT + "FROM person WHERE sheet_id = ? AND id = ?",
-                PersonRepository::map, sheetId, id).stream().findFirst();
+        return withAliases(sheetId, jdbc.query(SELECT + "FROM person WHERE sheet_id = ? AND id = ?",
+                PersonRepository::map, sheetId, id)).stream().findFirst();
     }
 
     /** The person on the sheet with this name, ignoring case and surrounding spaces. */
     public Optional<Person> findByName(String sheetId, String name) {
-        return jdbc.query(SELECT + "FROM person WHERE sheet_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?)) ORDER BY id",
-                PersonRepository::map, sheetId, name).stream().findFirst();
+        return withAliases(sheetId, jdbc.query(SELECT + "FROM person WHERE sheet_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?)) ORDER BY id",
+                PersonRepository::map, sheetId, name)).stream().findFirst();
+    }
+
+    /** The person on the sheet with this name or alias, as names are compared. */
+    public Optional<Person> findByNameOrAlias(String sheetId, String name) {
+        Optional<Person> byName = findByName(sheetId, name);
+        if (byName.isPresent()) return byName;
+        List<Long> ids = jdbc.queryForList("SELECT person_id FROM person_alias WHERE sheet_id = ? AND alias_key = ?",
+                Long.class, sheetId, key(name));
+        return ids.isEmpty() ? Optional.empty() : find(sheetId, ids.get(0));
+    }
+
+    /** A name or alias as names are compared: trimmed and lower-cased. */
+    private static String key(String name) {
+        return name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+    }
+
+    /** Whether any person on the sheet has this alias, as names are compared. */
+    public boolean aliasTaken(String sheetId, String name) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND alias_key = ?",
+                Integer.class, sheetId, key(name));
+        return n != null && n > 0;
+    }
+
+    /** Give the person an alias (stored trimmed); the caller has checked it is not taken. */
+    public void addAlias(String sheetId, long personId, String alias) {
+        jdbc.update("INSERT INTO person_alias (person_id, alias_key, sheet_id, alias) VALUES (?, ?, ?, ?)",
+                personId, key(alias), sheetId, alias.trim());
     }
 
     /** Pass as {@code exceptId} to {@link #nameTaken} when no existing person is being changed. */
