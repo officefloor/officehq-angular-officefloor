@@ -173,6 +173,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
       </p>
       <p>
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+        <button type="button" data-testid="export-claims" (click)="exportClaimsCsv()">Export claims (CSV)</button>
       </p>
       <p>
         <button type="button" data-testid="bulk-open" [disabled]="bulkOpenBusy()" (click)="bulkOpen()">
@@ -1129,13 +1130,48 @@ export class People {
     return lines.map((l) => l + '\n').join('');
   }
 
+  /**
+   * The claims as CSV: people in list order (retired ones included, shown or not), each person's
+   * claims oldest first, with the figures as their rows show them.
+   */
+  protected claimsCsv(): string {
+    const byPerson = this.claimsByPerson();
+    const rates = this.ratesOn();
+    const floor = this.settings.floorCentsOn();
+    const late = this.late();
+    const periods = this.periods.periods();
+    const lines = ['person,number,date,amount,due,status,period'];
+    for (const p of this.people()) {
+      const on = rates.get(p.id) ?? this.noRates;
+      for (const c of [...(byPerson.get(p.id) ?? [])].reverse()) {
+        const cents = claimDueCents(c, on(c.date), floor, late);
+        const period = periodOf(periods, c.dueBy || c.date)?.name ?? '';
+        lines.push(
+          [p.name, String(c.number ?? ''), c.date, c.amount, cents === null ? 'n/a' : formatCents(cents), c.status, period]
+            .map(csvField)
+            .join(','),
+        );
+      }
+    }
+    return lines.map((l) => l + '\n').join('');
+  }
+
+  /** Download the claims as a CSV file. */
+  protected exportClaimsCsv(): void {
+    this.download(this.claimsCsv(), 'claims.csv');
+  }
+
   /** Download the people as a CSV file. */
   protected exportCsv(): void {
-    const blob = new Blob([this.peopleCsv()], { type: 'text/csv;charset=utf-8' });
+    this.download(this.peopleCsv(), 'people.csv');
+  }
+
+  private download(text: string, name: string): void {
+    const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'people.csv';
+    a.download = name;
     document.body.appendChild(a);
     a.click();
     a.remove();
