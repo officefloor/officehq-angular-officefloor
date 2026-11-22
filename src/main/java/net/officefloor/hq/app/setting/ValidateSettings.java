@@ -137,6 +137,13 @@ public class ValidateSettings {
             }
             pot = new BigDecimal(pot).setScale(2).toPlainString();
         }
+        String alertThreshold = request.alertThreshold() == null ? null : request.alertThreshold().trim();
+        if (alertThreshold != null && !alertThreshold.isEmpty()) {
+            if (!LIMIT.matcher(alertThreshold).matches()) {
+                throw new InvalidSettingException("The alert threshold must be a number, 0.00 or more, with at most two decimals, or blank for off");
+            }
+            alertThreshold = new BigDecimal(alertThreshold).setScale(2).toPlainString();
+        }
         String fiscalStartMonth = request.fiscalStartMonth() == null ? null : request.fiscalStartMonth().trim();
         if (fiscalStartMonth != null) {
             if (!fiscalStartMonth.matches("^\\d{1,2}$") || Integer.parseInt(fiscalStartMonth) < 1 || Integer.parseInt(fiscalStartMonth) > 12) {
@@ -257,9 +264,10 @@ public class ValidateSettings {
         }
         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
                 && gradeTerms.isEmpty() && gradeGrace.isEmpty() && gradeProof.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
-                && graceDays == null && noteThreshold == null && entryDate == null && pot == null && parent == null && fiscalStartMonth == null) {
+                && graceDays == null && noteThreshold == null && entryDate == null && pot == null && parent == null && fiscalStartMonth == null
+                && alertThreshold == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold));
     }
 }

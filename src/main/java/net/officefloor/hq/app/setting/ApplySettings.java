@@ -79,6 +79,10 @@ public class ApplySettings {
             repository.set(change.sheetId(), SettingsRepository.POT, change.pot());
             record(audit, change, SettingsRepository.POT, change.pot(), null);
         }
+        if (change.alertThreshold() != null) {
+            repository.set(change.sheetId(), SettingsRepository.ALERT_THRESHOLD, change.alertThreshold());
+            record(audit, change, SettingsRepository.ALERT_THRESHOLD, change.alertThreshold(), null);
+        }
         if (change.parent() != null) {
             repository.set(change.sheetId(), SettingsRepository.PARENT, change.parent());
             record(audit, change, SettingsRepository.PARENT, change.parent(), null);

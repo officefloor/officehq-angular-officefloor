@@ -61,6 +61,9 @@ public class SettingsRepository {
     /** The pot shared out among a balanced pool's members (two decimals); blank: none (undated). */
     public static final String POT = "pot";
 
+    /** The due-total above which a person is alerted (two decimals); blank: off (undated). */
+    public static final String ALERT_THRESHOLD = "alert-threshold";
+
     /** The sheet whose rates fill the dates this sheet has no rate in force for (a sheet id); blank: none (undated). */
     public static final String PARENT = net.officefloor.hq.app.rate.RateRepository.PARENT_KEY;
 
@@ -195,6 +198,13 @@ public class SettingsRepository {
     /** The clerk limit in force on the sheet's today (empty: no limit). */
     public Optional<BigDecimal> clerkLimit(String sheetId) {
         return current(sheetId, CLERK_LIMIT).map(BigDecimal::new);
+    }
+
+    /** The alert threshold: a person's due-total above it is alerted (empty: off; undated). */
+    public Optional<BigDecimal> alertThreshold(String sheetId) {
+        return jdbc.query("SELECT setting_value FROM PUBLIC.sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, n) -> rs.getString(1), sheetId, ALERT_THRESHOLD).stream().findFirst()
+                .filter(v -> !v.isBlank()).map(BigDecimal::new);
     }
 
     /** The cap in force on the sheet's today: the most a person's due-total can be (empty: no cap). */

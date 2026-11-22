@@ -204,6 +204,16 @@ function messageOf(e: unknown): string | null {
           (keydown.delete)="potEdited = true; settingsError.set(null)"
           (keydown.backspace)="potEdited = true; settingsError.set(null)"
         />
+        <label for="setting-alert-threshold">Alert threshold (a person whose due-total goes above it is alerted; blank: off)</label>
+        <input
+          id="setting-alert-threshold"
+          data-testid="setting-alert-threshold"
+          inputmode="decimal"
+          [value]="alertThreshold()"
+          (input)="alertThreshold.set(value($event)); alertThresholdEdited = true; settingsError.set(null)"
+          (keydown.delete)="alertThresholdEdited = true; settingsError.set(null)"
+          (keydown.backspace)="alertThresholdEdited = true; settingsError.set(null)"
+        />
         <label for="setting-parent">Parent sheet (its rates apply on the dates this sheet has none; blank: none)</label>
         <input
           id="setting-parent"
@@ -352,6 +362,10 @@ function messageOf(e: unknown): string | null {
         <strong data-testid="setting-pot-current">{{ service.settings()?.pot ?? '' }}</strong>
       </p>
       <p>
+        Alert threshold (blank: off):
+        <strong data-testid="setting-alert-threshold-current">{{ service.settings()?.alertThreshold ?? '' }}</strong>
+      </p>
+      <p>
         Parent sheet (blank: none):
         <strong data-testid="setting-parent-current">{{ service.settings()?.parent ?? '' }}</strong>
       </p>
@@ -472,6 +486,7 @@ export class Settings {
   protected readonly cap = signal('');
   protected readonly graceDays = signal('');
   protected readonly pot = signal('');
+  protected readonly alertThreshold = signal('');
   protected readonly parent = signal('');
   protected readonly fiscalStartMonth = signal('');
   protected readonly proofThreshold = signal('');
@@ -492,6 +507,7 @@ export class Settings {
   protected capEdited = false;
   protected graceDaysEdited = false;
   protected potEdited = false;
+  protected alertThresholdEdited = false;
   protected parentEdited = false;
   protected fiscalStartMonthEdited = false;
   protected proofThresholdEdited = false;
@@ -542,6 +558,8 @@ export class Settings {
             this.graceDaysEdited = false;
             this.pot.set(this.service.settings()?.pot ?? '');
             this.potEdited = false;
+            this.alertThreshold.set(this.service.settings()?.alertThreshold ?? '');
+            this.alertThresholdEdited = false;
             this.parent.set(this.service.settings()?.parent ?? '');
             this.parentEdited = false;
             this.fiscalStartMonth.set(this.service.settings()?.fiscalStartMonth ?? '');
@@ -611,7 +629,7 @@ export class Settings {
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
-      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.potEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && this.gradeTermsEdited.size === 0
+      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && this.gradeTermsEdited.size === 0
       && this.gradeGraceEdited.size === 0
       && this.gradeProofEdited.size === 0
       && this.permsEdited.size === 0;
@@ -624,6 +642,7 @@ export class Settings {
     const cap = this.cap().trim();
     const graceDays = this.graceDays().trim();
     const pot = this.pot().trim();
+    const alertThreshold = this.alertThreshold().trim();
     const proofThreshold = this.proofThreshold().trim();
     const noteThreshold = this.noteThreshold().trim();
     // A grade's own terms are saved only when edited (blank: the grade uses the sheet's terms again).
@@ -677,6 +696,7 @@ export class Settings {
       cap: all || this.capEdited ? cap : undefined,
       graceDays: all || this.graceDaysEdited ? graceDays : undefined,
       pot: all || this.potEdited ? pot : undefined,
+      alertThreshold: this.alertThresholdEdited ? alertThreshold : undefined,
       parent: this.parentEdited ? this.parent().trim() : undefined,
       fiscalStartMonth: this.fiscalStartMonthEdited ? this.fiscalStartMonth().trim() : undefined,
       proofThreshold: all || this.proofThresholdEdited ? proofThreshold : undefined,
@@ -701,6 +721,10 @@ export class Settings {
     }
     if (changes.pot && !LIMIT_PATTERN.test(pot)) {
       this.settingsError.set('The pot must be a number, 0.00 or more, with at most two decimals, or blank for none.');
+      return;
+    }
+    if (changes.alertThreshold && !LIMIT_PATTERN.test(alertThreshold)) {
+      this.settingsError.set('The alert threshold must be a number, 0.00 or more, with at most two decimals, or blank for off.');
       return;
     }
     if (changes.graceDays && (!TERMS_PATTERN.test(graceDays) || Number(graceDays) > 3650)) {
@@ -781,6 +805,8 @@ export class Settings {
       this.graceDaysEdited = false;
       this.pot.set(saved.pot);
       this.potEdited = false;
+      this.alertThreshold.set(saved.alertThreshold);
+      this.alertThresholdEdited = false;
       this.parent.set(saved.parent);
       this.parentEdited = false;
       this.fiscalStartMonth.set(saved.fiscalStartMonth);

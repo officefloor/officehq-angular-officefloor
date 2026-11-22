@@ -173,6 +173,26 @@ public class Rollup {
             audit.record("TOTALS" + prefix + " claimed-total=" + format(after.claimedTotal())
                     + " due-total=" + format(after.dueTotal()) + " overdue-total=" + format(after.overdueTotal()));
         }
+        recordAlerts(sheetId, prefix, before, after);
+    }
+
+    /**
+     * Write one ALERT line, in list order, for each person whose due-total went from at or below the sheet's alert
+     * threshold (or no due-total) to above it; nothing while the threshold is off.
+     */
+    private void recordAlerts(String sheetId, String prefix, Snapshot before, Snapshot after) {
+        BigDecimal threshold = settings.alertThreshold(sheetId).orElse(null);
+        if (threshold == null) {
+            return;
+        }
+        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+            Figures now = e.getValue();
+            Figures was = before.people().get(e.getKey());
+            boolean wasAbove = was != null && was.due() != null && was.due().compareTo(threshold) > 0;
+            if (!wasAbove && now.due() != null && now.due().compareTo(threshold) > 0) {
+                audit.record("ALERT" + prefix + " name=" + now.name() + " due-total=" + format(now.due()));
+            }
+        }
     }
 
     /** Write a ROLLUP line for every person, in list order, and the TOTALS line, as the figures stand now. */
@@ -185,6 +205,7 @@ public class Rollup {
         }
         audit.record("TOTALS" + prefix + " claimed-total=" + format(now.claimedTotal())
                 + " due-total=" + format(now.dueTotal()) + " overdue-total=" + format(now.overdueTotal()));
+        recordAlerts(sheetId, prefix, new Snapshot(Map.of()), now);
     }
 
     /** Write one SNAPSHOT line per person, in list order, with their due-total as it stands in {@code figures}. */

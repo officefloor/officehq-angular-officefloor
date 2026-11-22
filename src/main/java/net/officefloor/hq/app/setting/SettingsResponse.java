@@ -12,12 +12,12 @@ import java.util.NavigableMap;
  * clerk limit ("" for no limit), the floor, the terms (days), the late percent, the policy date ("" for
  * blank: the sheet's today) and the period numbering from-date ("" for off), each grade's own terms
  * ("" for the sheet's terms), and the cap ("" for no cap), and the proof threshold ("" for none), and the grace days ("" for off), and the note threshold ("" for none), and the entry date ("" for off). With every dated setting's recorded values,
- * by key, oldest from-date first. And each grade's grace days ("" for none), and each grade's proof threshold ("" for none). And the pot ("" for none). And the parent sheet id ("" for none). And the fiscal year start month (1 to 12).
+ * by key, oldest from-date first. And each grade's grace days ("" for none), and each grade's proof threshold ("" for none). And the pot ("" for none). And the parent sheet id ("" for none). And the fiscal year start month (1 to 12). And the alert threshold ("" for off).
  */
 public record SettingsResponse(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
         Map<String, String> gradeTerms, String cap, Map<String, List<DatedValue>> history, String proofThreshold,
         Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
-        Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth) {
+        Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold) {
 
     /** A dated setting's value from a from-date ("" for blank). */
     public record DatedValue(String from, String value) {
@@ -64,6 +64,7 @@ public record SettingsResponse(String clerkLimit, String floor, String terms, St
                 gradeProof,
                 repository.get(sheetId, SettingsRepository.POT).orElse(""),
                 repository.parent(sheetId),
-                Integer.toString(repository.fiscalStartMonth(sheetId)));
+                Integer.toString(repository.fiscalStartMonth(sheetId)),
+                repository.get(sheetId, SettingsRepository.ALERT_THRESHOLD).orElse(""));
     }
 }
