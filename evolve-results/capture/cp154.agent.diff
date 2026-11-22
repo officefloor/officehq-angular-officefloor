@@ -1,0 +1,72 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index bf59def..20c7834 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -429,6 +429,24 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+           </table>
+         }
+       </section>
++      <section aria-label="Classic summary" data-testid="classic-summary">
++        <h3>Classic summary</h3>
++        <table>
++          <caption>By period (claims counted by their status now)</caption>
++          <thead>
++            <tr><th scope="col">Period</th><th scope="col">Due-total</th></tr>
++          </thead>
++          <tbody>
++            @for (p of classicPeriodSummary(); track p.name) {
++              <tr>
++                <th scope="row">{{ p.name }}</th>
++                <td [attr.data-testid]="'classic-period-' + p.name + '-due-total'">{{ p.due }}</td>
++              </tr>
++            }
++          </tbody>
++        </table>
++        <p>Due in total (not trimmed): <strong data-testid="classic-due-total">{{ classicDueTotal() }}</strong></p>
++      </section>
+       <table data-testid="people-list">
+         <thead>
+           <tr>
+@@ -1414,6 +1432,42 @@ export class People {
+       change: change.get(p.name) ?? '',
+     }));
+   });
++  /**
++   * The classic summary per period: its due-total counting each claim dated in it (by due-by, else date) by its
++   * status now (OPEN, PENDING and SETTLED count, as in every live total); a closed (or soft-closed) period shows
++   * the figure fixed when it was closed.
++   */
++  protected readonly classicPeriodSummary = computed(() => {
++    const periods = this.periods.periods();
++    const rates = this.rates.byGrade();
++    const floor = this.settings.floorCentsOn();
++    const late = this.late();
++    const today = this.sheets.current()?.today ?? '';
++    const personOf = this.personById();
++    const live = new Map<string, number>(periods.map((p) => [p.name, 0]));
++    for (const c of this.claims()) {
++      const period = periodOf(periods, c.dueBy || c.date);
++      if (!period || period.closed || period.soft) continue;
++      const person = personOf.get(c.personId);
++      if (person === undefined) continue;
++      if (!countsLive(c, (d) => leftOutLive(person, d, today), today)) continue;
++      const due = claimDueCents(c, rates.get(gradeOn(person, c.date)) ?? [], floor, late) ?? 0;
++      live.set(period.name, (live.get(period.name) ?? 0) + due);
++    }
++    return periods.map((p) => {
++      if (p.closed || p.soft) {
++        const fixed = p.closedTotal != null
++          ? toCents(p.closedTotal)
++          : Object.values(p.personTotals ?? {}).reduce((a, t) => a + toCents(t), 0);
++        return { name: p.name, due: formatCents(fixed) };
++      }
++      return { name: p.name, due: formatCents(live.get(p.name) ?? 0) };
++    });
++  });
++  /** The classic sheet due-total: everyone's due-total added up, skipping n/a, with no trimming. */
++  protected readonly classicDueTotal = computed(() =>
++    formatCents([...this.dueCentsByPerson().values()].reduce((a, b) => a + b, 0)),
++  );
+   /** Per status: how many claims on the sheet have it. */
+   protected readonly statusSummary = computed(() => {
+     const by = new Map<string, number>(SUMMARY_STATUSES.map((s) => [s, 0]));

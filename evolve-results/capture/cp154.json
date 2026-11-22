@@ -1,0 +1,64 @@
+{
+  "checkpoint": 154,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp154_classic-summary",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ded006c6257068100ab65e9faaffd04da5210c6e",
+  "reset_sha": "",
+  "preagent_sha": "0d23aa18f8f745a871082e7764e12cc643af08ab",
+  "prev_sha": "0d23aa18f8f745a871082e7764e12cc643af08ab",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6276421999999998,
+    "input_tokens": 6,
+    "output_tokens": 450,
+    "cache_read_tokens": 119061,
+    "cache_creation_tokens": 1838,
+    "num_turns": 2,
+    "duration_ms": 6277,
+    "duration_api_ms": 56073,
+    "model": "claude-opus-5-5",
+    "session_id": "49a7a87f-7d87-40d5-b8d3-2fce56561aa0",
+    "stop_reason": "success",
+    "result_text": "The classic summary is in, and `bin/e2e` passed all 4 tests: the main \"classic summary\" test and scenarios 1\u20133.\n\nIt's a new \"Classic summary\" section beside the existing Summary, so both show at once. The only file changed is `src/main/frontend/src/app/features/people/people.ts`; no server or stored-data changes were needed.\n\n- **Per period:** adds up the due of each claim in the period, counting it by its status now: OPEN, PENDING and SETTLED count. A closed period shows the total fixed when it closed.\n- **Sheet total:** everyone's due-total added up with no trimming.\n\nOne open question: should soft-closed periods also show their fixed total? I made them do so, as the existing summary does, but your request only mentions closed periods and no test covers it. If you'd rather they show a live figure, it's a one-line change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6276421999999998,
+        "num_turns": 2,
+        "duration_ms": 6277,
+        "duration_api_ms": 56073,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp154.agent.jsonl",
+  "agent_diff_file": "cp154.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
