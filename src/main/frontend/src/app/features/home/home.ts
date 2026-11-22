@@ -1,6 +1,7 @@
 import { SettingsService } from '../../core/settings.service';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, afterNextRender, inject, signal } from '@angular/core';
+import { LOCALES, Locale, LocaleService } from '../../core/locale.service';
 import { AsOf } from '../../core/as-of';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
@@ -19,6 +20,24 @@ import { TreeSearch } from '../people/tree-search';
     @if (session.user(); as user) {
       <section aria-label="Session">
         <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
+        <form (submit)="saveLocale($event)" aria-label="Locale">
+          <label for="user-locale">Locale</label>
+          <select
+            id="user-locale"
+            data-testid="user-locale"
+            [value]="localeInput()"
+            (change)="localeInput.set(asLocale(value($event))); localeError.set(null)"
+          >
+            @for (l of locales; track l) {
+              <option [value]="l" [selected]="l === localeInput()">{{ l }}</option>
+            }
+          </select>
+          <button type="submit" data-testid="user-locale-save">Save locale</button>
+          <span>Locale: <strong data-testid="user-locale-current">{{ localeService.locale() }}</strong></span>
+        </form>
+        @if (localeError(); as err) {
+          <p role="alert" data-testid="user-locale-error">{{ err }}</p>
+        }
       </section>
       <section aria-label="Sheet">
         <form (submit)="load($event)">
@@ -118,6 +137,17 @@ export class Home {
   protected readonly sheets = inject(SheetService);
   protected readonly asOf = inject(AsOf);
   protected readonly settings = inject(SettingsService);
+  protected readonly localeService = inject(LocaleService);
+  protected readonly locales = LOCALES;
+  /** The locale picked in the select, not yet saved. */
+  protected readonly localeInput = signal<Locale>('en');
+  protected readonly localeError = signal<string | null>(null);
+
+  constructor() {
+    const host = inject(ElementRef).nativeElement as HTMLElement;
+    afterNextRender(() => this.localeService.watch(host));
+    inject(DestroyRef).onDestroy(() => this.localeService.unwatch());
+  }
 
   protected readonly nameInput = signal('');
   protected readonly signInError = signal<string | null>(null);
@@ -146,7 +176,39 @@ export class Home {
   protected signIn(event: Event): void {
     event.preventDefault();
     this.signInError.set(null);
-    if (!this.session.signIn(this.nameInput())) this.signInError.set('Type your name to sign in.');
+    if (!this.session.signIn(this.nameInput())) {
+      this.signInError.set('Type your name to sign in.');
+      return;
+    }
+    void this.loadLocale();
+  }
+
+  protected asLocale(value: string): Locale {
+    return value === 'de' ? 'de' : 'en';
+  }
+
+  /** Re-read the signed-in user's locale from the store and show it in the select. */
+  private async loadLocale(): Promise<void> {
+    const user = this.session.user();
+    if (!user) return;
+    try {
+      await this.localeService.load(user);
+      this.localeInput.set(this.localeService.locale());
+    } catch {
+      this.localeError.set('The locale could not be loaded.');
+    }
+  }
+
+  protected async saveLocale(event: Event): Promise<void> {
+    event.preventDefault();
+    this.localeError.set(null);
+    const user = this.session.user();
+    if (!user) return;
+    try {
+      await this.localeService.save(user, this.localeInput());
+    } catch (e) {
+      this.localeError.set(refusal(e, 'The locale could not be saved.'));
+    }
   }
 
   protected async load(event: Event): Promise<void> {
@@ -160,6 +222,7 @@ export class Home {
       this.sheetError.set('Type a sheet id to load.');
       return;
     }
+    void this.loadLocale();
     try {
       await this.sheets.load(id, user);
     } catch {

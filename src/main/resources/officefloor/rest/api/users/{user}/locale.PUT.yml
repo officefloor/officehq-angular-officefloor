@@ -1,0 +1,4 @@
+# PUT /api/users/{user}/locale — choose the user's display locale (en or de). No audit line.
+put:
+  class: net.officefloor.hq.app.user.SetLocale
+  govern: [ transaction ]

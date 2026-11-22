@@ -17,12 +17,12 @@ public class ValidatePlanGenerate {
         if (request == null || request.user() == null || request.user().isBlank()) {
             throw new InvalidPlanException("Sign in first");
         }
+        String refusal = null;
         if (settings.isViewer(id, request.user())) {
-            throw new InvalidPlanException(SettingsRepository.VIEWER_REFUSED);
+            refusal = SettingsRepository.VIEWER_REFUSED;
+        } else if (settings.isArchived(id)) {
+            refusal = SettingsRepository.ARCHIVED_REFUSED;
         }
-        if (settings.isArchived(id)) {
-            throw new InvalidPlanException(SettingsRepository.ARCHIVED_REFUSED);
-        }
-        out.set(new PlanGenerate(id, request.user().trim()));
+        out.set(new PlanGenerate(id, request.user().trim(), refusal));
     }
 }

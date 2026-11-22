@@ -8,6 +8,7 @@ import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.plan.InvalidPlanException;
 import net.officefloor.hq.app.plan.Plan;
 import net.officefloor.hq.app.plan.PlanGenerate;
 import net.officefloor.hq.app.plan.PlanRepository;
@@ -26,7 +27,7 @@ import net.officefloor.plugin.variable.Val;
 public class GeneratePlanClaims {
     public void generate(@Val PlanGenerate change, PlanRepository plans, PersonRepository people, SheetRepository sheets,
             ClaimRepository claims, PeriodRepository periods, SettingsRepository settings, RateRepository rates, Audit audit,
-            Rollup rollup, Out<PlanClaims> out) {
+            Rollup rollup, Out<PlanClaims> out) throws InvalidPlanException {
         String sheetId = change.sheetId();
         periods.lockSheet(sheetId);
         LocalDate today = sheets.find(sheetId).orElseThrow().today();
@@ -49,6 +50,10 @@ public class GeneratePlanClaims {
                     ClosedPeriods.refuse(periods, sheetId, dueBy);
                 } catch (InvalidClaimException refused) {
                     continue;
+                }
+                if (change.refusal() != null) {
+                    // Nothing has been written yet: the first claim to make is where a user who may not change the sheet is refused.
+                    throw new InvalidPlanException(change.refusal());
                 }
                 Rollup.Snapshot before = rollup.snapshot(sheetId);
                 Claim claim = claims.insert(sheetId, person.id(), plan.amount(), date, "", null, dueBy, null, null);
