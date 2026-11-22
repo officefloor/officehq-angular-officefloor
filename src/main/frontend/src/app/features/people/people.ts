@@ -24,6 +24,16 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
   selector: 'app-people',
   imports: [PersonClaims, Periods],
   template: `
+    <header aria-label="Sheet counters" data-testid="header">
+      <p>
+        People: <strong data-testid="header-people-count">{{ people().length }}</strong>
+        @for (s of statusSummary(); track s.status) {
+          · {{ s.status }}: <strong [attr.data-testid]="'header-claims-' + s.status + '-count'">{{ s.count }}</strong>
+        }
+        · Due-total: <strong data-testid="header-due-total">{{ dueTotal() }}</strong>
+        · Overdue-total: <strong data-testid="header-overdue-total">{{ overdueTotals().total }}</strong>
+      </p>
+    </header>
     <app-periods [dueTotals]="periodDue()" />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
