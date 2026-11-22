@@ -1,0 +1,74 @@
+package net.officefloor.hq.app.plan;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.regex.Pattern;
+import net.officefloor.hq.app.setting.SettingsRepository;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.plugin.variable.Out;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/**
+ * Bind and validate a plan on a sheet that exists: an amount (0.00 or more, at most two decimals), a start date (blank:
+ * the sheet's today), every N days (a whole number, at least 1) and an end date not before the start.
+ */
+public class ValidatePlan {
+    private static final Pattern AMOUNT = Pattern.compile("^(\\d{1,12}(\\.\\d{0,2})?|\\.\\d{1,2})$");
+    private static final Pattern EVERY = Pattern.compile("^\\d{1,5}$");
+    private static final Pattern DATE = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
+
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PlanRequest request, SettingsRepository settings,
+            SheetRepository sheets, Out<PlanChange> out) throws InvalidPlanException {
+        String id = sheetId == null ? "" : sheetId.trim();
+        if (id.isEmpty() || sheets.find(id).isEmpty()) {
+            throw new InvalidPlanException("Load the sheet first");
+        }
+        if (request == null || request.user() == null || request.user().isBlank()) {
+            throw new InvalidPlanException("Sign in first");
+        }
+        if (settings.isViewer(id, request.user())) {
+            throw new InvalidPlanException(SettingsRepository.VIEWER_REFUSED);
+        }
+        if (settings.isArchived(id)) {
+            throw new InvalidPlanException(SettingsRepository.ARCHIVED_REFUSED);
+        }
+        String amount = request.amount() == null ? "" : request.amount().trim();
+        if (amount.isEmpty()) {
+            throw new InvalidPlanException("An amount is required");
+        }
+        if (!AMOUNT.matcher(amount).matches()) {
+            throw new InvalidPlanException("The amount must be a number of 0 or more with at most two decimals");
+        }
+        String every = request.every() == null ? "" : request.every().trim();
+        if (!EVERY.matcher(every).matches() || Integer.parseInt(every) < 1) {
+            throw new InvalidPlanException("Every must be a whole number of days, at least 1");
+        }
+        LocalDate start = date(request.start(), "start");
+        LocalDate end = date(request.end(), "end");
+        if (end == null) {
+            throw new InvalidPlanException("An end date is required");
+        }
+        LocalDate from = start != null ? start : sheets.find(id).orElseThrow().today();
+        if (end.isBefore(from)) {
+            throw new InvalidPlanException("The end date cannot be before the start date");
+        }
+        out.set(new PlanChange(id, request.user().trim(), new BigDecimal(amount).setScale(2), from, Integer.parseInt(every), end));
+    }
+
+    private static LocalDate date(String raw, String what) throws InvalidPlanException {
+        String s = raw == null ? "" : raw.trim();
+        if (s.isEmpty()) {
+            return null;
+        }
+        if (!DATE.matcher(s).matches()) {
+            throw new InvalidPlanException("The " + what + " date must be yyyy-mm-dd");
+        }
+        try {
+            return LocalDate.parse(s);
+        } catch (DateTimeParseException e) {
+            throw new InvalidPlanException("The " + what + " date must be yyyy-mm-dd");
+        }
+    }
+}

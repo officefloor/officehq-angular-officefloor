@@ -1,0 +1,76 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { Claim } from './claims.service';
+
+/** A person's plan: a claim of `amount` on every plan date (the start, then every `every` days) up to the end. */
+export interface Plan {
+  id: string;
+  personId: string;
+  amount: string;
+  start: string;
+  every: string;
+  end: string;
+  /** How many claims the plan has made so far. */
+  generated: number;
+}
+
+/** What a generate made: how many claims, the claims in the order made, and the sheet's plans now. */
+export interface PlansGenerated {
+  made: number;
+  claims: Claim[];
+  plans: Plan[];
+}
+
+/** The loaded sheet's plans. */
+@Injectable({ providedIn: 'root' })
+export class PlansService {
+  private readonly http = inject(HttpClient);
+  private loadSeq = 0;
+
+  /** The loaded sheet's plans, in the order added. */
+  readonly plans = signal<Plan[]>([]);
+
+  private base(sheetId: string): string {
+    return `/api/sheets/${encodeURIComponent(sheetId)}`;
+  }
+
+  /** Forget the plans shown (another sheet is being loaded). */
+  clear(): void {
+    this.loadSeq++;
+    this.plans.set([]);
+  }
+
+  /** Re-read the sheet's plans from the store. Only the latest load wins. */
+  async reload(sheetId: string): Promise<void> {
+    const seq = ++this.loadSeq;
+    const list = await firstValueFrom(this.http.get<Plan[]>(`${this.base(sheetId)}/plans`));
+    if (seq === this.loadSeq) this.plans.set(list);
+  }
+
+  /** Give the person a plan. */
+  async add(
+    sheetId: string,
+    personId: string,
+    user: string,
+    f: { amount: string; start: string; every: string; end: string },
+  ): Promise<void> {
+    this.take(
+      await firstValueFrom(
+        this.http.post<Plan[]>(`${this.base(sheetId)}/people/${encodeURIComponent(personId)}/plans`, { user, ...f }),
+      ),
+    );
+  }
+
+  /** Make every plan's due claims. */
+  async generate(sheetId: string, user: string): Promise<PlansGenerated> {
+    const result = await firstValueFrom(this.http.post<PlansGenerated>(`${this.base(sheetId)}/plans/generate`, { user }));
+    this.take(result.plans);
+    return result;
+  }
+
+  private take(list: Plan[]): void {
+    this.loadSeq++;
+    this.plans.set(list);
+  }
+}

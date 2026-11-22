@@ -1,0 +1,101 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, computed, inject, input, signal } from '@angular/core';
+import { Session } from '../../core/session';
+import { SheetService } from '../../core/sheet.service';
+import { Person } from '../../core/people.service';
+import { PlansService } from '../../core/plans.service';
+
+function messageOf(e: unknown): string | null {
+  return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+}
+
+// A person's plans, each with how many claims it has made, and a form to add one.
+@Component({
+  selector: 'app-person-plans',
+  template: `
+    @let p = person();
+    @if (plans().length > 0) {
+      <ul [attr.aria-label]="'Plans of ' + p.name">
+        @for (pl of plans(); track pl.id) {
+          <li [attr.data-testid]="'plan-row-' + pl.id">
+            <span data-testid="plan-amount-shown">{{ pl.amount }}</span>
+            from <span data-testid="plan-start">{{ pl.start }}</span>
+            every <span data-testid="plan-every">{{ pl.every }}</span> days
+            to <span data-testid="plan-end">{{ pl.end }}</span>
+            · Made: <span data-testid="plan-generated">{{ pl.generated }}</span>
+          </li>
+        }
+      </ul>
+    }
+    <form (submit)="add($event)" [attr.aria-label]="'Add a plan for ' + p.name">
+      <label [for]="id('amount')">Plan amount</label>
+      <input [id]="id('amount')" data-testid="plan-form-amount" inputmode="decimal" [value]="amount()"
+        (input)="amount.set(value($event)); error.set(null)" />
+      <label [for]="id('start')">Start</label>
+      <input [id]="id('start')" type="date" data-testid="plan-form-start" [value]="start()"
+        (input)="start.set(value($event)); error.set(null)" />
+      <label [for]="id('every')">Every (days)</label>
+      <input [id]="id('every')" data-testid="plan-form-every" inputmode="numeric" [value]="every()"
+        (input)="every.set(value($event)); error.set(null)" />
+      <label [for]="id('end')">End</label>
+      <input [id]="id('end')" type="date" data-testid="plan-form-end" [value]="end()"
+        (input)="end.set(value($event)); error.set(null)" />
+      <button type="submit" data-testid="plan-form-submit" [disabled]="busy()">Add plan</button>
+      @if (error(); as err) {
+        <span role="alert" data-testid="plan-error">{{ err }}</span>
+      }
+    </form>
+  `,
+})
+export class PersonPlans {
+  private readonly session = inject(Session);
+  private readonly sheets = inject(SheetService);
+  private readonly service = inject(PlansService);
+
+  readonly person = input.required<Person>();
+
+  protected readonly plans = computed(() => this.service.plans().filter((pl) => pl.personId === this.person().id));
+  protected readonly amount = signal('');
+  protected readonly start = signal('');
+  protected readonly every = signal('');
+  protected readonly end = signal('');
+  protected readonly error = signal<string | null>(null);
+  protected readonly busy = signal(false);
+
+  protected id(field: string): string {
+    return `plan-form-${field}-${this.person().id}`;
+  }
+
+  protected value(event: Event): string {
+    return (event.target as HTMLInputElement).value;
+  }
+
+  protected async add(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.busy()) return;
+    this.error.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.error.set('Load a sheet first.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      await this.service.add(sheet.id, this.person().id, user, {
+        amount: this.amount(),
+        start: this.start(),
+        every: this.every(),
+        end: this.end(),
+      });
+      this.amount.set('');
+      this.start.set('');
+      this.every.set('');
+      this.end.set('');
+    } catch (e) {
+      this.error.set(messageOf(e) ?? 'The plan could not be added.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}

@@ -7,6 +7,8 @@ import { AsOf } from '../../core/as-of';
 import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isOpen, isOverdue, tagsOf, toCents } from '../../core/claims.service';
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
+import { PersonPlans } from '../plans/person-plans';
+import { PlansService } from '../../core/plans.service';
 import { Periods } from '../periods/periods';
 import { Pools, poolViews } from '../pools/pools';
 import { PoolsService } from '../../core/pools.service';
@@ -25,7 +27,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
 // they were added, each with their claims and what they have claimed. Re-reads the list from the store whenever the sheet is (re)loaded.
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, Periods, Pools],
+  imports: [PersonClaims, PersonPlans, Periods, Pools],
   template: `
     <header aria-label="Sheet counters" data-testid="header">
       <p>
@@ -139,6 +141,17 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
       </form>
       @if (pasteError(); as err) {
         <p role="alert" data-testid="paste-error">{{ err }}</p>
+      }
+      <p aria-label="Plans">
+        <button type="button" data-testid="plan-generate" [disabled]="planGenerateBusy()" (click)="generatePlans()">
+          Generate plan claims
+        </button>
+        @if (planGenerated() !== null) {
+          <span role="status">Made <strong data-testid="plan-generated-count">{{ planGenerated() }}</strong></span>
+        }
+      </p>
+      @if (planGenerateError(); as err) {
+        <p role="alert" data-testid="plan-generate-error">{{ err }}</p>
       }
       <form (submit)="importPeople($event)" aria-label="Import people">
         <label for="import-people">Import people (one per line: name,grade,terms,contact)</label>
@@ -413,6 +426,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
             <th scope="col">Backing</th>
             <th scope="col">Excess</th>
             <th scope="col">Cut total</th>
+            <th scope="col">Plans</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -492,6 +506,9 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
               <td data-testid="person-backing">{{ backing().get(p.id) ?? '0.00' }}</td>
               <td data-testid="person-excess">{{ excess().get(p.id) ?? '0.00' }}</td>
               <td data-testid="person-cut-total">{{ formatCents(cutTotals().get(p.id) ?? 0) }}</td>
+              <td>
+                <app-person-plans [person]="p" />
+              </td>
               <td>
                 <app-person-claims
                   [person]="p"
@@ -704,6 +721,7 @@ export class People {
   private readonly service = inject(PeopleService);
   private readonly claimsService = inject(ClaimsService);
   private readonly pools = inject(PoolsService);
+  private readonly plans = inject(PlansService);
   protected readonly rates = inject(RatesService);
   protected readonly periods = inject(PeriodsService);
   private readonly settings = inject(SettingsService);
@@ -1330,6 +1348,10 @@ export class People {
   protected readonly pasteAdded = signal<number | null>(null);
   protected readonly pasteError = signal<string | null>(null);
   protected readonly pasteBusy = signal(false);
+  /** How many claims the last generate of the plans made; null while one runs or before one. */
+  protected readonly planGenerated = signal<number | null>(null);
+  protected readonly planGenerateError = signal<string | null>(null);
+  protected readonly planGenerateBusy = signal(false);
   protected readonly importText = signal('');
   /** How many people the last import added; null while an import runs or before one. */
   protected readonly importAdded = signal<number | null>(null);
@@ -1367,6 +1389,9 @@ export class People {
       this.pasteText.set('');
       this.pasteAdded.set(null);
       this.pasteError.set(null);
+      this.planGenerated.set(null);
+      this.planGenerateError.set(null);
+      if (!same) this.plans.clear();
       this.importText.set('');
       this.importAdded.set(null);
       this.importError.set(null);
@@ -1743,6 +1768,7 @@ export class People {
         this.claimsService.list(sheetId),
         user ? this.service.watched(sheetId, user) : Promise.resolve([]),
         this.claimsService.tagsUsed(sheetId),
+        this.plans.reload(sheetId),
       ]);
       if (seq === this.loadSeq) {
         this.people.set(list);
@@ -2187,6 +2213,31 @@ export class People {
       this.pasteError.set(msg ?? 'The claims could not be added.');
     } finally {
       this.pasteBusy.set(false);
+    }
+  }
+
+  /** Generate the plans' claims: a DRAFT claim for every plan date due that has none yet. */
+  protected async generatePlans(): Promise<void> {
+    if (this.planGenerateBusy()) return;
+    this.planGenerated.set(null);
+    this.planGenerateError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.planGenerateError.set('Load a sheet first.');
+      return;
+    }
+    this.planGenerateBusy.set(true);
+    try {
+      const result = await this.plans.generate(sheet.id, user);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      for (const c of result.claims) this.claimSaved(c);
+      this.planGenerated.set(result.made);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.planGenerateError.set(msg ?? 'The plan claims could not be made.');
+    } finally {
+      this.planGenerateBusy.set(false);
     }
   }
 
