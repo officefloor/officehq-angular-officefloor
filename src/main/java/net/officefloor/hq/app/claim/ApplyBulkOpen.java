@@ -38,7 +38,7 @@ public class ApplyBulkOpen {
                 found.add(claim);
             }
         }
-        found.sort(Comparator.comparingLong(Claim::personId).thenComparing(Comparator.comparingLong(Claim::id).reversed()));
+        found.sort(Comparator.comparingLong(Claim::personId).thenComparing(Comparator.comparingLong(Claim::listed).reversed()));
         ClaimStatusChange open = new ClaimStatusChange(change.sheetId(), change.user(), ClaimStatus.Action.OPEN);
         int opened = 0;
         for (Claim claim : found) {

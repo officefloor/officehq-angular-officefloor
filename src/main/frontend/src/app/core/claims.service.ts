@@ -185,6 +185,13 @@ export class ClaimsService {
     );
   }
 
+  /** Move a DRAFT, OPEN or PENDING claim to another person (a steward only); the store refuses anything else. */
+  reassign(sheetId: string, claimId: string, user: string, personId: string): Promise<Claim> {
+    return firstValueFrom(
+      this.http.put<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/person`, { user, personId }),
+    );
+  }
+
   /** Open the selected claims in list order; each that cannot be opened is refused and left as it is. */
   bulkOpen(sheetId: string, user: string, claimIds: string[]): Promise<{ opened: number; refused: number }> {
     return firstValueFrom(

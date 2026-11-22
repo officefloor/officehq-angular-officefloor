@@ -7,8 +7,9 @@ import java.time.LocalDate;
  *  {@code openedBy} is the user who opened it, else null. {@code stated} when its person's last statement bound it
  *  to {@code statedDue} (null: n/a).
  *  {@code corrects} is the number of the SETTLED claim a correction (a negative amount) corrects, else null.
+ *  {@code listed} orders the claims newest first (taken when added, and again when reassigned to another person).
  *  {@code roundDate} is the date that decides how its figures round: the date of the claim a correction corrects, else its own. */
 public record Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note, ClaimStatus status,
         String number, BigDecimal settledDue, String openedBy, boolean stated, BigDecimal statedDue, String corrects,
-        LocalDate roundDate) {
+        LocalDate roundDate, long listed) {
 }

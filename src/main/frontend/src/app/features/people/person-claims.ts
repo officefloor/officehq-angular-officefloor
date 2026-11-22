@@ -93,6 +93,28 @@ import { SettingsService } from '../../core/settings.service';
               (input)="setReason(c.id, value($event))"
             />
           </label>
+          <label class="claim-reassign-to">
+            Move to
+            <select
+              data-testid="claim-reassign-to"
+              [value]="reassignTo()[c.id] ?? ''"
+              (change)="setReassignTo(c.id, value($event))"
+            >
+              <option value="">Choose a person</option>
+              @for (o of others(); track o.id) {
+                <option [value]="o.id" [selected]="reassignTo()[c.id] === o.id">{{ o.name }}</option>
+              }
+            </select>
+          </label>
+          <button
+            type="button"
+            data-testid="claim-reassign"
+            [attr.aria-label]="'Move claim of ' + c.amount + ' on ' + c.date + ' to another person'"
+            [disabled]="busyId() === c.id"
+            (click)="reassign(c)"
+          >
+            Move
+          </button>
           @if (rowError()?.id === c.id) {
             <span role="alert" data-testid="claim-error">{{ rowError()?.message }}</span>
           }
@@ -129,8 +151,12 @@ export class PersonClaims {
   readonly selected = input<ReadonlySet<string>>(new Set());
   /** A claim's checkbox was ticked or cleared. */
   readonly toggled = output<{ id: string; checked: boolean }>();
+  /** Everyone on the sheet, in the order they were added: the people a claim can be moved to. */
+  readonly people = input<readonly Person[]>([]);
   /** A claim that was added or changed in the store. */
   readonly saved = output<Claim>();
+  /** A claim that was moved to another person in the store (now that person's newest claim). */
+  readonly moved = output<Claim>();
 
   protected readonly amount = signal('');
   protected readonly date = signal('');
@@ -151,6 +177,10 @@ export class PersonClaims {
     { action: 'approve', label: 'Approve' },
     { action: 'reject', label: 'Reject' },
   ];
+  /** The person (id) chosen to move each claim to, by claim id. */
+  protected readonly reassignTo = signal<Record<string, string>>({});
+  /** The people a claim of this person can be moved to. */
+  protected readonly others = computed(() => this.people().filter((p) => p.id !== this.person().id));
   /** The reason typed for rejecting each claim, by claim id. */
   protected readonly reasons = signal<Record<string, string>>({});
   private readonly idPrefix = computed(() => `claim-${this.person().id}-`);
@@ -188,6 +218,39 @@ export class PersonClaims {
   protected setReason(id: string, reason: string): void {
     this.reasons.update((r) => ({ ...r, [id]: reason }));
     if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  protected setReassignTo(id: string, personId: string): void {
+    this.reassignTo.update((r) => ({ ...r, [id]: personId }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Move a claim to the chosen person; the store refuses a move by a non-steward or of a settled or voided claim. */
+  protected async reassign(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const personId = this.reassignTo()[c.id] ?? '';
+    if (!personId) {
+      this.rowError.set({ id: c.id, message: 'Choose the person to move the claim to.' });
+      return;
+    }
+    this.busyId.set(c.id);
+    try {
+      const claim = await this.service.reassign(sheet.id, c.id, user, personId);
+      this.reassignTo.update((r) => ({ ...r, [c.id]: '' }));
+      this.moved.emit(claim);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be moved.' });
+    } finally {
+      this.busyId.set(null);
+    }
   }
 
   protected fid(field: string): string {

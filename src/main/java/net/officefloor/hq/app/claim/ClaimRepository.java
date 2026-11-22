@@ -16,7 +16,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, "
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, "
             + "COALESCE((SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id"
             + " AND k.claim_number = claim.corrects), claim_date) AS round_date";
 
@@ -32,12 +32,12 @@ public class ClaimRepository {
                 rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")),
                 rs.getString("claim_number"), rs.getBigDecimal("settled_due"), rs.getString("opened_by"),
                 rs.getBoolean("stated"), rs.getBigDecimal("stated_due"), rs.getString("corrects"),
-                rs.getObject("round_date", LocalDate.class));
+                rs.getObject("round_date", LocalDate.class), rs.getLong("listed"));
     }
 
     /** Every claim on the sheet, newest first. */
     public List<Claim> list(String sheetId) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC",
+        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY listed DESC, id DESC",
                 ClaimRepository::map, sheetId);
     }
 
@@ -122,8 +122,18 @@ public class ClaimRepository {
 
     /** Every claim of the person on the sheet, newest first. */
     public List<Claim> listForPerson(String sheetId, long personId) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC",
+        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY listed DESC, id DESC",
                 ClaimRepository::map, sheetId, personId);
+    }
+
+    /**
+     * Move a DRAFT, OPEN or PENDING claim to another person: it keeps its number and date, is released
+     * from any statement binding and is listed as the newest claim. False when its status does not allow it (nothing changes).
+     */
+    public boolean reassign(String sheetId, long id, long personId) {
+        return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+                + " listed = NEXT VALUE FOR claim_listed_seq WHERE sheet_id = ? AND id = ? AND status IN (?, ?, ?)",
+                personId, sheetId, id, ClaimStatus.DRAFT.name(), ClaimStatus.OPEN.name(), ClaimStatus.PENDING.name()) == 1;
     }
 
     /** Bind the claim to a due figure (null: n/a) as of a statement. */

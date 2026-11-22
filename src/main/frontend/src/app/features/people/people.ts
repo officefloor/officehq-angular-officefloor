@@ -210,7 +210,9 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
                   [ratesOn]="ratesOn().get(p.id) ?? noRates"
                   [selected]="selectedClaims()"
                   (toggled)="toggleClaim($event.id, $event.checked)"
+                  [people]="people()"
                   (saved)="claimSaved($event)"
+                  (moved)="claimMoved($event)"
                 />
               </td>
               <td>
@@ -749,6 +751,11 @@ export class People {
         ? list.map((c) => (c.id === claim.id ? claim : c))
         : [claim, ...list],
     );
+  }
+
+  /** A claim moved to another person: listed first, as that person's newest claim. */
+  protected claimMoved(claim: Claim): void {
+    this.claims.update((list) => [claim, ...list.filter((c) => c.id !== claim.id)]);
   }
 
   /** Take the person's statement, then show the person and their claims as the store now has them. */
