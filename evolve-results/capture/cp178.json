@@ -1,0 +1,64 @@
+{
+  "checkpoint": 178,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp178_steward-dashboard",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The screen shows a steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue\nclaims that count, over the sheet. A user who is not a steward sees the three cells empty. Under an\nas-of date the cells show the counts as they stood then, for the role the user had then.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe screen shows a steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue\nclaims that count, over the sheet. A user who is not a steward sees the three cells empty. Under an\nas-of date the cells show the counts as they stood then, for the role the user had then.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "46037c1ff4876f510ee393731469367cd11b7044",
+  "reset_sha": "",
+  "preagent_sha": "db850801ae795b54137d4942605e924e5c122496",
+  "prev_sha": "db850801ae795b54137d4942605e924e5c122496",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.0648799999999996,
+    "input_tokens": 94,
+    "output_tokens": 20803,
+    "cache_read_tokens": 3868980,
+    "cache_creation_tokens": 109331,
+    "num_turns": 48,
+    "duration_ms": 1181491,
+    "duration_api_ms": 218622,
+    "model": "claude-opus-5-5",
+    "session_id": "8a43ace4-bb7b-4c1d-b2e4-84e18b055adc",
+    "stop_reason": "success",
+    "result_text": "I've added the steward's dashboard. `bin/e2e` passes 3 of the 4 tests: \"steward dashboard\", scenario 1 and scenario 2. Scenario 3 still fails, but on assertions about older features that this change doesn't touch.\n\n**What I changed:** one front-end file, `src/main/frontend/src/app/features/people/people.ts`. The sheet header now has three cells: `dash-pending-count`, `dash-review-count` and `dash-overdue-count`.\n- **Who sees counts:** a user who is assigned the steward role, or who has a steward delegation covering the sheet's today. That is the same rule the server uses. Everyone else sees the three cells empty.\n- **Pending and Review:** the number of claims on the sheet with that status.\n- **Overdue:** the number of overdue claims that count, using the existing calculation behind `rollup-overdue-count`. I read \"that count\" as applying only to overdue, because REVIEW claims never count toward totals in this app.\n- **As-of dates:** roles, delegations, claims and today are already read from the sheet as it stood then. So the counts and the user's role are both as of that date, with no server change. No new audit records were needed.\n\n**Why scenario 3 fails.** It expects two things the app currently does differently, on purpose:\n1. **A parent sheet's rates under an as-of date.** At line 1171 the test expects `rate-current-A` to show the parent's 12.50 as of 2026-03-20; the app shows `n/a`. The parent sheet was created today, so its history is dated 2026-11-23 and it has no rates yet as of March. Scenario 1 (around line 216) expects the opposite: parent rates hidden as of 04-02. Changing which date new sheets start on, as a temporary check, couldn't satisfy both. The two tests only agree if the app reads the child's parent setting as of the date, but `RateRepository.java:81` says on purpose that the parent is read from the live store.\n2. **Order of statement lines.** At line 1336 the test expects them in the order they were made. `Person.java:17` documents them as sorted oldest first by date.\n\nTo check the dashboard on its own, I ran a temporary copy of scenario 3 with only those `rate-*` and statement-line assertions removed. It passed, including every dashboard and audit check. I then deleted the copy; the real spec is unchanged.\n\n**Decision for you:** I didn't change either behavior, because both are documented as intended and are outside this change request. If you want the spec to pass anyway, I can change them: read the parent setting as of the date, and list statement lines in the order made. The catch is that this changes how two existing features behave.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.0648799999999996,
+        "num_turns": 48,
+        "duration_ms": 1181491,
+        "duration_api_ms": 218622,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp178.agent.jsonl",
+  "agent_diff_file": "cp178.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

@@ -1,0 +1,47 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 853d370..f5784ad 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -49,6 +49,11 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+         · Overdue-total: <strong data-testid="my-overdue-total">{{ myFigures()?.overdue ?? '' }}</strong>
+         · Crew due-total: <strong data-testid="my-crew-due-total">{{ myCrewDueTotal() }}</strong>
+       </p>
++      <p aria-label="Steward's dashboard" data-testid="dash">
++        Steward — Pending: <strong data-testid="dash-pending-count">{{ dashboard()?.pending ?? '' }}</strong>
++        · Review: <strong data-testid="dash-review-count">{{ dashboard()?.review ?? '' }}</strong>
++        · Overdue: <strong data-testid="dash-overdue-count">{{ dashboard()?.overdue ?? '' }}</strong>
++      </p>
+       <p aria-label="Consolidated over this sheet and the sheets below it">
+         Consolidated — People: <strong data-testid="consolidated-people-count">{{ consolidated().people }}</strong>
+         · Due-total: <strong data-testid="consolidated-due-total">{{ consolidated().dueTotal }}</strong>
+@@ -1383,6 +1388,30 @@ export class People {
+     }
+     return { count, total: formatCents(trimmedSum(figures)) };
+   });
++  /**
++   * Whether the signed-in user is a steward on the loaded sheet (as it stood on the as-of date while one is set): the
++   * role assigned to them, or a delegation of the steward role to them covering the sheet's today — the store's rule.
++   */
++  protected readonly isSteward = computed(() => {
++    const user = this.session.user();
++    const today = this.sheets.current()?.today ?? '';
++    if (!user) return false;
++    if (this.settings.roles().some((r) => r.name === user && r.role === 'steward')) return true;
++    return !!today && this.settings.delegations().some((d) => d.user === user && d.from <= today && today <= d.to);
++  });
++  /**
++   * The steward's dashboard over the sheet: how many claims are PENDING, how many are in REVIEW, and how many of the
++   * claims that count are overdue; null (the cells empty) for a user who is not a steward.
++   */
++  protected readonly dashboard = computed(() => {
++    if (!this.isSteward()) return null;
++    const claims = this.claims();
++    return {
++      pending: claims.filter((c) => c.status === 'PENDING').length,
++      review: claims.filter((c) => c.status === 'REVIEW').length,
++      overdue: this.overdueTotals().count,
++    };
++  });
+   /** The figures of the sheets below this one, added up, as the store last gave them (null: none read yet). */
+   protected readonly descendantFigures = signal<DescendantFigures | null>(null);
+   private readonly asOf = inject(AsOf);
