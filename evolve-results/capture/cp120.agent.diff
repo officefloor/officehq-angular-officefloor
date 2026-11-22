@@ -1,0 +1,109 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 97e71ae..431e8ee 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1003,7 +1003,7 @@ export class People {
+    */
+   protected readonly cutTotals = computed(() => {
+     const totals = new Map<string, number>();
+-    const views = poolViews(this.pools.pools(), this.people(), this.settings.pot());
++    const views = poolViews(this.pools.pools(), this.people(), this.settings.pot(), this.sheets.current()?.today ?? '');
+     for (const v of views) {
+       for (const m of v.pool.members) {
+         if (m.pool) continue;
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 9a97444..7a56c2d 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, computed, effect, inject, input, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+-import { Person } from '../../core/people.service';
++import { Person, heldOn } from '../../core/people.service';
+ import { formatCents, toCents } from '../../core/claims.service';
+ import { Pool, PoolMember, PoolsService, memberKey } from '../../core/pools.service';
+ import { SettingsService } from '../../core/settings.service';
+@@ -25,31 +25,35 @@ export interface PoolView {
+   cuts: Record<string, string>;
+ }
+ 
+-/** a * b / 10000, rounded half to even, in whole cents. */
+-function cutCents(potCents: number, shareHundredths: number): bigint {
++/** pot * share / divisor, rounded half to even, in whole cents. */
++function cutCents(potCents: number, shareHundredths: number, divisor: number): bigint {
++  const d = BigInt(divisor);
+   const n = BigInt(potCents) * BigInt(shareHundredths);
+-  const q = n / 10000n;
+-  const r = n % 10000n;
+-  if (r * 2n > 10000n || (r * 2n === 10000n && q % 2n === 1n)) return q + 1n;
++  const q = n / d;
++  const r = n % d;
++  if (r * 2n > d || (r * 2n === d && q % 2n === 1n)) return q + 1n;
+   return q;
+ }
+ 
+ /**
+- * The pot cut among the members still in a balanced pool: each the pot times their share / 100, half to even;
+- * a retired member cuts 0.00; what is left over (the pot less the cuts) goes to the largest share, the earliest
+- * added on a tie, so the cuts total the pot.
++ * The pot cut among the members with a cut in a balanced pool: a retired member, or a person on a hold in force on
++ * the sheet's today, cuts 0.00; each other member the pot times their share / the shares of the members with a cut,
++ * half to even; what is left over (the pot less the cuts) goes to the largest share, the earliest added on a tie, so
++ * the cuts total the pot (all 0.00 when no member has a cut).
+  */
+-function cuts(members: readonly PoolMember[], isRetired: (m: PoolMember) => boolean, potCents: number): Map<string, bigint> {
++function cuts(members: readonly PoolMember[], hasNoCut: (m: PoolMember) => boolean, potCents: number): Map<string, bigint> {
+   const result = new Map<string, bigint>();
++  let divisor = 0;
++  for (const m of members) if (!hasNoCut(m)) divisor += toCents(m.share);
+   let total = 0n;
+   let largest: PoolMember | null = null;
+   for (const m of members) {
+-    if (isRetired(m)) {
++    if (divisor <= 0 || hasNoCut(m)) {
+       result.set(memberKey(m), 0n);
+       continue;
+     }
+     const share = toCents(m.share);
+-    const cut = cutCents(potCents, share);
++    const cut = cutCents(potCents, share, divisor);
+     result.set(memberKey(m), cut);
+     total += cut;
+     if (!largest || share > toCents(largest.share)) largest = m;
+@@ -63,9 +67,16 @@ function cuts(members: readonly PoolMember[], isRetired: (m: PoolMember) => bool
+  * a pool member is never retired. Cuts flow down: a pool that is a member of none shares out the sheet's pot, and a
+  * member pool shares out its cut in the pool above (none when that pool has no cuts).
+  */
+-export function poolViews(pools: readonly Pool[], people: readonly Person[], sheetPot: string | null | undefined): PoolView[] {
++export function poolViews(
++  pools: readonly Pool[],
++  people: readonly Person[],
++  sheetPot: string | null | undefined,
++  today: string,
++): PoolView[] {
+   const retired = new Map(people.map((p) => [p.id, p.retired]));
+   const isRetired = (m: PoolMember) => !m.pool && (retired.get(m.personId) ?? m.retired);
++  const heldToday = new Set(people.filter((p) => today !== '' && heldOn(p, today)).map((p) => p.id));
++  const hasNoCut = (m: PoolMember) => isRetired(m) || (!m.pool && heldToday.has(m.personId));
+   const byName = new Map(pools.map((p) => [p.name, p]));
+   const parent = new Map<string, string>();
+   for (const p of pools) for (const m of p.members) if (m.pool) parent.set(m.pool, p.name);
+@@ -90,7 +101,7 @@ export function poolViews(pools: readonly Pool[], people: readonly Person[], she
+       const c = cutsFor(above)?.get(`pool-${name}`);
+       pot = c === undefined ? null : Number(c);
+     }
+-    const result = pot !== null && totals.get(name) === 10000 ? cuts(pool.members, isRetired, pot) : null;
++    const result = pot !== null && totals.get(name) === 10000 ? cuts(pool.members, hasNoCut, pot) : null;
+     visiting.delete(name);
+     cutsOf.set(name, result);
+     return result;
+@@ -142,7 +153,7 @@ export class Pools {
+ 
+   /** Each pool as shown (see {@link poolViews}). */
+   protected readonly views = computed<PoolView[]>(() =>
+-    poolViews(this.service.pools(), this.people(), this.settings.pot()),
++    poolViews(this.service.pools(), this.people(), this.settings.pot(), this.sheets.current()?.today ?? ''),
+   );
+ 
+   constructor() {
