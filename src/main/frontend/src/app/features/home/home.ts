@@ -7,11 +7,12 @@ import { People } from '../people/people';
 import { Rates } from '../rates/rates';
 import { Settings } from '../settings/settings';
 import { AuditViewer } from '../audit/audit-viewer';
+import { Templates } from '../templates/templates';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [People, Rates, Settings, AuditViewer],
+  imports: [People, Rates, Settings, Templates, AuditViewer],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -75,6 +76,7 @@ import { AuditViewer } from '../audit/audit-viewer';
       @if (sheets.current()) {
         <app-rates />
         <app-settings />
+        <app-templates />
         <app-people />
         <app-audit-viewer />
       }

@@ -7,6 +7,7 @@ import { Rate } from '../../core/rates.service';
 import { Person, gradeOn } from '../../core/people.service';
 import { PeriodsService, periodOf } from '../../core/periods.service';
 import { SettingsService } from '../../core/settings.service';
+import { TemplatesService } from '../../core/templates.service';
 
 // One person's claims: a form to add a claim (or edit one, chosen with its edit button) and the
 // claims listed newest first.
@@ -63,6 +64,21 @@ import { SettingsService } from '../../core/settings.service';
         {{ editingId() ? 'Save claim' : 'Add claim' }}
       </button>
     </form>
+    <div class="claim-template">
+      <label [for]="fid('template')">Template</label>
+      <select
+        [id]="fid('template')"
+        data-testid="claim-template-select"
+        [value]="template()"
+        (change)="template.set(value($event)); error.set(null)"
+      >
+        <option value="">Choose a template</option>
+        @for (t of templates.templates(); track t.name) {
+          <option [value]="t.name" [selected]="t.name === template()">{{ t.name }}</option>
+        }
+      </select>
+      <button type="button" data-testid="claim-template-add" (click)="addFromTemplate()">Add from template</button>
+    </div>
     @if (error(); as err) {
       <p role="alert" data-testid="claim-form-error">{{ err }}</p>
     }
@@ -303,6 +319,7 @@ export class PersonClaims {
   private readonly service = inject(ClaimsService);
   private readonly periods = inject(PeriodsService);
   private readonly settings = inject(SettingsService);
+  protected readonly templates = inject(TemplatesService);
 
   readonly person = input.required<Person>();
   /** This person's claims, newest first. */
@@ -329,6 +346,8 @@ export class PersonClaims {
   protected readonly tags = signal('');
   /** The number of the settled claim a negative amount corrects. */
   protected readonly corrects = signal('');
+  /** The template chosen to add a claim from. */
+  protected readonly template = signal('');
   protected readonly editingId = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
   /** The error of the last action taken on a claim's row, shown on that row. */
@@ -868,6 +887,33 @@ export class PersonClaims {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.error.set(msg ?? (id ? 'The claim could not be saved.' : 'The claim could not be added.'));
+    } finally {
+      this.submitting = false;
+    }
+  }
+
+  /** Add a DRAFT claim with the chosen template's amount and note as they are now, by every rule of the claim form. */
+  protected async addFromTemplate(): Promise<void> {
+    if (this.submitting) return;
+    this.error.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.error.set('Load a sheet first.');
+      return;
+    }
+    const template = this.template();
+    if (!template) {
+      this.error.set('Choose a template.');
+      return;
+    }
+    this.submitting = true;
+    try {
+      const claim = await this.templates.addClaim(sheet.id, this.person().id, user, template);
+      this.saved.emit(claim);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.error.set(msg ?? 'The claim could not be added.');
     } finally {
       this.submitting = false;
     }

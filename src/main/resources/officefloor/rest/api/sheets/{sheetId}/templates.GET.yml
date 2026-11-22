@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/templates — the sheet's claim templates, in the order first saved.
+list:
+  class: net.officefloor.hq.app.template.ListTemplates
+  govern: [ readonly-transaction ]
