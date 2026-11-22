@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * A steward merges a person into another: the merged person's claims, name and aliases, patrons, patron namings and
- * pool memberships move to the other (the claims keep the figure a statement bound them to; the other's statement count
+ * pool memberships, crew lead and crew memberships move to the other (the claims keep the figure a statement bound them to; the other's statement count
  * becomes their own plus the merged person's, their last statement staying theirs or, having none, becoming the merged
  * person's), and the merged person leaves the sheet (their holds, watchers and contact are dropped). Refused for anyone but a steward, for the person themselves, and when either is retired.
  */

@@ -390,6 +390,16 @@ public class PersonRepository {
                         t, sheetId, pool, f);
             }
         }
+        // A crew is also a pool: the merged person's crew lead and crew memberships move to the other too (the other
+        // leaving a crew's members when they become its lead, and a membership they already hold not doubled).
+        jdbc.update("DELETE FROM crew_member m WHERE m.sheet_id = ? AND m.person_id = ? AND EXISTS (SELECT 1 FROM crew c"
+                + " WHERE c.sheet_id = m.sheet_id AND c.name = m.crew_name AND c.lead_person_id = ?)", sheetId, t, f);
+        jdbc.update("UPDATE crew SET lead_person_id = ? WHERE sheet_id = ? AND lead_person_id = ?", t, sheetId, f);
+        jdbc.update("DELETE FROM crew_member m WHERE m.sheet_id = ? AND m.person_id = ? AND (EXISTS (SELECT 1 FROM crew c"
+                + " WHERE c.sheet_id = m.sheet_id AND c.name = m.crew_name AND c.lead_person_id = ?) OR EXISTS (SELECT 1"
+                + " FROM crew_member x WHERE x.sheet_id = m.sheet_id AND x.crew_name = m.crew_name AND x.person_id = ?))",
+                sheetId, f, t, t);
+        jdbc.update("UPDATE crew_member SET person_id = ? WHERE sheet_id = ? AND person_id = ?", t, sheetId, f);
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, f);
         if (!aliasTaken(sheetId, from.name())) addAlias(sheetId, t, from.name());
     }

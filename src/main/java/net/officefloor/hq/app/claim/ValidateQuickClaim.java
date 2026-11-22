@@ -10,14 +10,14 @@ import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Bind and validate a quick-add with the person form's rules (the name, grade A) and the claim form's rules (the amount; the sheet's today, an empty note). */
+/** Bind and validate a quick-add with the person form's rules (the name, the sheet's default grade) and the claim form's rules (the amount; the sheet's today, an empty note). */
 public class ValidateQuickClaim {
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody QuickClaimRequest request, SettingsRepository settings,
             SheetRepository sheets, Out<QuickClaimChange> out) throws InvalidClaimException {
         QuickClaimRequest r = request == null ? new QuickClaimRequest(null, null, null) : request;
         PersonChange person;
         try {
-            person = PersonRules.check(sheetId, new PersonRequest(r.user(), r.name(), "A", null, null, null, null, null), sheets);
+            person = PersonRules.check(sheetId, new PersonRequest(r.user(), r.name(), settings.defaultGrade(sheetId), null, null, null, null, null), sheets);
         } catch (InvalidPersonException e) {
             throw new InvalidClaimException(e.getMessage());
         }

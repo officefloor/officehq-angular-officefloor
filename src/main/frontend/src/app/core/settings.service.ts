@@ -39,6 +39,8 @@ export interface Settings {
   reviewSla: string;
   /** The proof kinds a claim above the proof threshold needs one of each of (comma separated); '' for none. */
   proofKinds: string;
+  /** The grade a new person takes from quick-add or an import line with a blank grade; '' for blank (A). */
+  defaultGrade: string;
   /** The pot shared out among a balanced pool's members (two decimals); '' for none. */
   pot: string;
   /** The due-total above which a person is alerted (two decimals); '' for off. */
@@ -210,7 +212,7 @@ export class SettingsService {
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; gradeGrace?: Record<string, string>; gradeProof?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; graceDays?: string; pot?: string; alertThreshold?: string; rounding?: string; parent?: string; fiscalStartMonth?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
+  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; gradeGrace?: Record<string, string>; gradeProof?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; escalateAfter?: string; reviewSla?: string; proofKinds?: string; defaultGrade?: string; graceDays?: string; pot?: string; alertThreshold?: string; rounding?: string; parent?: string; fiscalStartMonth?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
     const saved = await firstValueFrom(
       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
     );

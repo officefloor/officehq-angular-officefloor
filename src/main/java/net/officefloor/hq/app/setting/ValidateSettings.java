@@ -168,6 +168,10 @@ public class ValidateSettings {
             }
             proofKinds = String.join(",", kinds);
         }
+        String defaultGrade = request.defaultGrade() == null ? null : request.defaultGrade().trim().toUpperCase(java.util.Locale.ROOT);
+        if (defaultGrade != null && !defaultGrade.isEmpty() && !SettingsRepository.GRADES.contains(defaultGrade)) {
+            throw new InvalidSettingException("The default grade must be one of " + String.join(", ", SettingsRepository.GRADES) + ", or blank for A");
+        }
         String pot = request.pot() == null ? null : request.pot().trim();
         if (pot != null && !pot.isEmpty()) {
             if (!LIMIT.matcher(pot).matches()) {
@@ -303,9 +307,9 @@ public class ValidateSettings {
         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
                 && gradeTerms.isEmpty() && gradeGrace.isEmpty() && gradeProof.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
                 && graceDays == null && noteThreshold == null && entryDate == null && pot == null && parent == null && fiscalStartMonth == null
-                && alertThreshold == null && rounding == null && reviewThreshold == null && escalateAfter == null && reviewSla == null && proofKinds == null) {
+                && alertThreshold == null && rounding == null && reviewThreshold == null && escalateAfter == null && reviewSla == null && proofKinds == null && defaultGrade == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade));
     }
 }

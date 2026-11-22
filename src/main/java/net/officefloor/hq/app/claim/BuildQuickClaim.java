@@ -16,7 +16,7 @@ import net.officefloor.plugin.variable.Val;
 /**
  * Quick-add as one change: every claim rule is checked before anything is written, so a refused
  * claim leaves no new person behind and writes nothing to the audit file. Then the person is added
- * (grade A) when the name is not on the sheet, and the DRAFT claim dated the entry date while set, else the sheet's today.
+ * (the sheet's default grade) when the name is not on the sheet, and the DRAFT claim dated the entry date while set, else the sheet's today.
  */
 public class BuildQuickClaim {
     public void build(@Val QuickClaimChange change, PersonRepository people, net.officefloor.hq.app.person.NameTree tree, SheetRepository sheets,
@@ -30,7 +30,7 @@ public class BuildQuickClaim {
         if (found.isEmpty() && tree.taken(sheetId, change.name())) {
             throw new InvalidClaimException("The name " + change.name() + " is already used on a sheet of this sheet's tree");
         }
-        // The due-by the claim would be fixed with decides its period (a new person is grade A, without terms of their own).
+        // The due-by the claim would be fixed with decides its period (a new person has the default grade, without terms of their own).
         ClosedPeriods.refuse(periods, sheetId, found.isPresent()
                 ? settings.dueBy(sheetId, found.get(), date)
                 : settings.dueBy(sheetId, null, date));
@@ -42,7 +42,7 @@ public class BuildQuickClaim {
             person = found.get();
         } else {
             Rollup.Snapshot before = rollup.snapshot(sheetId);
-            person = people.insert(sheetId, change.name(), "A", null);
+            person = people.insert(sheetId, change.name(), settings.defaultGrade(sheetId), null);
             audit.record("PERSON_ADDED sheet=" + sheetId + " by=" + c.user()
                     + " name=" + person.name() + " grade=" + person.grade());
             rollup.record(sheetId, c.user(), before);

@@ -84,6 +84,10 @@ public class SettingsRepository {
 
     /** The kinds of proof, comma separated, a claim above the proof threshold needs one of each of; blank: none (undated). */
     public static final String PROOF_KINDS = "proof-kinds";
+    /** The grade a new person takes when added without one (quick-add, an import line with a blank grade); blank: A (undated). */
+    public static final String DEFAULT_GRADE = "default-grade";
+    /** The grade a new person takes while no default grade is set. */
+    public static final String FALLBACK_GRADE = "A";
 
     /** The kinds a proof can be. */
     public static final List<String> PROOF_KIND_LIST = List.of("receipt", "photo");
@@ -233,6 +237,12 @@ public class SettingsRepository {
         return current(sheetId, CAP).map(BigDecimal::new);
     }
 
+    /** The grade a new person takes when added without one: the default grade, or A while it is blank. */
+    public String defaultGrade(String sheetId) {
+        String v = get(sheetId, DEFAULT_GRADE).orElse("");
+        return v.isBlank() ? FALLBACK_GRADE : v;
+    }
+
     /** The proof kinds the sheet lists (empty: none). */
     public List<String> proofKinds(String sheetId) {
         String v = get(sheetId, PROOF_KINDS).orElse("");
@@ -287,11 +297,11 @@ public class SettingsRepository {
      * A claim's due-by as fixed when it is created: the terms-th business day after its date, the terms being those in
      * force on the day it is created (the sheet's today now): the person's own then when they have them, else those of
      * the grade they had then, else the sheet's then; business days skip every Saturday, Sunday and the sheet's holidays
-     * now. A null person is a new one: grade A, without terms of their own.
+     * now. A null person is a new one: the default grade, without terms of their own.
      */
     public LocalDate dueBy(String sheetId, net.officefloor.hq.app.person.Person person, LocalDate date) {
         LocalDate on = createdOn(sheetId, date);
-        String grade = person == null ? "A" : person.gradeOn(on);
+        String grade = person == null ? defaultGrade(sheetId) : person.gradeOn(on);
         Integer personTerms = person == null ? null : person.termsOn(on);
         return businessDaysAfter(date, personTerms != null ? personTerms : termsFor(sheetId, grade, on), holidays(sheetId));
     }

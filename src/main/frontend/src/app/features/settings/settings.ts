@@ -223,6 +223,15 @@ function messageOf(e: unknown): string | null {
           (keydown.delete)="proofKindsEdited = true; settingsError.set(null)"
           (keydown.backspace)="proofKindsEdited = true; settingsError.set(null)"
         />
+        <label for="setting-default-grade">Default grade (A, B or C: the grade quick-add and an import line with a blank grade give a new person; blank: A)</label>
+        <input
+          id="setting-default-grade"
+          data-testid="setting-default-grade"
+          [value]="defaultGrade()"
+          (input)="defaultGrade.set(value($event)); defaultGradeEdited = true; settingsError.set(null)"
+          (keydown.delete)="defaultGradeEdited = true; settingsError.set(null)"
+          (keydown.backspace)="defaultGradeEdited = true; settingsError.set(null)"
+        />
         <label for="setting-pot">Pot (shared out among the members of each balanced pool that is in no other pool; blank: none)</label>
         <input
           id="setting-pot"
@@ -439,6 +448,10 @@ function messageOf(e: unknown): string | null {
         <strong data-testid="setting-proof-kinds-current">{{ service.settings()?.proofKinds ?? '' }}</strong>
       </p>
       <p>
+        Default grade (blank: A):
+        <strong data-testid="setting-default-grade-current">{{ service.settings()?.defaultGrade ?? '' }}</strong>
+      </p>
+      <p>
         Pot (blank: none):
         <strong data-testid="setting-pot-current">{{ service.settings()?.pot ?? '' }}</strong>
       </p>
@@ -577,6 +590,7 @@ export class Settings {
   protected readonly escalateAfter = signal('');
   protected readonly reviewSla = signal('');
   protected readonly proofKinds = signal('');
+  protected readonly defaultGrade = signal('');
   protected readonly pot = signal('');
   protected readonly alertThreshold = signal('');
   protected readonly parent = signal('');
@@ -603,6 +617,7 @@ export class Settings {
   protected escalateAfterEdited = false;
   protected reviewSlaEdited = false;
   protected proofKindsEdited = false;
+  protected defaultGradeEdited = false;
   protected potEdited = false;
   protected alertThresholdEdited = false;
   protected parentEdited = false;
@@ -661,6 +676,8 @@ export class Settings {
             this.reviewSlaEdited = false;
             this.proofKinds.set(this.service.settings()?.proofKinds ?? '');
             this.proofKindsEdited = false;
+            this.defaultGrade.set(this.service.settings()?.defaultGrade ?? '');
+            this.defaultGradeEdited = false;
             this.pot.set(this.service.settings()?.pot ?? '');
             this.potEdited = false;
             this.alertThreshold.set(this.service.settings()?.alertThreshold ?? '');
@@ -738,7 +755,7 @@ export class Settings {
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
-      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.escalateAfterEdited && !this.reviewSlaEdited && !this.proofKindsEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
+      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.escalateAfterEdited && !this.reviewSlaEdited && !this.proofKindsEdited && !this.defaultGradeEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
       && this.gradeGraceEdited.size === 0
       && this.gradeProofEdited.size === 0
       && this.permsEdited.size === 0;
@@ -818,7 +835,12 @@ export class Settings {
       escalateAfter: this.escalateAfterEdited ? escalateAfter : undefined,
       reviewSla: this.reviewSlaEdited ? reviewSla : undefined,
       proofKinds: this.proofKindsEdited ? this.proofKinds().trim() : undefined,
+      defaultGrade: this.defaultGradeEdited ? this.defaultGrade().trim().toUpperCase() : undefined,
     };
+    if (changes.defaultGrade && !['A', 'B', 'C'].includes(changes.defaultGrade)) {
+      this.settingsError.set('The default grade must be A, B or C, or blank for A.');
+      return;
+    }
     if (changes.proofKinds && !changes.proofKinds.split(',').map((k) => k.trim().toLowerCase())
       .every((k) => k === '' || k === 'receipt' || k === 'photo')) {
       this.settingsError.set('The proof kinds must be receipt or photo, comma separated, or blank for none.');
@@ -948,6 +970,8 @@ export class Settings {
       this.reviewSlaEdited = false;
       this.proofKinds.set(saved.proofKinds ?? '');
       this.proofKindsEdited = false;
+      this.defaultGrade.set(saved.defaultGrade ?? '');
+      this.defaultGradeEdited = false;
       this.pot.set(saved.pot);
       this.potEdited = false;
       this.alertThreshold.set(saved.alertThreshold);

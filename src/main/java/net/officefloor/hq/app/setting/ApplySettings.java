@@ -93,6 +93,10 @@ public class ApplySettings {
             repository.set(change.sheetId(), SettingsRepository.PROOF_KINDS, change.proofKinds());
             record(audit, change, SettingsRepository.PROOF_KINDS, change.proofKinds(), null);
         }
+        if (change.defaultGrade() != null) {
+            repository.set(change.sheetId(), SettingsRepository.DEFAULT_GRADE, change.defaultGrade());
+            record(audit, change, SettingsRepository.DEFAULT_GRADE, change.defaultGrade(), null);
+        }
         if (change.pot() != null) {
             repository.set(change.sheetId(), SettingsRepository.POT, change.pot());
             record(audit, change, SettingsRepository.POT, change.pot(), null);

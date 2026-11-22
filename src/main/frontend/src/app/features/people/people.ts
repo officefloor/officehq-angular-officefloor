@@ -182,7 +182,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
         <p role="alert" data-testid="plan-generate-error">{{ err }}</p>
       }
       <form (submit)="importPeople($event)" aria-label="Import people">
-        <label for="import-people">Import people (one per line: name,grade,terms,contact)</label>
+        <label for="import-people">Import people (one per line: name,grade,terms,contact; a blank grade is the default grade)</label>
         <textarea
           id="import-people"
           data-testid="import-people"
@@ -2724,7 +2724,7 @@ export class People {
     }
   }
 
-  /** Quick-add: a DRAFT claim dated the sheet's today for the named person, added (grade A) when new. */
+  /** Quick-add: a DRAFT claim dated the sheet's today for the named person, added (with the sheet's default grade) when new. */
   protected async quickAdd(event: Event): Promise<void> {
     event.preventDefault();
     if (this.quickBusy) return;

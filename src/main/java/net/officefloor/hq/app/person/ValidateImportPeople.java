@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Bind and check pasted lines of name,grade,terms,contact (the last two may be absent or blank), each
- * by the person form's rules; a name or contact repeated within the paste is refused. Blank lines are
+ * by the person form's rules (a blank or absent grade is the sheet's default grade); a name or contact repeated within the paste is refused. Blank lines are
  * skipped; a paste with no line is refused.
  */
 public class ValidateImportPeople {
@@ -41,7 +41,7 @@ public class ValidateImportPeople {
             }
             PersonChange change;
             try {
-                change = PersonRules.check(sheetId, new PersonRequest(user, f[0], f.length > 1 ? f[1] : "", "", null,
+                change = PersonRules.check(sheetId, new PersonRequest(user, f[0], f.length > 1 && !f[1].isBlank() ? f[1] : settings.defaultGrade(sheetId), "", null,
                         f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "", null), sheets);
             } catch (InvalidPersonException e) {
                 throw new InvalidPersonException("Line " + number + ": " + e.getMessage());
