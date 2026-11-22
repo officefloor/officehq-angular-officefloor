@@ -59,10 +59,10 @@ public class ClaimRepository {
         return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null);
     }
 
-    /** Change a claim's amount, date and note; false when there is no such claim on the sheet. */
+    /** Change a draft claim's amount, date and note; false when there is no such draft on the sheet. */
     public boolean update(String sheetId, long id, BigDecimal amount, LocalDate date, String note) {
-        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE sheet_id = ? AND id = ?",
-                amount, date, note, sheetId, id) == 1;
+        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE sheet_id = ? AND id = ? AND status = ?",
+                amount, date, note, sheetId, id, ClaimStatus.DRAFT.name()) == 1;
     }
 
     /** Set a claim's status only while it is one of {@code from}; false when it is not (nothing changes). */
@@ -105,8 +105,4 @@ public class ClaimRepository {
         jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND id = ?", sheetId, id);
     }
 
-    /** Clear the claim's number; it is not handed out again. */
-    public void clearNumber(String sheetId, long id) {
-        jdbc.update("UPDATE claim SET claim_number = NULL WHERE sheet_id = ? AND id = ?", sheetId, id);
-    }
 }

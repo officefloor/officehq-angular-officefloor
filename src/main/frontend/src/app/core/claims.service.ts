@@ -12,7 +12,7 @@ export interface Claim {
   date: string;
   note: string;
   status: ClaimStatus;
-  /** The number the claim got when opened; '' for a draft or a voided claim. */
+  /** The number the claim got when opened (kept when voided, never reused); '' for a claim never opened. */
   number: string;
   /** The due fixed when settled (two decimals); '' when not settled or no rate applied then. */
   settledDue: string;

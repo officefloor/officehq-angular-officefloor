@@ -10,7 +10,7 @@ import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
-/** Change the claim's amount, date and note; a blank date takes the sheet's today. */
+/** Change a draft claim's amount, date and note; a blank date takes the sheet's today. */
 public class ApplyClaim {
     public void apply(@PathVariable("claimId") String claimId, @Val ClaimChange change,
             SheetRepository sheets, ClaimRepository claims, PersonRepository people, PeriodRepository periods, Audit audit, Rollup rollup,
@@ -24,11 +24,14 @@ public class ApplyClaim {
         LocalDate date = change.date() != null ? change.date()
                 : sheets.find(change.sheetId()).orElseThrow().today();
         Claim current = claims.find(change.sheetId(), id).orElseThrow(() -> new ClaimNotFoundException(claimId));
+        if (current.status() != ClaimStatus.DRAFT) {
+            throw new InvalidClaimException("A " + current.status() + " claim cannot be edited; void it and add a new one");
+        }
         ClosedPeriods.refuse(periods, change.sheetId(), current.date());
         ClosedPeriods.refuse(periods, change.sheetId(), date);
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
         if (!claims.update(change.sheetId(), id, change.amount(), date, change.note())) {
-            throw new ClaimNotFoundException(claimId);
+            throw new InvalidClaimException("Only a DRAFT claim can be edited; void it and add a new one");
         }
         Claim claim = claims.find(change.sheetId(), id).orElseThrow();
         audit.record(ClaimAudit.line("CLAIM_EDITED", change.user(),

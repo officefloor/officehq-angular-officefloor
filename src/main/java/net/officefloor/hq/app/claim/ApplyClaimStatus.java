@@ -39,8 +39,6 @@ public class ApplyClaimStatus {
         if (action == ClaimStatus.Action.OPEN) {
             claims.assignNextNumber(change.sheetId(), id);
             claims.setOpenedBy(change.sheetId(), id, change.user());
-        } else if (action == ClaimStatus.Action.VOID) {
-            claims.clearNumber(change.sheetId(), id);
         } else if (action == ClaimStatus.Action.SETTLE) {
             // The due is fixed at settling (rounded half to even, like the live figure): amount times the rate in force for the person's grade on the claim's date (none when no rate applies), or its statement-bound figure.
             Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
@@ -49,14 +47,8 @@ public class ApplyClaimStatus {
             claims.setSettledDue(change.sheetId(), id, due);
         }
         Claim claim = claims.find(change.sheetId(), id).orElseThrow();
-        // A voided claim's audit line carries the number it had.
-        Claim audited = action == ClaimStatus.Action.VOID
-                ? new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amount(), claim.date(),
-                        claim.note(), claim.status(), before.number(), claim.settledDue(), claim.openedBy(),
-                        claim.stated(), claim.statedDue())
-                : claim;
         String line = ClaimAudit.line(action.event(), change.user(),
-                people.find(change.sheetId(), claim.personId()).orElseThrow(), audited);
+                people.find(change.sheetId(), claim.personId()).orElseThrow(), claim);
         if (action == ClaimStatus.Action.SETTLE) {
             line += " due=" + (claim.settledDue() == null ? "n/a" : claim.settledDue().toPlainString());
         }
