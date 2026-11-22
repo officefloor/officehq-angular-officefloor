@@ -9,6 +9,8 @@ export interface Person {
   id: string;
   name: string;
   grade: Grade;
+  /** Raised by one on every change; an edit sends the version it loaded. */
+  version: number;
 }
 
 export interface PersonFields {
@@ -33,9 +35,9 @@ export class PeopleService {
     return firstValueFrom(this.http.post<Person>(this.url(sheetId), { user, ...f }));
   }
 
-  update(sheetId: string, personId: string, user: string, f: PersonFields): Promise<Person> {
+  update(sheetId: string, personId: string, user: string, f: PersonFields, version: number): Promise<Person> {
     return firstValueFrom(
-      this.http.put<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}`, { user, ...f }),
+      this.http.put<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}`, { user, ...f, version }),
     );
   }
 }

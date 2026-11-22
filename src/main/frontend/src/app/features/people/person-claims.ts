@@ -104,6 +104,8 @@ export class PersonClaims {
   /** The error of the last action taken on a claim's row, shown on that row. */
   protected readonly rowError = signal<{ id: string; message: string } | null>(null);
   protected readonly busyId = signal<string | null>(null);
+  /** A submit is waiting for the store: a second one is ignored, so one record is stored. */
+  private submitting = false;
   protected readonly actions: { action: ClaimAction; label: string }[] = [
     { action: 'open', label: 'Open' },
     { action: 'settle', label: 'Settle' },
@@ -146,6 +148,7 @@ export class PersonClaims {
 
   protected async submit(event: Event): Promise<void> {
     event.preventDefault();
+    if (this.submitting) return;
     this.error.set(null);
     const sheet = this.sheets.current();
     const user = this.session.user();
@@ -169,6 +172,7 @@ export class PersonClaims {
     }
     const fields = { amount, date, note: this.note().trim() };
     const id = this.editingId();
+    this.submitting = true;
     try {
       const claim = id
         ? await this.service.update(sheet.id, id, user, fields)
@@ -178,11 +182,14 @@ export class PersonClaims {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.error.set(msg ?? (id ? 'The claim could not be saved.' : 'The claim could not be added.'));
+    } finally {
+      this.submitting = false;
     }
   }
 
   /** Open, settle or void a claim; the store refuses a change its status does not allow. */
   protected async act(c: Claim, action: ClaimAction): Promise<void> {
+    if (this.busyId() !== null) return;
     this.rowError.set(null);
     const sheet = this.sheets.current();
     const user = this.session.user();

@@ -20,17 +20,17 @@ public class PersonRepository {
     }
 
     private static Person map(ResultSet rs, int n) throws SQLException {
-        return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"), rs.getString("grade"));
+        return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"));
     }
 
     /** Everyone on the sheet, in the order they were added. */
     public List<Person> list(String sheetId) {
-        return jdbc.query("SELECT id, sheet_id, name, grade FROM person WHERE sheet_id = ? ORDER BY id",
+        return jdbc.query("SELECT id, sheet_id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id",
                 PersonRepository::map, sheetId);
     }
 
     public Optional<Person> find(String sheetId, long id) {
-        return jdbc.query("SELECT id, sheet_id, name, grade FROM person WHERE sheet_id = ? AND id = ?",
+        return jdbc.query("SELECT id, sheet_id, name, grade, version FROM person WHERE sheet_id = ? AND id = ?",
                 PersonRepository::map, sheetId, id).stream().findFirst();
     }
 
@@ -57,12 +57,19 @@ public class PersonRepository {
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
-        return new Person(id, sheetId, name, grade);
+        return new Person(id, sheetId, name, grade, 0);
     }
 
-    /** Change a person's name and grade; false when there is no such person on the sheet. */
-    public boolean update(String sheetId, long id, String name, String grade) {
-        return jdbc.update("UPDATE person SET name = ?, grade = ? WHERE sheet_id = ? AND id = ?",
-                name, grade, sheetId, id) == 1;
+    /**
+     * Change a person's name and grade, raising its version; when {@code version} is given, only if
+     * the person is still at that version. False when there is no such person (at that version).
+     */
+    public boolean update(String sheetId, long id, String name, String grade, Long version) {
+        if (version == null) {
+            return jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
+                    + " WHERE sheet_id = ? AND id = ?", name, grade, sheetId, id) == 1;
+        }
+        return jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
+                + " WHERE sheet_id = ? AND id = ? AND version = ?", name, grade, sheetId, id, version) == 1;
     }
 }

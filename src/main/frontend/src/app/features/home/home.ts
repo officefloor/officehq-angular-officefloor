@@ -80,6 +80,8 @@ export class Home {
   protected readonly sheetError = signal<string | null>(null);
   protected readonly todayInput = signal('');
   protected readonly todayError = signal<string | null>(null);
+  /** A today change is waiting for the store: a second submit is ignored. */
+  private savingToday = false;
 
   protected value(event: Event): string {
     return (event.target as HTMLInputElement).value;
@@ -110,6 +112,7 @@ export class Home {
 
   protected async saveToday(event: Event): Promise<void> {
     event.preventDefault();
+    if (this.savingToday) return;
     this.todayError.set(null);
     const today = this.todayInput().trim();
     const user = this.session.user();
@@ -117,10 +120,13 @@ export class Home {
       this.todayError.set('Pick a date for today.');
       return;
     }
+    this.savingToday = true;
     try {
       await this.sheets.setToday(today, user);
     } catch {
       this.todayError.set('Today could not be changed.');
+    } finally {
+      this.savingToday = false;
     }
   }
 }

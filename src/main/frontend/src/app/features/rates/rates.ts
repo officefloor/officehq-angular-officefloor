@@ -109,6 +109,8 @@ export class Rates {
   });
   protected readonly error = signal<string | null>(null);
   protected readonly listError = signal<string | null>(null);
+  /** A submit is waiting for the store: a second one is ignored, so one record is stored. */
+  private submitting = false;
 
   constructor() {
     effect(() => {
@@ -132,6 +134,7 @@ export class Rates {
 
   protected async submit(event: Event): Promise<void> {
     event.preventDefault();
+    if (this.submitting) return;
     this.error.set(null);
     const sheet = this.sheets.current();
     const user = this.session.user();
@@ -153,6 +156,7 @@ export class Rates {
       this.error.set('Pick a from-date, or leave it blank for always.');
       return;
     }
+    this.submitting = true;
     try {
       await this.rates.set(sheet.id, user, this.grade(), pct, from);
       this.pct.set('');
@@ -160,6 +164,8 @@ export class Rates {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.error.set(msg ?? 'The rate could not be set.');
+    } finally {
+      this.submitting = false;
     }
   }
 }

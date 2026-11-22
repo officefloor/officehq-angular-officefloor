@@ -30,6 +30,6 @@ public class ValidatePerson {
         if (!GRADES.contains(grade)) {
             throw new InvalidPersonException("The grade must be A, B or C");
         }
-        out.set(new PersonChange(id, request.user().trim(), name, grade));
+        out.set(new PersonChange(id, request.user().trim(), name, grade, request.version()));
     }
 }

@@ -165,6 +165,10 @@ export class People {
   protected readonly name = signal('');
   protected readonly grade = signal<Grade>('A');
   protected readonly editingId = signal<string | null>(null);
+  /** The version of the person the editor loaded. */
+  private editingVersion = 0;
+  /** A submit is waiting for the store: a second one is ignored, so one record is stored. */
+  private submitting = false;
   protected readonly error = signal<string | null>(null);
   protected readonly listError = signal<string | null>(null);
 
@@ -221,6 +225,7 @@ export class People {
 
   protected edit(p: Person): void {
     this.editingId.set(p.id);
+    this.editingVersion = p.version;
     this.name.set(p.name);
     this.grade.set(p.grade);
     this.error.set(null);
@@ -232,6 +237,7 @@ export class People {
 
   protected async submit(event: Event): Promise<void> {
     event.preventDefault();
+    if (this.submitting) return;
     this.error.set(null);
     const sheet = this.sheets.current();
     const user = this.session.user();
@@ -246,9 +252,10 @@ export class People {
     }
     const fields = { name, grade: this.grade() };
     const id = this.editingId();
+    this.submitting = true;
     try {
       if (id) {
-        const saved = await this.service.update(sheet.id, id, user, fields);
+        const saved = await this.service.update(sheet.id, id, user, fields, this.editingVersion);
         this.people.update((list) => list.map((p) => (p.id === saved.id ? saved : p)));
       } else {
         const added = await this.service.add(sheet.id, user, fields);
@@ -257,7 +264,27 @@ export class People {
       this.reset();
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      if (id && e instanceof HttpErrorResponse && e.status === 409) await this.showCurrent(sheet.id, id);
       this.error.set(msg ?? (id ? 'The person could not be saved.' : 'The person could not be added.'));
+    } finally {
+      this.submitting = false;
+    }
+  }
+
+  /** After a refused stale save: re-read the people and show the person's current values in the editor. */
+  private async showCurrent(sheetId: string, id: string): Promise<void> {
+    try {
+      const list = await this.service.list(sheetId);
+      if (this.sheets.current()?.id !== sheetId) return;
+      this.people.set(list);
+      const current = list.find((p) => p.id === id);
+      if (current && this.editingId() === id) {
+        this.name.set(current.name);
+        this.grade.set(current.grade);
+        this.editingVersion = current.version;
+      }
+    } catch {
+      // the error shown already says the save was refused
     }
   }
 }
