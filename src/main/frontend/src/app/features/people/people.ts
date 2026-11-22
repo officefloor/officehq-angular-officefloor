@@ -256,6 +256,9 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
             @for (pd of periods.periods(); track pd.name) {
               <th scope="col">Due in {{ pd.name }}</th>
             }
+            <th scope="col">Aged 0–30</th>
+            <th scope="col">Aged 31–60</th>
+            <th scope="col">Aged 61+</th>
             <th scope="col">Overdue</th>
             <th scope="col">Overdue due</th>
             <th scope="col">Statements</th>
@@ -295,6 +298,9 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
                   {{ personPeriodDue().get(pd.name)?.get(p.id) ?? '0.00' }}
                 </td>
               }
+              <td data-testid="person-aged-0-30">{{ formatCents(aged().get(p.id)?.[0] ?? 0) }}</td>
+              <td data-testid="person-aged-31-60">{{ formatCents(aged().get(p.id)?.[1] ?? 0) }}</td>
+              <td data-testid="person-aged-61">{{ formatCents(aged().get(p.id)?.[2] ?? 0) }}</td>
               <td data-testid="person-overdue-count">{{ overdue().get(p.id)?.count ?? 0 }}</td>
               <td data-testid="person-overdue-total">{{ formatCents(overdue().get(p.id)?.cents ?? 0) }}</td>
               <td data-testid="person-statement-count">{{ p.statementCount }}</td>
@@ -654,6 +660,31 @@ export class People {
         cents += claimDueCents(c, rates.get(gradeOn(p, c.date)) ?? [], floor, late) ?? 0;
       }
       by.set(p.id, { count, cents });
+    }
+    return by;
+  });
+  /**
+   * Each person's open due by age, in whole cents: the due of their OPEN and PENDING claims that count,
+   * split by the days from the claim's date to the sheet's today — 0 to 30, 31 to 60, 61 or more
+   * (a claim dated after today is 0 to 30; a claim without a figure adds nothing).
+   */
+  protected readonly aged = computed(() => {
+    const rates = this.rates.byGrade();
+    const floor = this.settings.floorCentsOn();
+    const late = this.late();
+    const today = this.sheets.current()?.today ?? '';
+    const todayMs = Date.parse(today);
+    const claims = this.claimsByPerson();
+    const by = new Map<string, [number, number, number]>();
+    for (const p of this.people()) {
+      const buckets: [number, number, number] = [0, 0, 0];
+      for (const c of claims.get(p.id) ?? []) {
+        if (!isOpen(c) || !countsLive(c, (d) => leftOutLive(p, d, today), today)) continue;
+        const days = Math.round((todayMs - Date.parse(c.date)) / 86_400_000);
+        const bucket = !(days > 30) ? 0 : days <= 60 ? 1 : 2;
+        buckets[bucket] += claimDueCents(c, rates.get(gradeOn(p, c.date)) ?? [], floor, late) ?? 0;
+      }
+      by.set(p.id, buckets);
     }
     return by;
   });
