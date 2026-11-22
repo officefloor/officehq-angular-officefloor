@@ -192,14 +192,27 @@ public class SettingsRepository {
                 .orElseGet(() -> terms(sheetId, date));
     }
 
-    /** A claim's due-by as fixed when it is created: its date plus the person's own terms when they have them, else the terms of their grade on that date; moved to the next day that is not one of the sheet's holidays now. */
+    /** A claim's due-by as fixed when it is created: the terms-th business day after its date, the terms being the person's own when they have them, else those of their grade on that date; business days skip every Saturday, Sunday and the sheet's holidays now. */
     public LocalDate dueBy(String sheetId, String grade, Integer personTerms, LocalDate date) {
-        LocalDate due = date.plusDays(personTerms != null ? personTerms : termsFor(sheetId, grade, date));
-        java.util.Set<LocalDate> off = holidays(sheetId);
-        while (off.contains(due)) {
+        return businessDaysAfter(date, personTerms != null ? personTerms : termsFor(sheetId, grade, date), holidays(sheetId));
+    }
+
+    /** The terms-th business day after a date, counting forward from the day after it and skipping every Saturday, Sunday and holiday (terms 0: the date itself). */
+    public static LocalDate businessDaysAfter(LocalDate date, int terms, java.util.Set<LocalDate> holidays) {
+        LocalDate due = date;
+        for (int left = terms; left > 0; ) {
             due = due.plusDays(1);
+            if (isBusinessDay(due, holidays)) {
+                left--;
+            }
         }
         return due;
+    }
+
+    /** Whether a day is a business day: not a Saturday, Sunday or one of the holidays. */
+    public static boolean isBusinessDay(LocalDate day, java.util.Set<LocalDate> holidays) {
+        java.time.DayOfWeek d = day.getDayOfWeek();
+        return d != java.time.DayOfWeek.SATURDAY && d != java.time.DayOfWeek.SUNDAY && !holidays.contains(day);
     }
 
     /** The sheet's holidays, by date. */

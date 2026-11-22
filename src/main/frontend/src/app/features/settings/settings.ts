@@ -56,7 +56,7 @@ function messageOf(e: unknown): string | null {
           [value]="fromOf('floor')"
           (input)="setFrom('floor', value($event)); floorEdited = true"
         />
-        <label for="setting-terms">Terms (days after its date a claim is due by)</label>
+        <label for="setting-terms">Terms (business days after its date a claim is due by)</label>
         <input
           id="setting-terms"
           data-testid="setting-terms"
