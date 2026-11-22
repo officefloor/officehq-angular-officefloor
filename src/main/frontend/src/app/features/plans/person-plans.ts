@@ -27,6 +27,7 @@ function messageOf(e: unknown): string | null {
             }
             to <span data-testid="plan-end">{{ pl.end }}</span>
             · Made: <span data-testid="plan-generated">{{ pl.generated }}</span>
+            · Next: <span data-testid="plan-next-dates">{{ pl.nextDates }}</span>
           </li>
         }
       </ul>

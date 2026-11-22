@@ -29,4 +29,31 @@ public record Plan(long id, String sheetId, long personId, BigDecimal amount, Lo
         }
         return dates;
     }
+
+    /** The first {@code count} plan dates after {@code today} and on or before the end, in date order. */
+    public List<LocalDate> nextDates(LocalDate today, int count) {
+        List<LocalDate> next = new ArrayList<>();
+        if (today == null) {
+            return next;
+        }
+        if (day != null) {
+            LocalDate month = (today.isBefore(start) ? start : today).withDayOfMonth(1);
+            for (; next.size() < count && !month.isAfter(end); month = month.plusMonths(1)) {
+                LocalDate date = month.withDayOfMonth(Math.min(day, month.lengthOfMonth()));
+                if (date.isAfter(today) && !date.isBefore(start) && !date.isAfter(end)) {
+                    next.add(date);
+                }
+            }
+        } else {
+            LocalDate date = start;
+            if (!start.isAfter(today)) {
+                long steps = java.time.temporal.ChronoUnit.DAYS.between(start, today) / every + 1;
+                date = start.plusDays(steps * every);
+            }
+            for (; next.size() < count && !date.isAfter(end); date = date.plusDays(every)) {
+                next.add(date);
+            }
+        }
+        return next;
+    }
 }
