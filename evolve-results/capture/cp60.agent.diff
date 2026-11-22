@@ -1,0 +1,81 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 798edbe..857fbe0 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -542,12 +542,8 @@ export class People {
+     }
+     return out;
+   });
+-  /** The sheet's due-total: everyone's due-total added up, skipping n/a. */
+-  protected readonly dueTotal = computed(() => {
+-    let total = 0;
+-    for (const cents of this.dueCentsByPerson().values()) total += cents;
+-    return formatCents(total);
+-  });
++  /** The sheet's due-total: everyone's due-total added up, skipping n/a, trimmed (see {@link trimmedSum}). */
++  protected readonly dueTotal = computed(() => formatCents(trimmedSum([...this.dueCentsByPerson().values()])));
+   /**
+    * Each person's overdue claims: how many of their claims that count are overdue (OPEN, due by a
+    * date before the sheet's today) and the due of those in whole cents (a claim without a figure adds nothing).
+@@ -571,15 +567,15 @@ export class People {
+     }
+     return by;
+   });
+-  /** The sheet's overdue count and overdue-total: everyone's added up. */
++  /** The sheet's overdue count (everyone's added up) and overdue-total (trimmed, see {@link trimmedSum}). */
+   protected readonly overdueTotals = computed(() => {
+     let count = 0;
+-    let cents = 0;
++    const figures: number[] = [];
+     for (const o of this.overdue().values()) {
+       count += o.count;
+-      cents += o.cents;
++      figures.push(o.cents);
+     }
+-    return { count, total: formatCents(cents) };
++    return { count, total: formatCents(trimmedSum(figures)) };
+   });
+   protected readonly formatCents = formatCents;
+ 
+@@ -1184,3 +1180,12 @@ export class People {
+     }
+   }
+ }
++
++/**
++ * A sheet total of per-person figures: their sum, leaving out the single highest and the single
++ * lowest figure when there are three or more.
++ */
++function trimmedSum(figures: readonly number[]): number {
++  const total = figures.reduce((a, b) => a + b, 0);
++  return figures.length >= 3 ? total - Math.max(...figures) - Math.min(...figures) : total;
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index b7a3281..4cf289b 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -46,12 +46,21 @@ public class Rollup {
+         }
+ 
+         BigDecimal dueTotal() {
+-            return people.values().stream().map(Figures::due).filter(Objects::nonNull)
+-                    .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
++            return trimmedSum(people.values().stream().map(Figures::due).filter(Objects::nonNull).toList());
+         }
+ 
+         BigDecimal overdueTotal() {
+-            return people.values().stream().map(Figures::overdue).reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
++            return trimmedSum(people.values().stream().map(Figures::overdue).toList());
++        }
++
++        /** The figures added up, leaving out the single highest and single lowest when there are three or more. */
++        private static BigDecimal trimmedSum(List<BigDecimal> figures) {
++            BigDecimal total = figures.stream().reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
++            if (figures.size() >= 3) {
++                total = total.subtract(figures.stream().max(BigDecimal::compareTo).orElseThrow())
++                        .subtract(figures.stream().min(BigDecimal::compareTo).orElseThrow());
++            }
++            return total;
+         }
+     }
+ 
