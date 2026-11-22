@@ -116,6 +116,10 @@ export interface DescendantFigures {
   people: number;
   dueTotal: string;
   overdueTotal: string;
+  /** The sheet's own figures as it stands now (read live, whatever the as-of date). */
+  ownPeople: number;
+  ownDueTotal: string;
+  ownOverdueTotal: string;
 }
 
 /** The people on a sheet, read from and written to the store. */
@@ -205,6 +209,13 @@ export class PeopleService {
   merge(sheetId: string, personId: string, user: string, intoId: string): Promise<Person> {
     return firstValueFrom(
       this.http.post<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/merge`, { user, intoId }),
+    );
+  }
+
+  /** Transfer the person to another sheet (by id), as a steward: the person as stored on that sheet after. */
+  transfer(sheetId: string, personId: string, user: string, toSheetId: string): Promise<Person> {
+    return firstValueFrom(
+      this.http.post<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/transfer`, { user, toSheetId }),
     );
   }
 

@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/people/{personId}/transfer — a steward transfers the person to another sheet by id.
+validate:
+  class: net.officefloor.hq.app.person.ValidateTransfer
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.ApplyTransfer
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]

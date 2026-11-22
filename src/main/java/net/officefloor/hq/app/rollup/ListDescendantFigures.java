@@ -9,7 +9,7 @@ import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 
-/** The figures of every sheet below this one (children naming it as parent, and theirs), added up. */
+/** The figures of every sheet below this one (children naming it as parent, and theirs), added up, and the sheet's own; read live. */
 public class ListDescendantFigures {
     public void list(@PathVariable("sheetId") String sheetId, SettingsRepository settings, Rollup rollup,
             ObjectResponse<DescendantFiguresResponse> response) {
@@ -33,7 +33,9 @@ public class ListDescendantFigures {
             overdue = overdue.add(figures.overdueTotal());
             queue.addAll(settings.children(id));
         }
+        Rollup.Snapshot own = rollup.snapshot(root);
         response.send(new DescendantFiguresResponse(sheets, people, due.setScale(2).toPlainString(),
-                overdue.setScale(2).toPlainString()));
+                overdue.setScale(2).toPlainString(), own.people().size(), own.dueTotal().setScale(2).toPlainString(),
+                own.overdueTotal().setScale(2).toPlainString()));
     }
 }

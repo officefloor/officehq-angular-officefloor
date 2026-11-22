@@ -192,7 +192,7 @@ public final class ClaimTransition {
     }
 
     /** Give an opened claim whose due-by is {@code date} the next number: in its period's sequence once period numbering is in force, else the sheet's. */
-    static void assignNumber(String sheetId, long id, LocalDate date, ClaimRepository claims, PeriodRepository periods,
+    public static void assignNumber(String sheetId, long id, LocalDate date, ClaimRepository claims, PeriodRepository periods,
             SettingsRepository settings, SheetRepository sheets) {
         LocalDate today = sheets.find(sheetId).orElseThrow().today();
         LocalDate from = settings.periodNumberingFrom(sheetId).orElse(null);

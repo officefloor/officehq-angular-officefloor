@@ -46,7 +46,7 @@ public class AsOfFilter extends OncePerRequestFilter {
         String asOf = request.getHeader(HEADER);
         String path = request.getRequestURI().substring(request.getContextPath().length());
         Matcher m = SHEET.matcher(path);
-        if (asOf == null || asOf.isBlank() || !m.matches()) {
+        if (asOf == null || asOf.isBlank() || !m.matches() || isLiveRead(request, m.group(2))) {
             chain.doFilter(request, response);
             return;
         }
@@ -82,7 +82,12 @@ public class AsOfFilter extends OncePerRequestFilter {
         }
     }
 
-    private static void refuse(HttpServletResponse response, String message) throws IOException {
+    /** The consolidated figures are always read live: an as-of date does not apply to them. */
+    private static boolean isLiveRead(HttpServletRequest request, String rest) {
+        return "GET".equals(request.getMethod()) && "/descendant-figures".equals(rest);
+    }
+
+        private static void refuse(HttpServletResponse response, String message) throws IOException {
         response.setStatus(HttpServletResponse.SC_CONFLICT);
         response.setContentType("text/plain;charset=UTF-8");
         response.getWriter().write(message);

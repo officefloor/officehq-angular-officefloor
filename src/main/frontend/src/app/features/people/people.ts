@@ -3,6 +3,7 @@ import { Component, WritableSignal, computed, effect, inject, signal } from '@an
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { DescendantFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive } from '../../core/people.service';
+import { AsOf } from '../../core/as-of';
 import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isOpen, isOverdue, tagsOf, toCents } from '../../core/claims.service';
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
@@ -565,6 +566,23 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
                 >
                   Merge
                 </button>
+                <label [for]="'person-transfer-to-' + p.id">Transfer to sheet</label>
+                <input
+                  [id]="'person-transfer-to-' + p.id"
+                  type="text"
+                  data-testid="person-transfer-to"
+                  [value]="transferInputs().get(p.id) ?? ''"
+                  (input)="setTransferInput(p.id, value($event))"
+                />
+                <button
+                  type="button"
+                  data-testid="person-transfer"
+                  [attr.aria-label]="'Transfer ' + p.name + ' to the sheet entered'"
+                  [disabled]="transferBusy() === p.id"
+                  (click)="transfer(p)"
+                >
+                  Transfer
+                </button>
                 <label [for]="'person-alias-input-' + p.id">Alias</label>
                 <input
                   [id]="'person-alias-input-' + p.id"
@@ -633,6 +651,10 @@ export class People {
   protected readonly mergeChoices = signal<ReadonlyMap<string, string>>(new Map());
   /** The person being merged into another. */
   protected readonly mergeBusy = signal<string | null>(null);
+  /** The sheet id entered on each person's row to transfer them to. */
+  protected readonly transferInputs = signal<ReadonlyMap<string, string>>(new Map());
+  /** The person being transferred to another sheet. */
+  protected readonly transferBusy = signal<string | null>(null);
   /** A refused patron add, on its person's row. */
   protected readonly patronError = signal<{ id: string; message: string } | null>(null);
   /** The person being put on hold. */
@@ -956,16 +978,19 @@ export class People {
   });
   /** The figures of the sheets below this one, added up, as the store last gave them (null: none read yet). */
   protected readonly descendantFigures = signal<DescendantFigures | null>(null);
+  private readonly asOf = inject(AsOf);
   /**
    * The consolidated figures over this sheet and all its descendants: the people, and each sheet's
    * due-total and overdue-total as that sheet shows it, added up. A sheet with no children shows its own.
    */
   protected readonly consolidated = computed(() => {
     const below = this.descendantFigures();
-    const ownDue = toCents(this.dueTotal());
-    const ownOverdue = toCents(this.overdueTotals().total);
+    // The consolidated figures are always live: while the sheet is shown as of a date, its own come from the store now.
+    const live = this.asOf.date() !== null && below !== null;
+    const ownDue = live ? toCents(below.ownDueTotal) : toCents(this.dueTotal());
+    const ownOverdue = live ? toCents(below.ownOverdueTotal) : toCents(this.overdueTotals().total);
     return {
-      people: this.people().length + (below?.people ?? 0),
+      people: (live ? below.ownPeople : this.people().length) + (below?.people ?? 0),
       dueTotal: formatCents(ownDue + (below ? toCents(below.dueTotal) : 0)),
       overdueTotal: formatCents(ownOverdue + (below ? toCents(below.overdueTotal) : 0)),
     };
@@ -1157,6 +1182,7 @@ export class People {
       this.statementAsOfs.set(new Map());
       this.patronChoices.set(new Map());
       this.mergeChoices.set(new Map());
+      this.transferInputs.set(new Map());
       this.aliasInputs.set(new Map());
       this.quickName.set('');
       this.quickAmount.set('');
@@ -1311,6 +1337,50 @@ export class People {
       this.rowError.set({ id: p.id, message: msg ?? 'The person could not be merged.' });
     } finally {
       this.mergeBusy.set(null);
+    }
+  }
+
+  protected setTransferInput(id: string, toSheetId: string): void {
+    this.transferInputs.update((m) => new Map(m).set(id, toSheetId));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Transfer the person to the sheet entered on their row; this sheet is re-read, as they leave it entirely. */
+  protected async transfer(p: Person): Promise<void> {
+    if (this.transferBusy() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const toSheetId = (this.transferInputs().get(p.id) ?? '').trim();
+    if (!toSheetId) {
+      this.rowError.set({ id: p.id, message: 'Enter the id of the sheet to transfer to.' });
+      return;
+    }
+    this.transferBusy.set(p.id);
+    try {
+      await this.service.transfer(sheet.id, p.id, user, toSheetId);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.transferInputs.update((m) => {
+        const next = new Map(m);
+        next.delete(p.id);
+        return next;
+      });
+      this.selectedPeople.update((set) => {
+        const next = new Set(set);
+        next.delete(p.id);
+        return next;
+      });
+      await Promise.all([this.reload(sheet.id), this.pools.reload(sheet.id).catch(() => undefined)]);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: p.id, message: msg ?? 'The person could not be transferred.' });
+    } finally {
+      this.transferBusy.set(null);
     }
   }
 

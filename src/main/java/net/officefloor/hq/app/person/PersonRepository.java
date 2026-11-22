@@ -282,4 +282,56 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, f);
         if (!aliasTaken(sheetId, from.name())) addAlias(sheetId, t, from.name());
     }
+
+    /**
+     * The person's numbered claims on the sheet, in the order they were opened: by the sheet's today on the first
+     * OPEN row of each claim's log (its date when it has none), then by the order they were added.
+     */
+    public List<Long> numberedClaimsInOpenOrder(String sheetId, long personId) {
+        return jdbc.queryForList("SELECT c.id FROM claim c WHERE c.sheet_id = ? AND c.person_id = ? AND c.claim_number IS NOT NULL"
+                + " ORDER BY COALESCE((SELECT l.log_date FROM claim_log l WHERE l.claim_id = c.id AND l.status = 'OPEN'"
+                + " ORDER BY l.id LIMIT 1), c.claim_date), c.id", Long.class, sheetId, personId);
+    }
+
+    /**
+     * Move the person from {@code fromSheet} to {@code toSheet}: their grades, terms, contact and aliases go with them,
+     * and their claims with status, dates, notes, frozen figures, tags and logs. Claims lose their number (the caller
+     * renumbers them), their statement binding, their reference, lock and settle batch; the person's statements are
+     * dropped (count 0). Patron links, pool memberships, holds, watches and closed-period figures stay behind (dropped).
+     */
+    public void transfer(String fromSheet, String toSheet, long id) {
+        jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", id, id);
+        jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
+        jdbc.update("DELETE FROM person_watch WHERE person_id = ?", id);
+        jdbc.update("DELETE FROM person_hold WHERE person_id = ?", id);
+        jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
+        jdbc.update("DELETE FROM person_statement WHERE person_id = ?", id);
+        jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL, statement_date = NULL,"
+                + " version = version + 1 WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, id);
+        jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
+        jdbc.update("UPDATE claim SET sheet_id = ?, claim_number = NULL, stated = FALSE, stated_due = NULL, ext_ref = NULL,"
+                + " locked_by = NULL, settle_batch = NULL WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
+        List<String> tags = jdbc.queryForList("SELECT tags FROM claim WHERE sheet_id = ? AND person_id = ? AND tags IS NOT NULL",
+                String.class, toSheet, id);
+        for (String csv : tags) {
+            for (String tag : csv.split(",")) {
+                if (!tag.isEmpty()) {
+                    jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", toSheet, tag);
+                }
+            }
+        }
+    }
+
+    /** Remap the person's claims' corrects and split-from numbers through {@code numbers} (old to new; unknown: none). */
+    public void renumberReferences(String sheetId, long personId, Map<String, String> numbers) {
+        var rows = jdbc.queryForList("SELECT id, corrects, split_from FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " AND (corrects IS NOT NULL OR split_from IS NOT NULL)", sheetId, personId);
+        for (var r : rows) {
+            String corrects = (String) r.get("CORRECTS");
+            String splitFrom = (String) r.get("SPLIT_FROM");
+            jdbc.update("UPDATE claim SET corrects = ?, split_from = ? WHERE id = ?",
+                    corrects == null ? null : numbers.get(corrects), splitFrom == null ? null : numbers.get(splitFrom),
+                    r.get("ID"));
+        }
+    }
 }
