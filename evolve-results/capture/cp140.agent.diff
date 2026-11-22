@@ -1,0 +1,39 @@
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 810e3ba..e1a24c0 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -58,15 +58,17 @@ function cutCents(potCents: number, shareHundredths: number, divisor: number): b
+ /**
+  * The pot cut among the members with a cut in a balanced pool: a retired member, or a person on a hold in force on
+  * the sheet's today, is left out and cuts 0.00 (their share spread over the others in proportion to their shares); each other member the pot times their share / the shares of the members with a cut,
+- * half to even; what is left over (the pot less the cuts) goes to the largest share, the earliest added on a tie, so
+- * the cuts total the pot (all 0.00 when no member has a cut).
++ * half to even; what is left over (the pot less the cuts) goes to the smallest non-zero cut, the latest added on a
++ * tie (a member with no cut gets none; when no cut is non-zero it goes to the last member with a share), so the cuts
++ * total the pot (all 0.00 when no member has a cut).
+  */
+ function cuts(members: readonly PoolMember[], hasNoCut: (m: PoolMember) => boolean, potCents: number): Map<string, bigint> {
+   const result = new Map<string, bigint>();
+   let divisor = 0;
+   for (const m of members) if (!hasNoCut(m)) divisor += toCents(m.share);
+   let total = 0n;
+-  let largest: PoolMember | null = null;
++  let smallest: PoolMember | null = null;
++  let lastWithShare: PoolMember | null = null;
+   for (const m of members) {
+     if (divisor <= 0 || hasNoCut(m)) {
+       result.set(memberKey(m), 0n);
+@@ -76,9 +78,11 @@ function cuts(members: readonly PoolMember[], hasNoCut: (m: PoolMember) => boole
+     const cut = cutCents(potCents, share, divisor);
+     result.set(memberKey(m), cut);
+     total += cut;
+-    if (!largest || share > toCents(largest.share)) largest = m;
++    if (share > 0) lastWithShare = m;
++    if (cut > 0n && (!smallest || cut <= result.get(memberKey(smallest))!)) smallest = m;
+   }
+-  if (largest) result.set(memberKey(largest), (result.get(memberKey(largest)) ?? 0n) + BigInt(potCents) - total);
++  const to = smallest ?? lastWithShare;
++  if (to) result.set(memberKey(to), (result.get(memberKey(to)) ?? 0n) + BigInt(potCents) - total);
+   return result;
+ }
+ 
