@@ -1,0 +1,64 @@
+{
+  "checkpoint": 199,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp199_approvers",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may have an approver: a user name on the row (an entry and a button; APPROVER_SET\nname=<name> user=<user>). That user may approve or reject the person's PENDING claims as a steward\nmay (the opener and the last editor still may not approve their own).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may have an approver: a user name on the row (an entry and a button; APPROVER_SET\nname=<name> user=<user>). That user may approve or reject the person's PENDING claims as a steward\nmay (the opener and the last editor still may not approve their own).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "aec85f93385215d6c9d7d0bbd9f3eb5e9eda69ba",
+  "reset_sha": "",
+  "preagent_sha": "c943c91499d4158cbff2d1599c20026a0d9c40e7",
+  "prev_sha": "c943c91499d4158cbff2d1599c20026a0d9c40e7",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8615961999999999,
+    "input_tokens": 50,
+    "output_tokens": 9561,
+    "cache_read_tokens": 1131081,
+    "cache_creation_tokens": 55495,
+    "num_turns": 25,
+    "duration_ms": 372392,
+    "duration_api_ms": 91404,
+    "model": "claude-opus-5-5",
+    "session_id": "88b66525-0a66-48e3-99a8-87afc45cc14f",
+    "stop_reason": "success",
+    "result_text": "A person can now have an approver, and that user can approve or reject the person's PENDING claims the way a steward can. `bin/e2e` passes all 4 tests in the spec.\n\n**Stored data and server**\n- **Storage:** a new migration, `V90__person_approver.sql`, adds an `approver` column to `person`. The approver is loaded with the person and returned by the API as `approver` (`\"\"` when none is set).\n- **New endpoint:** `PUT /api/sheets/{sheetId}/people/{personId}/approver`. It writes `APPROVER_SET sheet=<id> by=<user> name=<name> user=<approver>` to the audit file. Viewers and archived sheets are refused, as on other person actions.\n- **Approval rule** (in `ClaimTransition.java`): approving or rejecting a PENDING claim is allowed for a steward or for that person's approver. The opener and the last editor still can't approve their own claim. The refusal message now reads \"Only a steward or the person's approver can \u2026\".\n\n**Front end** (`people.ts`, `people.service.ts`)\n- Each person row now shows the current approver (`person-approver`), with an entry box (`person-approver-input`) and a \"Set approver\" button (`person-approver-save`). A refusal shows in the row's existing `person-error`.\n\n**Choices the request didn't specify:**\n- **Who can set an approver:** anyone signed in except a viewer, not just stewards. This means a clerk could name themselves approver and then approve claims, which gets around the steward check. If only stewards should set approvers, that's a one-line check in `ValidateApprover.java`.\n- **Clearing:** submitting a blank name removes the approver and records `user=` with nothing after it.\n- **Name rules:** a name with spaces in it, or longer than 200 characters, is refused.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8615961999999999,
+        "num_turns": 25,
+        "duration_ms": 372392,
+        "duration_api_ms": 91404,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp199.agent.jsonl",
+  "agent_diff_file": "cp199.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
