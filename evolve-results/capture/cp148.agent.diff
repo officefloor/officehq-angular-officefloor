@@ -1,0 +1,51 @@
+diff --git a/src/main/frontend/src/app/core/claims.service.ts b/src/main/frontend/src/app/core/claims.service.ts
+index 5c185a1..474122a 100644
+--- a/src/main/frontend/src/app/core/claims.service.ts
++++ b/src/main/frontend/src/app/core/claims.service.ts
+@@ -84,7 +84,7 @@ export function isOpen(c: Claim): boolean {
+   return c.status === 'OPEN' || c.status === 'PENDING';
+ }
+ 
+-/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total. */
++/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; claimed also leaves out corrections. */
+ export function counts(c: Claim): boolean {
+   return isOpen(c) || c.status === 'SETTLED';
+ }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index c6457a2..5dccddf 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -4,7 +4,7 @@ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+ import { DescendantFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive } from '../../core/people.service';
+ import { AsOf } from '../../core/as-of';
+-import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isOpen, isOverdue, tagsOf, toCents } from '../../core/claims.service';
++import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, tagsOf, toCents } from '../../core/claims.service';
+ import { Rate, RatesService, rateOn } from '../../core/rates.service';
+ import { PersonClaims } from './person-claims';
+ import { PersonPlans } from '../plans/person-plans';
+@@ -892,7 +892,8 @@ export class People {
+   private readonly claimedCents = computed(() => {
+     const by = new Map<string, number>();
+     const today = this.sheets.current()?.today ?? '';
+-    for (const c of this.claims()) if (countsLive(c, (d) => this.leftOutLive(c.personId, d, today), today)) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
++    // Claimed leaves out corrections: only the amounts of claims that count and correct no other.
++    for (const c of this.claims()) if (!isCorrection(c) && countsLive(c, (d) => this.leftOutLive(c.personId, d, today), today)) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
+     return by;
+   });
+   /** Each person's claimed, with two decimals. */
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index e2feb77..77fe37d 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -102,7 +102,9 @@ public class Rollup {
+             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+             for (Claim c : theirs) {
+                 if (Dues.countsLive(c, leftOut)) {
+-                    claimed = claimed.add(c.amount());
++                    if (c.corrects() == null) {
++                        claimed = claimed.add(c.amount()); // a correction is left out of claimed
++                    }
+                     if (Dues.overdue(c, late)) {
+                         BigDecimal d = Dues.due(c, rateOn(sheetRates, p.gradeOn(c.date()), c.date()), floor, late);
+                         if (d != null) {
