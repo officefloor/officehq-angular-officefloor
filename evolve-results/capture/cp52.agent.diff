@@ -1,0 +1,131 @@
+diff --git a/src/main/frontend/src/app/core/claims.service.ts b/src/main/frontend/src/app/core/claims.service.ts
+index a816779..4054aea 100644
+--- a/src/main/frontend/src/app/core/claims.service.ts
++++ b/src/main/frontend/src/app/core/claims.service.ts
+@@ -66,6 +66,32 @@ export function countsLive(c: Claim, heldOn: (date: string) => boolean, today: s
+   return counts(c) && !isDeferred(c, today) && !(isOpen(c) && !isBound(c) && heldOn(c.date));
+ }
+ 
++/**
++ * The status the claim had at the end of `end` (yyyy-mm-dd), as its status log records it: the last
++ * line dated on or before it; null when the claim was added after it.
++ */
++export function statusAsOf(c: Claim, end: string): ClaimStatus | null {
++  let status: ClaimStatus | null = null;
++  for (const line of c.log ?? []) {
++    const m = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=/.exec(line);
++    if (m && m[2] <= end) status = m[1] as ClaimStatus;
++  }
++  return status;
++}
++
++/**
++ * Whether the claim counts in a period ending `end`: by the status it had then (OPEN, PENDING or
++ * SETTLED), and not deferred now nor (open then, unbound) dated within one of its person's holds.
++ */
++export function countsAsOf(c: Claim, end: string, heldOn: (date: string) => boolean, today: string): boolean {
++  const status = statusAsOf(c, end);
++  if (status === null) return false;
++  const open = status === 'OPEN' || status === 'PENDING';
++  if (!open && status !== 'SETTLED') return false;
++  if (isDeferred(c, today)) return false;
++  return !(open && !isBound(c) && heldOn(c.date));
++}
++
+ /** Whether a statement binds the claim's figure now: it was bound and is not PENDING (which shows its live figure). */
+ export function isBound(c: Claim): boolean {
+   return c.stated && c.status !== 'PENDING';
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index c4f08e1..67e7893 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -3,7 +3,7 @@ import { Component, WritableSignal, computed, effect, inject, signal } from '@an
+ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+ import { GRADES, Grade, PeopleService, Person, gradeOn, heldOn } from '../../core/people.service';
+-import { Claim, ClaimsService, Late, claimDueCents, countsLive, formatCents, hasFrozenDue, isOverdue, toCents } from '../../core/claims.service';
++import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isOverdue, toCents } from '../../core/claims.service';
+ import { Rate, RatesService, rateOn } from '../../core/rates.service';
+ import { PersonClaims } from './person-claims';
+ import { Periods } from '../periods/periods';
+@@ -590,7 +590,8 @@ export class People {
+   }
+   /**
+    * Each person's due-total for each period, in whole cents, by period name then person id: the due
+-   * figures of their claims that count dated in it (a claim without a figure adds nothing). A closed
++   * figures, as shown now, of their claims dated in it that count by the status they had at the end of
++   * its last day (a claim without a figure adds nothing). A closed
+    * period's figures are those fixed when it was closed (a person added since has none: 0).
+    */
+   private readonly personPeriodCents = computed(() => {
+@@ -615,7 +616,7 @@ export class People {
+       if (!period || period.closed) continue;
+       const person = personOf.get(c.personId);
+       if (person === undefined) continue;
+-      if (!countsLive(c, (d) => this.heldOn(c.personId, d), this.sheets.current()?.today ?? '')) continue;
++      if (!countsAsOf(c, period.to, (d) => this.heldOn(c.personId, d), this.sheets.current()?.today ?? '')) continue;
+       const byPerson = out.get(period.name)!;
+       const due = claimDueCents(c, rates.get(gradeOn(person, c.date)) ?? [], floor, late) ?? 0;
+       byPerson.set(person.id, (byPerson.get(person.id) ?? 0) + due);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Dues.java b/src/main/java/net/officefloor/hq/app/claim/Dues.java
+index 24e5d51..c327990 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Dues.java
+@@ -27,6 +27,33 @@ public final class Dues {
+         return counts(c) && !c.deferred() && !(c.status().isOpen() && !bound(c) && heldOn.test(c.date()));
+     }
+ 
++    private static final java.util.regex.Pattern LOG_LINE = java.util.regex.Pattern
++            .compile("^(\\S+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=.*$");
++
++    /** The status the claim had at the end of {@code end}, as its status log records it; null when added after it. */
++    public static ClaimStatus statusAsOf(Claim c, LocalDate end) {
++        ClaimStatus status = null;
++        for (String line : c.log() == null ? List.<String>of() : c.log()) {
++            var m = LOG_LINE.matcher(line);
++            if (m.matches() && !LocalDate.parse(m.group(2)).isAfter(end)) {
++                status = ClaimStatus.valueOf(m.group(1));
++            }
++        }
++        return status;
++    }
++
++    /**
++     * Whether the claim counts in a period ending {@code end}: by the status it had then (OPEN, PENDING or SETTLED), not deferred now,
++     * and not (open then, unbound) dated within one of its person's holds.
++     */
++    public static boolean countsAsOf(Claim c, LocalDate end, Predicate<LocalDate> heldOn) {
++        ClaimStatus status = statusAsOf(c, end);
++        if (status == null || !(status.isOpen() || status == ClaimStatus.SETTLED) || c.deferred()) {
++            return false;
++        }
++        return !(status.isOpen() && !bound(c) && heldOn.test(c.date()));
++    }
++
+     /** Whether a statement binds the claim's figure now: it was bound, and is not PENDING (a PENDING claim shows its live figure). */
+     public static boolean bound(Claim c) {
+         return c.stated() && c.status() != ClaimStatus.PENDING;
+diff --git a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+index ca8b397..b797b6c 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+@@ -17,8 +17,8 @@ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+- * Close an open period, fixing its due-total, and each person's due-total for it, as they stand now: the due figures of the claims that
+- * count dated in it (a claim without a figure adds nothing). Refused when it is missing or already closed.
++ * Close an open period, fixing its due-total, and each person's due-total for it, as they stand now: the due figures of the claims dated in it
++ * that count by the status they had at the end of its last day (a claim without a figure adds nothing). Refused when it is missing or already closed.
+  */
+ public class ClosePeriod {
+     public void close(@Val PeriodClose change, PeriodRepository periods, ClaimRepository claims,
+@@ -41,7 +41,7 @@ public class ClosePeriod {
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
+         for (Claim c : claims.list(change.sheetId())) {
+             Person person = personOf.get(c.personId());
+-            if (person == null || !Dues.countsLive(c, person::heldOn) || !period.contains(c.date())) {
++            if (person == null || !period.contains(c.date()) || !Dues.countsAsOf(c, period.to(), person::heldOn)) {
+                 continue;
+             }
+             BigDecimal due = Dues.due(c, rates.findOn(change.sheetId(), person.gradeOn(c.date()), c.date()).orElse(null), floor, late);
