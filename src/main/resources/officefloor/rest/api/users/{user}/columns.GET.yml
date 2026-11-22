@@ -1,0 +1,4 @@
+# GET /api/users/{user}/columns — the people-list columns the user has switched off (none unless chosen).
+get:
+  class: net.officefloor.hq.app.user.GetColumns
+  govern: [ readonly-transaction ]

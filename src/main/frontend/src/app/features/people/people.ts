@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, WritableSignal, computed, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
+import { ColumnsService, PEOPLE_COLUMNS } from '../../core/columns.service';
 import { SheetService } from '../../core/sheet.service';
 import { DescendantFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive } from '../../core/people.service';
 import { AsOf } from '../../core/as-of';
@@ -447,19 +448,44 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
         </table>
         <p>Due in total (not trimmed): <strong data-testid="classic-due-total">{{ classicDueTotal() }}</strong></p>
       </section>
+      <fieldset data-testid="columns-chooser">
+        <legend>Columns shown</legend>
+        @for (c of peopleColumns; track c.key) {
+          <label>
+            <input
+              type="checkbox"
+              [attr.data-testid]="'column-' + c.key"
+              [checked]="columns.shown(c.key)"
+              (change)="setColumn(c.key, checked($event))"
+            />
+            {{ c.label }}
+          </label>
+        }
+        @if (columns.error(); as err) {
+          <p role="alert" data-testid="columns-error">{{ err }}</p>
+        }
+      </fieldset>
       <table data-testid="people-list">
         <thead>
           <tr>
             <th scope="col"><span class="visually-hidden">Select</span></th>
             <th scope="col">Name</th>
             <th scope="col">Grade</th>
-            <th scope="col">Terms</th>
-            <th scope="col">Contact</th>
+            @if (columns.shown('terms')) {
+              <th scope="col">Terms</th>
+            }
+            @if (columns.shown('contact')) {
+              <th scope="col">Contact</th>
+            }
             <th scope="col">Tags</th>
             <th scope="col">From sheet</th>
             <th scope="col">Active</th>
-            <th scope="col">Claimed</th>
-            <th scope="col">Due</th>
+            @if (columns.shown('claimed')) {
+              <th scope="col">Claimed</th>
+            }
+            @if (columns.shown('due-total')) {
+              <th scope="col">Due</th>
+            }
             <th scope="col">Snapshots</th>
             <th scope="col">Settled</th>
             <th scope="col">Open</th>
@@ -469,20 +495,42 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
             <th scope="col">Aged 0–30</th>
             <th scope="col">Aged 31–60</th>
             <th scope="col">Aged 61+</th>
-            <th scope="col">Overdue</th>
-            <th scope="col">Overdue due</th>
-            <th scope="col">Statements</th>
-            <th scope="col">Last stated</th>
-            <th scope="col">Stated on</th>
-            <th scope="col">Retired</th>
+            @if (columns.shown('overdue-count')) {
+              <th scope="col">Overdue</th>
+            }
+            @if (columns.shown('overdue-total')) {
+              <th scope="col">Overdue due</th>
+            }
+            @if (columns.shown('statement-count')) {
+              <th scope="col">Statements</th>
+            }
+            @if (columns.shown('stated-total')) {
+              <th scope="col">Last stated</th>
+            }
+            @if (columns.shown('statement-date')) {
+              <th scope="col">Stated on</th>
+            }
+            @if (columns.shown('retired')) {
+              <th scope="col">Retired</th>
+            }
             <th scope="col">Retired from</th>
-            <th scope="col">On hold</th>
+            @if (columns.shown('hold')) {
+              <th scope="col">On hold</th>
+            }
             <th scope="col">Watched</th>
-            <th scope="col">Patrons</th>
-            <th scope="col">Aliases</th>
+            @if (columns.shown('patrons')) {
+              <th scope="col">Patrons</th>
+            }
+            @if (columns.shown('aliases')) {
+              <th scope="col">Aliases</th>
+            }
             <th scope="col">Clashing</th>
-            <th scope="col">Backing</th>
-            <th scope="col">Excess</th>
+            @if (columns.shown('backing')) {
+              <th scope="col">Backing</th>
+            }
+            @if (columns.shown('excess')) {
+              <th scope="col">Excess</th>
+            }
             <th scope="col">Cut total</th>
             <th scope="col">Plans</th>
             <th scope="col">Claims</th>
@@ -503,13 +551,21 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
               </td>
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
-              <td data-testid="person-terms">{{ p.terms }}</td>
-              <td data-testid="person-contact">{{ p.contact }}</td>
+              @if (columns.shown('terms')) {
+                <td data-testid="person-terms">{{ p.terms }}</td>
+              }
+              @if (columns.shown('contact')) {
+                <td data-testid="person-contact">{{ p.contact }}</td>
+              }
               <td data-testid="person-tags">{{ p.tags }}</td>
               <td data-testid="person-origin">{{ p.origin }}</td>
               <td data-testid="person-active">{{ active().has(p.id) ? 'yes' : 'no' }}</td>
-              <td data-testid="person-claimed">{{ claimed().get(p.id) ?? '0.00' }}</td>
-              <td data-testid="person-due-total">{{ due().get(p.id) ?? 'n/a' }}</td>
+              @if (columns.shown('claimed')) {
+                <td data-testid="person-claimed">{{ claimed().get(p.id) ?? '0.00' }}</td>
+              }
+              @if (columns.shown('due-total')) {
+                <td data-testid="person-due-total">{{ due().get(p.id) ?? 'n/a' }}</td>
+              }
               <td>
                 @if (p.snapshots.length > 0) {
                   <ul aria-label="Snapshots">
@@ -529,12 +585,24 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
               <td data-testid="person-aged-0-30">{{ formatCents(aged().get(p.id)?.[0] ?? 0) }}</td>
               <td data-testid="person-aged-31-60">{{ formatCents(aged().get(p.id)?.[1] ?? 0) }}</td>
               <td data-testid="person-aged-61">{{ formatCents(aged().get(p.id)?.[2] ?? 0) }}</td>
-              <td data-testid="person-overdue-count">{{ overdue().get(p.id)?.count ?? 0 }}</td>
-              <td data-testid="person-overdue-total">{{ formatCents(overdue().get(p.id)?.cents ?? 0) }}</td>
-              <td data-testid="person-statement-count">{{ p.statementCount }}</td>
-              <td data-testid="person-stated-total">{{ p.statedTotal }}</td>
-              <td data-testid="person-statement-date">{{ p.statementDate }}</td>
-              <td data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</td>
+              @if (columns.shown('overdue-count')) {
+                <td data-testid="person-overdue-count">{{ overdue().get(p.id)?.count ?? 0 }}</td>
+              }
+              @if (columns.shown('overdue-total')) {
+                <td data-testid="person-overdue-total">{{ formatCents(overdue().get(p.id)?.cents ?? 0) }}</td>
+              }
+              @if (columns.shown('statement-count')) {
+                <td data-testid="person-statement-count">{{ p.statementCount }}</td>
+              }
+              @if (columns.shown('stated-total')) {
+                <td data-testid="person-stated-total">{{ p.statedTotal }}</td>
+              }
+              @if (columns.shown('statement-date')) {
+                <td data-testid="person-statement-date">{{ p.statementDate }}</td>
+              }
+              @if (columns.shown('retired')) {
+                <td data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</td>
+              }
               <td>
                 <span data-testid="person-retired-from">{{ p.retiredFrom }}</span>
                 @if (p.pastRetirements.length > 0) {
@@ -545,16 +613,18 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
                   </ul>
                 }
               </td>
-              <td>
-                <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
-                @if (p.holds.length > 0) {
-                  <ul>
-                    @for (h of p.holds; track $index) {
-                      <li data-testid="person-hold-line">{{ h.from ?? '…' }} to {{ h.to ?? 'open' }}</li>
-                    }
-                  </ul>
-                }
-              </td>
+              @if (columns.shown('hold')) {
+                <td>
+                  <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+                  @if (p.holds.length > 0) {
+                    <ul>
+                      @for (h of p.holds; track $index) {
+                        <li data-testid="person-hold-line">{{ h.from ?? '…' }} to {{ h.to ?? 'open' }}</li>
+                      }
+                    </ul>
+                  }
+                </td>
+              }
               <td>
                 <span data-testid="person-watched">{{ watched().has(p.id) ? 'yes' : 'no' }}</span>
                 <button
@@ -568,11 +638,19 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
                   {{ watched().has(p.id) ? 'Unwatch' : 'Watch' }}
                 </button>
               </td>
-              <td data-testid="person-patrons">{{ patronNames().get(p.id) ?? '' }}</td>
-              <td data-testid="person-aliases">{{ aliasNames().get(p.id) ?? '' }}</td>
+              @if (columns.shown('patrons')) {
+                <td data-testid="person-patrons">{{ patronNames().get(p.id) ?? '' }}</td>
+              }
+              @if (columns.shown('aliases')) {
+                <td data-testid="person-aliases">{{ aliasNames().get(p.id) ?? '' }}</td>
+              }
               <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
-              <td data-testid="person-backing">{{ backing().get(p.id) ?? '0.00' }}</td>
-              <td data-testid="person-excess">{{ excess().get(p.id) ?? '0.00' }}</td>
+              @if (columns.shown('backing')) {
+                <td data-testid="person-backing">{{ backing().get(p.id) ?? '0.00' }}</td>
+              }
+              @if (columns.shown('excess')) {
+                <td data-testid="person-excess">{{ excess().get(p.id) ?? '0.00' }}</td>
+              }
               <td data-testid="person-cut-total">{{ formatCents(cutTotals().get(p.id) ?? 0) }}</td>
               <td>
                 <app-person-plans [person]="p" />
@@ -804,6 +882,13 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
 })
 export class People {
   private readonly session = inject(Session);
+  protected readonly columns = inject(ColumnsService);
+  protected readonly peopleColumns = PEOPLE_COLUMNS;
+
+  protected setColumn(key: string, show: boolean): void {
+    const user = this.session.user();
+    if (user) void this.columns.set(user, key, show);
+  }
   protected readonly sheets = inject(SheetService);
   private readonly service = inject(PeopleService);
   private readonly claimsService = inject(ClaimsService);

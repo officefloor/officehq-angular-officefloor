@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, ElementRef, afterNextRender, inject, signal } from '@angular/core';
 import { LOCALES, Locale, LocaleService } from '../../core/locale.service';
 import { AsOf } from '../../core/as-of';
+import { ColumnsService } from '../../core/columns.service';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { People } from '../people/people';
@@ -138,6 +139,7 @@ export class Home {
   protected readonly asOf = inject(AsOf);
   protected readonly settings = inject(SettingsService);
   protected readonly localeService = inject(LocaleService);
+  private readonly columns = inject(ColumnsService);
   protected readonly locales = LOCALES;
   /** The locale picked in the select, not yet saved. */
   protected readonly localeInput = signal<Locale>('en');
@@ -191,6 +193,7 @@ export class Home {
   private async loadLocale(): Promise<void> {
     const user = this.session.user();
     if (!user) return;
+    this.columns.load(user).catch(() => this.columns.error.set('The column choice could not be loaded.'));
     try {
       await this.localeService.load(user);
       this.localeInput.set(this.localeService.locale());

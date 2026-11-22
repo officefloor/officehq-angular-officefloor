@@ -1,0 +1,4 @@
+# PUT /api/users/{user}/columns — choose which people-list columns the user's screen hides. No audit line.
+put:
+  class: net.officefloor.hq.app.user.SetColumns
+  govern: [ transaction ]
