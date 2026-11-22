@@ -1,0 +1,74 @@
+{
+  "checkpoint": 132,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp132_tree-numbering",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    112,
+    123,
+    128,
+    130
+  ],
+  "replaced_tests": [
+    "cp112_uniqueness-across-tree.spec.ts::uniqueness across tree scenario 1",
+    "cp123_bulk-retire.spec.ts::bulk retire scenario 1",
+    "cp128_transfer-merges.spec.ts::transfer merges scenario 2",
+    "cp130_period-comparison.spec.ts::period comparison scenario 2"
+  ],
+  "request": {
+    "spec": "The sheets of a tree now share one sheet-wide number sequence: a claim opened on any sheet of the\ntree receives the next number after the last number given anywhere in the tree (numbers given before\nthis stay as they are). Per-period numbering stays per sheet.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheets of a tree now share one sheet-wide number sequence: a claim opened on any sheet of the\ntree receives the next number after the last number given anywhere in the tree (numbers given before\nthis stay as they are). Per-period numbering stays per sheet.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f3038724bfc67e1039c57ca40a1448ff749bb87a",
+  "reset_sha": "",
+  "preagent_sha": "8d543331383c3c104943edb54d975ec9f39462c4",
+  "prev_sha": "8d543331383c3c104943edb54d975ec9f39462c4",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.48973420000000006,
+    "input_tokens": 30,
+    "output_tokens": 5077,
+    "cache_read_tokens": 495851,
+    "cache_creation_tokens": 36113,
+    "num_turns": 15,
+    "duration_ms": 774111,
+    "duration_api_ms": 51592,
+    "model": "claude-opus-5-5",
+    "session_id": "378a6e2a-233d-44dd-a0d6-d99fa527f0ee",
+    "stop_reason": "success",
+    "result_text": "Claims opened on any sheet of a tree now take the next number after the highest one given anywhere in that tree. `bin/e2e` passes all 4 tests.\n\n**What changed:** only `assignNextNumber` in `src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java`.\n- It finds the tree's top sheet by following the parent links up, then collects every sheet below it.\n- It reads the last number given on each of those sheets and takes one more than the highest. It holds those sheets' rows while it does this, so two claims in the same tree can't get the same number.\n- It records the new number as the opening sheet's last number and puts it on the claim.\n\n**What stays the same:**\n- Numbers already given are not touched.\n- Per-period numbers (like `P1-1`) still count separately on each sheet and don't use up tree numbers.\n- No database, endpoint or front-end changes were needed, because the existing per-sheet \"last number\" column still holds the data.\n\n**One choice for you:** I took \"tree\" to mean the whole family under the top sheet, so sibling sheets share one sequence too. The existing duplicate-name check uses a narrower tree: only a sheet's parents above it and the sheets below it, not its siblings. The tests have no sibling sheets, so either reading passes. If you want the narrower one, it's a small change in `treeOf`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.48973420000000006,
+        "num_turns": 15,
+        "duration_ms": 774111,
+        "duration_api_ms": 51592,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp132.agent.jsonl",
+  "agent_diff_file": "cp132.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
