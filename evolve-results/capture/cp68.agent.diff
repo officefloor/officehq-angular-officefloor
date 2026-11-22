@@ -1,0 +1,35 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 9463f4b..0c92f78 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -544,13 +544,27 @@ export class People {
+     }
+     return out;
+   });
+-  /** Each person's backing: their patrons' due-totals added up, skipping n/a; 0.00 with no patrons. */
++  /**
++   * Each person's backing: the settled figures of their patrons' SETTLED claims dated within the 90 days
++   * up to and including the sheet's today (each at its frozen figure), added up; 0.00 with none.
++   */
+   protected readonly backing = computed(() => {
+-    const due = this.dueCentsByPerson();
++    const today = this.sheets.current()?.today ?? '';
++    const claims = this.claimsByPerson();
++    const from = today ? new Date(Date.parse(today) - 89 * 86_400_000).toISOString().slice(0, 10) : '';
++    const settledCents = new Map<string, number>();
++    for (const p of this.people()) {
++      let total = 0;
++      for (const c of claims.get(p.id) ?? []) {
++        if (c.status !== 'SETTLED' || !c.settledDue || !today || c.date < from || c.date > today) continue;
++        total += toCents(c.settledDue);
++      }
++      settledCents.set(p.id, total);
++    }
+     const out = new Map<string, string>();
+     for (const p of this.people()) {
+       let total = 0;
+-      for (const id of p.patronIds ?? []) total += due.get(id) ?? 0;
++      for (const id of p.patronIds ?? []) total += settledCents.get(id) ?? 0;
+       out.set(p.id, formatCents(total));
+     }
+     return out;
