@@ -74,6 +74,11 @@ import { SettingsService } from '../../core/settings.service';
           <span class="claim-status">status <span data-testid="claim-status">{{ c.status }}</span></span>
           <span class="claim-stated">stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span></span>
           <span class="claim-opened-by">opened by <span data-testid="claim-opened-by">{{ c.openedBy }}</span></span>
+          <ol class="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
+            @for (line of c.log; track $index) {
+              <li data-testid="claim-log-line">{{ line }}</li>
+            }
+          </ol>
           @for (a of actions; track a.action) {
             <button
               type="button"

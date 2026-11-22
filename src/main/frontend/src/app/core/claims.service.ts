@@ -28,6 +28,8 @@ export interface Claim {
   roundDate: string;
   /** The due-by (yyyy-mm-dd), fixed when the claim was created: its date plus the terms of its person's grade then. */
   dueBy: string;
+  /** Its status log, oldest first: one "<STATUS> by <user> on <date> due=<due>" line per status it has had. */
+  log: string[];
 }
 
 /**

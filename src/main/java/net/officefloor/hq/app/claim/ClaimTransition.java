@@ -91,6 +91,7 @@ public final class ClaimTransition {
                         settings.floor(change.sheetId()), late);
             claims.setSettledDue(change.sheetId(), id, due);
         }
+        ClaimLog.write(change.sheetId(), id, change.user(), claims, people, rates, settings, sheets);
         Claim claim = claims.find(change.sheetId(), id).orElseThrow();
         String line = ClaimAudit.line(event, change.user(),
                 people.find(change.sheetId(), claim.personId()).orElseThrow(), claim);

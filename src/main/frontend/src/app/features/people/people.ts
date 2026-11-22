@@ -522,10 +522,13 @@ export class People {
       return { grade, count, due: formatCents(cents) };
     });
   });
-  /** Per period: its due-total, as the periods list shows it. */
+  /** Per period: its due-total, as the periods list shows it (a closed period's fixed when it was closed). */
   protected readonly periodSummary = computed(() => {
     const due = this.periodDue();
-    return this.periods.periods().map((p) => ({ name: p.name, due: due.get(p.name) ?? '0.00' }));
+    return this.periods.periods().map((p) => ({
+      name: p.name,
+      due: p.closed ? (p.closedTotal ?? '0.00') : (due.get(p.name) ?? '0.00'),
+    }));
   });
   /** Per status: how many claims on the sheet have it. */
   protected readonly statusSummary = computed(() => {

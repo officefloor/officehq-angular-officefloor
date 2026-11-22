@@ -18,7 +18,10 @@ public class ClaimRepository {
 
     private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, "
             + "COALESCE((SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id"
-            + " AND k.claim_number = claim.corrects), claim_date) AS round_date";
+            + " AND k.claim_number = claim.corrects), claim_date) AS round_date, "
+            + "(SELECT LISTAGG(l.status || ' by ' || l.by_user || ' on ' || CAST(l.log_date AS VARCHAR) || ' due='"
+            + " || COALESCE(CAST(l.due AS VARCHAR), 'n/a'), CHAR(10)) WITHIN GROUP (ORDER BY l.id)"
+            + " FROM claim_log l WHERE l.claim_id = claim.id) AS status_log";
 
     private final JdbcTemplate jdbc;
 
@@ -33,7 +36,11 @@ public class ClaimRepository {
                 rs.getString("claim_number"), rs.getBigDecimal("settled_due"), rs.getString("opened_by"),
                 rs.getBoolean("stated"), rs.getBigDecimal("stated_due"), rs.getString("corrects"),
                 rs.getObject("round_date", LocalDate.class), rs.getLong("listed"),
-                rs.getObject("due_by", LocalDate.class));
+                rs.getObject("due_by", LocalDate.class), lines(rs.getString("status_log")));
+    }
+
+    private static List<String> lines(String log) {
+        return log == null || log.isEmpty() ? List.of() : List.of(log.split("\n"));
     }
 
     /** Every claim on the sheet, newest first. */
@@ -140,6 +147,12 @@ public class ClaimRepository {
         return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
                 + " listed = NEXT VALUE FOR claim_listed_seq WHERE sheet_id = ? AND id = ? AND status IN (?, ?, ?)",
                 personId, sheetId, id, ClaimStatus.DRAFT.name(), ClaimStatus.OPEN.name(), ClaimStatus.PENDING.name()) == 1;
+    }
+
+    /** Append a line to the claim's status log: its status now, by whom, on the sheet's today, and its due then (null: n/a). */
+    public void log(long id, ClaimStatus status, String user, LocalDate date, BigDecimal due) {
+        jdbc.update("INSERT INTO claim_log (claim_id, status, by_user, log_date, due) VALUES (?, ?, ?, ?, ?)",
+                id, status.name(), user, date, due == null ? null : due.setScale(2));
     }
 
     /** Bind the claim to a due figure (null: n/a) as of a statement. */

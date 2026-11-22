@@ -2,6 +2,7 @@ package net.officefloor.hq.app.claim;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 
 /** A claim as stored: made by a person on a sheet. {@code settledDue} is the due fixed when settled, else null.
  *  {@code openedBy} is the user who opened it, else null. {@code stated} when its person's last statement bound it
@@ -9,8 +10,10 @@ import java.time.LocalDate;
  *  {@code corrects} is the number of the SETTLED claim a correction (a negative amount) corrects, else null.
  *  {@code listed} orders the claims newest first (taken when added, and again when reassigned to another person).
  *  {@code dueBy} is fixed when it is created: its date plus the terms of its person's grade in force on that date.
+ *  {@code log} is its status log, oldest first: one "<STATUS> by <user> on <date> due=<due>" line per status it has had.
  *  {@code roundDate} is the date that decides how its figures round: the date of the claim a correction corrects, else its own. */
 public record Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note, ClaimStatus status,
         String number, BigDecimal settledDue, String openedBy, boolean stated, BigDecimal statedDue, String corrects,
-        LocalDate roundDate, long listed, LocalDate dueBy) {
+        LocalDate roundDate, long listed, LocalDate dueBy,
+        List<String> log) {
 }
