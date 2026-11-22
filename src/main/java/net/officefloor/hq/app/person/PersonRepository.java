@@ -33,6 +33,8 @@ public class PersonRepository {
             + " WITHIN GROUP (ORDER BY ph.id) FROM person_hold ph WHERE ph.person_id = person.id) AS holds,"
             + " (SELECT LISTAGG(CAST(pr.from_date AS VARCHAR) || ':' || CAST(pr.to_date AS VARCHAR), ',')"
             + " WITHIN GROUP (ORDER BY pr.id) FROM person_retirement pr WHERE pr.person_id = person.id) AS past_retirements,"
+            + " (SELECT LISTAGG(CAST(ps.snapshot_day AS VARCHAR) || ' ' || COALESCE(CAST(ps.due_total AS VARCHAR), 'n/a'), ',')"
+            + " WITHIN GROUP (ORDER BY ps.id) FROM person_snapshot ps WHERE ps.person_id = person.id) AS snapshots,"
             + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') WITHIN GROUP (ORDER BY pp.named, pp.patron_id)"
             + " FROM person_patron pp WHERE pp.person_id = person.id) AS patron_ids ";
 
@@ -47,7 +49,19 @@ public class PersonRepository {
                 rs.getInt("statement_count"), rs.getBigDecimal("stated_total"), rs.getObject("statement_date", LocalDate.class),
                 rs.getObject("retired_from", LocalDate.class), holds(rs.getString("holds")), ids(rs.getString("patron_ids")),
                 grades(rs.getString("grades")), rs.getObject("terms", Integer.class), rs.getString("contact"))
-                .withOrigin(rs.getString("origin_sheet")).withPastRetirements(pastRetirements(rs.getString("past_retirements"))).withTags(rs.getString("tags"));
+                .withOrigin(rs.getString("origin_sheet")).withPastRetirements(pastRetirements(rs.getString("past_retirements"))).withTags(rs.getString("tags"))
+                .withSnapshots(snapshots(rs.getString("snapshots")));
+    }
+
+    private static List<String> snapshots(String csv) {
+        if (csv == null || csv.isBlank()) return List.of();
+        return Arrays.stream(csv.split(",")).map(String::trim).toList();
+    }
+
+    /** Store one snapshot line for the person: the day being left and their due-total on it (null: n/a). */
+    public void addSnapshot(long personId, LocalDate day, BigDecimal dueTotal) {
+        jdbc.update("INSERT INTO person_snapshot (person_id, snapshot_day, due_total) VALUES (?, ?, ?)", personId, day,
+                dueTotal == null ? null : dueTotal.setScale(2));
     }
 
     private static List<RetirementSpan> pastRetirements(String csv) {

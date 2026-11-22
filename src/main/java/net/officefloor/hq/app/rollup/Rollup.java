@@ -208,11 +208,16 @@ public class Rollup {
         recordAlerts(sheetId, prefix, new Snapshot(Map.of()), now);
     }
 
-    /** Write one SNAPSHOT line per person, in list order, with their due-total as it stands in {@code figures}. */
+    /** Write one SNAPSHOT line per person, in list order, with their due-total as it stands in {@code figures}, and store it on the person with the day being left. */
     public void recordSnapshot(String sheetId, String user, Snapshot figures) {
         String prefix = " sheet=" + sheetId + " by=" + user;
-        for (Figures f : figures.people().values()) {
+        LocalDate day = sheets.find(sheetId).map(Sheet::today).orElse(null);
+        for (Map.Entry<Long, Figures> e : figures.people().entrySet()) {
+            Figures f = e.getValue();
             audit.record("SNAPSHOT" + prefix + " name=" + f.name() + " due-total=" + format(f.due()));
+            if (day != null) {
+                people.addSnapshot(e.getKey(), day, f.due()); // the line shown on the person: the day being left and the due-total
+            }
         }
     }
 

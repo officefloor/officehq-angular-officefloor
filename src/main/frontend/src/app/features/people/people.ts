@@ -442,6 +442,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
             <th scope="col">Active</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due</th>
+            <th scope="col">Snapshots</th>
             <th scope="col">Settled</th>
             <th scope="col">Open</th>
             @for (pd of periods.periods(); track pd.name) {
@@ -491,6 +492,15 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
               <td data-testid="person-active">{{ active().has(p.id) ? 'yes' : 'no' }}</td>
               <td data-testid="person-claimed">{{ claimed().get(p.id) ?? '0.00' }}</td>
               <td data-testid="person-due-total">{{ due().get(p.id) ?? 'n/a' }}</td>
+              <td>
+                @if (p.snapshots.length > 0) {
+                  <ul aria-label="Snapshots">
+                    @for (line of p.snapshots; track $index) {
+                      <li data-testid="person-snapshot-line">{{ line }}</li>
+                    }
+                  </ul>
+                }
+              </td>
               <td data-testid="person-settled-total">{{ formatCents(settledOpen().get(p.id)?.settled ?? 0) }}</td>
               <td data-testid="person-open-total">{{ formatCents(settledOpen().get(p.id)?.open ?? 0) }}</td>
               @for (pd of periods.periods(); track pd.name) {
