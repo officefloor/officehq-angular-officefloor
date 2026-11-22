@@ -112,7 +112,7 @@ public final class Dues {
      * The claim's due figure (null: n/a): the figure fixed when it was settled, else the figure its
      * person's last statement bound it to, else the amount at {@code rateOnDate} (the rate of its
      * person's grade in force on the claim's date; null when none), rounded as {@link #rounding} says.
-     * The floor is not applied here: it is applied last, to the figure plus its late charge (see {@link #due}).
+     * The floor is not applied here: it is applied to this figure before the late charge (see {@link #due}).
      */
     public static BigDecimal figure(Claim c, Rate rateOnDate, Late late) {
         if (frozen(c) && c.settledDue() != null) {
@@ -211,8 +211,8 @@ public final class Dues {
     /**
      * The claim's due (null: n/a): the figure fixed when it was settled (the late charge frozen in),
      * else the due its person's last statement bound it to (late charge and floor included, as shown then),
-     * else the greater of the sheet's floor in force on the claim's date and its figure plus the late
-     * charge on it as of the sheet's today. A correction has no floor and no late charge.
+     * else its floored figure (the greater of the sheet's floor in force on the claim's date and its figure)
+     * plus the late charge worked out on that floored figure as of the sheet's today. A correction has no floor and no late charge.
      */
     public static BigDecimal due(Claim c, Rate rateOnDate, Function<LocalDate, BigDecimal> floor, Late late) {
         if (frozen(c) && c.settledDue() != null) {
@@ -225,12 +225,13 @@ public final class Dues {
         if (figure == null) {
             return null;
         }
-        BigDecimal due = figure.add(lateCharge(c, figure, late));
-        if (isCorrection(c)) {
-            return due;
+        if (!isCorrection(c)) {
+            BigDecimal least = floor == null ? null : floor.apply(c.date());
+            if (least != null && figure.compareTo(least) < 0) {
+                figure = least.setScale(2);
+            }
         }
-        BigDecimal least = floor == null ? null : floor.apply(c.date());
-        return least != null && due.compareTo(least) < 0 ? least.setScale(2) : due;
+        return figure.add(lateCharge(c, figure, late));
     }
 
     /** A due-total held to the cap (null cap: none; a null total, n/a, is not capped). */

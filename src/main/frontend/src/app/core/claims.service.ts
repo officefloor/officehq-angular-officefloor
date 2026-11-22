@@ -237,9 +237,9 @@ export function roundsHalfUp(c: Claim, late: Late): boolean {
 /**
  * A claim's due in whole cents: the figure fixed when it was settled (any late charge frozen in),
  * else the due the person's last statement bound it to (late charge and floor included, as shown then),
- * otherwise the greater of the sheet's floor in force on the claim's date (`floorCents`) and its figure at
- * the rate of the person's grade (`rates`) in force on the claim's date plus the late charge on that
- * figure as of the sheet's today; null (n/a)
+ * otherwise its floored figure — the greater of the sheet's floor in force on the claim's date (`floorCents`)
+ * and its figure at the rate of the person's grade (`rates`) in force on the claim's date — plus the late
+ * charge worked out on that floored figure as of the sheet's today; null (n/a)
  * when it has no figure. A correction has no floor and no late charge.
  */
 export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: (date: string) => number, late: Late): number | null {
@@ -248,8 +248,8 @@ export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: (dat
   const rate = rateOn(rates, c.date, c.id);
   const figure = rate === null ? null : dueCents(toCents(c.amount), rate, roundsHalfUp(c, late));
   if (figure === null) return null;
-  const due = figure + lateCents(c, figure, late);
-  return isCorrection(c) ? due : Math.max(due, floorCents(c.date));
+  const floored = isCorrection(c) ? figure : Math.max(figure, floorCents(c.date));
+  return floored + lateCents(c, floored, late);
 }
 
 /**
