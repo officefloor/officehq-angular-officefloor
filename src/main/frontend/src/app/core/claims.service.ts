@@ -421,6 +421,19 @@ export class ClaimsService {
     );
   }
 
+  /**
+   * Part-settle an OPEN claim: split the amount off and settle the new claim at once (PENDING above the clerk limit).
+   * The store refuses the whole action when the split or the settle would be refused.
+   */
+  settlePart(sheetId: string, claimId: string, user: string, amount: string): Promise<{ original: Claim; created: Claim }> {
+    return firstValueFrom(
+      this.http.post<{ original: Claim; created: Claim }>(
+        `${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/settle-part`,
+        { user, amount },
+      ),
+    );
+  }
+
   /** Move a DRAFT, OPEN or PENDING claim to another person (a steward only); the store refuses anything else. */
   reassign(sheetId: string, claimId: string, user: string, personId: string): Promise<Claim> {
     return firstValueFrom(

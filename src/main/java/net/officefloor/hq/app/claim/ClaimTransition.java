@@ -30,6 +30,18 @@ public final class ClaimTransition {
             ClaimRepository claims, PersonRepository people, RateRepository rates, PeriodRepository periods,
             SettingsRepository settings, SheetRepository sheets, Audit audit, Rollup rollup, WatchRepository watches)
             throws ClaimNotFoundException, InvalidClaimException {
+        return apply(claimId, change, claims, people, rates, periods, settings, sheets, audit, rollup, watches, false);
+    }
+
+    /**
+     * As {@link #apply}, but when {@code judgedOnOriginal} the four-eyes rules (opener, last editor) and the proof rule
+     * of a settle are not judged on this claim: the caller has judged them on the claim it was split off (a part-settle).
+     */
+    public static Claim apply(String claimId, ClaimStatusChange change,
+            ClaimRepository claims, PersonRepository people, RateRepository rates, PeriodRepository periods,
+            SettingsRepository settings, SheetRepository sheets, Audit audit, Rollup rollup, WatchRepository watches,
+            boolean judgedOnOriginal)
+            throws ClaimNotFoundException, InvalidClaimException {
         if (settings.isViewer(change.sheetId(), change.user())) {
             throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
         }
@@ -101,11 +113,11 @@ public final class ClaimTransition {
         if (action == ClaimStatus.Action.SETTLE && before.deferred()) {
             throw new InvalidClaimException("A deferred claim cannot be settled until " + before.deferredUntil());
         }
-        if (action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN
+        if (action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN && !judgedOnOriginal
                 && change.user().equals(before.openedBy())) {
             throw new InvalidClaimException("The user who opened a claim cannot settle it");
         }
-        if (action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN
+        if (action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN && !judgedOnOriginal
                 && change.user().equals(claims.editedBy(change.sheetId(), id))) {
             throw new InvalidClaimException("The user who last edited a claim cannot settle it");
         }
@@ -121,24 +133,9 @@ public final class ClaimTransition {
                 throw new InvalidClaimException("The user who last edited a claim cannot approve it");
             }
         }
-        if ((action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN)
+        if ((action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN && !judgedOnOriginal)
                 || (action == ClaimStatus.Action.APPROVE && before.status() == ClaimStatus.PENDING)) {
-            // A claim whose due is above the proof threshold in force on its date (its person's grade's own when one is
-            // set, else the sheet's) needs a proof — and, while the sheet lists proof kinds, one of each kind listed — to be settled or approved
-            // (checked before the clerk limit, so such a claim never goes to PENDING).
-            Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
-            BigDecimal threshold = settings.proofThreshold(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null);
-            List<String> kinds = settings.proofKinds(change.sheetId());
-            boolean missingKind = kinds.stream().anyMatch(k -> before.proofsOf(k) == 0);
-            if (threshold != null && (before.proofs() == 0 || missingKind)) {
-                BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date(), before.id()).orElse(null),
-                        settings.floor(change.sheetId()), late);
-                if (due != null && due.compareTo(threshold) > 0) {
-                    throw new InvalidClaimException("The claim's due " + due.setScale(2).toPlainString()
-                            + " is above the proof threshold " + threshold.toPlainString()
-                            + (kinds.isEmpty() ? ": add a proof first" : ": add a proof of each kind (" + String.join(", ", kinds) + ") first"));
-                }
-            }
+            refuseWithoutProof(change.sheetId(), before, people, rates, settings, late);
         }
         if (action == ClaimStatus.Action.OPEN && before.status() == ClaimStatus.DRAFT
                 && (before.note() == null || before.note().isBlank())) {
@@ -245,6 +242,43 @@ public final class ClaimTransition {
         }
         rollup.record(change.sheetId(), change.user(), figures);
         return claim;
+    }
+
+    /**
+     * Refuse settling an OPEN claim the way a settle judges the claim itself: by the user who opened it, by the user who
+     * last edited it, or without the proof its due needs. A part-settle judges these on the original claim.
+     */
+    public static void judgeSettle(String sheetId, String user, Claim before, ClaimRepository claims,
+            PersonRepository people, RateRepository rates, SettingsRepository settings, SheetRepository sheets)
+            throws InvalidClaimException {
+        if (user.equals(before.openedBy())) {
+            throw new InvalidClaimException("The user who opened a claim cannot settle it");
+        }
+        if (user.equals(claims.editedBy(sheetId, before.id()))) {
+            throw new InvalidClaimException("The user who last edited a claim cannot settle it");
+        }
+        Dues.Late late = settings.late(sheetId, sheets.find(sheetId).orElseThrow().today());
+        refuseWithoutProof(sheetId, before, people, rates, settings, late);
+    }
+
+    private static void refuseWithoutProof(String sheetId, Claim before, PersonRepository people, RateRepository rates,
+            SettingsRepository settings, Dues.Late late) throws InvalidClaimException {
+        // A claim whose due is above the proof threshold in force on its date (its person's grade's own when one is
+        // set, else the sheet's) needs a proof — and, while the sheet lists proof kinds, one of each kind listed — to be settled or approved
+        // (checked before the clerk limit, so such a claim never goes to PENDING).
+        Person person = people.find(sheetId, before.personId()).orElseThrow();
+        BigDecimal threshold = settings.proofThreshold(sheetId, person.gradeOn(before.date()), before.date()).orElse(null);
+        List<String> kinds = settings.proofKinds(sheetId);
+        boolean missingKind = kinds.stream().anyMatch(k -> before.proofsOf(k) == 0);
+        if (threshold != null && (before.proofs() == 0 || missingKind)) {
+            BigDecimal due = Dues.due(before, rates.findOn(sheetId, person.gradeOn(before.date()), before.date(), before.id()).orElse(null),
+                    settings.floor(sheetId), late);
+            if (due != null && due.compareTo(threshold) > 0) {
+                throw new InvalidClaimException("The claim's due " + due.setScale(2).toPlainString()
+                        + " is above the proof threshold " + threshold.toPlainString()
+                        + (kinds.isEmpty() ? ": add a proof first" : ": add a proof of each kind (" + String.join(", ", kinds) + ") first"));
+            }
+        }
     }
 
     /** Give an opened claim whose due-by is {@code date} the next number: in its period's sequence once period numbering is in force, else the sheet's. */

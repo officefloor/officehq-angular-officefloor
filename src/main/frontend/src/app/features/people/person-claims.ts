@@ -321,6 +321,24 @@ import { TemplatesService } from '../../core/templates.service';
           >
             Split
           </button>
+          <label class="claim-settle-part-amount">
+            Settle part
+            <input
+              data-testid="claim-settle-part-amount"
+              inputmode="decimal"
+              [value]="settlePartAmounts()[c.id] ?? ''"
+              (input)="setSettlePartAmount(c.id, value($event))"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="claim-settle-part"
+            [attr.aria-label]="'Part-settle claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="busyId() === c.id"
+            (click)="settlePart(c)"
+          >
+            Settle part
+          </button>
           <label class="claim-reject-reason">
             Reject reason
             <input
@@ -472,6 +490,8 @@ export class PersonClaims {
   protected readonly deferDates = signal<Record<string, string>>({});
   /** The new date typed to re-date each claim to, by claim id. */
   protected readonly redateDates = signal<Record<string, string>>({});
+  /** The amount typed to part-settle each claim, by claim id. */
+  protected readonly settlePartAmounts = signal<Record<string, string>>({});
   /** The amount typed to split off each claim, by claim id. */
   protected readonly splitAmounts = signal<Record<string, string>>({});
   /** The new amount typed in each claim's row, by claim id. */
@@ -833,6 +853,40 @@ export class PersonClaims {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be split.' });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  protected setSettlePartAmount(id: string, amount: string): void {
+    this.settlePartAmounts.update((r) => ({ ...r, [id]: amount }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Split the typed amount off an OPEN claim and settle the new claim at once; the store refuses the whole otherwise. */
+  protected async settlePart(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const amount = (this.settlePartAmounts()[c.id] ?? '').trim();
+    if (!/^(\d{1,12}(\.\d{0,2})?|\.\d{1,2})$/.test(amount)) {
+      this.rowError.set({ id: c.id, message: 'Type the amount to settle, with at most two decimals.' });
+      return;
+    }
+    this.busyId.set(c.id);
+    try {
+      const result = await this.service.settlePart(sheet.id, c.id, user, amount);
+      this.settlePartAmounts.update((r) => ({ ...r, [c.id]: '' }));
+      this.saved.emit(result.original);
+      this.saved.emit(result.created);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be part-settled.' });
     } finally {
       this.busyId.set(null);
     }
