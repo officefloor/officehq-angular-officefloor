@@ -1,0 +1,64 @@
+{
+  "checkpoint": 7,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp07_rates-and-due",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a rate for each grade: a percent with two decimals, set on the screen (RATE_SET\ngrade=<grade> rate=<rate> in the audit). A claim's due is its amount times the rate for its\nperson's grade, divided by 100, rounded half up to two decimals (a half rounds away from zero:\n1.025 becomes 1.03). Show due on each claim. Show each person's due-total: their claimed times\ntheir grade's rate, divided by 100, rounded the same way. Show the sheet's due-total: everyone's\ndue-total added up. A grade with no rate makes its claims' due and its people's due-total n/a,\nand a total skips n/a.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a rate for each grade: a percent with two decimals, set on the screen (RATE_SET\ngrade=<grade> rate=<rate> in the audit). A claim's due is its amount times the rate for its\nperson's grade, divided by 100, rounded half up to two decimals (a half rounds away from zero:\n1.025 becomes 1.03). Show due on each claim. Show each person's due-total: their claimed times\ntheir grade's rate, divided by 100, rounded the same way. Show the sheet's due-total: everyone's\ndue-total added up. A grade with no rate makes its claims' due and its people's due-total n/a,\nand a total skips n/a.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ec75ac76131d81a053c751ca0d8c108de4ad309e",
+  "reset_sha": "",
+  "preagent_sha": "196c8ff8e9e408de4f0dc3ea89d16ec5c43adef1",
+  "prev_sha": "196c8ff8e9e408de4f0dc3ea89d16ec5c43adef1",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9675546,
+    "input_tokens": 32,
+    "output_tokens": 13760,
+    "cache_read_tokens": 703373,
+    "cache_creation_tokens": 68944,
+    "num_turns": 20,
+    "duration_ms": 168898,
+    "duration_api_ms": 114124,
+    "model": "claude-opus-5-5",
+    "session_id": "9fc7b3c6-7dca-4939-8dce-63e784f33e5f",
+    "stop_reason": "success",
+    "result_text": "All 4 acceptance tests pass on `bin/e2e`.\n\nEach grade on a sheet can now have a rate, and the screen shows the due amounts:\n\n- **Stored data:** a new migration, `V6__rate.sql`, adds a `rate` table with one rate per sheet and grade. A rate is a percent with two decimals, 0 or more.\n- **Server:** a new `rate` package with two endpoints:\n  - `GET /api/sheets/{sheetId}/rates` lists the rates.\n  - `PUT /api/sheets/{sheetId}/rates/{grade}` sets one and writes `RATE_SET sheet=\u2026 by=\u2026 grade=\u2026 rate=\u2026` to the audit file. Setting a grade to the rate it already has still writes a record, which the test expects.\n  - A bad grade or a rate that isn't a percent with up to two decimals is refused with a 400 error, and nothing is written.\n- **Front end:**\n  - **Rates panel:** a new Rates section on the one screen lets you set a grade's rate. It shows each grade's current rate, or `n/a` for a grade with none, and re-reads the rates whenever the sheet is loaded.\n  - **Due amounts:** each claim shows its due. Each person shows their due-total, worked out from their claimed total rather than by adding up their claims' dues, as the request says. The sheet shows a due-total that skips `n/a`.\n  - **Rounding:** due is rounded half up to the cent using whole-number maths, so 1.025 becomes 1.03 and large amounts don't drift.\n\nThree choices the request didn't settle:\n- **No upper limit on a rate:** the only checks are 0 or more with at most two decimals (and up to 5 whole digits, to fit the column). Nothing stops a rate above 100%.\n- **Sheet due-total with no rates:** when nobody's grade has a rate, it shows `0.00`, not `n/a`.\n- **Rate form's other fields:** it has no from/to date fields, since the test doesn't need them.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9675546,
+        "num_turns": 20,
+        "duration_ms": 168898,
+        "duration_api_ms": 114124,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp07.agent.jsonl",
+  "agent_diff_file": "cp07.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
