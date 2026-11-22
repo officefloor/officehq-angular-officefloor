@@ -1,0 +1,117 @@
+diff --git a/src/main/frontend/src/app/features/crews/crew-row.ts b/src/main/frontend/src/app/features/crews/crew-row.ts
+index 82821f3..ad3f2c8 100644
+--- a/src/main/frontend/src/app/features/crews/crew-row.ts
++++ b/src/main/frontend/src/app/features/crews/crew-row.ts
+@@ -1,8 +1,8 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+-import { Component, inject, input, signal } from '@angular/core';
++import { Component, computed, inject, input, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+-import { Person } from '../../core/people.service';
++import { Person, gradeOn } from '../../core/people.service';
+ import { Crew, CrewsService } from '../../core/crews.service';
+ 
+ function messageOf(e: unknown): string | null {
+@@ -17,7 +17,7 @@ function messageOf(e: unknown): string | null {
+     <article [attr.data-testid]="'crew-row-' + c.name" [attr.aria-label]="'Crew ' + c.name">
+       <h3>{{ c.name }}</h3>
+       <p>
+-        Lead: <strong data-testid="crew-lead">{{ c.lead.name }}</strong>
++        Lead: <strong data-testid="crew-lead">{{ leadShown() }}</strong>
+         · Due-total: <strong data-testid="crew-due-total">{{ dueTotal() }}</strong>
+       </p>
+       <ul [attr.aria-label]="'Members of ' + c.name">
+@@ -52,6 +52,14 @@ export class CrewRow {
+   /** The crew's due-total as shown. */
+   readonly dueTotal = input<string>('0.00');
+ 
++  /** The lead as <name> (<grade in force on the sheet's today>); the plain name when not among the people. */
++  protected readonly leadShown = computed(() => {
++    const lead = this.crew().lead;
++    if (!lead?.name) return '';
++    const p = this.people().find((x) => x.id === lead.personId);
++    return p ? `${lead.name} (${gradeOn(p, this.sheets.current()?.today ?? '')})` : lead.name;
++  });
++
+   protected readonly personId = signal('');
+   protected readonly error = signal<string | null>(null);
+   private busy = false;
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index d0448ab..7eba878 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -598,7 +598,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+                   (change)="togglePerson(p.id, checked($event))"
+                 />
+               </td>
+-              <td data-testid="person-name">{{ p.name }}</td>
++              <td data-testid="person-name">{{ p.name }} ({{ gradeToday(p) }})</td>
+               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
+               @if (columns.shown('terms')) {
+                 <td data-testid="person-terms">{{ p.terms }}</td>
+@@ -1203,18 +1203,18 @@ export class People {
+     }
+     return out;
+   });
+-  /** Each person's patrons as <name> <share>, sorted by name, comma and space separated. */
++  /** Each person's patrons as <name> (<grade in force today>) <share>, sorted by name, comma and space separated. */
+   protected readonly patronNames = computed(() => {
+-    const names = new Map(this.people().map((p) => [p.id, p.name] as const));
++    const byId = new Map(this.people().map((p) => [p.id, p] as const));
+     const out = new Map<string, string>();
+     for (const p of this.people()) {
+-      const list: { name: string; share: string }[] = [];
++      const list: { name: string; grade: Grade; share: string }[] = [];
+       (p.patronIds ?? []).forEach((id, i) => {
+-        const name = names.get(id);
+-        if (name) list.push({ name, share: p.patronShares?.[i] ?? '' });
++        const patron = byId.get(id);
++        if (patron?.name) list.push({ name: patron.name, grade: this.gradeToday(patron), share: p.patronShares?.[i] ?? '' });
+       });
+       list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+-      out.set(p.id, list.map((e) => `${e.name} ${e.share}`).join(', '));
++      out.set(p.id, list.map((e) => `${e.name} (${e.grade}) ${e.share}`).join(', '));
+     }
+     return out;
+   });
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/SearchTree.java b/src/main/java/net/officefloor/hq/app/rollup/SearchTree.java
+index b97f8cc..85ab045 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/SearchTree.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/SearchTree.java
+@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestParam;
+ /**
+  * Every person, over this sheet and every other sheet of its tree (the root found by following parents, and every
+  * sheet below it), whose name or an alias contains the text (case ignored): this sheet's people first in list order,
+- * then the other sheets' by sheet id. Read live.
++ * then the other sheets' by sheet id, each named as <name> (<grade in force on its sheet's today>). Read live.
+  */
+ public class SearchTree {
+     public void search(@PathVariable("sheetId") String sheetId,
+@@ -59,13 +59,14 @@ public class SearchTree {
+         List<TreeSearchLine> out = new ArrayList<>();
+         for (String id : order) {
+             Map<Long, Rollup.Figures> figures = rollup.snapshot(id).people();
++            java.time.LocalDate today = settings.today(id);
+             for (Person p : people.list(id)) {
+                 if (!matches(p, text)) {
+                     continue;
+                 }
+                 Rollup.Figures f = figures.get(p.id());
+                 BigDecimal due = f == null ? null : f.due();
+-                out.add(new TreeSearchLine(id, p.name(), due == null ? "n/a" : due.setScale(2).toPlainString()));
++                out.add(new TreeSearchLine(id, p.name() + " (" + p.gradeOn(today) + ")", due == null ? "n/a" : due.setScale(2).toPlainString()));
+             }
+         }
+         response.send(out);
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/TreeSearchLine.java b/src/main/java/net/officefloor/hq/app/rollup/TreeSearchLine.java
+index fc1d42f..b0b7c79 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/TreeSearchLine.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/TreeSearchLine.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.rollup;
+ 
+-/** One person found by a tree search: their sheet, their name and their due-total as that sheet shows it ("n/a" when none). */
++/** One person found by a tree search: their sheet, their name with the grade in force on that sheet's today, as <name> (<grade>), and their due-total as that sheet shows it ("n/a" when none). */
+ public record TreeSearchLine(String sheet, String name, String dueTotal) {
+ }
