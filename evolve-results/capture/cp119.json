@@ -1,0 +1,64 @@
+{
+  "checkpoint": 119,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp119_cut-totals",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their cut total: their cuts across every pool they are a member of, added\nup (a pool that shows no cuts adds nothing). Show the sheet's cut total: everyone's added up.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their cut total: their cuts across every pool they are a member of, added\nup (a pool that shows no cuts adds nothing). Show the sheet's cut total: everyone's added up.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1d3b2cfded008c3cead714dca2f943c1bebfe3d1",
+  "reset_sha": "",
+  "preagent_sha": "3a65d6bda3384e6376ecd1f41028ba8962a5bc80",
+  "prev_sha": "3a65d6bda3384e6376ecd1f41028ba8962a5bc80",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.525854,
+    "input_tokens": 28,
+    "output_tokens": 4915,
+    "cache_read_tokens": 487850,
+    "cache_creation_tokens": 41234,
+    "num_turns": 14,
+    "duration_ms": 270351,
+    "duration_api_ms": 47671,
+    "model": "claude-opus-5-5",
+    "session_id": "60fd0a87-84ea-49af-a7a5-99c69fa3071a",
+    "stop_reason": "success",
+    "result_text": "Each person now shows a cut total, and the sheet shows a cut total for everyone. All 4 Playwright tests in `bin/e2e` pass.\n\n- **Per person** (`person-cut-total`, a new \"Cut total\" column): adds up the cuts shown for that person in every pool they belong to. A pool that shows no cuts, such as an unbalanced pool or a sheet with no pot, adds nothing. Because it adds the rounded cuts as displayed, the total always matches what you see in the pools. For example, Ada's 0.51 + 0.34 gives 0.85.\n- **Sheet** (`rollup-cut-total`, a \"Cut in total\" line under the other rollup totals): every person's cut total added up, retired people included.\n\nThe cuts were already worked out in the front end, so this change is front-end only: nothing new is stored, no server endpoint changed, and no audit records are added. The test didn't expect any. To make both totals use the same cut math as the pools section, I moved that calculation out of the pools component into a shared `poolViews` function in `features/pools/pools.ts`. The new totals are in `features/people/people.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.525854,
+        "num_turns": 14,
+        "duration_ms": 270351,
+        "duration_api_ms": 47671,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp119.agent.jsonl",
+  "agent_diff_file": "cp119.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
