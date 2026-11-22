@@ -1,0 +1,168 @@
+diff --git a/src/main/frontend/src/app/core/people.service.ts b/src/main/frontend/src/app/core/people.service.ts
+index c75dae1..528744a 100644
+--- a/src/main/frontend/src/app/core/people.service.ts
++++ b/src/main/frontend/src/app/core/people.service.ts
+@@ -63,6 +63,8 @@ export interface Person {
+   holds: HoldSpan[];
+   /** The ids of the people on the sheet named as the person's patrons. */
+   patronIds: string[];
++  /** Each patron's share (two decimals), aligned with patronIds, in the order they were named; adding to 100.00. */
++  patronShares: string[];
+   /** The person's own terms in days; '' when they have none. */
+   terms: string;
+   /** The person's contact, trimmed and lower-cased; '' when they have none. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 55eb727..92ac784 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -760,20 +760,25 @@ export class People {
+     }
+     return out;
+   });
+-  /** Each person's patrons by name, sorted, comma and space separated. */
++  /** Each person's patrons as <name> <share>, sorted by name, comma and space separated. */
+   protected readonly patronNames = computed(() => {
+     const names = new Map(this.people().map((p) => [p.id, p.name] as const));
+     const out = new Map<string, string>();
+     for (const p of this.people()) {
+-      const list = (p.patronIds ?? []).map((id) => names.get(id)).filter((n): n is string => !!n);
+-      list.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+-      out.set(p.id, list.join(', '));
++      const list: { name: string; share: string }[] = [];
++      (p.patronIds ?? []).forEach((id, i) => {
++        const name = names.get(id);
++        if (name) list.push({ name, share: p.patronShares?.[i] ?? '' });
++      });
++      list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
++      out.set(p.id, list.map((e) => `${e.name} ${e.share}`).join(', '));
+     }
+     return out;
+   });
+   /**
+-   * Each person's backing: the settled figures of their patrons' SETTLED claims dated within the 90 days
+-   * up to and including the sheet's today (each at its frozen figure), added up; 0.00 with none.
++   * Each person's backing: over their patrons, the patron's figure (the settled figures of their SETTLED claims
++   * dated within the 90 days up to and including the sheet's today, each at its frozen figure) times the patron's
++   * share divided by 100, added up and rounded half to even to the cent; 0.00 with none.
+    */
+   protected readonly backing = computed(() => {
+     const today = this.sheets.current()?.today ?? '';
+@@ -790,9 +795,12 @@ export class People {
+     }
+     const out = new Map<string, string>();
+     for (const p of this.people()) {
+-      let total = 0;
+-      for (const id of p.patronIds ?? []) total += settledCents.get(id) ?? 0;
+-      out.set(p.id, formatCents(total));
++      // cents x share-in-hundredths: exact, in units of 1/10000 of a cent
++      let total = 0n;
++      (p.patronIds ?? []).forEach((id, i) => {
++        total += BigInt(settledCents.get(id) ?? 0) * BigInt(toCents(p.patronShares?.[i] ?? '0'));
++      });
++      out.set(p.id, formatCents(Number(roundHalfEven(total, 10_000n))));
+     }
+     return out;
+   });
+@@ -1822,6 +1830,16 @@ export class People {
+  * A sheet total of per-person figures: their sum, leaving out the single highest and the single
+  * lowest figure when there are three or more.
+  */
++/** n / d rounded half to even (d > 0). */
++function roundHalfEven(n: bigint, d: bigint): bigint {
++  const neg = n < 0n;
++  const a = neg ? -n : n;
++  let q = a / d;
++  const r = a % d;
++  if (r * 2n > d || (r * 2n === d && q % 2n === 1n)) q += 1n;
++  return neg ? -q : q;
++}
++
+ function trimmedSum(figures: readonly number[]): number {
+   const total = figures.reduce((a, b) => a + b, 0);
+   return figures.length >= 3 ? total - Math.max(...figures) - Math.min(...figures) : total;
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 97a4ca9..103b19a 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -31,7 +31,7 @@ public class PersonRepository {
+             + " statement_count, stated_total, statement_date, retired_from,"
+             + " (SELECT LISTAGG(COALESCE(CAST(ph.from_date AS VARCHAR), '') || ':' || COALESCE(CAST(ph.to_date AS VARCHAR), ''), ',')"
+             + " WITHIN GROUP (ORDER BY ph.id) FROM person_hold ph WHERE ph.person_id = person.id) AS holds,"
+-            + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') WITHIN GROUP (ORDER BY pp.patron_id)"
++            + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') WITHIN GROUP (ORDER BY pp.named, pp.patron_id)"
+             + " FROM person_patron pp WHERE pp.person_id = person.id) AS patron_ids ";
+ 
+     private final JdbcTemplate jdbc;
+@@ -263,8 +263,8 @@ public class PersonRepository {
+         jdbc.update("UPDATE person_alias SET person_id = ? WHERE person_id = ?", t, f);
+         jdbc.update("INSERT INTO person_patron (person_id, patron_id) SELECT ?, pp.patron_id FROM person_patron pp"
+                 + " WHERE pp.person_id = ? AND pp.patron_id <> ? AND NOT EXISTS (SELECT 1 FROM person_patron x"
+-                + " WHERE x.person_id = ? AND x.patron_id = pp.patron_id)", t, f, t, t);
+-        jdbc.update("INSERT INTO person_patron (person_id, patron_id) SELECT pp.person_id, ? FROM person_patron pp"
++                + " WHERE x.person_id = ? AND x.patron_id = pp.patron_id) ORDER BY pp.named, pp.patron_id", t, f, t, t);
++        jdbc.update("INSERT INTO person_patron (person_id, patron_id, named) SELECT pp.person_id, ?, pp.named FROM person_patron pp"
+                 + " WHERE pp.patron_id = ? AND pp.person_id <> ? AND NOT EXISTS (SELECT 1 FROM person_patron x"
+                 + " WHERE x.person_id = pp.person_id AND x.patron_id = ?)", t, f, t, t);
+         var memberships = jdbc.queryForList("SELECT pool_name, share FROM pool_member WHERE sheet_id = ? AND person_id = ?",
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 8e7f936..567489c 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -1,12 +1,15 @@
+ package net.officefloor.hq.app.person;
+ 
++import java.math.BigDecimal;
++import java.math.RoundingMode;
++import java.util.ArrayList;
+ import java.util.List;
+ 
+ /** A person as the screen receives it: the grade in force on the sheet's today and every grade recorded; with their statement count, and the last statement's due-total
+  * ("" when none, "n/a" when there was no figure) and date ("" when none); their own terms in days ("" when none). */
+ public record PersonResponse(String id, String name, String grade, long version, int statementCount,
+         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held, List<String> patronIds,
+-        List<GradeFromResponse> grades, List<HoldResponse> holds, String terms, String contact, List<String> aliases) {
++        List<String> patronShares, List<GradeFromResponse> grades, List<HoldResponse> holds, String terms, String contact, List<String> aliases) {
+     /** A grade the person holds from a date (yyyy-mm-dd; null: from the beginning of time). */
+     public record GradeFromResponse(String grade, String from) {
+     }
+@@ -21,6 +24,7 @@ public record PersonResponse(String id, String name, String grade, long version,
+                 p.statementDate() == null ? "" : p.statementDate().toString(),
+                 p.retired(), p.retiredFrom() == null ? "" : p.retiredFrom().toString(), p.held(),
+                 p.patronIds().stream().map(String::valueOf).toList(),
++                shares(p.patronIds().size()),
+                 p.grades().stream().map(g -> new GradeFromResponse(g.grade(), g.from() == null ? null : g.from().toString())).toList(),
+                 p.holds().stream().map(h -> new HoldResponse(h.from() == null ? null : h.from().toString(),
+                         h.to() == null ? null : h.to().toString())).toList(),
+@@ -28,4 +32,19 @@ public record PersonResponse(String id, String name, String grade, long version,
+                 p.contact() == null ? "" : p.contact(),
+                 p.aliases());
+     }
++
++    /**
++     * The patrons' shares, in the order they were named: 100.00 split equally, each rounded half to even to two
++     * decimals, with the remainder (100.00 less the shares added up) given to the first-named.
++     */
++    static List<String> shares(int n) {
++        if (n == 0) return List.of();
++        BigDecimal whole = new BigDecimal("100.00");
++        BigDecimal each = whole.divide(BigDecimal.valueOf(n), 2, RoundingMode.HALF_EVEN);
++        BigDecimal first = whole.subtract(each.multiply(BigDecimal.valueOf(n - 1)));
++        List<String> out = new ArrayList<>();
++        out.add(first.toPlainString());
++        for (int i = 1; i < n; i++) out.add(each.toPlainString());
++        return out;
++    }
+ }
+diff --git a/src/main/resources/db/migration/V57__patron_named.sql b/src/main/resources/db/migration/V57__patron_named.sql
+new file mode 100644
+index 0000000..f6301d0
+--- /dev/null
++++ b/src/main/resources/db/migration/V57__patron_named.sql
+@@ -0,0 +1,7 @@
++-- A person's patrons carry shares, split in the order they were named: `named` orders them, taking the
++-- next value when a patron is named (existing patrons keep their former order, by patron id).
++CREATE SEQUENCE person_patron_named_seq START WITH 1;
++ALTER TABLE person_patron ADD COLUMN named BIGINT;
++UPDATE person_patron SET named = NEXT VALUE FOR person_patron_named_seq ORDER BY person_id, patron_id;
++ALTER TABLE person_patron ALTER COLUMN named SET DEFAULT NEXT VALUE FOR person_patron_named_seq;
++ALTER TABLE person_patron ALTER COLUMN named SET NOT NULL;
