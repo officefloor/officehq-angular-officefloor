@@ -548,6 +548,25 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
                 >
                   Edit
                 </button>
+                <label [for]="'person-inline-grade-' + p.id">Grade</label>
+                <select
+                  [id]="'person-inline-grade-' + p.id"
+                  data-testid="person-inline-grade"
+                  (change)="setInlineGrade(p.id, asGrade($event))"
+                >
+                  @for (g of grades; track g) {
+                    <option [value]="g" [selected]="g === (inlineGrades().get(p.id) ?? gradeToday(p))">{{ g }}</option>
+                  }
+                </select>
+                <button
+                  type="button"
+                  data-testid="person-inline-grade-save"
+                  [attr.aria-label]="'Save grade for ' + p.name"
+                  [disabled]="inlineGradeBusy() === p.id"
+                  (click)="saveInlineGrade(p)"
+                >
+                  Save grade
+                </button>
                 <label [for]="'person-statement-asof-' + p.id">Statement as of</label>
                 <input
                   [id]="'person-statement-asof-' + p.id"
@@ -1434,6 +1453,7 @@ export class People {
       this.rowError.set(null);
       this.patronError.set(null);
       this.retireDates.set(new Map());
+      this.inlineGrades.set(new Map());
       this.statementAsOfs.set(new Map());
       this.patronChoices.set(new Map());
       this.mergeChoices.set(new Map());
@@ -1497,6 +1517,47 @@ export class People {
   protected setRetireDate(id: string, date: string): void {
     this.retireDates.update((m) => new Map(m).set(id, date));
     if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** The grade chosen on each person's row, by id; a row without one shows the grade in force today. */
+  protected readonly inlineGrades = signal<Map<string, Grade>>(new Map());
+  /** The person whose row grade is being saved. */
+  protected readonly inlineGradeBusy = signal<string | null>(null);
+
+  protected setInlineGrade(id: string, grade: Grade): void {
+    this.inlineGrades.update((m) => new Map(m).set(id, grade));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Save the grade chosen on the row from the sheet's today, as the person form would. */
+  protected async saveInlineGrade(p: Person): Promise<void> {
+    if (this.inlineGradeBusy() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const grade = this.inlineGrades().get(p.id) ?? this.gradeToday(p);
+    const fields = { name: p.name, grade, gradeFrom: '', terms: p.terms ?? '', contact: p.contact ?? '', tags: p.tags ?? '' };
+    this.inlineGradeBusy.set(p.id);
+    try {
+      const saved = await this.service.update(sheet.id, p.id, user, fields, p.version);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.people.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+      this.inlineGrades.update((m) => {
+        const next = new Map(m);
+        next.delete(p.id);
+        return next;
+      });
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: p.id, message: msg ?? 'The grade could not be saved.' });
+    } finally {
+      this.inlineGradeBusy.set(null);
+    }
   }
 
   /** The person being moved up or down the list. */
