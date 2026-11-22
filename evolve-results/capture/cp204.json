@@ -1,0 +1,70 @@
+{
+  "checkpoint": 204,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp204_trim-at-consolidation",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    110,
+    201
+  ],
+  "replaced_tests": [
+    "cp110_consolidated-figures.spec.ts::consolidated figures",
+    "cp201_consolidated-grades.spec.ts::consolidated grades"
+  ],
+  "request": {
+    "spec": "The trim rule now applies once over the whole tree: the consolidated due-total and overdue-total\nleave out the single highest and the single lowest person's figure over all people of the tree\nwhen three or more have one, instead of adding up each sheet's trimmed total. The consolidated\npeople count counts each person once across the tree: people whose names or aliases match (as names\nare compared) are one person.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe trim rule now applies once over the whole tree: the consolidated due-total and overdue-total\nleave out the single highest and the single lowest person's figure over all people of the tree\nwhen three or more have one, instead of adding up each sheet's trimmed total. The consolidated\npeople count counts each person once across the tree: people whose names or aliases match (as names\nare compared) are one person.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2f2e04a7d5f343360e47da7e17ad393d718903f4",
+  "reset_sha": "",
+  "preagent_sha": "502382dc88a6bd9e90fac5f7cabfecb3240cc7ab",
+  "prev_sha": "502382dc88a6bd9e90fac5f7cabfecb3240cc7ab",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7456870000000001,
+    "input_tokens": 36,
+    "output_tokens": 8289,
+    "cache_read_tokens": 789455,
+    "cache_creation_tokens": 52734,
+    "num_turns": 19,
+    "duration_ms": 336457,
+    "duration_api_ms": 79544,
+    "model": "claude-opus-5-5",
+    "session_id": "a56e348a-b8ec-4efd-abdf-40232074af28",
+    "stop_reason": "success",
+    "result_text": "The consolidated figures now trim once over the whole tree and count each person once. `bin/e2e` passes all 4 tests in the spec.\n\n**How it works now**\n- **Due-total and overdue-total:** the figures of every person on this sheet and the sheets below it go into one list. When three or more people have a figure, the single highest and single lowest are left out, once. Each sheet's trimmed total is no longer added up. People whose due-total is n/a are skipped for the due-total.\n- **People count:** names and aliases are compared trimmed and lower-cased, as elsewhere in the app. People who share a name or alias count as one, and this carries through chains: if A matches B and B matches C, all three are one person. In the first test, for example, an \"Ada\" on the parent sheet and an \"Ada\" (alias \"Addie\") on the child sheet count once, giving 5 people.\n- **The trim uses each person's own row.** Matching people are only merged for the count; their figures are not added together before trimming. That's the reading the test's expected values need: 9.00 matches per-row trimming, and merging the two Adas first would give 7.00.\n\n**What changed**\n- **Server:** the descendant-figures endpoint now also lists each person's name, aliases, due-total and overdue-total, for the sheets below and for the sheet itself. The existing fields are unchanged. This touched `ListDescendantFigures.java` and `DescendantFiguresResponse.java`, and `Rollup.java`, where each person's figures now carry their aliases.\n- **Front end** (`people.ts`, `people.service.ts`): the consolidated totals and count are worked out from that list. The current sheet's own people still use its on-screen figures, so the consolidated line updates straight away after a change on this sheet. When an as-of date is set, the store's figures for that date are used instead, as before.\n\nNo stored data or schema changed, and no audit records were added.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7456870000000001,
+        "num_turns": 19,
+        "duration_ms": 336457,
+        "duration_api_ms": 79544,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp204.agent.jsonl",
+  "agent_diff_file": "cp204.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

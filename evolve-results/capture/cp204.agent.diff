@@ -1,0 +1,234 @@
+diff --git a/src/main/frontend/src/app/core/people.service.ts b/src/main/frontend/src/app/core/people.service.ts
+index 8afac58..a966e49 100644
+--- a/src/main/frontend/src/app/core/people.service.ts
++++ b/src/main/frontend/src/app/core/people.service.ts
+@@ -155,6 +155,18 @@ export interface DescendantFigures {
+   ownGradeDueTotals: Record<string, string>;
+   /** The sheet's own per-status claim counts as it stands now. */
+   ownStatusCounts: Record<string, number>;
++  /** Every person of the descendants, with their name, aliases and figures. */
++  persons: PersonFigures[];
++  /** The sheet's own people, with their name, aliases and figures. */
++  ownPersons: PersonFigures[];
++}
++
++/** One person's figures, as their sheet shows them; dueTotal null when n/a. */
++export interface PersonFigures {
++  name: string;
++  aliases: string[];
++  dueTotal: string | null;
++  overdueTotal: string;
+ }
+ 
+ /** The people on a sheet, read from and written to the store. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 6e56d01..09a2863 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -3,7 +3,7 @@ import { Component, WritableSignal, computed, effect, inject, signal } from '@an
+ import { Session } from '../../core/session';
+ import { ColumnsService, PEOPLE_COLUMNS } from '../../core/columns.service';
+ import { SheetService } from '../../core/sheet.service';
+-import { DescendantFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive, retiredOn } from '../../core/people.service';
++import { DescendantFigures, PersonFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive, retiredOn } from '../../core/people.service';
+ import { AsOf } from '../../core/as-of';
+ import { StoreReads } from '../../core/reads';
+ import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsClaimed, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, isReviewLate, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
+@@ -1589,15 +1589,28 @@ export class People {
+   private readonly asOf = inject(AsOf);
+   private readonly reads = inject(StoreReads);
+   /**
+-   * The consolidated figures over this sheet and all its descendants: the people, and each sheet's
+-   * due-total and overdue-total as that sheet shows it, added up. A sheet with no children shows its own.
++   * The consolidated figures over this sheet and all its descendants: the people (people whose names or
++   * aliases match, as names are compared, counted once), and the due-total and overdue-total trimmed once over
++   * every person of the tree. A sheet with no children shows its own.
+    */
+   protected readonly consolidated = computed(() => {
+     const below = this.descendantFigures();
+     // While the sheet is shown as of a date, every sheet of the tree (its own too) is read by the store as it stood then.
+     const live = this.asOf.date() !== null && below !== null;
+-    const ownDue = live ? toCents(below.ownDueTotal) : toCents(this.dueTotal());
+-    const ownOverdue = live ? toCents(below.ownOverdueTotal) : toCents(this.overdueTotals().total);
++    // Every person of the tree: the sheet's own (as it stands now, or as of the date) and the descendants'.
++    let persons: { names: string[]; due: number | null; overdue: number }[];
++    if (live) {
++      persons = (below.ownPersons ?? []).map(toTreePerson);
++    } else {
++      const due = this.dueCentsByPerson();
++      const overdue = this.overdue();
++      persons = this.people().map((p) => ({
++        names: [p.name, ...(p.aliases ?? [])],
++        due: due.get(p.id) ?? null,
++        overdue: overdue.get(p.id)?.cents ?? 0,
++      }));
++    }
++    persons = persons.concat((below?.persons ?? []).map(toTreePerson));
+     const ownGrades = new Map(this.gradeSummary().map((g) => [g.grade as string, toCents(g.due)]));
+     const ownStatuses = new Map(this.statusSummary().map((s) => [s.status as string, s.count]));
+     const grades = GRADES.map((grade) => {
+@@ -1611,9 +1624,10 @@ export class People {
+     return {
+       grades,
+       statuses,
+-      people: (live ? below.ownPeople : this.people().length) + (below?.people ?? 0),
+-      dueTotal: formatCents(ownDue + (below ? toCents(below.dueTotal) : 0)),
+-      overdueTotal: formatCents(ownOverdue + (below ? toCents(below.overdueTotal) : 0)),
++      people: countDistinctPeople(persons.map((p) => p.names)),
++      // trimmed once over every person of the tree
++      dueTotal: formatCents(trimmedSum(persons.flatMap((p) => (p.due === null ? [] : [p.due])))),
++      overdueTotal: formatCents(trimmedSum(persons.map((p) => p.overdue))),
+     };
+   });
+   protected readonly formatCents = formatCents;
+@@ -3158,6 +3172,37 @@ function roundHalfEven(n: bigint, d: bigint): bigint {
+   return neg ? -q : q;
+ }
+ 
++/** A person of the tree from the store's figures: their name and aliases, due (null: n/a) and overdue in cents. */
++function toTreePerson(p: PersonFigures): { names: string[]; due: number | null; overdue: number } {
++  return {
++    names: [p.name, ...(p.aliases ?? [])],
++    due: p.dueTotal === null || p.dueTotal === undefined ? null : toCents(p.dueTotal),
++    overdue: toCents(p.overdueTotal ?? '0.00'),
++  };
++}
++
++/** How many people there are, each list of names being one entry and entries sharing a name (as names are compared) one person. */
++function countDistinctPeople(entries: readonly string[][]): number {
++  const parent = entries.map((_, i) => i);
++  const find = (i: number): number => {
++    while (parent[i] !== i) {
++      parent[i] = parent[parent[i]];
++      i = parent[i];
++    }
++    return i;
++  };
++  const owner = new Map<string, number>();
++  entries.forEach((names, i) => {
++    for (const n of names) {
++      const key = n.trim().toLowerCase();
++      const other = owner.get(key);
++      if (other === undefined) owner.set(key, i);
++      else parent[find(i)] = find(other);
++    }
++  });
++  return entries.filter((_, i) => find(i) === i).length;
++}
++
+ function trimmedSum(figures: readonly number[]): number {
+   const total = figures.reduce((a, b) => a + b, 0);
+   return figures.length >= 3 ? total - Math.max(...figures) - Math.min(...figures) : total;
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/DescendantFiguresResponse.java b/src/main/java/net/officefloor/hq/app/rollup/DescendantFiguresResponse.java
+index c028fc3..9a490bd 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/DescendantFiguresResponse.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/DescendantFiguresResponse.java
+@@ -6,10 +6,21 @@ package net.officefloor.hq.app.rollup;
+  * as-of date; {@code ownPeople}, {@code ownDueTotal} and {@code ownOverdueTotal} are the sheet's own figures as it
+  * stands now, which the consolidated figures use while the screen shows the sheet as of a date. {@code gradeDueTotals}
+  * holds, per grade, the due-totals of the people on it (retired people left out) added up, and {@code statusCounts}
+- * per status the number of claims in it; the {@code own} ones are the sheet's own.
++ * per status the number of claims in it; the {@code own} ones are the sheet's own. {@code persons} lists every person
++ * of the descendants (and {@code ownPersons} the sheet's own) with their name, aliases and figures, so the consolidated
++ * figures can be trimmed once over the whole tree and people matching by name or alias counted once.
+  */
+ public record DescendantFiguresResponse(int sheets, int people, String dueTotal, String overdueTotal, int ownPeople,
+         String ownDueTotal, String ownOverdueTotal, java.util.Map<String, String> gradeDueTotals,
+         java.util.Map<String, Integer> statusCounts, java.util.Map<String, String> ownGradeDueTotals,
+-        java.util.Map<String, Integer> ownStatusCounts) {
++        java.util.Map<String, Integer> ownStatusCounts, java.util.List<PersonFigures> persons,
++        java.util.List<PersonFigures> ownPersons) {
++
++    /** One person's figures: {@code dueTotal} null when n/a. */
++    public record PersonFigures(String name, java.util.List<String> aliases, String dueTotal, String overdueTotal) {
++        static PersonFigures from(Rollup.Figures f) {
++            return new PersonFigures(f.name(), f.aliases(),
++                    f.due() == null ? null : f.due().setScale(2).toPlainString(), f.overdue().setScale(2).toPlainString());
++        }
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/ListDescendantFigures.java b/src/main/java/net/officefloor/hq/app/rollup/ListDescendantFigures.java
+index 1182879..a9b3f6e 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/ListDescendantFigures.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/ListDescendantFigures.java
+@@ -32,6 +32,7 @@ public class ListDescendantFigures {
+         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+         Map<String, BigDecimal> gradeDue = new TreeMap<>();
+         Map<String, Integer> statusCounts = new TreeMap<>();
++        java.util.List<DescendantFiguresResponse.PersonFigures> persons = new java.util.ArrayList<>();
+         while (!queue.isEmpty()) {
+             String id = queue.poll();
+             if (!seen.add(id)) {
+@@ -40,6 +41,7 @@ public class ListDescendantFigures {
+             Rollup.Snapshot figures = snapshot(id, date, rollup, asOf);
+             sheets++;
+             people += figures.people().size();
++            figures.people().values().forEach(f -> persons.add(DescendantFiguresResponse.PersonFigures.from(f)));
+             due = due.add(figures.dueTotal());
+             overdue = overdue.add(figures.overdueTotal());
+             Rollup.Breakdown parts = breakdown(id, date, rollup, asOf);
+@@ -52,7 +54,8 @@ public class ListDescendantFigures {
+         response.send(new DescendantFiguresResponse(sheets, people, due.setScale(2).toPlainString(),
+                 overdue.setScale(2).toPlainString(), own.people().size(), own.dueTotal().setScale(2).toPlainString(),
+                 own.overdueTotal().setScale(2).toPlainString(), format(gradeDue), statusCounts,
+-                format(ownBreakdown.gradeDue()), ownBreakdown.statusCounts()));
++                format(ownBreakdown.gradeDue()), ownBreakdown.statusCounts(), persons,
++                own.people().values().stream().map(DescendantFiguresResponse.PersonFigures::from).toList()));
+     }
+ 
+     private static Rollup.Breakdown breakdown(String id, LocalDate date, Rollup rollup, AsOfSheets asOf) {
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index aba6bc6..6bd9f96 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -36,7 +36,7 @@ public class Rollup {
+      * One person's figures; {@code due} (held to the sheet's cap) null is n/a; {@code overdue} is the
+      * due of their counted claims that are overdue (a claim without a figure adds nothing).
+      */
+-    public record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue) {
++    public record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue, List<String> aliases) {
+     }
+ 
+     /** The sheet's figures at one moment, people in the order they were added. */
+@@ -45,16 +45,16 @@ public class Rollup {
+             return people.values().stream().map(Figures::claimed).reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+         }
+ 
+-        BigDecimal dueTotal() {
++        public BigDecimal dueTotal() {
+             return trimmedSum(people.values().stream().map(Figures::due).filter(Objects::nonNull).toList());
+         }
+ 
+-        BigDecimal overdueTotal() {
++        public BigDecimal overdueTotal() {
+             return trimmedSum(people.values().stream().map(Figures::overdue).toList());
+         }
+ 
+         /** The figures added up, leaving out the single highest and single lowest when there are three or more. */
+-        private static BigDecimal trimmedSum(List<BigDecimal> figures) {
++        public static BigDecimal trimmedSum(List<BigDecimal> figures) {
+             BigDecimal total = figures.stream().reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+             if (figures.size() >= 3) {
+                 total = total.subtract(figures.stream().max(BigDecimal::compareTo).orElseThrow())
+@@ -117,7 +117,8 @@ public class Rollup {
+             BigDecimal due = Dues.totalFor(theirs, leftOut, today,
+                     (c, date) -> rateOn(book.rates(c == null ? null : c.id()), p.gradeOn(date), date), floor, late,
+                     date -> !p.gradeOn(date).equals(p.gradeOn(today)));
+-            out.put(p.id(), new Figures(p.name(), claimed.setScale(2), Dues.capped(due, cap), overdue.setScale(2)));
++            out.put(p.id(), new Figures(p.name(), claimed.setScale(2), Dues.capped(due, cap), overdue.setScale(2),
++                    p.aliases() == null ? List.of() : List.copyOf(p.aliases())));
+         }
+         return new Snapshot(out);
+     }
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/descendant-figures.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/descendant-figures.GET.yml
+index d6978cf..777fee8 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/descendant-figures.GET.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/descendant-figures.GET.yml
+@@ -1,5 +1,7 @@
+ # GET /api/sheets/{sheetId}/descendant-figures — the figures of every sheet below this one (its children,
+ # their children, and so on), each as that sheet shows them, added up: people, due-total, overdue-total.
++# Each person (theirs and the sheet's own) is also listed with name, aliases, due-total and overdue-total, so the
++# screen can trim once over the whole tree and count people matching by name or alias once.
+ # While the screen shows an as-of date each sheet is read as it stood then, from a past copy of its own: no
+ # transaction spans the read, so each sheet's reads take connections pointed at its copy.
+ list:
