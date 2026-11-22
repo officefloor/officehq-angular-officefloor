@@ -78,6 +78,14 @@ public class SettingsRepository {
     /** While "on", a change of today writes each person's score on the day being left (SCORE); blank: off (undated). */
     public static final String SCORE_LOG = "score-log";
 
+    /** The most OPEN or PENDING claims a person may have (whole number); blank: none (undated). */
+    public static final String MAX_OPEN = "max-open";
+
+    /** The most OPEN or PENDING claims a person may have; empty: none. */
+    public java.util.Optional<Integer> maxOpen(String sheetId) {
+        return get(sheetId, MAX_OPEN).filter(v -> !v.isBlank()).map(Integer::valueOf);
+    }
+
     /** The pot shared out among a balanced pool's members (two decimals); blank: none (undated). */
     public static final String POT = "pot";
 

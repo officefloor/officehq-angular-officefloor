@@ -188,6 +188,11 @@ public final class ClaimTransition {
             }
         }
         if ((action == ClaimStatus.Action.OPEN || action == ClaimStatus.Action.REVIEW) && action.from().contains(before.status())) {
+            // The sheet's maximum of open claims lets a person have at most that many OPEN or PENDING claims.
+            Integer max = settings.maxOpen(change.sheetId()).orElse(null);
+            if (max != null && claims.countOpenOrPending(change.sheetId(), before.personId()) >= max) {
+                throw new InvalidClaimException("The person already has " + max + " open or pending claims, the most the sheet allows");
+            }
             // A period with a cap lets a person have at most that many OPEN or PENDING claims in it.
             var period = periods.on(change.sheetId(), before.periodDate()).orElse(null);
             if (period != null && period.cap() != null

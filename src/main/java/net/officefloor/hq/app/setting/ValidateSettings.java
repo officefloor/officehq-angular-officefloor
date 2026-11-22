@@ -158,6 +158,13 @@ public class ValidateSettings {
             }
             reviewSla = Integer.toString(Integer.parseInt(reviewSla));
         }
+        String maxOpen = request.maxOpen() == null ? null : request.maxOpen().trim();
+        if (maxOpen != null && !maxOpen.isEmpty()) {
+            if (!TERMS.matcher(maxOpen).matches()) {
+                throw new InvalidSettingException("The maximum open claims must be a whole number, 0 to 9999, or blank for none");
+            }
+            maxOpen = Integer.toString(Integer.parseInt(maxOpen));
+        }
         String scoreMid = score(request.scoreMid(), "mid");
         String scoreHigh = score(request.scoreHigh(), "high");
         String scoreLog = request.scoreLog() == null ? null : request.scoreLog().trim().toLowerCase(java.util.Locale.ROOT);
@@ -336,10 +343,10 @@ public class ValidateSettings {
                 && gradeTerms.isEmpty() && gradeGrace.isEmpty() && gradeProof.isEmpty() && gradeClerk.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
                 && graceDays == null && noteThreshold == null && entryDate == null && pot == null && parent == null && fiscalStartMonth == null
                 && alertThreshold == null && rounding == null && reviewThreshold == null && escalateAfter == null && reviewSla == null && proofKinds == null && defaultGrade == null
-                && scoreMid == null && scoreHigh == null && scoreLog == null) {
+                && scoreMid == null && scoreHigh == null && scoreLog == null && maxOpen == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerk, scoreMid, scoreHigh, scoreLog));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerk, scoreMid, scoreHigh, scoreLog, maxOpen));
     }
 
     /** A score threshold: null when not changed, "" for none, else a whole number. */

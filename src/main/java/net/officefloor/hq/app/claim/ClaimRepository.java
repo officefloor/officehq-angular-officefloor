@@ -172,6 +172,13 @@ public class ClaimRepository {
         return n == null ? 0 : n;
     }
 
+    /** How many of a person's claims are OPEN or PENDING. */
+    public int countOpenOrPending(String sheetId, long personId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " AND status IN ('OPEN', 'PENDING')", Integer.class, sheetId, personId);
+        return n == null ? 0 : n;
+    }
+
     /** Set a claim's status only while it is one of {@code from}; false when it is not (nothing changes). */
     public boolean updateStatus(String sheetId, long id, Collection<ClaimStatus> from, ClaimStatus to) {
         String in = String.join(", ", from.stream().map(s -> "'" + s.name() + "'").toList());

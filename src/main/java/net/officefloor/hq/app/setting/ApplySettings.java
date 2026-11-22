@@ -109,6 +109,10 @@ public class ApplySettings {
             repository.set(change.sheetId(), SettingsRepository.SCORE_LOG, change.scoreLog());
             record(audit, change, SettingsRepository.SCORE_LOG, change.scoreLog(), null);
         }
+        if (change.maxOpen() != null) {
+            repository.set(change.sheetId(), SettingsRepository.MAX_OPEN, change.maxOpen());
+            record(audit, change, SettingsRepository.MAX_OPEN, change.maxOpen(), null);
+        }
         if (change.proofKinds() != null) {
             repository.set(change.sheetId(), SettingsRepository.PROOF_KINDS, change.proofKinds());
             record(audit, change, SettingsRepository.PROOF_KINDS, change.proofKinds(), null);
