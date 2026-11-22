@@ -1,0 +1,45 @@
+diff --git a/src/main/frontend/src/app/core/claims.service.ts b/src/main/frontend/src/app/core/claims.service.ts
+index 9a22424..e5b1889 100644
+--- a/src/main/frontend/src/app/core/claims.service.ts
++++ b/src/main/frontend/src/app/core/claims.service.ts
+@@ -142,9 +142,9 @@ export function keepsSettledDue(c: Claim): boolean {
+   return c.status === 'SETTLED' || (c.status === 'VOID' && !!c.settledDue);
+ }
+ 
+-/** Whether a statement binds the claim's figure now: it was bound and is not PENDING (which shows its live figure). */
++/** Whether a statement binds the claim's figure now: it was bound (a PENDING claim too, like any claim that counts). */
+ export function isBound(c: Claim): boolean {
+-  return c.stated && c.status !== 'PENDING';
++  return c.stated;
+ }
+ 
+ export interface ClaimFields {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java b/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java
+index 619a66d..c0b43d1 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java
+@@ -204,7 +204,7 @@ public final class ClaimTransition {
+             claims.setOpenedBy(change.sheetId(), id, change.user());
+         } else if (settled) {
+             // The due is fixed at settling (rounded half to even, like the live figure): amount times the rate in force for the person's grade on the claim's date (none when no rate applies), or its statement-bound figure.
+-            // An approved claim was PENDING, so it is fixed at its live figure (a statement does not bind a PENDING claim).
++            // An approved claim was PENDING, so it is fixed at its statement-bound figure when a statement binds it, else its live figure.
+             Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
+             BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date(), before.id()).orElse(null),
+                         settings.floor(change.sheetId()), late);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Dues.java b/src/main/java/net/officefloor/hq/app/claim/Dues.java
+index 4adde61..8f2fb7b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Dues.java
+@@ -84,9 +84,9 @@ public final class Dues {
+         return on;
+     }
+ 
+-    /** Whether a statement binds the claim's figure now: it was bound, and is not PENDING (a PENDING claim shows its live figure). */
++    /** Whether a statement binds the claim's figure now: it was bound (a PENDING claim too, like any claim that counts). */
+     public static boolean bound(Claim c) {
+-        return c.stated() && c.status() != ClaimStatus.PENDING;
++        return c.stated();
+     }
+ 
+     /** Whether the claim is a correction (a negative amount naming the settled claim it corrects): no floor, no late charge. */
