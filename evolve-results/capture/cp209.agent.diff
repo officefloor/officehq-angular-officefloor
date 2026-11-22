@@ -1,0 +1,85 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index c31ab8e..d9fe8a4 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -577,6 +577,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+             <th scope="col">Snapshots</th>
+             <th scope="col">Settled</th>
+             <th scope="col">Open</th>
++            <th scope="col">Score</th>
+             @for (pd of periods.periods(); track pd.name) {
+               <th scope="col">Due in {{ pd.name }}</th>
+               <th scope="col">Carried into {{ pd.name }}</th>
+@@ -667,6 +668,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+               </td>
+               <td data-testid="person-settled-total">{{ formatCents(settledOpen().get(p.id)?.settled ?? 0) }}</td>
+               <td data-testid="person-open-total">{{ formatCents(settledOpen().get(p.id)?.open ?? 0) }}</td>
++              <td data-testid="person-score">{{ score().get(p.id) ?? '0' }}</td>
+               @for (pd of periods.periods(); track pd.name) {
+                 <td [attr.data-testid]="'person-period-' + pd.name + '-due-total'">
+                   {{ personPeriodDue().get(pd.name)?.get(p.id) ?? '0.00' }}
+@@ -1082,7 +1084,8 @@ export class People {
+     if (!user) return null;
+     if (!this.settings.roles().some((r) => r.name === user && r.role === 'restricted')) return null;
+     if (this.isSteward()) return null;
+-    const seen = new Set<string>();
++    // People this user added on this screen stay listed until the sheet is loaded again.
++    const seen = new Set<string>(this.addedHere());
+     const me = this.me();
+     if (!me) return seen;
+     seen.add(me.id);
+@@ -1092,6 +1095,8 @@ export class People {
+     }
+     return seen;
+   });
++  /** The ids of the people this user added on this screen since the sheet was loaded. */
++  private readonly addedHere = signal<ReadonlySet<string>>(new Set());
+   /** How this user's screen orders the list; the screen only — list order itself is unchanged. */
+   protected readonly sortKey = signal<SortKey>('added');
+   /** The people listed, in the order the screen is sorted; equal keys keep list order. */
+@@ -1442,6 +1447,21 @@ export class People {
+     }
+     return by;
+   });
++  /**
++   * Each person's score: their settled figures (the due of their SETTLED claims that count) divided by 100,
++   * minus 5 for every overdue claim of theirs that counts, rounded half to even to a whole number.
++   */
++  protected readonly score = computed(() => {
++    const settledOpen = this.settledOpen();
++    const overdue = this.overdue();
++    const out = new Map<string, string>();
++    for (const p of this.people()) {
++      // in cents: settled / 100 (to units) / 100 → settled / 10000; each overdue claim takes 5 whole points
++      const n = BigInt(settledOpen.get(p.id)?.settled ?? 0) - 50_000n * BigInt(overdue.get(p.id)?.count ?? 0);
++      out.set(p.id, roundHalfEven(n, 10_000n).toString());
++    }
++    return out;
++  });
+   /** Every tag ever used on a claim of the sheet, as the store last listed them. */
+   protected readonly tagsUsed = signal<readonly string[]>([]);
+   /**
+@@ -2003,6 +2023,7 @@ export class People {
+       this.shownSheetId = sheet?.id ?? null;
+       this.reset();
+       if (!same) this.people.set([]);
++      this.addedHere.set(new Set());
+       this.watched.set(new Set());
+       this.rowError.set(null);
+       this.patronError.set(null);
+@@ -3024,6 +3045,7 @@ export class People {
+       } else {
+         const added = await this.service.add(sheet.id, user, fields);
+         this.people.update((list) => [...list, added]);
++        this.addedHere.update((ids) => new Set([...ids, added.id]));
+       }
+       this.reset();
+     } catch (e) {
+@@ -3059,6 +3081,7 @@ export class People {
+       if (this.sheets.current()?.id !== sheet.id) return;
+       if (!this.people().some((p) => p.id === result.person.id)) {
+         this.people.update((list) => [...list, result.person]);
++        this.addedHere.update((ids) => new Set([...ids, result.person.id]));
+       }
+       this.claimSaved(result.claim);
+       this.quickName.set('');
