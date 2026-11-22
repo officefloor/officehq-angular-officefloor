@@ -19,9 +19,12 @@ public final class Dues {
         return c.status().isOpen() || c.status() == ClaimStatus.SETTLED;
     }
 
-    /** Whether the claim counts in live totals: it counts, and is not open (OPEN or PENDING) while its person is held. */
-    public static boolean countsLive(Claim c, boolean held) {
-        return counts(c) && !(held && c.status().isOpen());
+    /**
+     * Whether the claim counts in live totals: it counts, and is not an open (OPEN or PENDING) claim,
+     * unbound by a statement, dated within one of its person's holds ({@code heldOn}).
+     */
+    public static boolean countsLive(Claim c, Predicate<LocalDate> heldOn) {
+        return counts(c) && !(c.status().isOpen() && !bound(c) && heldOn.test(c.date()));
     }
 
     /** Whether a statement binds the claim's figure now: it was bound, and is not PENDING (a PENDING claim shows its live figure). */
@@ -120,23 +123,23 @@ public final class Dues {
      */
     public static BigDecimal total(List<Claim> claims, LocalDate today, Function<LocalDate, Rate> rateOn,
             BigDecimal floor, Late late) {
-        return total(claims, false, today, rateOn, floor, late);
+        return total(claims, date -> false, today, rateOn, floor, late);
     }
 
-    /** As {@link #total(List, LocalDate, Function, BigDecimal, Late)}, leaving out OPEN claims when the person is held. */
-    public static BigDecimal total(List<Claim> claims, boolean held, LocalDate today, Function<LocalDate, Rate> rateOn,
+    /** As {@link #total(List, LocalDate, Function, BigDecimal, Late)}, leaving out the open claims dated within a hold ({@code heldOn}) and not bound by a statement. */
+    public static BigDecimal total(List<Claim> claims, Predicate<LocalDate> heldOn, LocalDate today, Function<LocalDate, Rate> rateOn,
             BigDecimal floor, Late late) {
-        return total(claims, held, today, rateOn, floor, late, date -> false);
+        return total(claims, heldOn, today, rateOn, floor, late, date -> false);
     }
 
     /**
-     * As {@link #total(List, boolean, LocalDate, Function, BigDecimal, Late)} for a person whose grade is dated:
+     * As {@link #total(List, Predicate, LocalDate, Function, BigDecimal, Late)} for a person whose grade is dated:
      * {@code otherGrade} tells the claim dates on which they held a grade other than the one in force on
      * {@code today}. A counted claim priced at such a grade, with a figure, also keeps the total from n/a.
      */
-    public static BigDecimal total(List<Claim> claims, boolean held, LocalDate today, Function<LocalDate, Rate> rateOn,
+    public static BigDecimal total(List<Claim> claims, Predicate<LocalDate> heldOn, LocalDate today, Function<LocalDate, Rate> rateOn,
             BigDecimal floor, Late late, Predicate<LocalDate> otherGrade) {
-        List<Claim> counted = claims.stream().filter(c -> countsLive(c, held)).toList();
+        List<Claim> counted = claims.stream().filter(c -> countsLive(c, heldOn)).toList();
         if (rateOn.apply(today) == null && counted.stream().noneMatch(c -> hasFixedFigure(c)
                 || (otherGrade.test(c.date()) && due(c, rateOn.apply(c.date()), floor, late) != null))) {
             return null;

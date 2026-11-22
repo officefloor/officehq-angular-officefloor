@@ -82,11 +82,11 @@ public class Rollup {
             }
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
             for (Claim c : theirs) {
-                if (Dues.countsLive(c, p.held())) {
+                if (Dues.countsLive(c, p::heldOn)) {
                     claimed = claimed.add(c.amount());
                 }
             }
-            BigDecimal due = Dues.total(theirs, p.held(), today, date -> rateOn(sheetRates, p.gradeOn(date), date), floor, late,
+            BigDecimal due = Dues.total(theirs, p::heldOn, today, date -> rateOn(sheetRates, p.gradeOn(date), date), floor, late,
                     date -> !p.gradeOn(date).equals(p.gradeOn(today)));
             out.put(p.id(), new Figures(p.name(), claimed.setScale(2), due));
         }

@@ -49,9 +49,12 @@ export function counts(c: Claim): boolean {
   return isOpen(c) || c.status === 'SETTLED';
 }
 
-/** Whether the claim counts in live totals: it counts, and is not open (OPEN or PENDING) while its person is on hold. */
-export function countsLive(c: Claim, held: boolean): boolean {
-  return counts(c) && !(held && isOpen(c));
+/**
+ * Whether the claim counts in live totals: it counts, and is not an open (OPEN or PENDING) claim,
+ * unbound by a statement, dated within one of its person's holds (`heldOn`).
+ */
+export function countsLive(c: Claim, heldOn: (date: string) => boolean): boolean {
+  return counts(c) && !(isOpen(c) && !isBound(c) && heldOn(c.date));
 }
 
 /** Whether a statement binds the claim's figure now: it was bound and is not PENDING (which shows its live figure). */

@@ -23,7 +23,9 @@ public class PersonRepository {
             + " ORDER BY pg.from_date DESC NULLS LAST LIMIT 1) AS today_grade,"
             + " (SELECT LISTAGG(COALESCE(CAST(pg.from_date AS VARCHAR), '') || ':' || pg.grade, ',')"
             + " WITHIN GROUP (ORDER BY pg.from_date NULLS FIRST) FROM person_grade pg WHERE pg.person_id = person.id) AS grades,"
-            + " statement_count, stated_total, statement_date, retired_from, held,"
+            + " statement_count, stated_total, statement_date, retired_from,"
+            + " (SELECT LISTAGG(COALESCE(CAST(ph.from_date AS VARCHAR), '') || ':' || COALESCE(CAST(ph.to_date AS VARCHAR), ''), ',')"
+            + " WITHIN GROUP (ORDER BY ph.id) FROM person_hold ph WHERE ph.person_id = person.id) AS holds,"
             + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') WITHIN GROUP (ORDER BY pp.patron_id)"
             + " FROM person_patron pp WHERE pp.person_id = person.id) AS patron_ids ";
 
@@ -36,7 +38,7 @@ public class PersonRepository {
     private static Person map(ResultSet rs, int n) throws SQLException {
         return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"), rs.getString("today_grade"), rs.getLong("version"),
                 rs.getInt("statement_count"), rs.getBigDecimal("stated_total"), rs.getObject("statement_date", LocalDate.class),
-                rs.getObject("retired_from", LocalDate.class), rs.getBoolean("held"), ids(rs.getString("patron_ids")),
+                rs.getObject("retired_from", LocalDate.class), holds(rs.getString("holds")), ids(rs.getString("patron_ids")),
                 grades(rs.getString("grades")));
     }
 
@@ -46,6 +48,16 @@ public class PersonRepository {
             int i = e.indexOf(':');
             String from = e.substring(0, i);
             return new GradeFrom(e.substring(i + 1), from.isEmpty() ? null : LocalDate.parse(from));
+        }).toList();
+    }
+
+    private static List<HoldSpan> holds(String csv) {
+        if (csv == null || csv.isBlank()) return List.of();
+        return Arrays.stream(csv.split(",")).map(String::trim).map(e -> {
+            int i = e.indexOf(':');
+            String from = e.substring(0, i);
+            String to = e.substring(i + 1);
+            return new HoldSpan(from.isEmpty() ? null : LocalDate.parse(from), to.isEmpty() ? null : LocalDate.parse(to));
         }).toList();
     }
 
@@ -95,7 +107,7 @@ public class PersonRepository {
         }, keys);
         long id = keys.getKey().longValue();
         jdbc.update("INSERT INTO person_grade (person_id, from_date, grade) VALUES (?, NULL, ?)", id, grade);
-        return new Person(id, sheetId, name, grade, 0, 0, null, null, null, false, List.of(),
+        return new Person(id, sheetId, name, grade, 0, 0, null, null, null, List.of(), List.of(),
                 List.of(new GradeFrom(grade, null)));
     }
 
@@ -123,10 +135,9 @@ public class PersonRepository {
         jdbc.update("UPDATE person SET retired_from = ? WHERE sheet_id = ? AND id = ?", from, sheetId, id);
     }
 
-    /** Put the person on hold or take them off it; false when they already stood that way. */
-    public boolean hold(String sheetId, long id, boolean held) {
-        return jdbc.update("UPDATE person SET held = ? WHERE sheet_id = ? AND id = ? AND held <> ?",
-                held, sheetId, id, held) == 1;
+    /** Add a hold on the person from a date to a date (null: no end). */
+    public void addHold(long id, LocalDate from, LocalDate to) {
+        jdbc.update("INSERT INTO person_hold (person_id, from_date, to_date) VALUES (?, ?, ?)", id, from, to);
     }
 
     /** Record a statement taken for the person: one more, with its due-total (null: n/a) and date. */

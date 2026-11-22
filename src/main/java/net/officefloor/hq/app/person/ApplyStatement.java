@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * Take the person's statement: record their due-total now (late charges included), bind each of their
- * claims that counts live (an OPEN claim of a held person does not) to the figure it has now — never
+ * claims that counts live (an open claim dated within one of its person's holds, and not yet bound, does not) to the figure it has now — never
  * the late charge, which keeps following the sheet's today — and release (make live again) each that does not.
  */
 public class ApplyStatement {
@@ -35,13 +35,13 @@ public class ApplyStatement {
         BigDecimal floor = settings.floor(change.sheetId());
         List<Claim> theirs = claims.listForPerson(change.sheetId(), id);
         Dues.Late late = settings.late(change.sheetId(), today);
-        BigDecimal total = Dues.total(theirs, person.held(), today,
+        BigDecimal total = Dues.total(theirs, person::heldOn, today,
                 date -> rates.findOn(change.sheetId(), person.gradeOn(date), date).orElse(null), floor,
                 late, date -> !person.gradeOn(date).equals(person.gradeOn(today)));
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
         int counted = 0;
         for (Claim c : theirs) {
-            if (Dues.countsLive(c, person.held())) {
+            if (Dues.countsLive(c, person::heldOn)) {
                 claims.bind(change.sheetId(), c.id(),
                         Dues.figure(c, rates.findOn(change.sheetId(), person.gradeOn(c.date()), c.date()).orElse(null), floor, late));
                 counted++;

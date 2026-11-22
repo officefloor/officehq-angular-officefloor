@@ -12,6 +12,18 @@ export interface GradeFrom {
   from: string | null;
 }
 
+/** A hold on a person from a date to a date (yyyy-mm-dd, both inclusive); `from` null: from the
+ *  beginning of time, `to` null: no end. */
+export interface HoldSpan {
+  from: string | null;
+  to: string | null;
+}
+
+/** Whether one of the person's holds covers the date (yyyy-mm-dd). */
+export function heldOn(p: Person, date: string): boolean {
+  return p.holds.some((h) => (h.from === null || date >= h.from) && (h.to === null || date <= h.to));
+}
+
 export interface Person {
   id: string;
   name: string;
@@ -31,8 +43,11 @@ export interface Person {
   retired: boolean;
   /** The date (yyyy-mm-dd) the person is retired from; '' when not retired. */
   retiredFrom: string;
-  /** Whether the person is on hold: their OPEN claims then count in no live total. */
+  /** Whether the person has any hold. */
   held: boolean;
+  /** The person's holds, oldest first: their open claims dated within one (and not bound by a
+   *  statement) count in no live total. */
+  holds: HoldSpan[];
   /** The ids of the people on the sheet named as the person's patrons. */
   patronIds: string[];
 }
@@ -108,10 +123,10 @@ export class PeopleService {
     );
   }
 
-  /** Put the person on hold (true) or take them off it (false). */
-  hold(sheetId: string, personId: string, user: string, held: boolean): Promise<Person> {
+  /** Put the person on hold from a date (blank: the sheet's today) to an optional date (blank: no end). */
+  hold(sheetId: string, personId: string, user: string, from: string, to: string): Promise<Person> {
     return firstValueFrom(
-      this.http.put<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/hold`, { user, held }),
+      this.http.put<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/hold`, { user, from, to }),
     );
   }
 

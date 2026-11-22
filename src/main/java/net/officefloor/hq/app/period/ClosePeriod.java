@@ -30,17 +30,15 @@ public class ClosePeriod {
             throw new InvalidPeriodException("The period " + period.name() + " is already closed");
         }
         Map<Long, Person> personOf = new HashMap<>();
-        Map<Long, Boolean> heldOf = new HashMap<>();
         for (Person p : people.list(change.sheetId())) {
             personOf.put(p.id(), p);
-            heldOf.put(p.id(), p.held());
         }
         BigDecimal floor = settings.floor(change.sheetId());
         Dues.Late late = settings.late(change.sheetId(), sheets.find(change.sheetId()).orElseThrow().today());
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (Claim c : claims.list(change.sheetId())) {
             Person person = personOf.get(c.personId());
-            if (person == null || !Dues.countsLive(c, heldOf.get(c.personId())) || !period.contains(c.date())) {
+            if (person == null || !Dues.countsLive(c, person::heldOn) || !period.contains(c.date())) {
                 continue;
             }
             BigDecimal due = Dues.due(c, rates.findOn(change.sheetId(), person.gradeOn(c.date()), c.date()).orElse(null), floor, late);

@@ -6,9 +6,13 @@ import java.util.List;
  * ("" when none, "n/a" when there was no figure) and date ("" when none). */
 public record PersonResponse(String id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held, List<String> patronIds,
-        List<GradeFromResponse> grades) {
+        List<GradeFromResponse> grades, List<HoldResponse> holds) {
     /** A grade the person holds from a date (yyyy-mm-dd; null: from the beginning of time). */
     public record GradeFromResponse(String grade, String from) {
+    }
+
+    /** A hold on the person from a date to a date (yyyy-mm-dd; from null: from the beginning of time; to null: no end). */
+    public record HoldResponse(String from, String to) {
     }
 
     public static PersonResponse from(Person p) {
@@ -17,6 +21,8 @@ public record PersonResponse(String id, String name, String grade, long version,
                 p.statementDate() == null ? "" : p.statementDate().toString(),
                 p.retired(), p.retiredFrom() == null ? "" : p.retiredFrom().toString(), p.held(),
                 p.patronIds().stream().map(String::valueOf).toList(),
-                p.grades().stream().map(g -> new GradeFromResponse(g.grade(), g.from() == null ? null : g.from().toString())).toList());
+                p.grades().stream().map(g -> new GradeFromResponse(g.grade(), g.from() == null ? null : g.from().toString())).toList(),
+                p.holds().stream().map(h -> new HoldResponse(h.from() == null ? null : h.from().toString(),
+                        h.to() == null ? null : h.to().toString())).toList());
     }
 }

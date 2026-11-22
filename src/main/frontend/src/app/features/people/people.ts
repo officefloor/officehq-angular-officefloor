@@ -1,8 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, WritableSignal, computed, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { GRADES, Grade, PeopleService, Person, gradeOn } from '../../core/people.service';
+import { GRADES, Grade, PeopleService, Person, gradeOn, heldOn } from '../../core/people.service';
 import { Claim, ClaimsService, Late, claimDueCents, countsLive, formatCents, hasFrozenDue, isOverdue, toCents } from '../../core/claims.service';
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
@@ -200,7 +200,16 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
               <td data-testid="person-statement-date">{{ p.statementDate }}</td>
               <td data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</td>
               <td data-testid="person-retired-from">{{ p.retiredFrom }}</td>
-              <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
+              <td>
+                <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+                @if (p.holds.length > 0) {
+                  <ul>
+                    @for (h of p.holds; track $index) {
+                      <li data-testid="person-hold-line">{{ h.from ?? '…' }} to {{ h.to ?? 'open' }}</li>
+                    }
+                  </ul>
+                }
+              </td>
               <td data-testid="person-patrons">{{ patronNames().get(p.id) ?? '' }}</td>
               <td data-testid="person-backing">{{ backing().get(p.id) ?? '0.00' }}</td>
               <td>
@@ -250,14 +259,30 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
                 >
                   Retire
                 </button>
+                <label [for]="'person-hold-from-' + p.id">Hold from</label>
+                <input
+                  [id]="'person-hold-from-' + p.id"
+                  type="date"
+                  data-testid="person-hold-from"
+                  [value]="holdFroms().get(p.id) ?? ''"
+                  (input)="setHoldDate(holdFroms, p.id, value($event))"
+                />
+                <label [for]="'person-hold-to-' + p.id">Hold to</label>
+                <input
+                  [id]="'person-hold-to-' + p.id"
+                  type="date"
+                  data-testid="person-hold-to"
+                  [value]="holdTos().get(p.id) ?? ''"
+                  (input)="setHoldDate(holdTos, p.id, value($event))"
+                />
                 <button
                   type="button"
                   data-testid="person-hold-toggle"
-                  [attr.aria-label]="(p.held ? 'Release ' : 'Hold ') + p.name"
+                  [attr.aria-label]="'Hold ' + p.name"
                   [disabled]="holdBusy() === p.id"
-                  (click)="toggleHold(p)"
+                  (click)="hold(p)"
                 >
-                  {{ p.held ? 'Release' : 'Hold' }}
+                  Hold
                 </button>
                 <label [for]="'person-patron-select-' + p.id">Patron</label>
                 <select
@@ -322,8 +347,12 @@ export class People {
   protected readonly patronBusy = signal<string | null>(null);
   /** A refused patron add, on its person's row. */
   protected readonly patronError = signal<{ id: string; message: string } | null>(null);
-  /** The person being put on or taken off hold. */
+  /** The person being put on hold. */
   protected readonly holdBusy = signal<string | null>(null);
+  /** The hold from-date typed on each person's row (blank: the sheet's today). */
+  protected readonly holdFroms = signal<ReadonlyMap<string, string>>(new Map());
+  /** The hold to-date typed on each person's row (blank: no end). */
+  protected readonly holdTos = signal<ReadonlyMap<string, string>>(new Map());
   /** Every claim on the sheet, newest first. */
   protected readonly claims = signal<Claim[]>([]);
   protected readonly claimsByPerson = computed(() => {
@@ -335,12 +364,16 @@ export class People {
     }
     return by;
   });
-  /** The ids of the people on hold. */
-  private readonly heldIds = computed(() => new Set(this.people().filter((p) => p.held).map((p) => p.id)));
+  /** Each person (by id), to tell whether a hold covers a claim's date. */
+  private readonly personById = computed(() => new Map(this.people().map((p) => [p.id, p])));
+  /** Whether one of the person's holds covers the date. */
+  private heldOn(personId: string, date: string): boolean {
+    const p = this.personById().get(personId);
+    return p !== undefined && heldOn(p, date);
+  }
   private readonly claimedCents = computed(() => {
-    const held = this.heldIds();
     const by = new Map<string, number>();
-    for (const c of this.claims()) if (countsLive(c, held.has(c.personId))) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
+    for (const c of this.claims()) if (countsLive(c, (d) => this.heldOn(c.personId, d))) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
     return by;
   });
   /** Each person's claimed, with two decimals. */
@@ -375,7 +408,7 @@ export class People {
     const by = new Map<string, number>();
     for (const p of this.people()) {
       const on = (date: string) => rates.get(gradeOn(p, date)) ?? [];
-      const counted = (claims.get(p.id) ?? []).filter((c) => countsLive(c, p.held));
+      const counted = (claims.get(p.id) ?? []).filter((c) => countsLive(c, (d) => heldOn(p, d)));
       // n/a when the grade in force today has no rate today, unless a claim keeps a fixed figure or
       // was priced at another grade the person held on its date
       const todayGrade = gradeOn(p, today);
@@ -437,7 +470,7 @@ export class People {
       let count = 0;
       let cents = 0;
       for (const c of claims.get(p.id) ?? []) {
-        if (!countsLive(c, p.held) || !isOverdue(c, today)) continue;
+        if (!countsLive(c, (d) => heldOn(p, d)) || !isOverdue(c, today)) continue;
         count++;
         cents += claimDueCents(c, rates.get(gradeOn(p, c.date)) ?? [], floor, late) ?? 0;
       }
@@ -490,10 +523,9 @@ export class People {
     const floor = toCents(this.settings.floor());
     const late = this.late();
     const personOf = new Map(this.people().map((p) => [p.id, p]));
-    const held = this.heldIds();
     const cents = new Map<string, number>(periods.map((p) => [p.name, 0]));
     for (const c of this.claims()) {
-      if (!countsLive(c, held.has(c.personId))) continue;
+      if (!countsLive(c, (d) => this.heldOn(c.personId, d))) continue;
       const person = personOf.get(c.personId);
       if (person === undefined) continue;
       const period = periodOf(periods, c.date);
@@ -654,8 +686,13 @@ export class People {
     }
   }
 
-  /** Put the person on hold, or take them off it when they are held. */
-  protected async toggleHold(p: Person): Promise<void> {
+  protected setHoldDate(field: WritableSignal<ReadonlyMap<string, string>>, id: string, date: string): void {
+    field.update((m) => new Map(m).set(id, date));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Put the person on hold from the typed from-date (blank: the sheet's today) to the typed to-date (blank: no end). */
+  protected async hold(p: Person): Promise<void> {
     if (this.holdBusy() !== null) return;
     this.rowError.set(null);
     this.patronError.set(null);
@@ -665,14 +702,23 @@ export class People {
       this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
       return;
     }
+    const from = (this.holdFroms().get(p.id) ?? '').trim();
+    const to = (this.holdTos().get(p.id) ?? '').trim();
     this.holdBusy.set(p.id);
     try {
-      const saved = await this.service.hold(sheet.id, p.id, user, !p.held);
+      const saved = await this.service.hold(sheet.id, p.id, user, from, to);
       if (this.sheets.current()?.id !== sheet.id) return;
       this.people.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+      for (const field of [this.holdFroms, this.holdTos]) {
+        field.update((m) => {
+          const next = new Map(m);
+          next.delete(p.id);
+          return next;
+        });
+      }
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
-      this.rowError.set({ id: p.id, message: msg ?? (p.held ? 'The person could not be released.' : 'The person could not be put on hold.') });
+      this.rowError.set({ id: p.id, message: msg ?? 'The person could not be put on hold.' });
     } finally {
       this.holdBusy.set(null);
     }
