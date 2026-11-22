@@ -1,0 +1,58 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index 7ccf05a..c344fc9 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -35,7 +35,7 @@ public class ApplyClaim {
+             throw new InvalidClaimException("The claim's amount is the total of its lines, " + claims.linesTotal(id).toPlainString()
+                     + "; add a line to change it");
+         }
+-        Corrections.refuse(claims, change.sheetId(), current.personId(), change);
++        Corrections.refuse(claims, change.sheetId(), current.personId(), change, id);
+         Retirement.refuse(people.find(change.sheetId(), current.personId()).orElseThrow(), date);
+         // The claim's period follows its due-by, which an edit leaves as it is.
+         ClosedPeriods.refuse(periods, change.sheetId(), current.periodDate());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Corrections.java b/src/main/java/net/officefloor/hq/app/claim/Corrections.java
+index 854d7d8..e2f48cb 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Corrections.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Corrections.java
+@@ -1,12 +1,22 @@
+ package net.officefloor.hq.app.claim;
+ 
+-/** A correction (a negative amount) is allowed only when it names a SETTLED claim of the same person. */
++/** A correction (a negative amount) is allowed only when it names a SETTLED claim of the same person, and only up to what remains of it. */
+ final class Corrections {
+     private Corrections() {
+     }
+ 
+     static void refuse(ClaimRepository claims, String sheetId, long personId, ClaimChange change)
+             throws InvalidClaimException {
++        refuse(claims, sheetId, personId, change, null);
++    }
++
++    /**
++     * As {@link #refuse(ClaimRepository, String, long, ClaimChange)}, and the correction may not exceed what remains of
++     * the claim it corrects: its amount less the corrections already made against it (VOID or DELETED ones, and the
++     * claim being edited, {@code except}, left out).
++     */
++    static void refuse(ClaimRepository claims, String sheetId, long personId, ClaimChange change, Long except)
++            throws InvalidClaimException {
+         if (change.corrects() == null) {
+             return;
+         }
+@@ -15,5 +25,16 @@ final class Corrections {
+         if (corrected.status() != ClaimStatus.SETTLED) {
+             throw new InvalidClaimException("Only a SETTLED claim can be corrected; claim no. " + change.corrects() + " is " + corrected.status());
+         }
++        java.math.BigDecimal remaining = corrected.amount();
++        for (Claim c : claims.listForPerson(sheetId, personId)) {
++            if (change.corrects().equals(c.corrects()) && c.status() != ClaimStatus.VOID && c.status() != ClaimStatus.DELETED
++                    && (except == null || c.id() != except)) {
++                remaining = remaining.add(c.amount());
++            }
++        }
++        if (change.amount().negate().compareTo(remaining) > 0) {
++            throw new InvalidClaimException("The correction exceeds what remains of claim no. " + change.corrects() + ", "
++                    + remaining.max(java.math.BigDecimal.ZERO).setScale(2, java.math.RoundingMode.HALF_EVEN).toPlainString());
++        }
+     }
+ }
