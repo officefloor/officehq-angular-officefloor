@@ -1,0 +1,247 @@
+diff --git a/src/main/frontend/src/app/core/rates.service.ts b/src/main/frontend/src/app/core/rates.service.ts
+index 63326a5..654f1ef 100644
+--- a/src/main/frontend/src/app/core/rates.service.ts
++++ b/src/main/frontend/src/app/core/rates.service.ts
+@@ -13,6 +13,12 @@ export interface Rate {
+   to: string | null;
+ }
+ 
++/** A rate preview: claims whose due would differ, and new due minus current due (two decimals). */
++export interface RatePreview {
++  count: number;
++  diff: string;
++}
++
+ /**
+  * The rate in force on `date` (yyyy-mm-dd) among one grade's rates: the one with the latest
+  * from-date on or before it, a rate without a from-date applying from the beginning of time.
+@@ -83,6 +89,13 @@ export class RatesService {
+     if (seq === this.loadSeq) this.rates.set([...list].sort(byGradeThenFrom));
+   }
+ 
++  /** How many OPEN and PENDING claims on the grade would show a different due at `rate` on every date, and the sum of the differences. Stores nothing. */
++  preview(sheetId: string, grade: Grade, rate: string): Promise<RatePreview> {
++    return firstValueFrom(
++      this.http.get<RatePreview>(`${this.base(sheetId)}/${encodeURIComponent(grade)}/preview`, { params: { rate } }),
++    );
++  }
++
+   /** Set the grade's rate from `from` (blank: from the beginning of time), replacing one with that from-date. */
+   async set(sheetId: string, user: string, grade: Grade, rate: string, from: string, to = ''): Promise<Rate> {
+     const saved = await firstValueFrom(
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 598fa3c..ba3102e 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -3,7 +3,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+ import { GRADES, Grade } from '../../core/people.service';
+-import { RATE_PATTERN, RatesService, rateOn } from '../../core/rates.service';
++import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rates.service';
+ 
+ // The rates for each grade on the loaded sheet: a form to set one (optionally from a date), each
+ // grade's rate in force on the sheet's today (n/a when none is), and every rate set. Re-reads the rates from the store whenever the sheet is (re)loaded.
+@@ -56,6 +56,37 @@ import { RATE_PATTERN, RatesService, rateOn } from '../../core/rates.service';
+       @if (listError(); as err) {
+         <p role="alert" data-testid="rates-error">{{ err }}</p>
+       }
++      <form (submit)="runPreview($event)" aria-label="Rate preview">
++        <label for="rate-preview-grade">Preview grade</label>
++        <select
++          id="rate-preview-grade"
++          data-testid="rate-preview-grade"
++          [value]="previewGrade()"
++          (change)="previewGrade.set(asGrade($event)); previewError.set(null)"
++        >
++          @for (g of grades; track g) {
++            <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
++          }
++        </select>
++        <label for="rate-preview-pct">Candidate rate (%)</label>
++        <input
++          id="rate-preview-pct"
++          data-testid="rate-preview-pct"
++          inputmode="decimal"
++          [value]="previewPct()"
++          (input)="previewPct.set(value($event)); previewError.set(null)"
++        />
++        <button type="submit" data-testid="rate-preview">Preview</button>
++      </form>
++      @if (previewError(); as err) {
++        <p role="alert" data-testid="rate-preview-error">{{ err }}</p>
++      }
++      @if (previewResult(); as res) {
++        <p aria-live="polite">
++          Claims that would change: <span data-testid="rate-preview-count">{{ res.count }}</span>;
++          difference: <span data-testid="rate-preview-diff">{{ res.diff }}</span>
++        </p>
++      }
+       <table data-testid="rates-current">
+         <caption>In force on {{ today() }}</caption>
+         <thead>
+@@ -120,6 +151,11 @@ export class Rates {
+   });
+   protected readonly error = signal<string | null>(null);
+   protected readonly listError = signal<string | null>(null);
++  protected readonly previewGrade = signal<Grade>('A');
++  protected readonly previewPct = signal('');
++  protected readonly previewError = signal<string | null>(null);
++  protected readonly previewResult = signal<RatePreview | null>(null);
++  private previewSeq = 0;
+   /** A submit is waiting for the store: a second one is ignored, so one record is stored. */
+   private submitting = false;
+ 
+@@ -128,6 +164,8 @@ export class Rates {
+       const sheet = this.sheets.current();
+       this.error.set(null);
+       this.listError.set(null);
++      this.previewError.set(null);
++      this.previewResult.set(null);
+       if (sheet) {
+         this.rates.reload(sheet.id).catch(() => this.listError.set('The rates could not be loaded.'));
+       }
+@@ -143,6 +181,36 @@ export class Rates {
+     return (GRADES as readonly string[]).includes(v) ? (v as Grade) : 'A';
+   }
+ 
++  /** Preview the candidate rate for the grade: nothing is stored. The old result is cleared while it runs. */
++  protected async runPreview(event: Event): Promise<void> {
++    event.preventDefault();
++    const seq = ++this.previewSeq;
++    this.previewError.set(null);
++    this.previewResult.set(null);
++    const sheet = this.sheets.current();
++    if (!sheet) {
++      this.previewError.set('Load a sheet first.');
++      return;
++    }
++    const pct = this.previewPct().trim();
++    if (!pct) {
++      this.previewError.set('Type a candidate rate.');
++      return;
++    }
++    if (!RATE_PATTERN.test(pct)) {
++      this.previewError.set('The rate must be a percent, 0.00 or more, with at most two decimals.');
++      return;
++    }
++    try {
++      const res = await this.rates.preview(sheet.id, this.previewGrade(), pct);
++      if (seq === this.previewSeq) this.previewResult.set(res);
++    } catch (e) {
++      if (seq !== this.previewSeq) return;
++      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
++      this.previewError.set(msg ?? 'The preview could not be made.');
++    }
++  }
++
+   protected async submit(event: Event): Promise<void> {
+     event.preventDefault();
+     if (this.submitting) return;
+diff --git a/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java b/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java
+new file mode 100644
+index 0000000..4d38785
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java
+@@ -0,0 +1,42 @@
++package net.officefloor.hq.app.rate;
++
++import java.math.BigDecimal;
++import java.util.Set;
++import java.util.regex.Pattern;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/** Preview a candidate rate for a grade: the open claims whose due would differ, and by how much in all. */
++public class PreviewRate {
++    private static final Set<String> GRADES = Set.of("A", "B", "C");
++    private static final Pattern PCT = Pattern.compile("^(\\d{1,5}(\\.\\d{0,2})?|\\.\\d{1,2})$");
++
++    /** The preview: {@code diff} is new due minus current due, two decimals. */
++    public record RatePreviewResponse(int count, String diff) {
++    }
++
++    public void preview(@PathVariable("sheetId") String sheetId, @PathVariable("grade") String grade,
++            @RequestParam(value = "rate", required = false) String rate, SheetRepository sheets, Rollup rollup,
++            ObjectResponse<RatePreviewResponse> response) throws InvalidRateException {
++        String id = sheetId == null ? "" : sheetId.trim();
++        if (id.isEmpty() || sheets.find(id).isEmpty()) {
++            throw new InvalidRateException("Load the sheet first");
++        }
++        String g = grade == null ? "" : grade.trim();
++        if (!GRADES.contains(g)) {
++            throw new InvalidRateException("The grade must be A, B or C");
++        }
++        String r = rate == null ? "" : rate.trim();
++        if (r.isEmpty()) {
++            throw new InvalidRateException("A rate is required");
++        }
++        if (!PCT.matcher(r).matches()) {
++            throw new InvalidRateException("The rate must be a percent, 0.00 or more, with at most two decimals");
++        }
++        Rollup.Preview p = rollup.preview(id, g, new BigDecimal(r));
++        response.send(new RatePreviewResponse(p.count(), p.diff().toPlainString()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index fe830f4..80fff62 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -118,6 +118,43 @@ public class Rollup {
+         return new Snapshot(out);
+     }
+ 
++    /** A rate preview: how many open claims would show a different due, and the sum of (new due minus current due). */
++    public record Preview(int count, BigDecimal diff) {
++    }
++
++    /**
++     * What the OPEN and PENDING claims of people on {@code grade} (the grade in force on each claim's date) would show
++     * if {@code pct} applied to that grade on every date. A claim bound by a statement keeps its figure; nothing is stored.
++     */
++    public Preview preview(String sheetId, String grade, BigDecimal pct) {
++        LocalDate today = sheets.find(sheetId).map(Sheet::today).orElse(null);
++        List<Rate> sheetRates = rates.list(sheetId);
++        List<Claim> sheetClaims = claims.list(sheetId);
++        var floor = settings.floor(sheetId);
++        Dues.Late late = settings.late(sheetId, today);
++        Rate candidate = new Rate(sheetId, grade, pct.setScale(2), null, null);
++        Map<Long, Person> byId = new LinkedHashMap<>();
++        for (Person p : people.list(sheetId)) {
++            byId.put(p.id(), p);
++        }
++        int count = 0;
++        BigDecimal diff = BigDecimal.ZERO.setScale(2);
++        for (Claim c : sheetClaims) {
++            Person p = byId.get(c.personId());
++            if (p == null || !c.status().isOpen() || Dues.bound(c) || c.date() == null
++                    || !grade.equals(p.gradeOn(c.date()))) {
++                continue;
++            }
++            BigDecimal now = Dues.due(c, rateOn(sheetRates, grade, c.date()), floor, late);
++            BigDecimal then = Dues.due(c, candidate, floor, late);
++            if (!same(now, then)) {
++                count++;
++                diff = diff.add(then == null ? BigDecimal.ZERO : then).subtract(now == null ? BigDecimal.ZERO : now);
++            }
++        }
++        return new Preview(count, diff.setScale(2));
++    }
++
+     /** Write the ROLLUP and TOTALS lines for whatever moved since {@code before}. */
+     public void record(String sheetId, String user, Snapshot before) {
+         Snapshot after = snapshot(sheetId);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/{grade}/preview.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/{grade}/preview.GET.yml
+new file mode 100644
+index 0000000..220ea2a
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/{grade}/preview.GET.yml
+@@ -0,0 +1,5 @@
++# GET /api/sheets/{sheetId}/rates/{grade}/preview?rate= — how many OPEN and PENDING claims on the grade would show a
++# different due at that rate on every date, and the sum of the differences. Stores and audits nothing.
++preview:
++  class: net.officefloor.hq.app.rate.PreviewRate
++  govern: [ readonly-transaction ]
