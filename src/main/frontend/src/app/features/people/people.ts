@@ -1163,7 +1163,7 @@ export class People {
   });
   /** Each person (by id), to tell whether a hold covers a claim's date. */
   private readonly personById = computed(() => new Map(this.people().map((p) => [p.id, p])));
-  /** Whether the person's open claims dated on the date leave the live totals: held then, or retired by today. */
+  /** Whether the person's open claims dated on the date leave the live totals: retired by today (a hold leaves nothing out). */
   private leftOutLive(personId: string, date: string, today: string): boolean {
     const p = this.personById().get(personId);
     return p !== undefined && leftOutLive(p, date, today);

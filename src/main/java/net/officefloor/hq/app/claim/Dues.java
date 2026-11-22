@@ -21,10 +21,11 @@ public final class Dues {
 
     /**
      * Whether the claim counts in live totals: it counts, is not deferred now, and is not an open (OPEN or PENDING) claim,
-     * unbound by a statement, held itself or dated within one of its person's holds ({@code heldOn}).
+     * unbound by a statement, its person has left out ({@code heldOn}: retired). A hold no longer leaves a claim out of
+     * any total; it only takes the person's cut out of the pools.
      */
     public static boolean countsLive(Claim c, Predicate<LocalDate> heldOn) {
-        return counts(c) && !c.deferred() && !(c.status().isOpen() && !bound(c) && (c.held() || heldOn.test(c.date())));
+        return counts(c) && !c.deferred() && !(c.status().isOpen() && !bound(c) && heldOn.test(c.date()));
     }
 
     /**
@@ -53,7 +54,7 @@ public final class Dues {
 
     /**
      * Whether the claim counts in a period ending {@code end}: by the status it had then (OPEN, PENDING or SETTLED), not deferred now,
-     * and not (open now, unbound) dated within one of its person's holds.
+     * and not (open now, unbound) left out by its person ({@code heldOn}: retired); a hold does not leave it out.
      */
     public static boolean countsAsOf(Claim c, LocalDate end, Predicate<LocalDate> heldOn) {
         if (voidedSettled(c)) {
@@ -63,7 +64,7 @@ public final class Dues {
         if (status == null || !(status.isOpen() || status == ClaimStatus.SETTLED) || c.deferred()) {
             return false;
         }
-        return !(c.status().isOpen() && !bound(c) && (c.held() || heldOn.test(c.date())));
+        return !(c.status().isOpen() && !bound(c) && heldOn.test(c.date()));
     }
 
     /** Whether the claim keeps the figure fixed when it was settled: SETTLED, or a settled claim since voided. */

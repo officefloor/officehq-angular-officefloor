@@ -31,10 +31,10 @@ export function retiredOn(p: Person, today: string): boolean {
 
 /**
  * Whether the person's open claims (unbound by a statement) dated on `date` leave every live total as of
- * the sheet's `today`: a hold covers the date, or the person's retirement date is reached.
+ * the sheet's `today`: the person's retirement date is reached (a hold leaves nothing out; `date` is unused).
  */
-export function leftOutLive(p: Person, date: string, today: string): boolean {
-  return retiredOn(p, today) || heldOn(p, date);
+export function leftOutLive(p: Person, _date: string, today: string): boolean {
+  return retiredOn(p, today);
 }
 
 export interface Person {

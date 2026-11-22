@@ -48,7 +48,7 @@ export interface Claim {
   remindedOn?: string;
   /** A steward waived the claim's late charge: it bears none from then on. */
   waived?: boolean;
-  /** The claim is held: while open and not bound by a statement it counts in no live total. */
+  /** The claim is held (it still counts in every total). */
   held?: boolean;
   /** The claim's external reference (trimmed); '' when it has none. */
   ref?: string;
@@ -110,10 +110,10 @@ export function counts(c: Claim): boolean {
 
 /**
  * Whether the claim counts in live totals: it counts, is not deferred as of the sheet's `today`, and is not an open (OPEN or PENDING) claim,
- * unbound by a statement, held itself or dated within one of its person's holds (`heldOn`).
+ * unbound by a statement, its person has left out (`heldOn`: retired). A hold leaves no claim out of a total.
  */
 export function countsLive(c: Claim, heldOn: (date: string) => boolean, today: string): boolean {
-  return counts(c) && !isDeferred(c, today) && !(isOpen(c) && !isBound(c) && (!!c.held || heldOn(c.date)));
+  return counts(c) && !isDeferred(c, today) && !(isOpen(c) && !isBound(c) && heldOn(c.date));
 }
 
 /**
@@ -150,8 +150,8 @@ export function countsAsOf(c: Claim, end: string, heldOn: (date: string) => bool
   const open = status === 'OPEN' || status === 'PENDING';
   if (!open && status !== 'SETTLED') return false;
   if (isDeferred(c, today)) return false;
-  // A hold leaves out a claim that is still open (OPEN or PENDING) now, unbound; one since voided or settled is not held back.
-  return !(isOpen(c) && !isBound(c) && (!!c.held || heldOn(c.date)));
+  // A retired person's claim still open (OPEN or PENDING) now, unbound, is left out; a hold leaves nothing out.
+  return !(isOpen(c) && !isBound(c) && heldOn(c.date));
 }
 
 /** Whether the claim keeps the figure fixed when it was settled: SETTLED, or a settled claim since voided. */

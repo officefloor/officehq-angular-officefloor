@@ -179,12 +179,12 @@ public record Person(long id, String sheetId, String name, String grade, long ve
     }
 
     /**
-     * The dates whose open claims (unbound by a statement) leave every live total as of {@code today}: those within
-     * a hold, or every date once the person's retirement date is reached.
+     * The dates whose open claims (unbound by a statement) leave every live total as of {@code today}: every date once
+     * the person's retirement date is reached. A hold leaves no claim out of a total (it only takes away a pool cut).
      */
     public java.util.function.Predicate<LocalDate> leftOutLive(LocalDate today) {
         boolean retiredNow = retiredOn(today);
-        return date -> retiredNow || heldOn(date);
+        return date -> retiredNow;
     }
 
     public boolean retired() {
