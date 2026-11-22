@@ -122,6 +122,33 @@ public class Rollup {
         return new Snapshot(out);
     }
 
+    /**
+     * The sheet's figures per grade and per status: for each grade (in force on the sheet's today) the due-totals of
+     * the people on it added up (retired people and n/a left out), and for each status how many claims have it.
+     */
+    public record Breakdown(Map<String, BigDecimal> gradeDue, Map<String, Integer> statusCounts) {
+    }
+
+    /** The sheet's {@link Breakdown} as the store holds it now. */
+    public Breakdown breakdown(String sheetId) {
+        LocalDate today = sheets.find(sheetId).map(Sheet::today).orElse(null);
+        Snapshot figures = snapshot(sheetId);
+        Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
+        for (Person p : people.list(sheetId)) {
+            if (p.retired()) {
+                continue;
+            }
+            Figures f = figures.people().get(p.id());
+            BigDecimal due = f == null || f.due() == null ? BigDecimal.ZERO : f.due();
+            gradeDue.merge(p.gradeOn(today), due.setScale(2), BigDecimal::add);
+        }
+        Map<String, Integer> statusCounts = new LinkedHashMap<>();
+        for (Claim c : claims.list(sheetId)) {
+            statusCounts.merge(c.status().name(), 1, Integer::sum);
+        }
+        return new Breakdown(gradeDue, statusCounts);
+    }
+
     /** A rate preview: how many open claims would show a different due, and the sum of (new due minus current due). */
     public record Preview(int count, BigDecimal diff) {
     }

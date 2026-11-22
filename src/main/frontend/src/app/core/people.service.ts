@@ -147,6 +147,14 @@ export interface DescendantFigures {
   ownPeople: number;
   ownDueTotal: string;
   ownOverdueTotal: string;
+  /** Per grade: the due-totals of the people on it (retired people left out), added up over the descendants. */
+  gradeDueTotals: Record<string, string>;
+  /** Per status: how many claims have it, over the descendants. */
+  statusCounts: Record<string, number>;
+  /** The sheet's own per-grade due-totals as it stands now (read live, whatever the as-of date). */
+  ownGradeDueTotals: Record<string, string>;
+  /** The sheet's own per-status claim counts as it stands now. */
+  ownStatusCounts: Record<string, number>;
 }
 
 /** The people on a sheet, read from and written to the store. */

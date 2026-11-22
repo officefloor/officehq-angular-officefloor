@@ -58,6 +58,13 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
         Consolidated — People: <strong data-testid="consolidated-people-count">{{ consolidated().people }}</strong>
         · Due-total: <strong data-testid="consolidated-due-total">{{ consolidated().dueTotal }}</strong>
         · Overdue-total: <strong data-testid="consolidated-overdue-total">{{ consolidated().overdueTotal }}</strong>
+        @for (g of consolidated().grades; track g.grade) {
+          · Grade {{ g.grade }} due-total:
+          <strong [attr.data-testid]="'consolidated-grade-' + g.grade + '-due-total'">{{ g.due }}</strong>
+        }
+        @for (s of consolidated().statuses; track s.status) {
+          · {{ s.status }}: <strong [attr.data-testid]="'consolidated-status-' + s.status + '-count'">{{ s.count }}</strong>
+        }
       </p>
     </header>
     <app-periods [dueTotals]="periodDue()" />
@@ -1575,7 +1582,19 @@ export class People {
     const live = this.asOf.date() !== null && below !== null;
     const ownDue = live ? toCents(below.ownDueTotal) : toCents(this.dueTotal());
     const ownOverdue = live ? toCents(below.ownOverdueTotal) : toCents(this.overdueTotals().total);
+    const ownGrades = new Map(this.gradeSummary().map((g) => [g.grade as string, toCents(g.due)]));
+    const ownStatuses = new Map(this.statusSummary().map((s) => [s.status as string, s.count]));
+    const grades = GRADES.map((grade) => {
+      const own = live ? toCents(below.ownGradeDueTotals?.[grade] ?? '0.00') : (ownGrades.get(grade) ?? 0);
+      return { grade, due: formatCents(own + toCents(below?.gradeDueTotals?.[grade] ?? '0.00')) };
+    });
+    const statuses = SUMMARY_STATUSES.map((status) => {
+      const own = live ? (below.ownStatusCounts?.[status] ?? 0) : (ownStatuses.get(status) ?? 0);
+      return { status, count: own + (below?.statusCounts?.[status] ?? 0) };
+    });
     return {
+      grades,
+      statuses,
       people: (live ? below.ownPeople : this.people().length) + (below?.people ?? 0),
       dueTotal: formatCents(ownDue + (below ? toCents(below.dueTotal) : 0)),
       overdueTotal: formatCents(ownOverdue + (below ? toCents(below.overdueTotal) : 0)),
