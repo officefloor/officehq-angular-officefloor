@@ -1,0 +1,317 @@
+diff --git a/src/main/frontend/src/app/core/settings.service.ts b/src/main/frontend/src/app/core/settings.service.ts
+index 6c30611..85021ed 100644
+--- a/src/main/frontend/src/app/core/settings.service.ts
++++ b/src/main/frontend/src/app/core/settings.service.ts
+@@ -34,6 +34,7 @@ export interface Settings {
+   reviewThreshold: string;
+   /** The whole days after a period's to-date before a change of today closes it; '' for off. */
+   graceDays: string;
++  escalateAfter: string;
+   /** The pot shared out among a balanced pool's members (two decimals); '' for none. */
+   pot: string;
+   /** The due-total above which a person is alerted (two decimals); '' for off. */
+@@ -205,7 +206,7 @@ export class SettingsService {
+   }
+ 
+   /** Save the settings given; one left out (undefined) is not changed. */
+-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; gradeGrace?: Record<string, string>; gradeProof?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; graceDays?: string; pot?: string; alertThreshold?: string; rounding?: string; parent?: string; fiscalStartMonth?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
++  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; gradeGrace?: Record<string, string>; gradeProof?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; escalateAfter?: string; graceDays?: string; pot?: string; alertThreshold?: string; rounding?: string; parent?: string; fiscalStartMonth?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
+     const saved = await firstValueFrom(
+       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
+     );
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 199fd1e..db7b4d0 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -194,6 +194,16 @@ function messageOf(e: unknown): string | null {
+           (keydown.delete)="graceDaysEdited = true; settingsError.set(null)"
+           (keydown.backspace)="graceDaysEdited = true; settingsError.set(null)"
+         />
++        <label for="setting-escalate-after">Escalate after (whole days since a claim's previous reminder before reminding it escalates it; blank: off)</label>
++        <input
++          id="setting-escalate-after"
++          data-testid="setting-escalate-after"
++          inputmode="numeric"
++          [value]="escalateAfter()"
++          (input)="escalateAfter.set(value($event)); escalateAfterEdited = true; settingsError.set(null)"
++          (keydown.delete)="escalateAfterEdited = true; settingsError.set(null)"
++          (keydown.backspace)="escalateAfterEdited = true; settingsError.set(null)"
++        />
+         <label for="setting-pot">Pot (shared out among the members of each balanced pool that is in no other pool; blank: none)</label>
+         <input
+           id="setting-pot"
+@@ -397,6 +407,10 @@ function messageOf(e: unknown): string | null {
+         Grace days (blank: off):
+         <strong data-testid="setting-grace-days-current">{{ service.settings()?.graceDays ?? '' }}</strong>
+       </p>
++      <p>
++        Escalate after (blank: off):
++        <strong data-testid="setting-escalate-after-current">{{ service.settings()?.escalateAfter ?? '' }}</strong>
++      </p>
+       <p>
+         Pot (blank: none):
+         <strong data-testid="setting-pot-current">{{ service.settings()?.pot ?? '' }}</strong>
+@@ -533,6 +547,7 @@ export class Settings {
+   protected readonly entryDate = signal('');
+   protected readonly cap = signal('');
+   protected readonly graceDays = signal('');
++  protected readonly escalateAfter = signal('');
+   protected readonly pot = signal('');
+   protected readonly alertThreshold = signal('');
+   protected readonly parent = signal('');
+@@ -556,6 +571,7 @@ export class Settings {
+   protected entryDateEdited = false;
+   protected capEdited = false;
+   protected graceDaysEdited = false;
++  protected escalateAfterEdited = false;
+   protected potEdited = false;
+   protected alertThresholdEdited = false;
+   protected parentEdited = false;
+@@ -608,6 +624,8 @@ export class Settings {
+             this.capEdited = false;
+             this.graceDays.set(this.service.settings()?.graceDays ?? '');
+             this.graceDaysEdited = false;
++            this.escalateAfter.set(this.service.settings()?.escalateAfter ?? '');
++            this.escalateAfterEdited = false;
+             this.pot.set(this.service.settings()?.pot ?? '');
+             this.potEdited = false;
+             this.alertThreshold.set(this.service.settings()?.alertThreshold ?? '');
+@@ -685,7 +703,7 @@ export class Settings {
+     }
+     // Only the settings edited are saved; with none edited, all are saved as they stand.
+     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
+-      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
++      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.escalateAfterEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
+       && this.gradeGraceEdited.size === 0
+       && this.gradeProofEdited.size === 0
+       && this.permsEdited.size === 0;
+@@ -697,6 +715,7 @@ export class Settings {
+     const entryDate = this.entryDate().trim();
+     const cap = this.cap().trim();
+     const graceDays = this.graceDays().trim();
++    const escalateAfter = this.escalateAfter().trim();
+     const pot = this.pot().trim();
+     const alertThreshold = this.alertThreshold().trim();
+     const proofThreshold = this.proofThreshold().trim();
+@@ -760,6 +779,7 @@ export class Settings {
+       noteThreshold: all || this.noteThresholdEdited ? noteThreshold : undefined,
+       rounding: this.roundingEdited ? this.rounding().trim() : undefined,
+       reviewThreshold: this.reviewThresholdEdited ? reviewThreshold : undefined,
++      escalateAfter: this.escalateAfterEdited ? escalateAfter : undefined,
+     };
+     if (changes.rounding && changes.rounding !== 'half-up' && changes.rounding !== 'half-even') {
+       this.settingsError.set('The rounding mode must be half-up or half-even, or blank for none.');
+@@ -798,6 +818,10 @@ export class Settings {
+       this.settingsError.set('The grace days must be a whole number of days, 0 to 3650, or blank for off.');
+       return;
+     }
++    if (changes.escalateAfter && (!TERMS_PATTERN.test(escalateAfter) || Number(escalateAfter) > 3650)) {
++      this.settingsError.set('Escalate after must be a whole number of days, 0 to 3650, or blank for off.');
++      return;
++    }
+     if (changes.floor !== undefined && !LIMIT_PATTERN.test(floor)) {
+       this.settingsError.set('The floor must be a number, 0.00 or more, with at most two decimals.');
+       return;
+@@ -871,6 +895,8 @@ export class Settings {
+       this.capEdited = false;
+       this.graceDays.set(saved.graceDays);
+       this.graceDaysEdited = false;
++      this.escalateAfter.set(saved.escalateAfter);
++      this.escalateAfterEdited = false;
+       this.pot.set(saved.pot);
+       this.potEdited = false;
+       this.alertThreshold.set(saved.alertThreshold);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimRemind.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimRemind.java
+index 3aaa530..062c3c3 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimRemind.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimRemind.java
+@@ -2,7 +2,10 @@ package net.officefloor.hq.app.claim;
+ 
+ import java.time.LocalDate;
+ import net.officefloor.hq.app.Audit;
++import java.time.temporal.ChronoUnit;
++import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+@@ -10,11 +13,13 @@ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+  * Remind an OPEN or PENDING claim: its reminded date becomes the sheet's today and REMIND ... is written.
++ * When the sheet has an escalate-after gap and the claim's previous reminder was at least that many days before the
++ * sheet's today, the claim also escalates: ESCALATE ... follows the REMIND line, once per claim ever.
+  * A claim in any other status, or one already reminded on the sheet's today, is refused, changing nothing.
+  */
+ public class ApplyClaimRemind {
+     public void apply(@PathVariable("claimId") String claimId, @Val ClaimRemindChange change,
+-            ClaimRepository claims, PersonRepository people, SheetRepository sheets,
++            ClaimRepository claims, PersonRepository people, SheetRepository sheets, SettingsRepository settings,
+             Audit audit, Out<Claim> claimOut) throws ClaimNotFoundException, InvalidClaimException {
+         long id;
+         try {
+@@ -32,8 +37,14 @@ public class ApplyClaimRemind {
+             throw new InvalidClaimException("The claim was already reminded today (" + today + ")");
+         }
+         Claim claim = claims.find(sheetId, id).orElseThrow();
+-        audit.record(ClaimAudit.line("REMIND", change.user(),
+-                people.find(sheetId, claim.personId()).orElseThrow(), claim));
++        Person person = people.find(sheetId, claim.personId()).orElseThrow();
++        audit.record(ClaimAudit.line("REMIND", change.user(), person, claim));
++        LocalDate previous = before.remindedOn();
++        Integer gap = settings.escalateAfter(sheetId).orElse(null);
++        if (gap != null && previous != null && ChronoUnit.DAYS.between(previous, today) >= gap
++                && claims.escalate(sheetId, id)) {
++            audit.record(ClaimAudit.line("ESCALATE", change.user(), person, claim));
++        }
+         claimOut.set(claim);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 7b27762..859ccef 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -365,6 +365,12 @@ public class ClaimRepository {
+                 today, sheetId, id, ClaimStatus.OPEN.name(), ClaimStatus.PENDING.name(), today) == 1;
+     }
+ 
++    /** Mark the claim escalated; false when it already was (a claim escalates once, ever). */
++    public boolean escalate(String sheetId, long id) {
++        return jdbc.update("UPDATE claim SET escalated = TRUE WHERE sheet_id = ? AND id = ? AND escalated = FALSE",
++                sheetId, id) == 1;
++    }
++
+     /** Raise the claim's proofs count by one while it is DRAFT, OPEN or PENDING; false when it is not (nothing changes). */
+     public boolean addProof(String sheetId, long id) {
+         return jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE sheet_id = ? AND id = ? AND status IN (?, ?, ?)",
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java b/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
+index 2884b9e..cc52804 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
+@@ -81,6 +81,10 @@ public class ApplySettings {
+             repository.set(change.sheetId(), SettingsRepository.GRACE_DAYS, change.graceDays());
+             record(audit, change, SettingsRepository.GRACE_DAYS, change.graceDays(), null);
+         }
++        if (change.escalateAfter() != null) {
++            repository.set(change.sheetId(), SettingsRepository.ESCALATE_AFTER, change.escalateAfter());
++            record(audit, change, SettingsRepository.ESCALATE_AFTER, change.escalateAfter(), null);
++        }
+         if (change.pot() != null) {
+             repository.set(change.sheetId(), SettingsRepository.POT, change.pot());
+             record(audit, change, SettingsRepository.POT, change.pot(), null);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java b/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java
+index 7dbd00e..aa38b8e 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java
+@@ -19,5 +19,5 @@ public record SettingsChange(String sheetId, String user, String clerkLimit, Str
+         java.util.Map<String, String> gradeTerms, String cap,
+         java.util.Map<String, java.time.LocalDate> from, String proofThreshold,
+         java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
+-        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold) {
++        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index 1bce73a..7821724 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -58,6 +58,9 @@ public class SettingsRepository {
+     /** The whole days after a period's to-date before a change of today closes it; blank: off (undated). */
+     public static final String GRACE_DAYS = "grace-days";
+ 
++    /** The whole days since a claim's previous reminder at which reminding it escalates it; blank: off (undated). */
++    public static final String ESCALATE_AFTER = "escalate-after";
++
+     /** The pot shared out among a balanced pool's members (two decimals); blank: none (undated). */
+     public static final String POT = "pot";
+ 
+@@ -348,6 +351,11 @@ public class SettingsRepository {
+         return entryDate(sheetId).orElse(today);
+     }
+ 
++    /** The escalation gap in days as set (empty: blank, so no escalation). */
++    public Optional<Integer> escalateAfter(String sheetId) {
++        return get(sheetId, ESCALATE_AFTER).filter(v -> v.matches("\\d+")).map(Integer::parseInt);
++    }
++
+     /** The grace days as set (empty: blank, so no auto close). */
+     public Optional<Integer> graceDays(String sheetId) {
+         return get(sheetId, GRACE_DAYS).map(Integer::parseInt);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+index 0a54baa..e963d30 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+@@ -11,10 +11,11 @@ package net.officefloor.hq.app.setting;
+  * The parent sheet (a sheet id; blank: none).
+  * The fiscal year start month (1 to 12).
+  * The alert threshold (two decimals; blank: off).
++ * The escalation gap (whole days; blank: off; undated).
+  * The from-date of each dated setting saved, by key (yyyy-mm-dd; blank or left out: the sheet's today).
+  */
+ public record SettingsRequest(String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
+         java.util.Map<String, String> gradeTerms, String cap, java.util.Map<String, String> from, String proofThreshold,
+         java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
+-        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold) {
++        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index aafb9aa..8e7dd17 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -17,7 +17,7 @@ import java.util.NavigableMap;
+ public record SettingsResponse(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
+         Map<String, String> gradeTerms, String cap, Map<String, List<DatedValue>> history, String proofThreshold,
+         Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
+-        Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold) {
++        Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter) {
+ 
+     /** A dated setting's value from a from-date ("" for blank). */
+     public record DatedValue(String from, String value) {
+@@ -67,6 +67,7 @@ public record SettingsResponse(String clerkLimit, String floor, String terms, St
+                 Integer.toString(repository.fiscalStartMonth(sheetId)),
+                 repository.get(sheetId, SettingsRepository.ALERT_THRESHOLD).orElse(""),
+                 SettingsRepository.on(h.get(SettingsRepository.ROUNDING), today).orElse(""),
+-                SettingsRepository.on(h.get(SettingsRepository.REVIEW_THRESHOLD), today).orElse(""));
++                SettingsRepository.on(h.get(SettingsRepository.REVIEW_THRESHOLD), today).orElse(""),
++                repository.get(sheetId, SettingsRepository.ESCALATE_AFTER).orElse(""));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+index 684f99b..117c748 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+@@ -141,6 +141,13 @@ public class ValidateSettings {
+             }
+             graceDays = Integer.toString(Integer.parseInt(graceDays));
+         }
++        String escalateAfter = request.escalateAfter() == null ? null : request.escalateAfter().trim();
++        if (escalateAfter != null && !escalateAfter.isEmpty()) {
++            if (!TERMS.matcher(escalateAfter).matches() || Integer.parseInt(escalateAfter) > 3650) {
++                throw new InvalidSettingException("Escalate after must be a whole number of days, 0 to 3650, or blank for off");
++            }
++            escalateAfter = Integer.toString(Integer.parseInt(escalateAfter));
++        }
+         String pot = request.pot() == null ? null : request.pot().trim();
+         if (pot != null && !pot.isEmpty()) {
+             if (!LIMIT.matcher(pot).matches()) {
+@@ -276,9 +283,9 @@ public class ValidateSettings {
+         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
+                 && gradeTerms.isEmpty() && gradeGrace.isEmpty() && gradeProof.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
+                 && graceDays == null && noteThreshold == null && entryDate == null && pot == null && parent == null && fiscalStartMonth == null
+-                && alertThreshold == null && rounding == null && reviewThreshold == null) {
++                && alertThreshold == null && rounding == null && reviewThreshold == null && escalateAfter == null) {
+             throw new InvalidSettingException("Change a setting first");
+         }
+-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold));
++        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter));
+     }
+ }
+diff --git a/src/main/resources/db/migration/V77__claim_escalated.sql b/src/main/resources/db/migration/V77__claim_escalated.sql
+new file mode 100644
+index 0000000..6af2c0c
+--- /dev/null
++++ b/src/main/resources/db/migration/V77__claim_escalated.sql
+@@ -0,0 +1,3 @@
++-- Whether reminding the claim has escalated it (its previous reminder was at least the sheet's escalate-after
++-- days before the sheet's today); a claim escalates at most once, ever.
++ALTER TABLE claim ADD COLUMN escalated BOOLEAN DEFAULT FALSE NOT NULL;
