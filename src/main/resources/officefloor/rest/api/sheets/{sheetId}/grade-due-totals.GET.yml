@@ -1,0 +1,5 @@
+# GET /api/sheets/{sheetId}/grade-due-totals — whether the sheet exists and, per grade, the summary due-total of the
+# people on it (retired people left out), as the store holds it now. Reading never creates the sheet.
+list:
+  class: net.officefloor.hq.app.rollup.ListGradeDueTotals
+  govern: [ readonly-transaction ]

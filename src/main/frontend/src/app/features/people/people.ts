@@ -401,6 +401,19 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
           (input)="snapshotTo.set(value($event))" />
         <button type="submit" data-testid="snapshot-compare">Compare snapshots</button>
       </form>
+      <form class="inline" aria-label="Compare with another sheet" (submit)="$event.preventDefault(); compareSheet()">
+        <label for="compare-sheet">Compare with sheet</label>
+        <input id="compare-sheet" type="text" data-testid="compare-sheet" [value]="compareSheetId()"
+          (input)="compareSheetId.set(value($event))" />
+        <button type="submit" data-testid="compare">Compare sheets</button>
+      </form>
+      @if (compareLines().length > 0) {
+        <ul aria-label="Sheet comparison">
+          @for (line of compareLines(); track $index) {
+            <li data-testid="compare-line">{{ line }}</li>
+          }
+        </ul>
+      }
       @if (snapshotLines().length > 0) {
         <ul aria-label="Snapshot comparison">
           @for (line of snapshotLines(); track $index) {
@@ -2893,6 +2906,33 @@ export class People {
         return `${p.name} ${then} ${now}`.trim();
       }),
     );
+  }
+
+  /** The id of the sheet to compare this one with. */
+  protected readonly compareSheetId = signal('');
+  /** The last comparison with another sheet: per grade, "<grade> <this sheet's due-total> <the other's>". */
+  protected readonly compareLines = signal<string[]>([]);
+  private compareSeq = 0;
+
+  /**
+   * Compare this sheet with another, grade by grade: this sheet's summary due-total for the grade and the other's
+   * (0.00 for a grade it has no one on); a sheet that does not exist gives no lines.
+   */
+  protected async compareSheet(): Promise<void> {
+    const seq = ++this.compareSeq;
+    this.compareLines.set([]);
+    const other = this.compareSheetId().trim();
+    if (other === '') return;
+    try {
+      const figures = await this.service.gradeDueTotals(other);
+      if (seq !== this.compareSeq) return;
+      if (!figures.exists) return;
+      this.compareLines.set(
+        this.gradeSummary().map((g) => `${g.grade} ${g.due} ${figures.gradeDueTotals[g.grade] ?? '0.00'}`),
+      );
+    } catch {
+      if (seq === this.compareSeq) this.compareLines.set([]);
+    }
   }
 
   protected readonly bulkRetireDate = signal('');

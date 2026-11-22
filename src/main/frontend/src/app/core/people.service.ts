@@ -189,6 +189,15 @@ export class PeopleService {
     );
   }
 
+  /** Whether a sheet exists and its per-grade summary due-totals (retired people left out); reading never creates it. */
+  gradeDueTotals(sheetId: string): Promise<{ exists: boolean; gradeDueTotals: Record<string, string> }> {
+    return firstValueFrom(
+      this.http.get<{ exists: boolean; gradeDueTotals: Record<string, string> }>(
+        `/api/sheets/${encodeURIComponent(sheetId)}/grade-due-totals`,
+      ),
+    );
+  }
+
   add(sheetId: string, user: string, f: PersonFields): Promise<Person> {
     return firstValueFrom(this.http.post<Person>(this.url(sheetId), { user, ...f }));
   }
