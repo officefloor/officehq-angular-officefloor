@@ -1,0 +1,17 @@
+package net.officefloor.hq.app.claim;
+
+import java.math.RoundingMode;
+import net.officefloor.hq.app.person.Person;
+
+/** The audit line for a claim added or changed: amount as shown (two decimals), date yyyy-mm-dd. */
+final class ClaimAudit {
+    private ClaimAudit() {
+    }
+
+    static String line(String event, String user, Person person, Claim claim) {
+        return event + " sheet=" + claim.sheetId() + " by=" + user
+                + " person=" + person.name()
+                + " amount=" + claim.amount().setScale(2, RoundingMode.HALF_UP).toPlainString()
+                + " date=" + claim.date();
+    }
+}

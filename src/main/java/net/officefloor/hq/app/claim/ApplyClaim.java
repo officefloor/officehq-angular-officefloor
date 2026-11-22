@@ -1,6 +1,8 @@
 package net.officefloor.hq.app.claim;
 
 import java.time.LocalDate;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
@@ -9,7 +11,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 /** Change the claim's amount, date and note; a blank date takes the sheet's today. */
 public class ApplyClaim {
     public void apply(@PathVariable("claimId") String claimId, @Val ClaimChange change,
-            SheetRepository sheets, ClaimRepository claims, Out<Claim> claimOut) throws ClaimNotFoundException {
+            SheetRepository sheets, ClaimRepository claims, PersonRepository people, Audit audit,
+            Out<Claim> claimOut) throws ClaimNotFoundException {
         long id;
         try {
             id = Long.parseLong(claimId.trim());
@@ -21,6 +24,9 @@ public class ApplyClaim {
         if (!claims.update(change.sheetId(), id, change.amount(), date, change.note())) {
             throw new ClaimNotFoundException(claimId);
         }
-        claimOut.set(claims.find(change.sheetId(), id).orElseThrow());
+        Claim claim = claims.find(change.sheetId(), id).orElseThrow();
+        audit.record(ClaimAudit.line("CLAIM_EDITED", change.user(),
+                people.find(change.sheetId(), claim.personId()).orElseThrow(), claim));
+        claimOut.set(claim);
     }
 }
