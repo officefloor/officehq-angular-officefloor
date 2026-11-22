@@ -19,6 +19,9 @@ import net.officefloor.hq.app.sheet.SheetRepository;
  * writing anything. Shared by the single-claim status change and the bulk actions.
  */
 public final class ClaimTransition {
+    /** How many days after its settlement a steward may still void a SETTLED claim. */
+    static final int VOID_SETTLED_DAYS = 7;
+
     private ClaimTransition() {
     }
 
@@ -48,6 +51,19 @@ public final class ClaimTransition {
             throw new InvalidClaimException("Your role may not " + action.name().toLowerCase(Locale.ROOT) + " a claim on this sheet");
         }
         ClosedPeriods.refuse(periods, change.sheetId(), before.date());
+        boolean reversing = action == ClaimStatus.Action.VOID && before.status() == ClaimStatus.SETTLED;
+        if (reversing) {
+            // Only a steward voids a SETTLED claim, and only within 7 days of its settlement (by the sheet's today).
+            if (settings.roleOf(change.sheetId(), change.user()) != Role.STEWARD) {
+                throw new InvalidClaimException("Only a steward can void a settled claim");
+            }
+            LocalDate today = sheets.find(change.sheetId()).orElseThrow().today();
+            LocalDate settledOn = Dues.settledOn(before);
+            if (settledOn == null || today.isAfter(settledOn.plusDays(VOID_SETTLED_DAYS))) {
+                throw new InvalidClaimException("A settled claim can be voided only within " + VOID_SETTLED_DAYS
+                        + " days of its settlement" + (settledOn == null ? "" : " on " + settledOn));
+            }
+        }
         // The status the claim goes to and the audit event: a clerk settling above the clerk limit sends it to PENDING.
         ClaimStatus to = action.to();
         String event = action.event();
@@ -119,6 +135,8 @@ public final class ClaimTransition {
         String line = ClaimAudit.line(event, change.user(), owner, claim);
         if (settled) {
             line += " due=" + (claim.settledDue() == null ? "n/a" : claim.settledDue().toPlainString());
+        } else if (reversing) {
+            line += " reversed=" + (claim.settledDue() == null ? "n/a" : claim.settledDue().toPlainString());
         } else if (action == ClaimStatus.Action.REJECT) {
             line += " reason=" + change.reason();
         }

@@ -725,11 +725,17 @@ export class People {
   /** The person whose statement is being taken. */
   protected readonly statementBusy = signal<string | null>(null);
 
+  /** The id of the sheet whose people are on screen. */
+  private shownSheetId: string | null = null;
+
   constructor() {
     effect(() => {
       const sheet = this.sheets.current();
+      // The same sheet re-read (its today changed): keep its lists on screen until the reload replaces them.
+      const same = sheet !== null && sheet.id === this.shownSheetId;
+      this.shownSheetId = sheet?.id ?? null;
       this.reset();
-      this.people.set([]);
+      if (!same) this.people.set([]);
       this.watched.set(new Set());
       this.rowError.set(null);
       this.patronError.set(null);
@@ -741,7 +747,7 @@ export class People {
       this.pasteText.set('');
       this.pasteAdded.set(null);
       this.pasteError.set(null);
-      this.claims.set([]);
+      if (!same) this.claims.set([]);
       this.selectedClaims.set(new Set());
       this.bulkOpenResult.set(null);
       this.bulkOpenError.set(null);

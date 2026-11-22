@@ -47,11 +47,36 @@ public final class Dues {
      * and not (open now, unbound) dated within one of its person's holds.
      */
     public static boolean countsAsOf(Claim c, LocalDate end, Predicate<LocalDate> heldOn) {
+        if (voidedSettled(c)) {
+            return false;
+        }
         ClaimStatus status = statusAsOf(c, end);
         if (status == null || !(status.isOpen() || status == ClaimStatus.SETTLED) || c.deferred()) {
             return false;
         }
         return !(c.status().isOpen() && !bound(c) && heldOn.test(c.date()));
+    }
+
+    /** Whether the claim keeps the figure fixed when it was settled: SETTLED, or a settled claim since voided. */
+    static boolean frozen(Claim c) {
+        return c.status() == ClaimStatus.SETTLED || voidedSettled(c);
+    }
+
+    /** A SETTLED claim since voided: its frozen figure leaves every total, of every period too. */
+    public static boolean voidedSettled(Claim c) {
+        return c.status() == ClaimStatus.VOID && c.settledDue() != null;
+    }
+
+    /** The sheet's today on which the claim was last settled, as its status log records it; null when never. */
+    public static LocalDate settledOn(Claim c) {
+        LocalDate on = null;
+        for (String line : c.log() == null ? List.<String>of() : c.log()) {
+            var m = LOG_LINE.matcher(line);
+            if (m.matches() && m.group(1).equals(ClaimStatus.SETTLED.name())) {
+                on = LocalDate.parse(m.group(2));
+            }
+        }
+        return on;
     }
 
     /** Whether a statement binds the claim's figure now: it was bound, and is not PENDING (a PENDING claim shows its live figure). */
@@ -66,7 +91,7 @@ public final class Dues {
 
     /** Whether the claim keeps a figure that does not follow the rates: fixed at settling, or bound by a statement. */
     public static boolean hasFixedFigure(Claim c) {
-        return (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) || (bound(c) && c.statedDue() != null);
+        return (frozen(c) && c.settledDue() != null) || (bound(c) && c.statedDue() != null);
     }
 
     /**
@@ -76,7 +101,7 @@ public final class Dues {
      * The floor is not applied here: it is applied last, to the figure plus its late charge (see {@link #due}).
      */
     public static BigDecimal figure(Claim c, Rate rateOnDate, Late late) {
-        if (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) {
+        if (frozen(c) && c.settledDue() != null) {
             return c.settledDue();
         }
         if (bound(c)) {
@@ -146,7 +171,7 @@ public final class Dues {
      * charge on it as of the sheet's today. A correction has no floor and no late charge.
      */
     public static BigDecimal due(Claim c, Rate rateOnDate, Function<LocalDate, BigDecimal> floor, Late late) {
-        if (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) {
+        if (frozen(c) && c.settledDue() != null) {
             return c.settledDue();
         }
         BigDecimal figure = figure(c, rateOnDate, late);

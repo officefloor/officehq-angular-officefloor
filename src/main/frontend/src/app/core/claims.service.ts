@@ -44,7 +44,7 @@ export function isDeferred(c: Claim, today: string): boolean {
 }
 
 /**
- * DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk settling
+ * DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID; a steward may void a SETTLED claim within 7 days of settling it. A clerk settling
  * above the clerk limit sends an OPEN claim to PENDING; a steward approves it (SETTLED) or rejects it (OPEN).
  */
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -86,6 +86,8 @@ export function statusAsOf(c: Claim, end: string): ClaimStatus | null {
  * SETTLED), and not deferred now nor (open now, unbound) dated within one of its person's holds.
  */
 export function countsAsOf(c: Claim, end: string, heldOn: (date: string) => boolean, today: string): boolean {
+  // A settled claim since voided: its frozen figure leaves every total, of every period too.
+  if (c.status === 'VOID' && !!c.settledDue) return false;
   const status = statusAsOf(c, end);
   if (status === null) return false;
   const open = status === 'OPEN' || status === 'PENDING';
@@ -93,6 +95,11 @@ export function countsAsOf(c: Claim, end: string, heldOn: (date: string) => bool
   if (isDeferred(c, today)) return false;
   // A hold leaves out a claim that is still open (OPEN or PENDING) now, unbound; one since voided or settled is not held back.
   return !(isOpen(c) && !isBound(c) && heldOn(c.date));
+}
+
+/** Whether the claim keeps the figure fixed when it was settled: SETTLED, or a settled claim since voided. */
+export function keepsSettledDue(c: Claim): boolean {
+  return c.status === 'SETTLED' || (c.status === 'VOID' && !!c.settledDue);
 }
 
 /** Whether a statement binds the claim's figure now: it was bound and is not PENDING (which shows its live figure). */
@@ -157,7 +164,7 @@ export function roundsHalfUp(c: Claim, late: Late): boolean {
  * when it has no figure. A correction has no floor and no late charge.
  */
 export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: (date: string) => number, late: Late): number | null {
-  if (c.status === 'SETTLED' && c.settledDue) return toCents(c.settledDue);
+  if (keepsSettledDue(c) && c.settledDue) return toCents(c.settledDue);
   let figure: number | null;
   if (isBound(c)) {
     figure = c.statedDue ? toCents(c.statedDue) : null;
@@ -197,7 +204,7 @@ export function isOverdue(c: Claim, today: string): boolean {
 
 /** Whether the claim keeps a figure that does not follow the rates: fixed when settled, or bound by a statement. */
 export function hasFrozenDue(c: Claim): boolean {
-  return (c.status === 'SETTLED' && !!c.settledDue) || (isBound(c) && !!c.statedDue);
+  return (keepsSettledDue(c) && !!c.settledDue) || (isBound(c) && !!c.statedDue);
 }
 
 /** The claims on a sheet, read from and written to the store. */
