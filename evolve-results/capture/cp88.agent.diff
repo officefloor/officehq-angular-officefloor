@@ -1,0 +1,66 @@
+diff --git a/src/main/frontend/src/app/core/claims.service.ts b/src/main/frontend/src/app/core/claims.service.ts
+index 4e5f983..be97238 100644
+--- a/src/main/frontend/src/app/core/claims.service.ts
++++ b/src/main/frontend/src/app/core/claims.service.ts
+@@ -200,9 +200,9 @@ export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: (dat
+ }
+ 
+ /**
+- * The late charge in whole cents on an overdue claim's figure: for each full 30 days it is overdue,
+- * the late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the figure,
+- * each rounded as the claim's date and the policy date say, added up; 0 when it is not overdue.
++ * The late charge in whole cents on an overdue claim's figure, compounding: for each full 30 days it is
++ * overdue, the late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the
++ * figure plus the charges of the boundaries before it, each rounded as the claim's date and the policy date say, added up; 0 when it is not overdue.
+  */
+ export function lateCents(c: Claim, figureCents: number, late: Late): number {
+   const grace = late.grace?.(c) ?? 0;
+@@ -215,7 +215,7 @@ export function lateCents(c: Claim, figureCents: number, late: Late): number {
+   for (let k = 1; k <= periods; k++) {
+     const boundary = new Date(dueBy + 30 * k * 86_400_000).toISOString().slice(0, 10);
+     const pct = late.pct(boundary);
+-    if (pct && Number(pct) !== 0) total += dueCents(figureCents, pct, halfUp);
++    if (pct && Number(pct) !== 0) total += dueCents(figureCents + total, pct, halfUp);
+   }
+   return total;
+ }
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 57642a3..9c978fd 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -114,7 +114,7 @@ function messageOf(e: unknown): string | null {
+             (input)="setFrom('grace-' + g, value($event)); gradeGraceEdited.add(g)"
+           />
+         }
+-        <label for="setting-late-pct">Late percent (of an overdue claim's figure, every full 30 days)</label>
++        <label for="setting-late-pct">Late percent (of an overdue claim's figure plus its earlier late charges, every full 30 days)</label>
+         <input
+           id="setting-late-pct"
+           data-testid="setting-late-pct"
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Dues.java b/src/main/java/net/officefloor/hq/app/claim/Dues.java
+index 50f2868..c658a0d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Dues.java
+@@ -150,9 +150,10 @@ public final class Dues {
+     }
+ 
+     /**
+-     * The late charge on a figure: for each full 30 days the claim is overdue, the late percent in
+-     * force on that boundary date (its due-by plus 30, 60, 90 ... days) of the figure, each rounded as
+-     * {@link #rounding} says, added up; zero when it is not overdue (or the figure is n/a).
++     * The late charge on a figure, compounding: for each full 30 days the claim is overdue, the late percent
++     * in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the figure plus the charges of
++     * the boundaries before it, each rounded as {@link #rounding} says, added up; zero when it is not
++     * overdue (or the figure is n/a).
+      */
+     public static BigDecimal lateCharge(Claim c, BigDecimal figure, Late late) {
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
+@@ -167,7 +168,7 @@ public final class Dues {
+             if (pct == null || pct.signum() == 0) {
+                 continue;
+             }
+-            total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
++            total = total.add(figure.add(total).multiply(pct).movePointLeft(2).setScale(2, mode));
+         }
+         return total;
+     }
