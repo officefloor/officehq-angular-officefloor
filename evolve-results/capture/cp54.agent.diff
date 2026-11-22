@@ -1,0 +1,664 @@
+diff --git a/src/main/frontend/src/app/core/settings.service.ts b/src/main/frontend/src/app/core/settings.service.ts
+index d7ccf05..7955e51 100644
+--- a/src/main/frontend/src/app/core/settings.service.ts
++++ b/src/main/frontend/src/app/core/settings.service.ts
+@@ -73,7 +73,7 @@ export const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+ /** Terms: a whole number of days. */
+ export const TERMS_PATTERN = /^\d{1,4}$/;
+ 
+-export type RoleName = 'clerk' | 'steward';
++export type RoleName = 'clerk' | 'steward' | 'viewer';
+ 
+ export interface RoleAssignment {
+   /** The user name the role is assigned to. */
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 97e67ed..3c825c0 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -245,7 +245,7 @@ function messageOf(e: unknown): string | null {
+           [value]="roleUser()"
+           (input)="roleUser.set(value($event)); roleError.set(null)"
+         />
+-        <label for="role-form-role">Role (clerk or steward)</label>
++        <label for="role-form-role">Role (clerk, steward or viewer)</label>
+         <input
+           id="role-form-role"
+           data-testid="role-form-role"
+@@ -256,6 +256,7 @@ function messageOf(e: unknown): string | null {
+         <datalist id="role-options">
+           <option value="clerk"></option>
+           <option value="steward"></option>
++          <option value="viewer"></option>
+         </datalist>
+         <button type="submit" data-testid="role-form-submit">Set role</button>
+       </form>
+@@ -540,8 +541,8 @@ export class Settings {
+       return;
+     }
+     const role = this.role().trim().toLowerCase();
+-    if (role !== 'clerk' && role !== 'steward') {
+-      this.roleError.set('The role must be clerk or steward.');
++    if (role !== 'clerk' && role !== 'steward' && role !== 'viewer') {
++      this.roleError.set('The role must be clerk, steward or viewer.');
+       return;
+     }
+     this.assigning = true;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java b/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java
+index c9218f6..7d9c424 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java
+@@ -25,6 +25,9 @@ public final class ClaimTransition {
+             ClaimRepository claims, PersonRepository people, RateRepository rates, PeriodRepository periods,
+             SettingsRepository settings, SheetRepository sheets, Audit audit, Rollup rollup)
+             throws ClaimNotFoundException, InvalidClaimException {
++        if (settings.isViewer(change.sheetId(), change.user())) {
++            throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
++        }
+         long id;
+         try {
+             id = Long.parseLong(claimId.trim());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateClaim.java b/src/main/java/net/officefloor/hq/app/claim/ValidateClaim.java
+index d04a1ab..f194804 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateClaim.java
+@@ -1,14 +1,18 @@
+ package net.officefloor.hq.app.claim;
+ 
+ import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** Bind and validate a claim's amount, date and note on a sheet that exists. */
+ public class ValidateClaim {
+-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimRequest request,
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimRequest request, SettingsRepository settings,
+             SheetRepository sheets, Out<ClaimChange> out) throws InvalidClaimException {
++        if (settings.isViewer(sheetId, request == null ? null : request.user())) {
++            throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
++        }
+         out.set(ClaimRules.check(sheetId, request, sheets));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimDefer.java b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimDefer.java
+index 433d134..db64b41 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimDefer.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimDefer.java
+@@ -3,13 +3,14 @@ package net.officefloor.hq.app.claim;
+ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
+ import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** Bind and validate a deferral of a claim on a sheet that exists. */
+ public class ValidateClaimDefer {
+-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimDeferRequest request,
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimDeferRequest request, SettingsRepository settings,
+             SheetRepository sheets, Out<ClaimDeferChange> out) throws InvalidClaimException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         if (id.isEmpty() || sheets.find(id).isEmpty()) {
+@@ -18,6 +19,9 @@ public class ValidateClaimDefer {
+         if (request == null || request.user() == null || request.user().isBlank()) {
+             throw new InvalidClaimException("Sign in first");
+         }
++        if (settings.isViewer(sheetId, request.user())) {
++            throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
++        }
+         String raw = request.until() == null ? "" : request.until().trim();
+         if (raw.isEmpty()) {
+             throw new InvalidClaimException("Pick the date to defer the claim until");
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimProof.java b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimProof.java
+index ae0d49d..a743bab 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimProof.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimProof.java
+@@ -1,13 +1,14 @@
+ package net.officefloor.hq.app.claim;
+ 
+ import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** Bind and validate adding a proof to a claim on a sheet that exists. */
+ public class ValidateClaimProof {
+-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimProofRequest request,
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimProofRequest request, SettingsRepository settings,
+             SheetRepository sheets, Out<ClaimProofChange> out) throws InvalidClaimException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         if (id.isEmpty() || sheets.find(id).isEmpty()) {
+@@ -16,6 +17,9 @@ public class ValidateClaimProof {
+         if (request == null || request.user() == null || request.user().isBlank()) {
+             throw new InvalidClaimException("Sign in first");
+         }
++        if (settings.isViewer(sheetId, request.user())) {
++            throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
++        }
+         out.set(new ClaimProofChange(id, request.user().trim()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimReassign.java b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimReassign.java
+index c9276b5..09bf00c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimReassign.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimReassign.java
+@@ -1,13 +1,14 @@
+ package net.officefloor.hq.app.claim;
+ 
+ import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** Bind and validate a move of a claim to another person on a sheet that exists. */
+ public class ValidateClaimReassign {
+-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimReassignRequest request,
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimReassignRequest request, SettingsRepository settings,
+             SheetRepository sheets, Out<ClaimReassignChange> out) throws InvalidClaimException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         if (id.isEmpty() || sheets.find(id).isEmpty()) {
+@@ -16,6 +17,9 @@ public class ValidateClaimReassign {
+         if (request == null || request.user() == null || request.user().isBlank()) {
+             throw new InvalidClaimException("Sign in first");
+         }
++        if (settings.isViewer(sheetId, request.user())) {
++            throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
++        }
+         long personId;
+         try {
+             personId = Long.parseLong(request.personId() == null ? "" : request.personId().trim());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimResettle.java b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimResettle.java
+index 3896534..fb80b64 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimResettle.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimResettle.java
+@@ -1,13 +1,14 @@
+ package net.officefloor.hq.app.claim;
+ 
+ import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** Bind and validate a re-settle of a claim on a sheet that exists. */
+ public class ValidateClaimResettle {
+-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimResettleRequest request,
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimResettleRequest request, SettingsRepository settings,
+             SheetRepository sheets, Out<ClaimResettleChange> out) throws InvalidClaimException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         if (id.isEmpty() || sheets.find(id).isEmpty()) {
+@@ -16,6 +17,9 @@ public class ValidateClaimResettle {
+         if (request == null || request.user() == null || request.user().isBlank()) {
+             throw new InvalidClaimException("Sign in first");
+         }
++        if (settings.isViewer(sheetId, request.user())) {
++            throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
++        }
+         out.set(new ClaimResettleChange(id, request.user().trim()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimStatus.java
+index 6ab31bf..f6a1902 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimStatus.java
+@@ -2,13 +2,14 @@ package net.officefloor.hq.app.claim;
+ 
+ import java.util.Locale;
+ import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** Bind and validate a change of a claim's status on a sheet that exists. */
+ public class ValidateClaimStatus {
+-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimStatusRequest request,
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimStatusRequest request, SettingsRepository settings,
+             SheetRepository sheets, Out<ClaimStatusChange> out) throws InvalidClaimException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         if (id.isEmpty() || sheets.find(id).isEmpty()) {
+@@ -17,6 +18,9 @@ public class ValidateClaimStatus {
+         if (request == null || request.user() == null || request.user().isBlank()) {
+             throw new InvalidClaimException("Sign in first");
+         }
++        if (settings.isViewer(sheetId, request.user())) {
++            throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
++        }
+         ClaimStatus.Action action;
+         try {
+             action = ClaimStatus.Action.valueOf(
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidatePasteClaims.java b/src/main/java/net/officefloor/hq/app/claim/ValidatePasteClaims.java
+index 501d77d..605edfb 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidatePasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidatePasteClaims.java
+@@ -3,6 +3,7 @@ package net.officefloor.hq.app.claim;
+ import java.util.ArrayList;
+ import java.util.List;
+ import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+@@ -13,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * lines are skipped; a paste with no line is refused.
+  */
+ public class ValidatePasteClaims {
+-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PasteClaimsRequest request,
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PasteClaimsRequest request, SettingsRepository settings,
+             SheetRepository sheets, Out<PasteClaimsChange> out) throws InvalidClaimException {
+         PasteClaimsRequest r = request == null ? new PasteClaimsRequest(null, null) : request;
+         // the sheet and the user, checked once before the lines
+@@ -45,6 +46,9 @@ public class ValidatePasteClaims {
+         if (lines.isEmpty()) {
+             throw new InvalidClaimException("Paste at least one line of name,amount,date,note");
+         }
++        if (settings.isViewer(sheetId, request == null ? null : request.user())) {
++            throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
++        }
+         out.set(new PasteClaimsChange(sheetId.trim(), r.user().trim(), List.copyOf(lines)));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateQuickClaim.java b/src/main/java/net/officefloor/hq/app/claim/ValidateQuickClaim.java
+index b3e7031..a2d8d3f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateQuickClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateQuickClaim.java
+@@ -5,13 +5,14 @@ import net.officefloor.hq.app.person.PersonChange;
+ import net.officefloor.hq.app.person.PersonRequest;
+ import net.officefloor.hq.app.person.PersonRules;
+ import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** Bind and validate a quick-add with the person form's rules (the name, grade A) and the claim form's rules (the amount; the sheet's today, an empty note). */
+ public class ValidateQuickClaim {
+-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody QuickClaimRequest request,
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody QuickClaimRequest request, SettingsRepository settings,
+             SheetRepository sheets, Out<QuickClaimChange> out) throws InvalidClaimException {
+         QuickClaimRequest r = request == null ? new QuickClaimRequest(null, null, null) : request;
+         PersonChange person;
+@@ -21,6 +22,9 @@ public class ValidateQuickClaim {
+             throw new InvalidClaimException(e.getMessage());
+         }
+         ClaimChange claim = ClaimRules.check(sheetId, new ClaimRequest(r.user(), r.amount(), "", "", ""), sheets);
++        if (settings.isViewer(sheetId, request == null ? null : request.user())) {
++            throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
++        }
+         out.set(new QuickClaimChange(person.name(), claim));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/ValidatePeriod.java b/src/main/java/net/officefloor/hq/app/period/ValidatePeriod.java
+index 4af61a0..7fa2a2a 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ValidatePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ValidatePeriod.java
+@@ -4,6 +4,7 @@ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
+ import java.util.regex.Pattern;
+ import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+@@ -13,7 +14,7 @@ public class ValidatePeriod {
+     private static final Pattern DATE = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
+     private static final Pattern NAME = Pattern.compile("^[A-Za-z0-9 _.-]{1,100}$");
+ 
+-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PeriodRequest request,
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PeriodRequest request, SettingsRepository settings,
+             SheetRepository sheets, Out<PeriodChange> out) throws InvalidPeriodException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         if (id.isEmpty() || sheets.find(id).isEmpty()) {
+@@ -22,6 +23,9 @@ public class ValidatePeriod {
+         if (request == null || request.user() == null || request.user().isBlank()) {
+             throw new InvalidPeriodException("Sign in first");
+         }
++        if (settings.isViewer(sheetId, request.user())) {
++            throw new InvalidPeriodException(SettingsRepository.VIEWER_REFUSED);
++        }
+         String name = request.name() == null ? "" : request.name().trim();
+         if (name.isEmpty()) {
+             throw new InvalidPeriodException("A name is required");
+diff --git a/src/main/java/net/officefloor/hq/app/period/ValidatePeriodClose.java b/src/main/java/net/officefloor/hq/app/period/ValidatePeriodClose.java
+index 04ba309..b7235f0 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ValidatePeriodClose.java
++++ b/src/main/java/net/officefloor/hq/app/period/ValidatePeriodClose.java
+@@ -1,6 +1,7 @@
+ package net.officefloor.hq.app.period;
+ 
+ import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+@@ -8,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ /** Bind and validate a request to close a period on a sheet that exists. */
+ public class ValidatePeriodClose {
+     public void validate(@PathVariable("sheetId") String sheetId, @PathVariable("name") String name,
+-            @RequestBody PeriodCloseRequest request, SheetRepository sheets, Out<PeriodClose> out)
++            @RequestBody PeriodCloseRequest request, SettingsRepository settings, SheetRepository sheets, Out<PeriodClose> out)
+             throws InvalidPeriodException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         if (id.isEmpty() || sheets.find(id).isEmpty()) {
+@@ -17,6 +18,9 @@ public class ValidatePeriodClose {
+         if (request == null || request.user() == null || request.user().isBlank()) {
+             throw new InvalidPeriodException("Sign in first");
+         }
++        if (settings.isViewer(sheetId, request.user())) {
++            throw new InvalidPeriodException(SettingsRepository.VIEWER_REFUSED);
++        }
+         String n = name == null ? "" : name.trim();
+         if (n.isEmpty()) {
+             throw new InvalidPeriodException("A period name is required");
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateHold.java b/src/main/java/net/officefloor/hq/app/person/ValidateHold.java
+index af2dc91..9434a38 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidateHold.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateHold.java
+@@ -4,13 +4,14 @@ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
+ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** Bind and validate a request to hold a person on a sheet that exists: from a date (blank: the sheet's today) to an optional date. */
+ public class ValidateHold {
+-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody HoldRequest request,
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody HoldRequest request, SettingsRepository settings,
+             SheetRepository sheets, Out<HoldChange> out) throws InvalidPersonException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         Sheet sheet = id.isEmpty() ? null : sheets.find(id).orElse(null);
+@@ -20,6 +21,9 @@ public class ValidateHold {
+         if (request == null || request.user() == null || request.user().isBlank()) {
+             throw new InvalidPersonException("Sign in first");
+         }
++        if (settings.isViewer(sheetId, request.user())) {
++            throw new InvalidPersonException(SettingsRepository.VIEWER_REFUSED);
++        }
+         LocalDate from = date(request.from(), "The hold's from-date must be yyyy-mm-dd");
+         if (from == null) {
+             from = sheet.today();
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidatePatron.java b/src/main/java/net/officefloor/hq/app/person/ValidatePatron.java
+index ea0adab..15401aa 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidatePatron.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidatePatron.java
+@@ -1,13 +1,14 @@
+ package net.officefloor.hq.app.person;
+ 
+ import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** Bind and validate a request to name a patron for a person on a sheet that exists. */
+ public class ValidatePatron {
+-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PatronRequest request,
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PatronRequest request, SettingsRepository settings,
+             SheetRepository sheets, Out<PatronChange> out) throws InvalidPersonException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         if (id.isEmpty() || sheets.find(id).isEmpty()) {
+@@ -16,6 +17,9 @@ public class ValidatePatron {
+         if (request == null || request.user() == null || request.user().isBlank()) {
+             throw new InvalidPersonException("Sign in first");
+         }
++        if (settings.isViewer(sheetId, request.user())) {
++            throw new InvalidPersonException(SettingsRepository.VIEWER_REFUSED);
++        }
+         if (request.patronId() == null || request.patronId().isBlank()) {
+             throw new InvalidPersonException("Choose a patron");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+index 6b0b8f9..8868096 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+@@ -1,14 +1,18 @@
+ package net.officefloor.hq.app.person;
+ 
+ import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** Bind and validate a person's name and grade on a sheet that exists. */
+ public class ValidatePerson {
+-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PersonRequest request,
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PersonRequest request, SettingsRepository settings,
+             SheetRepository sheets, Out<PersonChange> out) throws InvalidPersonException {
++        if (settings.isViewer(sheetId, request == null ? null : request.user())) {
++            throw new InvalidPersonException(SettingsRepository.VIEWER_REFUSED);
++        }
+         out.set(PersonRules.check(sheetId, request, sheets));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateRetire.java b/src/main/java/net/officefloor/hq/app/person/ValidateRetire.java
+index faf6d7a..9e7ea94 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidateRetire.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateRetire.java
+@@ -3,13 +3,14 @@ package net.officefloor.hq.app.person;
+ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
+ import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** Bind and validate a request to retire a person on a sheet that exists. */
+ public class ValidateRetire {
+-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody RetireRequest request,
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody RetireRequest request, SettingsRepository settings,
+             SheetRepository sheets, Out<RetireChange> out) throws InvalidPersonException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         if (id.isEmpty() || sheets.find(id).isEmpty()) {
+@@ -18,6 +19,9 @@ public class ValidateRetire {
+         if (request == null || request.user() == null || request.user().isBlank()) {
+             throw new InvalidPersonException("Sign in first");
+         }
++        if (settings.isViewer(sheetId, request.user())) {
++            throw new InvalidPersonException(SettingsRepository.VIEWER_REFUSED);
++        }
+         String raw = request.from() == null ? "" : request.from().trim();
+         LocalDate from = null;
+         if (!raw.isEmpty()) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateStatement.java b/src/main/java/net/officefloor/hq/app/person/ValidateStatement.java
+index a92a120..2a2c107 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidateStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateStatement.java
+@@ -1,13 +1,14 @@
+ package net.officefloor.hq.app.person;
+ 
+ import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** Bind and validate a request to take a statement on a sheet that exists. */
+ public class ValidateStatement {
+-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody StatementRequest request,
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody StatementRequest request, SettingsRepository settings,
+             SheetRepository sheets, Out<StatementChange> out) throws InvalidPersonException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         if (id.isEmpty() || sheets.find(id).isEmpty()) {
+@@ -16,6 +17,9 @@ public class ValidateStatement {
+         if (request == null || request.user() == null || request.user().isBlank()) {
+             throw new InvalidPersonException("Sign in first");
+         }
++        if (settings.isViewer(sheetId, request.user())) {
++            throw new InvalidPersonException(SettingsRepository.VIEWER_REFUSED);
++        }
+         out.set(new StatementChange(id, request.user().trim()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ValidateRate.java b/src/main/java/net/officefloor/hq/app/rate/ValidateRate.java
+index 1a58ebe..fcbb413 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/ValidateRate.java
++++ b/src/main/java/net/officefloor/hq/app/rate/ValidateRate.java
+@@ -6,6 +6,7 @@ import java.time.format.DateTimeParseException;
+ import java.util.Set;
+ import java.util.regex.Pattern;
+ import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+@@ -18,7 +19,7 @@ public class ValidateRate {
+     private static final Pattern PCT = Pattern.compile("^(\\d{1,5}(\\.\\d{0,2})?|\\.\\d{1,2})$");
+ 
+     public void validate(@PathVariable("sheetId") String sheetId, @PathVariable("grade") String grade,
+-            @RequestBody RateRequest request, SheetRepository sheets, Out<RateChange> out)
++            @RequestBody RateRequest request, SettingsRepository settings, SheetRepository sheets, Out<RateChange> out)
+             throws InvalidRateException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         if (id.isEmpty() || sheets.find(id).isEmpty()) {
+@@ -27,6 +28,9 @@ public class ValidateRate {
+         if (request == null || request.user() == null || request.user().isBlank()) {
+             throw new InvalidRateException("Sign in first");
+         }
++        if (settings.isViewer(sheetId, request.user())) {
++            throw new InvalidRateException(SettingsRepository.VIEWER_REFUSED);
++        }
+         String g = grade == null ? "" : grade.trim();
+         if (!GRADES.contains(g)) {
+             throw new InvalidRateException("The grade must be A, B or C");
+diff --git a/src/main/java/net/officefloor/hq/app/setting/Role.java b/src/main/java/net/officefloor/hq/app/setting/Role.java
+index 6b2aa5d..7f4b56a 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/Role.java
++++ b/src/main/java/net/officefloor/hq/app/setting/Role.java
+@@ -5,7 +5,7 @@ import java.util.Optional;
+ 
+ /** A user's role on a sheet. Any name without one assigned is a clerk. */
+ public enum Role {
+-    CLERK, STEWARD;
++    CLERK, STEWARD, VIEWER;
+ 
+     public String label() {
+         return name().toLowerCase(Locale.ROOT);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index c411965..619bd71 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -214,6 +214,15 @@ public class SettingsRepository {
+         return m;
+     }
+ 
++    /** The error shown when a viewer tries to change anything. */
++    public static final String VIEWER_REFUSED = "A viewer can change nothing on this sheet";
++
++    /** Whether the user is a viewer on the sheet, who may see everything and change nothing. */
++    public boolean isViewer(String sheetId, String user) {
++        if (sheetId == null || user == null || user.isBlank()) return false;
++        return roleOf(sheetId.trim(), user.trim()) == Role.VIEWER;
++    }
++
+     /** The user's role on the sheet: clerk when none is assigned. */
+     public Role roleOf(String sheetId, String user) {
+         return jdbc.query("SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?",
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java b/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java
+index 51bdee2..4179ec0 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java
+@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** Bind and validate the assignment of a role on a sheet that exists. */
+ public class ValidateRole {
+-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody RoleRequest request,
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody RoleRequest request, SettingsRepository settings,
+             SheetRepository sheets, Out<RoleChange> out) throws InvalidSettingException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         if (id.isEmpty() || sheets.find(id).isEmpty()) {
+@@ -16,6 +16,9 @@ public class ValidateRole {
+         if (request == null || request.user() == null || request.user().isBlank()) {
+             throw new InvalidSettingException("Sign in first");
+         }
++        if (settings.isViewer(sheetId, request.user())) {
++            throw new InvalidSettingException(SettingsRepository.VIEWER_REFUSED);
++        }
+         String name = request.name() == null ? "" : request.name().trim();
+         if (name.isEmpty()) {
+             throw new InvalidSettingException("A user name is required");
+@@ -24,7 +27,7 @@ public class ValidateRole {
+             throw new InvalidSettingException("A user name is at most 200 characters");
+         }
+         Role role = Role.parse(request.role())
+-                .orElseThrow(() -> new InvalidSettingException("The role must be clerk or steward"));
++                .orElseThrow(() -> new InvalidSettingException("The role must be clerk, steward or viewer"));
+         out.set(new RoleChange(id, request.user().trim(), name, role));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+index 729f800..b1c5dd2 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+@@ -22,7 +22,7 @@ public class ValidateSettings {
+     /** A date: yyyy-mm-dd. */
+     private static final Pattern DATE = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
+ 
+-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody SettingsRequest request,
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody SettingsRequest request, SettingsRepository settings,
+             SheetRepository sheets, Out<SettingsChange> out) throws InvalidSettingException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         if (id.isEmpty() || sheets.find(id).isEmpty()) {
+@@ -31,6 +31,9 @@ public class ValidateSettings {
+         if (request == null || request.user() == null || request.user().isBlank()) {
+             throw new InvalidSettingException("Sign in first");
+         }
++        if (settings.isViewer(sheetId, request.user())) {
++            throw new InvalidSettingException(SettingsRepository.VIEWER_REFUSED);
++        }
+         String limit = request.clerkLimit() == null ? null : request.clerkLimit().trim();
+         if (limit != null && !limit.isEmpty()) {
+             if (!LIMIT.matcher(limit).matches()) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateSheetToday.java
+index 242eed1..7fb3a9c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateSheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateSheetToday.java
+@@ -2,12 +2,13 @@ package net.officefloor.hq.app.sheet;
+ 
+ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ public class ValidateSheetToday {
+-    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody SheetTodayRequest request,
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody SheetTodayRequest request, SettingsRepository settings,
+             Out<SheetToday> out) throws InvalidSheetRequestException {
+         String id = sheetId == null ? "" : sheetId.trim();
+         if (id.isEmpty()) {
+@@ -16,6 +17,9 @@ public class ValidateSheetToday {
+         if (request == null || request.user() == null || request.user().isBlank()) {
+             throw new InvalidSheetRequestException("Sign in first");
+         }
++        if (settings.isViewer(sheetId, request.user())) {
++            throw new InvalidSheetRequestException(SettingsRepository.VIEWER_REFUSED);
++        }
+         String text = request.today() == null ? "" : request.today().trim();
+         LocalDate today;
+         try {
+diff --git a/src/main/resources/db/migration/V33__role_viewer.sql b/src/main/resources/db/migration/V33__role_viewer.sql
+new file mode 100644
+index 0000000..a1edae6
+--- /dev/null
++++ b/src/main/resources/db/migration/V33__role_viewer.sql
+@@ -0,0 +1,10 @@
++-- A third role, viewer: sees everything on the sheet and can change nothing.
++CREATE TABLE sheet_role_v (
++  sheet_id  VARCHAR(200) NOT NULL REFERENCES sheet(id) ON DELETE CASCADE,
++  user_name VARCHAR(200) NOT NULL,
++  role      VARCHAR(20)  NOT NULL CHECK (role IN ('clerk', 'steward', 'viewer')),
++  PRIMARY KEY (sheet_id, user_name)
++);
++INSERT INTO sheet_role_v (sheet_id, user_name, role) SELECT sheet_id, user_name, role FROM sheet_role;
++DROP TABLE sheet_role;
++ALTER TABLE sheet_role_v RENAME TO sheet_role;
