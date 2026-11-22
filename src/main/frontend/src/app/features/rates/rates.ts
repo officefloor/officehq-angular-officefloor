@@ -129,6 +129,7 @@ import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rate
             <th scope="col">From</th>
             <th scope="col">To</th>
             <th scope="col">Rate (%)</th>
+            <th scope="col">Versions</th>
           </tr>
         </thead>
         <tbody>
@@ -138,6 +139,7 @@ import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rate
               <td data-testid="rate-from">{{ r.from ?? '' }}</td>
               <td data-testid="rate-to">{{ r.to ?? '' }}</td>
               <td data-testid="rate-pct">{{ r.rate }}</td>
+              <td data-testid="rate-version">{{ r.version ?? 1 }}</td>
             </tr>
           }
         </tbody>

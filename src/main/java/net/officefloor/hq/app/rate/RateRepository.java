@@ -6,12 +6,15 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Repository;
 
 /** Data access for the rates of each grade on a sheet, each in force from its from-date. */
@@ -158,13 +161,38 @@ public class RateRepository {
                 .filter(r -> r.appliesThrough(date)).orElse(null);
     }
 
-    /** Set (insert or replace) the grade's rate for this from-date on the sheet. */
+    /**
+     * Set the grade's rate for this from-date on the sheet. When one is already there, it is kept as an older version
+     * and the new value is stored as the next version (the one in force).
+     */
     public void set(String sheetId, String grade, BigDecimal pct, LocalDate from, LocalDate to) {
-        if (from == null) {
-            jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NULL", sheetId, grade);
-        } else {
-            jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date = ?", sheetId, grade, from);
+        String match = from == null ? "from_date IS NULL" : "from_date = ?";
+        Object[] args = from == null ? new Object[] { sheetId, grade } : new Object[] { sheetId, grade, from };
+        List<Integer> current = jdbc.query("SELECT version FROM rate WHERE sheet_id = ? AND grade = ? AND " + match,
+                (rs, n) -> rs.getInt(1), args);
+        int version = 1;
+        if (!current.isEmpty()) {
+            version = current.get(0) + 1;
+            jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date)"
+                    + " SELECT sheet_id, grade, from_date, version, pct, to_date FROM rate WHERE sheet_id = ? AND grade = ? AND "
+                    + match, args);
+            jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND " + match, args);
         }
-        jdbc.update("INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) VALUES (?, ?, ?, ?, ?)", sheetId, grade, pct, from, to);
+        jdbc.update("INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version) VALUES (?, ?, ?, ?, ?, ?)",
+                sheetId, grade, pct, from, to, version);
+    }
+
+    /** The version number of each of the sheet's rates (the newest, in force), keyed by grade and from-key. */
+    public Map<String, Integer> versions(String sheetId) {
+        Map<String, Integer> out = new HashMap<>();
+        jdbc.query("SELECT grade, from_key, version FROM rate WHERE sheet_id = ?",
+                (RowCallbackHandler) rs -> out.put(
+                        versionKey(rs.getString("grade"), rs.getString("from_key")), rs.getInt("version")), sheetId);
+        return out;
+    }
+
+    /** The key of a rate in {@link #versions}. */
+    public static String versionKey(String grade, String fromKey) {
+        return grade + "-" + fromKey;
     }
 }

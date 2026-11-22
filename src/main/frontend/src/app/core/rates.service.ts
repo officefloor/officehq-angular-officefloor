@@ -11,6 +11,8 @@ export interface Rate {
   from: string | null;
   /** The last date (yyyy-mm-dd) it applies through; null when it has no end. */
   to: string | null;
+  /** How many versions the rate has (the newest is the one in force); absent where not known. */
+  version?: number | null;
 }
 
 /** A rate preview: claims whose due would differ, and new due minus current due (two decimals). */
