@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/void-reasons — add a reason to the sheet's void reasons (blank or one already on it is refused).
+validate:
+  class: net.officefloor.hq.app.setting.ValidateVoidReason
+  next: apply
+apply:
+  class: net.officefloor.hq.app.setting.ApplyVoidReason
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.setting.RespondWithVoidReasons
+  govern: [ transaction ]

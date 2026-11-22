@@ -64,6 +64,18 @@ public final class ClaimTransition {
                         + " days of its settlement" + (settledOn == null ? "" : " on " + settledOn));
             }
         }
+        String voidReason = null;
+        if (action == ClaimStatus.Action.VOID) {
+            // While the sheet has void reasons, a claim is voided only with one chosen from them.
+            java.util.List<String> reasons = settings.voidReasons(change.sheetId());
+            if (change.reason() != null && !reasons.contains(change.reason())) {
+                throw new InvalidClaimException("\"" + change.reason() + "\" is not one of the sheet's void reasons");
+            }
+            if (!reasons.isEmpty() && change.reason() == null) {
+                throw new InvalidClaimException("Choose a reason to void the claim");
+            }
+            voidReason = change.reason();
+        }
         // The status the claim goes to and the audit event: a clerk settling above the clerk limit sends it to PENDING.
         ClaimStatus to = action.to();
         String event = action.event();
@@ -142,6 +154,8 @@ public final class ClaimTransition {
             BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null),
                         settings.floor(change.sheetId()), late);
             claims.setSettledDue(change.sheetId(), id, due);
+        } else if (voidReason != null) {
+            claims.setVoidReason(change.sheetId(), id, voidReason);
         }
         ClaimLog.write(change.sheetId(), id, change.user(), claims, people, rates, settings, sheets);
         Claim claim = claims.find(change.sheetId(), id).orElseThrow();
@@ -153,6 +167,9 @@ public final class ClaimTransition {
             line += " reversed=" + (claim.settledDue() == null ? "n/a" : claim.settledDue().toPlainString());
         } else if (action == ClaimStatus.Action.REJECT) {
             line += " reason=" + change.reason();
+        }
+        if (voidReason != null) {
+            line += " reason=" + voidReason;
         }
         audit.record(line);
         if (settled) {

@@ -41,6 +41,11 @@ public class ValidateClaimStatus {
                 throw new InvalidClaimException("A reason is at most 1000 characters");
             }
         }
+        if (action == ClaimStatus.Action.VOID) {
+            // A void's reason is checked against the sheet's list when the claim is voided; blank is none.
+            String chosen = request.reason() == null ? "" : request.reason().trim();
+            reason = chosen.isEmpty() ? null : chosen;
+        }
         out.set(new ClaimStatusChange(id, request.user().trim(), action, reason));
     }
 }

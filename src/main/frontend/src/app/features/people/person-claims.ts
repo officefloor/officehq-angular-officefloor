@@ -201,6 +201,19 @@ import { SettingsService } from '../../core/settings.service';
               (input)="setReason(c.id, value($event))"
             />
           </label>
+          <label class="claim-void-reason">
+            Void reason
+            <select
+              data-testid="claim-void-reason"
+              [value]="voidChoices()[c.id] ?? ''"
+              (change)="setVoidChoice(c.id, value($event))"
+            >
+              <option value="">No reason</option>
+              @for (r of voidReasons(); track r) {
+                <option [value]="r" [selected]="voidChoices()[c.id] === r">{{ r }}</option>
+              }
+            </select>
+          </label>
           <label class="claim-reassign-to">
             Move to
             <select
@@ -327,6 +340,10 @@ export class PersonClaims {
   protected readonly inlineAmounts = signal<Record<string, string>>({});
   /** The reason typed for rejecting each claim, by claim id. */
   protected readonly reasons = signal<Record<string, string>>({});
+  /** The void reason chosen on each claim's row, by claim id ('' or absent: none). */
+  protected readonly voidChoices = signal<Record<string, string>>({});
+  /** The sheet's void reasons: while any, a claim is voided only with one of them. */
+  protected readonly voidReasons = this.settings.voidReasons;
   private readonly idPrefix = computed(() => `claim-${this.person().id}-`);
 
   constructor() {
@@ -579,6 +596,11 @@ export class PersonClaims {
     if (this.rowError()?.id === id) this.rowError.set(null);
   }
 
+  protected setVoidChoice(id: string, reason: string): void {
+    this.voidChoices.update((r) => ({ ...r, [id]: reason }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
   protected setReassignTo(id: string, personId: string): void {
     this.reassignTo.update((r) => ({ ...r, [id]: personId }));
     if (this.rowError()?.id === id) this.rowError.set(null);
@@ -798,15 +820,21 @@ export class PersonClaims {
       this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
       return;
     }
-    const reason = action === 'reject' ? (this.reasons()[c.id] ?? '').trim() : undefined;
+    const reason = action === 'reject' ? (this.reasons()[c.id] ?? '').trim()
+      : action === 'void' ? (this.voidChoices()[c.id] ?? '') || undefined : undefined;
     if (action === 'reject' && !reason) {
       this.rowError.set({ id: c.id, message: 'Type a reason to reject the claim.' });
+      return;
+    }
+    if (action === 'void' && !reason && this.voidReasons().length > 0) {
+      this.rowError.set({ id: c.id, message: 'Choose a reason to void the claim.' });
       return;
     }
     this.busyId.set(c.id);
     try {
       this.saved.emit(await this.service.changeStatus(sheet.id, c.id, user, action, reason));
       if (action === 'reject') this.reasons.update((r) => ({ ...r, [c.id]: '' }));
+      if (action === 'void') this.voidChoices.update((r) => ({ ...r, [c.id]: '' }));
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be changed.' });

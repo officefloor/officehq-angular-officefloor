@@ -231,6 +231,18 @@ public class SettingsRepository {
         jdbc.update("INSERT INTO sheet_holiday (sheet_id, holiday_date) VALUES (?, ?)", sheetId, date);
     }
 
+    /** The sheet's void reasons, in the order added. */
+    public java.util.List<String> voidReasons(String sheetId) {
+        return jdbc.queryForList("SELECT reason FROM sheet_void_reason WHERE sheet_id = ? ORDER BY position",
+                String.class, sheetId);
+    }
+
+    /** Add a reason (trimmed, not yet on the list) to the end of the sheet's void reasons. */
+    public void addVoidReason(String sheetId, String reason) {
+        jdbc.update("INSERT INTO sheet_void_reason (sheet_id, reason, position) VALUES (?, ?,"
+                + " (SELECT COALESCE(MAX(position), 0) + 1 FROM sheet_void_reason WHERE sheet_id = ?))", sheetId, reason, sheetId);
+    }
+
     /** The late percent by date: charged on an overdue claim for each full 30-day boundary falling on that date (0.00 before any from-date). */
     public Function<LocalDate, BigDecimal> latePct(String sheetId) {
         NavigableMap<LocalDate, String> h = history(sheetId, LATE_PCT);

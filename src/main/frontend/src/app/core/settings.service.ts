@@ -119,6 +119,8 @@ export class SettingsService {
   readonly delegations = signal<Delegation[]>([]);
   /** The holidays (yyyy-mm-dd) on the loaded sheet, by date. */
   readonly holidays = signal<string[]>([]);
+  /** The void reasons on the loaded sheet, in the order added: while any, a claim is voided only with one of them. */
+  readonly voidReasons = signal<string[]>([]);
   /** The terms (days) in force on the loaded sheet. */
   readonly terms = computed(() => Number(this.settings()?.terms ?? DEFAULT_TERMS));
 
@@ -160,17 +162,20 @@ export class SettingsService {
     this.roles.set([]);
     this.delegations.set([]);
     this.holidays.set([]);
-    const [settings, roles, delegations, holidays] = await Promise.all([
+    this.voidReasons.set([]);
+    const [settings, roles, delegations, holidays, voidReasons] = await Promise.all([
       firstValueFrom(this.http.get<Settings>(`${this.base(sheetId)}/settings`)),
       firstValueFrom(this.http.get<RoleAssignment[]>(`${this.base(sheetId)}/roles`)),
       firstValueFrom(this.http.get<Delegation[]>(`${this.base(sheetId)}/delegations`)),
       firstValueFrom(this.http.get<string[]>(`${this.base(sheetId)}/holidays`)),
+      firstValueFrom(this.http.get<string[]>(`${this.base(sheetId)}/void-reasons`)),
     ]);
     if (seq !== this.loadSeq) return;
     this.settings.set(settings);
     this.roles.set(roles);
     this.delegations.set(delegations);
     this.holidays.set(holidays);
+    this.voidReasons.set(voidReasons);
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
@@ -207,6 +212,15 @@ export class SettingsService {
       this.http.post<string[]>(`${this.base(sheetId)}/holidays`, { user, date }),
     );
     this.holidays.set(list);
+    return list;
+  }
+
+  /** Add a reason to the sheet's void reasons; the store refuses a blank one or one already on the list. */
+  async addVoidReason(sheetId: string, user: string, reason: string): Promise<string[]> {
+    const list = await firstValueFrom(
+      this.http.post<string[]>(`${this.base(sheetId)}/void-reasons`, { user, reason }),
+    );
+    this.voidReasons.set(list);
     return list;
   }
 }

@@ -81,11 +81,13 @@ public class PeriodCloser {
             personTotals.put(p.id(), BigDecimal.ZERO.setScale(2));
         }
         var floor = settings.floor(sheetId);
-        Dues.Late late = settings.late(sheetId, sheets.find(sheetId).orElseThrow().today());
+        java.time.LocalDate today = sheets.find(sheetId).orElseThrow().today();
+        Dues.Late late = settings.late(sheetId, today);
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (Claim c : claims.list(sheetId)) {
             Person person = personOf.get(c.personId());
-            if (person == null || !period.contains(c.periodDate()) || !Dues.countsAsOf(c, period.to(), person::heldOn)) {
+            // Open claims a hold covers, or of a person retired by today, leave the period's figures as they leave every live total.
+            if (person == null || !period.contains(c.periodDate()) || !Dues.countsAsOf(c, period.to(), person.leftOutLive(today))) {
                 continue;
             }
             BigDecimal due = Dues.due(c, rates.findOn(sheetId, person.gradeOn(c.date()), c.date()).orElse(null), floor, late);

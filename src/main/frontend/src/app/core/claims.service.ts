@@ -46,6 +46,8 @@ export interface Claim {
   ref?: string;
   /** The claim's tags, sorted, comma and space separated ("a, b"); '' when it has none. */
   tags?: string;
+  /** The reason the claim was voided with, from the sheet's void reasons; '' when none. */
+  voidReason?: string;
 }
 
 /** A claim's tags as a list, sorted; empty when it has none. */

@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, WritableSignal, computed, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, heldOn, leftOutLive } from '../../core/people.service';
+import { GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive } from '../../core/people.service';
 import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isOpen, isOverdue, tagsOf, toCents } from '../../core/claims.service';
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
@@ -260,6 +260,22 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
             }
           </tbody>
         </table>
+        @if (voidReasonSummary().length) {
+          <table>
+            <caption>Voided by reason</caption>
+            <thead>
+              <tr><th scope="col">Reason</th><th scope="col">Claims</th></tr>
+            </thead>
+            <tbody>
+              @for (v of voidReasonSummary(); track v.reason) {
+                <tr>
+                  <th scope="row">{{ v.reason }}</th>
+                  <td [attr.data-testid]="'summary-void-' + v.reason + '-count'">{{ v.count }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
       </section>
       <table data-testid="people-list">
         <thead>
@@ -533,11 +549,6 @@ export class People {
   });
   /** Each person (by id), to tell whether a hold covers a claim's date. */
   private readonly personById = computed(() => new Map(this.people().map((p) => [p.id, p])));
-  /** Whether one of the person's holds covers the date. */
-  private heldOn(personId: string, date: string): boolean {
-    const p = this.personById().get(personId);
-    return p !== undefined && heldOn(p, date);
-  }
   /** Whether the person's open claims dated on the date leave the live totals: held then, or retired by today. */
   private leftOutLive(personId: string, date: string, today: string): boolean {
     const p = this.personById().get(personId);
@@ -846,7 +857,9 @@ export class People {
       if (!period || period.closed || period.soft) continue;
       const person = personOf.get(c.personId);
       if (person === undefined) continue;
-      if (!countsAsOf(c, period.to, (d) => this.heldOn(c.personId, d), this.sheets.current()?.today ?? '')) continue;
+      // Open claims a hold covers, or of a person retired by today, leave the period's figures as they leave every live total.
+      const today = this.sheets.current()?.today ?? '';
+      if (!countsAsOf(c, period.to, (d) => this.leftOutLive(c.personId, d, today), today)) continue;
       const byPerson = out.get(period.name)!;
       const due = claimDueCents(c, rates.get(gradeOn(person, c.date)) ?? [], floor, late) ?? 0;
       byPerson.set(person.id, (byPerson.get(person.id) ?? 0) + due);
@@ -920,6 +933,15 @@ export class People {
     const by = new Map<string, number>(SUMMARY_STATUSES.map((s) => [s, 0]));
     for (const c of this.claims()) by.set(c.status, (by.get(c.status) ?? 0) + 1);
     return [...by].map(([status, count]) => ({ status, count }));
+  });
+  /** Per reason on the sheet's void reasons: how many VOID claims were voided with it. */
+  protected readonly voidReasonSummary = computed(() => {
+    const by = new Map<string, number>(this.settings.voidReasons().map((r) => [r, 0]));
+    for (const c of this.claims()) {
+      const r = c.voidReason ?? '';
+      if (c.status === 'VOID' && by.has(r)) by.set(r, (by.get(r) ?? 0) + 1);
+    }
+    return [...by].map(([reason, count]) => ({ reason, count }));
   });
   protected readonly name = signal('');
   protected readonly grade = signal<Grade>('A');
