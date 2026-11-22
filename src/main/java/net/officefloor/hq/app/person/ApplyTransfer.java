@@ -19,12 +19,12 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * A steward transfers a person to another sheet by id. The person arrives there with their grades, terms, contact,
- * aliases and claims (status, dates, notes, frozen figures, tags and logs); each numbered claim takes the other sheet's
- * next number in the order the claims were opened. Statement bindings and references are lost; the person leaves this
+ * aliases and claims (status, dates, notes, frozen figures, tags, logs and statement bindings) and their statements; each numbered claim takes the other sheet's
+ * next number in the order the claims were opened. References are lost; the person leaves this
  * sheet entirely. When the person's name or an alias
  * is already on the other sheet (as names are compared), the arriving person is merged into the person holding it there,
  * as a merge does: their claims listed after that person's, their name and aliases joined to that person's, their bound
- * figures lost. Refused for anyone but a steward, a retired person, this sheet's own id, an archived other sheet, when
+ * figures kept and their statements joined to that person's. Refused for anyone but a steward, a retired person, this sheet's own id, an archived other sheet, when
  * the names belong to more than one person there or to a retired one, and when their contact is already on the other
  * sheet (other than on the person merged into).
  */
@@ -76,7 +76,7 @@ public class ApplyTransfer {
         for (Claim c : claims.listForPerson(sheetId, id)) {
             byId.put(c.id(), c);
         }
-        people.transfer(sheetId, to, id);
+        people.transfer(sheetId, to, id, into != null);
         Map<String, String> numbers = new HashMap<>();
         for (Long claimId : numbered) {
             Claim was = byId.get(claimId);
@@ -89,9 +89,9 @@ public class ApplyTransfer {
         rollup.record(sheetId, change.user(), beforeHere);
         audit.record("PERSON_TRANSFERRED sheet=" + to + " by=" + change.user() + " name=" + person.name() + " from=" + sheetId);
         if (into != null) {
-            Person arrived = people.find(to, id).orElseThrow();
-            people.mergeJoining(to, arrived, into);
-            audit.record("PERSON_MERGED sheet=" + to + " by=" + change.user() + " from=" + arrived.name() + " into=" + into.name());
+            // the arriving row holds a placeholder name until the merge removes it: merge as the person who left
+            people.mergeJoining(to, person, into);
+            audit.record("PERSON_MERGED sheet=" + to + " by=" + change.user() + " from=" + person.name() + " into=" + into.name());
         }
         rollup.record(to, change.user(), beforeThere);
         personOut.set(people.find(to, into == null ? id : into.id()).orElseThrow());

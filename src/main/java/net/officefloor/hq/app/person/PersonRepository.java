@@ -303,10 +303,11 @@ public class PersonRepository {
 
     /**
      * Merge {@code from} into {@code into}: from's claims move to into (numbers and dates kept, listed after into's in
-     * the order they were added, released from any statement binding); from's name and aliases become into's aliases;
+     * the order they were added, keeping the figure a statement bound them to); from's statements join into's (see
+     * {@link #joinStatements}); from's name and aliases become into's aliases;
      * from's patrons are added to into's and anyone naming from as patron names into instead (never into itself, no
      * repeats); from's pool memberships move to into (shares added where into is already a member, at most 100). Then
-     * from leaves the sheet, with their statements, holds, watchers and contact.
+     * from leaves the sheet, with their holds, watchers and contact.
      */
     public void merge(String sheetId, Person from, Person into) {
         long f = from.id();
@@ -314,9 +315,10 @@ public class PersonRepository {
         List<Long> moved = jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY listed, id",
                 Long.class, sheetId, f);
         for (Long claimId : moved) {
-            jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+            jdbc.update("UPDATE claim SET person_id = ?,"
                     + " listed = NEXT VALUE FOR claim_listed_seq WHERE id = ?", t, claimId);
         }
+        joinStatements(sheetId, f, t);
         jdbc.update("UPDATE person_alias SET person_id = ? WHERE person_id = ?", t, f);
         jdbc.update("INSERT INTO person_patron (person_id, patron_id) SELECT ?, pp.patron_id FROM person_patron pp"
                 + " WHERE pp.person_id = ? AND pp.patron_id <> ? AND NOT EXISTS (SELECT 1 FROM person_patron x"
@@ -338,6 +340,32 @@ public class PersonRepository {
         }
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, f);
         if (!aliasTaken(sheetId, from.name())) addAlias(sheetId, t, from.name());
+    }
+
+    /**
+     * Join {@code from}'s statements to {@code into}'s: into's count becomes their own plus from's, from's statements
+     * numbered before into's; into's last statement stays theirs (or, having none, becomes from's).
+     */
+    private void joinStatements(String sheetId, long from, long into) {
+        var counts = jdbc.queryForList("SELECT id, statement_count, stated_total, statement_date FROM person"
+                + " WHERE sheet_id = ? AND id IN (?, ?)", sheetId, from, into);
+        int fc = 0;
+        int ic = 0;
+        for (var r : counts) {
+            int c = ((Number) r.get("STATEMENT_COUNT")).intValue();
+            if (((Number) r.get("ID")).longValue() == from) fc = c; else ic = c;
+        }
+        if (fc == 0) return;
+        jdbc.update("UPDATE person_statement SET seq = -(seq + ?) WHERE person_id = ?", fc, into);
+        jdbc.update("UPDATE person_statement SET person_id = ? WHERE person_id = ?", into, from);
+        jdbc.update("UPDATE person_statement SET seq = -seq WHERE person_id = ? AND seq < 0", into);
+        if (ic > 0) {
+            jdbc.update("UPDATE person SET statement_count = ? WHERE sheet_id = ? AND id = ?", ic + fc, sheetId, into);
+        } else {
+            jdbc.update("UPDATE person p SET statement_count = ?, stated_total = (SELECT f.stated_total FROM person f"
+                    + " WHERE f.id = ?), statement_date = (SELECT f.statement_date FROM person f WHERE f.id = ?)"
+                    + " WHERE p.sheet_id = ? AND p.id = ?", fc, from, from, sheetId, into);
+        }
     }
 
     /**
@@ -378,21 +406,31 @@ public class PersonRepository {
     /**
      * Move the person from {@code fromSheet} to {@code toSheet}: their grades, terms, contact and aliases go with them,
      * and their claims with status, dates, notes, frozen figures, tags and logs. Claims lose their number (the caller
-     * renumbers them), their statement binding, their reference, lock and settle batch; the person's statements are
-     * dropped (count 0). Patron links, pool memberships, holds, watches and closed-period figures stay behind (dropped).
+     * renumbers them), their reference, lock and settle batch, but keep the figure a statement bound them to; the person
+     * keeps their statements. Patron links, pool memberships, holds, watches and closed-period figures stay behind (dropped).
      */
     public void transfer(String fromSheet, String toSheet, long id) {
+        transfer(fromSheet, toSheet, id, false);
+    }
+
+    /**
+     * Move the person as {@link #transfer(String, String, long)} does; when {@code toMerge}, they arrive under a
+     * placeholder name (their name may already be held there, as names are compared) to be merged straight away.
+     */
+    public void transfer(String fromSheet, String toSheet, long id, boolean toMerge) {
+        if (toMerge) {
+            jdbc.update("UPDATE person SET name = ? WHERE sheet_id = ? AND id = ?", "\u0000transfer-" + id, fromSheet, id);
+        }
         jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", id, id);
         jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", id);
         jdbc.update("DELETE FROM person_hold WHERE person_id = ?", id);
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
-        jdbc.update("DELETE FROM person_statement WHERE person_id = ?", id);
-        jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL, statement_date = NULL,"
+        jdbc.update("UPDATE person SET sheet_id = ?,"
                 + " version = version + 1, position = ?, origin_sheet = ? WHERE sheet_id = ? AND id = ?", toSheet, endPosition(toSheet), fromSheet,
                 fromSheet, id);
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
-        jdbc.update("UPDATE claim SET sheet_id = ?, claim_number = NULL, stated = FALSE, stated_due = NULL, ext_ref = NULL,"
+        jdbc.update("UPDATE claim SET sheet_id = ?, claim_number = NULL, ext_ref = NULL,"
                 + " locked_by = NULL, settle_batch = NULL WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
         List<String> tags = jdbc.queryForList("SELECT tags FROM claim WHERE sheet_id = ? AND person_id = ? AND tags IS NOT NULL",
                 String.class, toSheet, id);
