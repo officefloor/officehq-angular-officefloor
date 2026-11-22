@@ -1,0 +1,339 @@
+diff --git a/src/main/frontend/src/app/core/periods.service.ts b/src/main/frontend/src/app/core/periods.service.ts
+index b04c5a3..459b7f8 100644
+--- a/src/main/frontend/src/app/core/periods.service.ts
++++ b/src/main/frontend/src/app/core/periods.service.ts
+@@ -23,6 +23,8 @@ export interface Period {
+   personCarried?: Record<string, string>;
+   /** Each person's opening balance pasted for it (two decimals), by person id: added to their live carried figure while open. */
+   personOpening?: Record<string, string>;
++  /** Locked by a steward: it cannot be reopened until unlocked. */
++  locked?: boolean;
+ }
+ 
+ /** The fiscal year (FY<yyyy>, by the calendar year its first day falls in) that `date` (yyyy-mm-dd) falls in. */
+@@ -125,6 +127,24 @@ export class PeriodsService {
+     this.periods.update((list) => list.map((p) => (p.name === saved.name ? saved : p)));
+     return saved;
+   }
++
++  /** Lock (steward only) a period so it cannot be reopened; refused by the store when it is already locked. */
++  async lock(sheetId: string, user: string, name: string): Promise<Period> {
++    return this.post(sheetId, user, name, 'lock');
++  }
++
++  /** Unlock (steward only) a locked period; refused by the store when it is not locked. */
++  async unlock(sheetId: string, user: string, name: string): Promise<Period> {
++    return this.post(sheetId, user, name, 'unlock');
++  }
++
++  private async post(sheetId: string, user: string, name: string, action: string): Promise<Period> {
++    const saved = await firstValueFrom(
++      this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/${action}`, { user }),
++    );
++    this.periods.update((list) => list.map((p) => (p.name === saved.name ? saved : p)));
++    return saved;
++  }
+ }
+ 
+ function byFrom(a: Period, b: Period): number {
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index 493da20..0875012 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -117,6 +117,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+             <th scope="col">Closed</th>
+             <th scope="col">Fiscal year</th>
+             <th scope="col">Cap</th>
++            <th scope="col">Locked</th>
+             <th scope="col">Actions</th>
+           </tr>
+         </thead>
+@@ -132,6 +133,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+               <td data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</td>
+               <td data-testid="period-fy">{{ fy(p.from) }}</td>
+               <td data-testid="period-cap">{{ p.cap ?? '' }}</td>
++              <td data-testid="period-locked">{{ p.locked ? 'yes' : 'no' }}</td>
+               <td>
+                 @if (!p.closed) {
+                   <button
+@@ -159,6 +161,22 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+                 >
+                   Reopen
+                 </button>
++                <button
++                  type="button"
++                  data-testid="period-lock"
++                  [attr.aria-label]="'Lock period ' + p.name"
++                  (click)="setLocked(p.name, true)"
++                >
++                  Lock
++                </button>
++                <button
++                  type="button"
++                  data-testid="period-unlock"
++                  [attr.aria-label]="'Unlock period ' + p.name"
++                  (click)="setLocked(p.name, false)"
++                >
++                  Unlock
++                </button>
+                 @if (rowError()?.name === p.name) {
+                   <span role="alert" data-testid="period-error">{{ rowError()?.message }}</span>
+                 }
+@@ -307,6 +325,27 @@ export class Periods {
+     }
+   }
+ 
++  /** Lock (or unlock) a period (steward only): a locked period cannot be reopened. */
++  protected async setLocked(name: string, lock: boolean): Promise<void> {
++    if (this.closing) return;
++    this.rowError.set(null);
++    const sheet = this.sheets.current();
++    const user = this.session.user();
++    if (!sheet || !user) {
++      this.rowError.set({ name, message: 'Load a sheet first.' });
++      return;
++    }
++    this.closing = true;
++    try {
++      await (lock ? this.periods.lock(sheet.id, user, name) : this.periods.unlock(sheet.id, user, name));
++    } catch (e) {
++      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
++      this.rowError.set({ name, message: msg ?? `The period could not be ${lock ? 'locked' : 'unlocked'}.` });
++    } finally {
++      this.closing = false;
++    }
++  }
++
+   /** Generate one yyyy-mm period per calendar month between the two dates, showing how many were made. */
+   protected async generate(event: Event): Promise<void> {
+     event.preventDefault();
+diff --git a/src/main/java/net/officefloor/hq/app/period/LockPeriod.java b/src/main/java/net/officefloor/hq/app/period/LockPeriod.java
+new file mode 100644
+index 0000000..9d7f2e5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/LockPeriod.java
+@@ -0,0 +1,36 @@
++package net.officefloor.hq.app.period;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.setting.Role;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * Lock a period, by a steward only: a locked period cannot be reopened until it is unlocked. Refused when the
++ * user is not a steward, or the period is missing or already locked.
++ */
++public class LockPeriod {
++    public void lock(@Val PeriodClose change, PeriodRepository periods, SettingsRepository settings, Audit audit,
++            Out<Period> periodOut) throws InvalidPeriodException {
++        periodOut.set(apply(change, true, periods, settings, audit));
++    }
++
++    /** Lock ({@code lock} true) or unlock the period, auditing the change. */
++    static Period apply(PeriodClose change, boolean lock, PeriodRepository periods, SettingsRepository settings,
++            Audit audit) throws InvalidPeriodException {
++        periods.lockSheet(change.sheetId());
++        if (settings.roleOf(change.sheetId(), change.user()) != Role.STEWARD) {
++            throw new InvalidPeriodException("Only a steward may " + (lock ? "lock" : "unlock") + " a period");
++        }
++        Period period = periods.find(change.sheetId(), change.name())
++                .orElseThrow(() -> new InvalidPeriodException("No period named " + change.name() + " is on the sheet"));
++        if (!periods.setLocked(change.sheetId(), period.name(), lock)) {
++            throw new InvalidPeriodException("The period " + period.name() + " is "
++                    + (lock ? "already locked" : "not locked"));
++        }
++        audit.record((lock ? "PERIOD_LOCKED" : "PERIOD_UNLOCKED") + " sheet=" + change.sheetId()
++                + " by=" + change.user() + " period=" + period.name());
++        return periods.find(change.sheetId(), period.name()).orElseThrow();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/Period.java b/src/main/java/net/officefloor/hq/app/period/Period.java
+index 571ac9b..a0ed7ad 100644
+--- a/src/main/java/net/officefloor/hq/app/period/Period.java
++++ b/src/main/java/net/officefloor/hq/app/period/Period.java
+@@ -11,9 +11,17 @@ import java.util.Map;
+  * {@code soft} when it is soft-closed: its figures are fixed as when closed, but claims dated in it can still change
+  * ({@code closed} is false). {@code cap} is the most OPEN or PENDING claims a person may have in it (null: no cap).
+  * {@code personCarried} is each person's carried figure for it fixed at closing (by person id; empty while open).
++ * {@code locked} when a steward has locked it: it cannot be reopened until unlocked.
+  */
+ public record Period(String sheetId, String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal,
+-        Map<Long, BigDecimal> personTotals, boolean soft, Integer cap, Map<Long, BigDecimal> personCarried) {
++        Map<Long, BigDecimal> personTotals, boolean soft, Integer cap, Map<Long, BigDecimal> personCarried,
++        boolean locked) {
++
++    /** An unlocked period. */
++    public Period(String sheetId, String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal,
++            Map<Long, BigDecimal> personTotals, boolean soft, Integer cap, Map<Long, BigDecimal> personCarried) {
++        this(sheetId, name, from, to, closed, closedTotal, personTotals, soft, cap, personCarried, false);
++    }
+ 
+     /** A period with no fixed carried figures. */
+     public Period(String sheetId, String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal,
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+index 27a7dba..df6256c 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
+ @Repository
+ public class PeriodRepository {
+ 
+-    private static final String COLUMNS = "SELECT sheet_id, name, from_date, to_date, closed, closed_total, soft_closed, open_cap FROM period ";
++    private static final String COLUMNS = "SELECT sheet_id, name, from_date, to_date, closed, closed_total, soft_closed, open_cap, locked FROM period ";
+ 
+     private final JdbcTemplate jdbc;
+ 
+@@ -27,7 +27,8 @@ public class PeriodRepository {
+         return new Period(rs.getString("sheet_id"), rs.getString("name"),
+                 rs.getObject("from_date", LocalDate.class), rs.getObject("to_date", LocalDate.class),
+                 rs.getBoolean("closed"), rs.getBigDecimal("closed_total"), Map.of(),
+-                rs.getBoolean("soft_closed"), rs.getObject("open_cap", Integer.class));
++                rs.getBoolean("soft_closed"), rs.getObject("open_cap", Integer.class), Map.of(),
++                rs.getBoolean("locked"));
+     }
+ 
+     /** Attach each closed period's fixed per-person due-totals. */
+@@ -50,7 +51,7 @@ public class PeriodRepository {
+         return periods.stream().map(p -> p.fixed()
+                 ? new Period(p.sheetId(), p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
+                         Map.copyOf(byPeriod.getOrDefault(p.name(), Map.of())), p.soft(), p.cap(),
+-                        Map.copyOf(carriedByPeriod.getOrDefault(p.name(), Map.of())))
++                        Map.copyOf(carriedByPeriod.getOrDefault(p.name(), Map.of())), p.locked())
+                 : p).toList();
+     }
+ 
+@@ -144,7 +145,7 @@ public class PeriodRepository {
+     /** Reopen a closed or soft-closed period: its due-total is live again; false when it is not there or neither. */
+     public boolean reopen(String sheetId, String name) {
+         if (jdbc.update("UPDATE period SET closed = FALSE, soft_closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?"
+-                + " AND (closed = TRUE OR soft_closed = TRUE)",
++                + " AND (closed = TRUE OR soft_closed = TRUE) AND locked = FALSE",
+                 sheetId, name) != 1) {
+             return false;
+         }
+@@ -153,6 +154,12 @@ public class PeriodRepository {
+         return true;
+     }
+ 
++    /** Lock or unlock a period; false when it is not there or already so. */
++    public boolean setLocked(String sheetId, String name, boolean locked) {
++        return jdbc.update("UPDATE period SET locked = ? WHERE sheet_id = ? AND name = ? AND locked = ?",
++                locked, sheetId, name, !locked) == 1;
++    }
++
+     /** Add {@code amount} to the person's opening balance for the period. */
+     public void addOpening(String sheetId, String periodName, long personId, BigDecimal amount) {
+         if (jdbc.update("UPDATE period_person_opening SET amount = amount + ? WHERE sheet_id = ? AND period_name = ? AND person_id = ?",
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java b/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java
+index 4c272db..53766f9 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodResponse.java
+@@ -8,11 +8,11 @@ import java.util.Map;
+  * {@code personTotals} each person's due-total fixed at closing, by person id (empty while open), {@code soft} whether it is soft-closed
+  * (its figures fixed as when closed, but its claims can still change), {@code personCarried} each person's carried figure fixed at
+  * closing, by person id (empty while open), {@code personOpening} each person's opening balance pasted for it, by person id
+- * (added to their live carried figure while it is open).
++ * (added to their live carried figure while it is open), {@code locked} whether a steward has locked it (it cannot be reopened).
+  */
+ public record PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
+         Map<String, String> personTotals, boolean soft, Integer cap, Map<String, String> personCarried,
+-        Map<String, String> personOpening) {
++        Map<String, String> personOpening, boolean locked) {
+     public static PeriodResponse from(Period p) {
+         return from(p, Map.of());
+     }
+@@ -26,6 +26,6 @@ public record PeriodResponse(String name, String from, String to, boolean closed
+         Map<String, String> carried = new LinkedHashMap<>();
+         p.personCarried().forEach((id, t) -> carried.put(Long.toString(id), t.setScale(2).toPlainString()));
+         return new PeriodResponse(p.name(), p.from().toString(), p.to().toString(), p.closed(),
+-                p.closedTotal() == null ? null : p.closedTotal().toPlainString(), totals, p.soft(), p.cap(), carried, opening);
++                p.closedTotal() == null ? null : p.closedTotal().toPlainString(), totals, p.soft(), p.cap(), carried, opening, p.locked());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java b/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
+index 2d14515..eb31f2e 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ReopenPeriod.java
+@@ -8,7 +8,7 @@ import net.officefloor.plugin.variable.Val;
+ /**
+  * Reopen a closed or soft-closed period, by a steward only: its due-total is live again (the claims dated in it
+  * count at their current figures, bound ones at their bound figure). Refused when the user is not a
+- * steward, or the period is missing or not closed.
++ * steward, or the period is missing, locked or not closed.
+  */
+ public class ReopenPeriod {
+     public void reopen(@Val PeriodClose change, PeriodRepository periods, SettingsRepository settings, Audit audit,
+@@ -19,6 +19,9 @@ public class ReopenPeriod {
+         }
+         Period period = periods.find(change.sheetId(), change.name())
+                 .orElseThrow(() -> new InvalidPeriodException("No period named " + change.name() + " is on the sheet"));
++        if (period.locked()) {
++            throw new InvalidPeriodException("The period " + period.name() + " is locked; unlock it first");
++        }
+         if (!period.fixed() || !periods.reopen(change.sheetId(), period.name())) {
+             throw new InvalidPeriodException("The period " + period.name() + " is not closed");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/period/UnlockPeriod.java b/src/main/java/net/officefloor/hq/app/period/UnlockPeriod.java
+new file mode 100644
+index 0000000..6cf9e15
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/UnlockPeriod.java
+@@ -0,0 +1,14 @@
++package net.officefloor.hq.app.period;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/** Unlock a locked period, by a steward only, so it can be reopened again. Refused when it is not locked. */
++public class UnlockPeriod {
++    public void unlock(@Val PeriodClose change, PeriodRepository periods, SettingsRepository settings, Audit audit,
++            Out<Period> periodOut) throws InvalidPeriodException {
++        periodOut.set(LockPeriod.apply(change, false, periods, settings, audit));
++    }
++}
+diff --git a/src/main/resources/db/migration/V88__period_locked.sql b/src/main/resources/db/migration/V88__period_locked.sql
+new file mode 100644
+index 0000000..e8b32d0
+--- /dev/null
++++ b/src/main/resources/db/migration/V88__period_locked.sql
+@@ -0,0 +1,2 @@
++-- A steward can lock a period: a locked period cannot be reopened until a steward unlocks it.
++ALTER TABLE period ADD COLUMN locked BOOLEAN DEFAULT FALSE NOT NULL;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{name}/lock.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{name}/lock.POST.yml
+new file mode 100644
+index 0000000..4884dbb
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{name}/lock.POST.yml
+@@ -0,0 +1,11 @@
++# POST /api/sheets/{sheetId}/periods/{name}/lock — lock a period (steward only); a locked period cannot be reopened.
++validate:
++  class: net.officefloor.hq.app.period.ValidatePeriodClose
++  next: lock
++lock:
++  class: net.officefloor.hq.app.period.LockPeriod
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.period.RespondWithPeriod
++  govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{name}/unlock.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{name}/unlock.POST.yml
+new file mode 100644
+index 0000000..e577d9e
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{name}/unlock.POST.yml
+@@ -0,0 +1,11 @@
++# POST /api/sheets/{sheetId}/periods/{name}/unlock — unlock a period (steward only).
++validate:
++  class: net.officefloor.hq.app.period.ValidatePeriodClose
++  next: unlock
++unlock:
++  class: net.officefloor.hq.app.period.UnlockPeriod
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.period.RespondWithPeriod
++  govern: [ transaction ]
