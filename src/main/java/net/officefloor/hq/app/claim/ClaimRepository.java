@@ -23,7 +23,7 @@ public class ClaimRepository {
             + " || COALESCE(CAST(l.due AS VARCHAR), 'n/a'), CHAR(10)) WITHIN GROUP (ORDER BY l.id)"
             + " FROM claim_log l WHERE l.claim_id = claim.id) AS status_log, deferred_until, "
             + "CASE WHEN claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL AND claim.deferred_until >"
-            + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now, proofs, split_from, locked_by, late_entry";
+            + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now, proofs, split_from, locked_by, late_entry, reminded_on";
 
     private final JdbcTemplate jdbc;
 
@@ -41,7 +41,7 @@ public class ClaimRepository {
                 rs.getObject("due_by", LocalDate.class), lines(rs.getString("status_log")),
                 rs.getObject("deferred_until", LocalDate.class), rs.getBoolean("deferred_now"), rs.getInt("proofs"),
                 rs.getString("split_from"), rs.getString("locked_by"),
-                rs.getBoolean("late_entry"));
+                rs.getBoolean("late_entry"), rs.getObject("reminded_on", LocalDate.class));
     }
 
     private static List<String> lines(String log) {
@@ -175,6 +175,16 @@ public class ClaimRepository {
     public boolean redate(String sheetId, long id, LocalDate date) {
         return jdbc.update("UPDATE claim SET claim_date = ? WHERE sheet_id = ? AND id = ? AND status IN (?, ?)",
                 date, sheetId, id, ClaimStatus.OPEN.name(), ClaimStatus.PENDING.name()) == 1;
+    }
+
+    /**
+     * Remind an OPEN or PENDING claim on {@code today}; false when it is neither or was already reminded on
+     * {@code today} (nothing changes).
+     */
+    public boolean remind(String sheetId, long id, LocalDate today) {
+        return jdbc.update("UPDATE claim SET reminded_on = ? WHERE sheet_id = ? AND id = ? AND status IN (?, ?)"
+                + " AND (reminded_on IS NULL OR reminded_on <> ?)",
+                today, sheetId, id, ClaimStatus.OPEN.name(), ClaimStatus.PENDING.name(), today) == 1;
     }
 
     /** Raise the claim's proofs count by one while it is DRAFT, OPEN or PENDING; false when it is not (nothing changes). */

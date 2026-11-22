@@ -40,6 +40,8 @@ export interface Claim {
   lockedBy: string;
   /** Added while the period its due-by falls in was soft-closed. */
   lateEntry?: boolean;
+  /** The last sheet-today (yyyy-mm-dd) a reminder was written for the claim; '' when never reminded. */
+  remindedOn?: string;
 }
 
 /** Whether the claim is deferred now: OPEN and the sheet's today has not reached its deferred-until date. */
@@ -272,6 +274,13 @@ export class ClaimsService {
   unlock(sheetId: string, claimId: string, user: string): Promise<Claim> {
     return firstValueFrom(
       this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/unlock`, { user }),
+    );
+  }
+
+  /** Remind an OPEN or PENDING claim; the store refuses any other status or a second reminder on the same sheet-today. */
+  remind(sheetId: string, claimId: string, user: string): Promise<Claim> {
+    return firstValueFrom(
+      this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/remind`, { user }),
     );
   }
 
