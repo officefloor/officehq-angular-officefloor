@@ -7,6 +7,27 @@ export interface Rate {
   grade: Grade;
   /** A percent with two decimals, e.g. "12.50". */
   rate: string;
+  /** The date (yyyy-mm-dd) it is in force from; null when it applies from the beginning of time. */
+  from: string | null;
+}
+
+/**
+ * The rate in force on `date` (yyyy-mm-dd) among one grade's rates: the one with the latest
+ * from-date on or before it, a rate without a from-date applying from the beginning of time.
+ * Null when every rate starts later (or there is none).
+ */
+export function rateOn(rates: readonly Rate[], date: string): string | null {
+  let best: Rate | null = null;
+  for (const r of rates) {
+    if (r.from !== null && r.from > date) continue;
+    if (best === null || (best.from ?? '') < (r.from ?? '')) best = r;
+  }
+  return best?.rate ?? null;
+}
+
+/** Rates ordered by grade, then from-date (one without a from-date first). */
+function byGradeThenFrom(a: Rate, b: Rate): number {
+  return a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? '');
 }
 
 /** A percent 0.00 or more with at most two decimals. */
@@ -30,11 +51,16 @@ export class RatesService {
   private readonly http = inject(HttpClient);
   private loadSeq = 0;
 
-  /** The rates on the loaded sheet; a grade without one is absent. */
+  /** The rates on the loaded sheet, by grade then from-date; a grade without one is absent. */
   readonly rates = signal<Rate[]>([]);
+  /** Each grade's rates (every from-date); a grade without one is absent. */
   readonly byGrade = computed(() => {
-    const m = new Map<Grade, string>();
-    for (const r of this.rates()) m.set(r.grade, r.rate);
+    const m = new Map<Grade, Rate[]>();
+    for (const r of this.rates()) {
+      const list = m.get(r.grade);
+      if (list) list.push(r);
+      else m.set(r.grade, [r]);
+    }
     return m;
   });
 
@@ -47,15 +73,19 @@ export class RatesService {
     const seq = ++this.loadSeq;
     this.rates.set([]);
     const list = await firstValueFrom(this.http.get<Rate[]>(this.base(sheetId)));
-    if (seq === this.loadSeq) this.rates.set(list);
+    if (seq === this.loadSeq) this.rates.set([...list].sort(byGradeThenFrom));
   }
 
-  async set(sheetId: string, user: string, grade: Grade, rate: string): Promise<Rate> {
+  /** Set the grade's rate from `from` (blank: from the beginning of time), replacing one with that from-date. */
+  async set(sheetId: string, user: string, grade: Grade, rate: string, from: string): Promise<Rate> {
     const saved = await firstValueFrom(
-      this.http.put<Rate>(`${this.base(sheetId)}/${encodeURIComponent(grade)}`, { user, rate }),
+      this.http.put<Rate>(`${this.base(sheetId)}/${encodeURIComponent(grade)}`, { user, rate, from }),
     );
+    const fromOf = saved.from ?? null;
     this.rates.update((list) =>
-      [...list.filter((r) => r.grade !== saved.grade), saved].sort((a, b) => a.grade.localeCompare(b.grade)),
+      [...list.filter((r) => r.grade !== saved.grade || r.from !== fromOf), { ...saved, from: fromOf }].sort(
+        byGradeThenFrom,
+      ),
     );
     return saved;
   }

@@ -34,9 +34,9 @@ public class ApplyClaimStatus {
         } else if (action == ClaimStatus.Action.VOID) {
             claims.clearNumber(change.sheetId(), id);
         } else if (action == ClaimStatus.Action.SETTLE) {
-            // The due is fixed at settling: amount times the person's grade's rate now (none when no rate).
+            // The due is fixed at settling: amount times the rate in force for the person's grade on the claim's date (none when no rate applies).
             Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
-            BigDecimal due = rates.find(change.sheetId(), person.grade())
+            BigDecimal due = rates.findOn(change.sheetId(), person.grade(), before.date())
                     .map(r -> before.amount().multiply(r.pct()).movePointLeft(2).setScale(2, RoundingMode.HALF_UP))
                     .orElse(null);
             claims.setSettledDue(change.sheetId(), id, due);

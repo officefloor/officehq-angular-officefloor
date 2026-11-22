@@ -1,12 +1,12 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { GRADES, Grade } from '../../core/people.service';
-import { RATE_PATTERN, RatesService } from '../../core/rates.service';
+import { RATE_PATTERN, RatesService, rateOn } from '../../core/rates.service';
 
-// The rate for each grade on the loaded sheet: a form to set one, and each grade's current rate
-// (n/a when it has none). Re-reads the rates from the store whenever the sheet is (re)loaded.
+// The rates for each grade on the loaded sheet: a form to set one (optionally from a date), each
+// grade's rate in force on the sheet's today (n/a when none is), and every rate set. Re-reads the rates from the store whenever the sheet is (re)loaded.
 @Component({
   selector: 'app-rates',
   template: `
@@ -32,6 +32,14 @@ import { RATE_PATTERN, RatesService } from '../../core/rates.service';
           [value]="pct()"
           (input)="pct.set(value($event)); error.set(null)"
         />
+        <label for="rate-form-from">From (blank: always)</label>
+        <input
+          id="rate-form-from"
+          type="date"
+          data-testid="rate-form-from"
+          [value]="from()"
+          (input)="from.set(value($event)); error.set(null)"
+        />
         <button type="submit" data-testid="rate-form-submit">Set rate</button>
       </form>
       @if (error(); as err) {
@@ -40,7 +48,8 @@ import { RATE_PATTERN, RatesService } from '../../core/rates.service';
       @if (listError(); as err) {
         <p role="alert" data-testid="rates-error">{{ err }}</p>
       }
-      <table data-testid="rates-list">
+      <table data-testid="rates-current">
+        <caption>In force on {{ today() }}</caption>
         <thead>
           <tr>
             <th scope="col">Grade</th>
@@ -49,17 +58,29 @@ import { RATE_PATTERN, RatesService } from '../../core/rates.service';
         </thead>
         <tbody>
           @for (g of grades; track g) {
-            @if (rates.byGrade().get(g); as r) {
-              <tr [attr.data-testid]="'rate-row-' + g + '-start'">
-                <td data-testid="rate-grade">{{ g }}</td>
-                <td [attr.data-testid]="'rate-current-' + g"><span data-testid="rate-pct">{{ r }}</span></td>
-              </tr>
-            } @else {
-              <tr>
-                <td>{{ g }}</td>
-                <td [attr.data-testid]="'rate-current-' + g">n/a</td>
-              </tr>
-            }
+            <tr>
+              <td>{{ g }}</td>
+              <td [attr.data-testid]="'rate-current-' + g">{{ current().get(g) ?? 'n/a' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <table data-testid="rates-list">
+        <caption>All rates</caption>
+        <thead>
+          <tr>
+            <th scope="col">Grade</th>
+            <th scope="col">From</th>
+            <th scope="col">Rate (%)</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of rates.rates(); track r.grade + '-' + (r.from ?? 'start')) {
+            <tr [attr.data-testid]="'rate-row-' + r.grade + '-' + (r.from ?? 'start')">
+              <td data-testid="rate-grade">{{ r.grade }}</td>
+              <td data-testid="rate-from">{{ r.from ?? '' }}</td>
+              <td data-testid="rate-pct">{{ r.rate }}</td>
+            </tr>
           }
         </tbody>
       </table>
@@ -74,6 +95,18 @@ export class Rates {
   protected readonly grades = GRADES;
   protected readonly grade = signal<Grade>('A');
   protected readonly pct = signal('');
+  protected readonly from = signal('');
+  protected readonly today = computed(() => this.sheets.current()?.today ?? '');
+  /** Each grade's rate in force on the sheet's today; a grade with none in force is absent. */
+  protected readonly current = computed(() => {
+    const today = this.today();
+    const m = new Map<Grade, string>();
+    for (const [g, list] of this.rates.byGrade()) {
+      const r = rateOn(list, today);
+      if (r !== null) m.set(g, r);
+    }
+    return m;
+  });
   protected readonly error = signal<string | null>(null);
   protected readonly listError = signal<string | null>(null);
 
@@ -115,9 +148,15 @@ export class Rates {
       this.error.set('The rate must be a percent, 0.00 or more, with at most two decimals.');
       return;
     }
+    const from = this.from().trim();
+    if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      this.error.set('Pick a from-date, or leave it blank for always.');
+      return;
+    }
     try {
-      await this.rates.set(sheet.id, user, this.grade(), pct);
+      await this.rates.set(sheet.id, user, this.grade(), pct, from);
       this.pct.set('');
+      this.from.set('');
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.error.set(msg ?? 'The rate could not be set.');

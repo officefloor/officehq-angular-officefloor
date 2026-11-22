@@ -4,7 +4,7 @@ import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { GRADES, Grade, PeopleService, Person } from '../../core/people.service';
 import { Claim, ClaimsService, counts, formatCents, toCents } from '../../core/claims.service';
-import { RatesService, dueCents } from '../../core/rates.service';
+import { RatesService, dueCents, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 
 // The people on the loaded sheet: a form to add a person or edit one, and the list in the order
@@ -71,7 +71,7 @@ import { PersonClaims } from './person-claims';
                 <app-person-claims
                   [person]="p"
                   [claims]="claimsByPerson().get(p.id) ?? []"
-                  [rate]="rates.byGrade().get(p.grade) ?? null"
+                  [rates]="rates.byGrade().get(p.grade) ?? []"
                   (saved)="claimSaved($event)"
                 />
               </td>
@@ -130,14 +130,18 @@ export class People {
     for (const [id, cents] of this.claimedCents()) if (ids.has(id)) total += cents;
     return formatCents(total);
   });
-  /** Each person's due in whole cents (claimed times their grade's rate); absent when the grade has no rate. */
+  /**
+   * Each person's due in whole cents (claimed times their grade's rate in force on the sheet's
+   * today); absent when no rate of the grade is in force then.
+   */
   private readonly dueCentsByPerson = computed(() => {
     const rates = this.rates.byGrade();
+    const today = this.sheets.current()?.today ?? '';
     const claimed = this.claimedCents();
     const by = new Map<string, number>();
     for (const p of this.people()) {
-      const rate = rates.get(p.grade);
-      if (rate !== undefined) by.set(p.id, dueCents(claimed.get(p.id) ?? 0, rate));
+      const rate = rateOn(rates.get(p.grade) ?? [], today);
+      if (rate !== null) by.set(p.id, dueCents(claimed.get(p.id) ?? 0, rate));
     }
     return by;
   });

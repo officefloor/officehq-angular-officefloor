@@ -1,4 +1,4 @@
-# GET /api/sheets/{sheetId}/rates — the rate set for each grade on a sheet (grades without one are absent).
+# GET /api/sheets/{sheetId}/rates — every rate on a sheet, by grade then from-date (grades without one are absent).
 list:
   class: net.officefloor.hq.app.rate.ListRates
   govern: [ readonly-transaction ]

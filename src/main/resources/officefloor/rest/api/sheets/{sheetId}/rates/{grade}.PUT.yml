@@ -1,4 +1,4 @@
-# PUT /api/sheets/{sheetId}/rates/{grade} — set the rate (a percent, two decimals) for a grade.
+# PUT /api/sheets/{sheetId}/rates/{grade} — set the rate (a percent, two decimals) for a grade from an optional from-date, replacing one with that from-date.
 validate:
   class: net.officefloor.hq.app.rate.ValidateRate
   next: apply

@@ -3,7 +3,7 @@ import { Component, computed, inject, input, output, signal } from '@angular/cor
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, formatCents, toCents } from '../../core/claims.service';
-import { dueCents } from '../../core/rates.service';
+import { Rate, dueCents, rateOn } from '../../core/rates.service';
 import { Person } from '../../core/people.service';
 
 // One person's claims: a form to add a claim (or edit one, chosen with its edit button) and the
@@ -90,8 +90,8 @@ export class PersonClaims {
   readonly person = input.required<Person>();
   /** This person's claims, newest first. */
   readonly claims = input.required<Claim[]>();
-  /** The rate for this person's grade (a percent with two decimals), or null when it has none. */
-  readonly rate = input<string | null>(null);
+  /** The rates of this person's grade, each with its from-date. */
+  readonly rates = input<readonly Rate[]>([]);
   /** A claim that was added or changed in the store. */
   readonly saved = output<Claim>();
 
@@ -111,12 +111,12 @@ export class PersonClaims {
   private readonly idPrefix = computed(() => `claim-${this.person().id}-`);
 
   /**
-   * What is due on a claim: the figure fixed when it was settled, otherwise at this person's
-   * grade's rate now, or n/a when the grade has no rate.
+   * What is due on a claim: the figure fixed when it was settled, otherwise at the rate of this
+   * person's grade in force on the claim's date, or n/a when none is in force then.
    */
   protected due(c: Claim): string {
     if (c.status === 'SETTLED' && c.settledDue) return c.settledDue;
-    const rate = this.rate();
+    const rate = rateOn(this.rates(), c.date);
     return rate === null ? 'n/a' : formatCents(dueCents(toCents(c.amount), rate));
   }
 
