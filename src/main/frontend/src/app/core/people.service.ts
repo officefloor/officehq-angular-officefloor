@@ -82,7 +82,7 @@ export interface Person {
   pastRetirements: RetirementSpan[];
   /** One line per SNAPSHOT written for the person, oldest first: "<the day being left> <due-total>". */
   snapshots: string[];
-  /** One line per statement still standing, oldest first by date, as "<statement date> <due-total>". */
+  /** One line per statement still standing, in the order taken, as "<statement date> <due-total>". */
   statementLines: string[];
   /** The reason of the flag in force on the sheet's today ("" when none). */
   flag: string;

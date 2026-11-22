@@ -380,6 +380,12 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
       <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong></p>
       <p>Overdue in total: <strong data-testid="rollup-overdue-total">{{ overdueTotals().total }}</strong></p>
       <p>Cut in total: <strong data-testid="rollup-cut-total">{{ formatCents(cutTotal()) }}</strong></p>
+      <p>
+        Open due by age:
+        0 to 30 days <strong data-testid="rollup-aged-0-30">{{ formatCents(agedTotals()[0]) }}</strong>
+        · 31 to 60 days <strong data-testid="rollup-aged-31-60">{{ formatCents(agedTotals()[1]) }}</strong>
+        · 61 or more days <strong data-testid="rollup-aged-61">{{ formatCents(agedTotals()[2]) }}</strong>
+      </p>
       @if (tagDue().length) {
         <table class="tag-totals">
           <caption>Due by tag</caption>
@@ -1398,6 +1404,16 @@ export class People {
     let total = 0;
     for (const [id, cents] of this.cutTotals()) if (ids.has(id)) total += cents;
     return total;
+  });
+  /** The sheet's open due by age, in whole cents: everyone's age buckets added up (not trimmed). */
+  protected readonly agedTotals = computed(() => {
+    const totals: [number, number, number] = [0, 0, 0];
+    for (const b of this.aged().values()) {
+      totals[0] += b[0];
+      totals[1] += b[1];
+      totals[2] += b[2];
+    }
+    return totals;
   });
   /** The sheet's settled-total and open-total: everyone's figure added up (not trimmed). */
   protected readonly settledOpenTotals = computed(() => {

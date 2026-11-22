@@ -14,7 +14,7 @@ import java.util.List;
 /** {@code retiredFrom}: null when not retired; a person with one set counts as retired at once. */
 /** {@code pastRetirements}: their retirements ended by unretiring them, oldest first. */
 /** {@code snapshots}: one line per SNAPSHOT written for them, oldest first, as "<the day being left> <due-total>". */
-/** {@code statementLines}: one line per statement still standing (merged and transferred ones too), oldest first by date, as "<statement date> <due-total>". */
+/** {@code statementLines}: one line per statement still standing (merged and transferred ones too), in the order taken, as "<statement date> <due-total>". */
 public record Person(long id, String sheetId, String name, String grade, long version, int statementCount,
         BigDecimal statedTotal, LocalDate statementDate, LocalDate retiredFrom, List<HoldSpan> holds, List<Long> patronIds,
         List<GradeFrom> grades, Integer terms, String contact, List<String> aliases, String origin,
