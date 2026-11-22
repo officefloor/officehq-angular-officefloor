@@ -21,6 +21,8 @@ export interface Plan {
   nextDates: string;
   /** Whether the plan is paused (not yet resumed): yes or no. */
   paused: string;
+  /** The plan's amount changes, oldest first, each as "<date> amount=<amount>". */
+  changes: string[];
 }
 
 /** What a generate made: how many claims, the claims in the order made, and the sheet's plans now. */
@@ -75,6 +77,15 @@ export class PlansService {
     this.take(
       await firstValueFrom(
         this.http.post<Plan[]>(`${this.base(sheetId)}/plans/${encodeURIComponent(planId)}/${on ? 'pause' : 'resume'}`, { user }),
+      ),
+    );
+  }
+
+  /** Change a plan's amount from the sheet's today: claims generated from then on take it. */
+  async changeAmount(sheetId: string, planId: string, user: string, amount: string): Promise<void> {
+    this.take(
+      await firstValueFrom(
+        this.http.put<Plan[]>(`${this.base(sheetId)}/plans/${encodeURIComponent(planId)}`, { user, amount }),
       ),
     );
   }

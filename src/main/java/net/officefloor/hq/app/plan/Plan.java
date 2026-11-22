@@ -8,9 +8,11 @@ import java.util.List;
 /** A person's plan: a claim of {@code amount} on every plan date up to the end — either the start, then every
  *  {@code every} days, or (when {@code day} is set) monthly on that day of the month from the start's month, a day beyond
  *  the month's length falling on its last day, dates before the start left out. {@code generated} is how many claims it
- *  has made so far; a plan date in one of its {@code pauses} is skipped. */
+ *  has made so far; a plan date in one of its {@code pauses} is skipped. {@code changes} are its amount changes, oldest
+ *  first ({@code amount} is the latest). */
 public record Plan(long id, String sheetId, long personId, BigDecimal amount, LocalDate start, Integer every, Integer day,
-        LocalDate end, int generated, List<PlanPause> pauses) {
+        LocalDate end, int generated, List<PlanPause> pauses,
+        List<PlanAmendment> changes) {
 
     /** Whether the plan has a pause not yet resumed. */
     public boolean paused() {

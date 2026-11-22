@@ -35,6 +35,19 @@ function messageOf(e: unknown): string | null {
             <button type="button" data-testid="plan-resume" [disabled]="rowBusy() === pl.id" (click)="pause(pl.id, false)">
               Resume
             </button>
+            <label [for]="'plan-amount-' + pl.id">New amount</label>
+            <input [id]="'plan-amount-' + pl.id" data-testid="plan-amount" inputmode="decimal"
+              [value]="newAmounts()[pl.id] ?? ''" (input)="setNewAmount(pl.id, value($event))" />
+            <button type="button" data-testid="plan-amount-save" [disabled]="rowBusy() === pl.id" (click)="changeAmount(pl.id)">
+              Save amount
+            </button>
+            @if (pl.changes.length > 0) {
+              <ul [attr.aria-label]="'Amount changes of the plan from ' + pl.start">
+                @for (line of pl.changes; track $index) {
+                  <li data-testid="plan-change-line">{{ line }}</li>
+                }
+              </ul>
+            }
             @if (rowErrors()[pl.id]; as err) {
               <span role="alert" data-testid="plan-error">{{ err }}</span>
             }
@@ -83,6 +96,8 @@ export class PersonPlans {
   /** Each plan row's error from its last pause or resume, by plan id. */
   protected readonly rowErrors = signal<Record<string, string>>({});
   protected readonly rowBusy = signal<string | null>(null);
+  /** Each plan row's new amount as typed, by plan id. */
+  protected readonly newAmounts = signal<Record<string, string>>({});
 
   protected id(field: string): string {
     return `plan-form-${field}-${this.person().id}`;
@@ -107,6 +122,32 @@ export class PersonPlans {
       await this.service.pause(sheet.id, planId, user, on);
     } catch (e) {
       this.setRowError(planId, messageOf(e) ?? (on ? 'The plan could not be paused.' : 'The plan could not be resumed.'));
+    } finally {
+      this.rowBusy.set(null);
+    }
+  }
+
+  protected setNewAmount(planId: string, amount: string): void {
+    this.newAmounts.update((all) => ({ ...all, [planId]: amount }));
+    this.setRowError(planId, null);
+  }
+
+  /** Change the plan's amount to the one typed. */
+  protected async changeAmount(planId: string): Promise<void> {
+    if (this.rowBusy() !== null) return;
+    this.setRowError(planId, null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.setRowError(planId, 'Load a sheet first.');
+      return;
+    }
+    this.rowBusy.set(planId);
+    try {
+      await this.service.changeAmount(sheet.id, planId, user, this.newAmounts()[planId] ?? '');
+      this.newAmounts.update((all) => ({ ...all, [planId]: '' }));
+    } catch (e) {
+      this.setRowError(planId, messageOf(e) ?? 'The amount could not be changed.');
     } finally {
       this.rowBusy.set(null);
     }
