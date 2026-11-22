@@ -9,6 +9,10 @@ export interface Period {
   from: string;
   /** yyyy-mm-dd, inclusive. */
   to: string;
+  /** Closed: its due-total is fixed and no claim dated in it can change. */
+  closed: boolean;
+  /** The due-total fixed when it was closed (two decimals); null while open. */
+  closedTotal: string | null;
 }
 
 /** The period whose dates (inclusive) contain `date` (yyyy-mm-dd); null when none does. Periods never overlap. */
@@ -41,6 +45,15 @@ export class PeriodsService {
   async add(sheetId: string, user: string, name: string, from: string, to: string): Promise<Period> {
     const saved = await firstValueFrom(this.http.post<Period>(this.base(sheetId), { user, name, from, to }));
     this.periods.update((list) => [...list.filter((p) => p.name !== saved.name), saved].sort(byFrom));
+    return saved;
+  }
+
+  /** Close a period, fixing its due-total; refused by the store when it is missing or already closed. */
+  async close(sheetId: string, user: string, name: string): Promise<Period> {
+    const saved = await firstValueFrom(
+      this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/close`, { user }),
+    );
+    this.periods.update((list) => list.map((p) => (p.name === saved.name ? saved : p)));
     return saved;
   }
 }

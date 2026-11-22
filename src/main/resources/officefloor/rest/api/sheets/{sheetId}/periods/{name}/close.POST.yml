@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/periods/{name}/close — close a period, fixing its due-total; claims dated in it can no longer change.
+validate:
+  class: net.officefloor.hq.app.period.ValidatePeriodClose
+  next: close
+close:
+  class: net.officefloor.hq.app.period.ClosePeriod
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithPeriod
+  govern: [ transaction ]

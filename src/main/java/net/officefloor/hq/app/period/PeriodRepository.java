@@ -1,5 +1,6 @@
 package net.officefloor.hq.app.period;
 
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
@@ -12,7 +13,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class PeriodRepository {
 
-    private static final String COLUMNS = "SELECT sheet_id, name, from_date, to_date FROM period ";
+    private static final String COLUMNS = "SELECT sheet_id, name, from_date, to_date, closed, closed_total FROM period ";
 
     private final JdbcTemplate jdbc;
 
@@ -22,7 +23,8 @@ public class PeriodRepository {
 
     private static Period map(ResultSet rs, int n) throws SQLException {
         return new Period(rs.getString("sheet_id"), rs.getString("name"),
-                rs.getObject("from_date", LocalDate.class), rs.getObject("to_date", LocalDate.class));
+                rs.getObject("from_date", LocalDate.class), rs.getObject("to_date", LocalDate.class),
+                rs.getBoolean("closed"), rs.getBigDecimal("closed_total"));
     }
 
     /** The periods on the sheet, by from-date. */
@@ -49,5 +51,17 @@ public class PeriodRepository {
 
     public void insert(String sheetId, String name, LocalDate from, LocalDate to) {
         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)", sheetId, name, from, to);
+    }
+
+    /** The closed period on the sheet whose dates contain {@code date}, if any. */
+    public Optional<Period> closedOn(String sheetId, LocalDate date) {
+        return jdbc.query(COLUMNS + "WHERE sheet_id = ? AND closed = TRUE AND from_date <= ? AND to_date >= ?",
+                PeriodRepository::map, sheetId, date, date).stream().findFirst();
+    }
+
+    /** Close an open period with its fixed due-total; false when it is not there or already closed. */
+    public boolean close(String sheetId, String name, BigDecimal total) {
+        return jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name = ? AND closed = FALSE",
+                total, sheetId, name) == 1;
     }
 }

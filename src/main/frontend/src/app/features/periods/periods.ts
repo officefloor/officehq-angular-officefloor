@@ -52,6 +52,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <th scope="col">From</th>
             <th scope="col">To</th>
             <th scope="col">Due</th>
+            <th scope="col">Closed</th>
+            <th scope="col">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -60,7 +62,25 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               <td data-testid="period-name">{{ p.name }}</td>
               <td data-testid="period-from">{{ p.from }}</td>
               <td data-testid="period-to">{{ p.to }}</td>
-              <td data-testid="period-due-total">{{ dueTotals().get(p.name) ?? '0.00' }}</td>
+              <td data-testid="period-due-total">
+                {{ p.closed ? (p.closedTotal ?? '0.00') : (dueTotals().get(p.name) ?? '0.00') }}
+              </td>
+              <td data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</td>
+              <td>
+                @if (!p.closed) {
+                  <button
+                    type="button"
+                    data-testid="period-close"
+                    [attr.aria-label]="'Close period ' + p.name"
+                    (click)="close(p.name)"
+                  >
+                    Close
+                  </button>
+                }
+                @if (rowError()?.name === p.name) {
+                  <span role="alert" data-testid="period-error">{{ rowError()?.message }}</span>
+                }
+              </td>
             </tr>
           }
         </tbody>
@@ -81,6 +101,9 @@ export class Periods {
   protected readonly to = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly listError = signal<string | null>(null);
+  /** The error of the last action taken on a period's row, shown on that row. */
+  protected readonly rowError = signal<{ name: string; message: string } | null>(null);
+  private closing = false;
   /** A submit is waiting for the store: a second one is ignored, so one record is stored. */
   private submitting = false;
 
@@ -89,10 +112,32 @@ export class Periods {
       const sheet = this.sheets.current();
       this.error.set(null);
       this.listError.set(null);
+      this.rowError.set(null);
       if (sheet) {
         this.periods.reload(sheet.id).catch(() => this.listError.set('The periods could not be loaded.'));
       }
     });
+  }
+
+  /** Close a period: its due-total is fixed as it stands now. */
+  protected async close(name: string): Promise<void> {
+    if (this.closing) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ name, message: 'Load a sheet first.' });
+      return;
+    }
+    this.closing = true;
+    try {
+      await this.periods.close(sheet.id, user, name);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ name, message: msg ?? 'The period could not be closed.' });
+    } finally {
+      this.closing = false;
+    }
   }
 
   protected value(event: Event): string {

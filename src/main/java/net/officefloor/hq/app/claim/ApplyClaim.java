@@ -2,6 +2,7 @@ package net.officefloor.hq.app.claim;
 
 import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.sheet.SheetRepository;
@@ -12,8 +13,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 /** Change the claim's amount, date and note; a blank date takes the sheet's today. */
 public class ApplyClaim {
     public void apply(@PathVariable("claimId") String claimId, @Val ClaimChange change,
-            SheetRepository sheets, ClaimRepository claims, PersonRepository people, Audit audit, Rollup rollup,
-            Out<Claim> claimOut) throws ClaimNotFoundException {
+            SheetRepository sheets, ClaimRepository claims, PersonRepository people, PeriodRepository periods, Audit audit, Rollup rollup,
+            Out<Claim> claimOut) throws ClaimNotFoundException, InvalidClaimException {
         long id;
         try {
             id = Long.parseLong(claimId.trim());
@@ -22,6 +23,9 @@ public class ApplyClaim {
         }
         LocalDate date = change.date() != null ? change.date()
                 : sheets.find(change.sheetId()).orElseThrow().today();
+        Claim current = claims.find(change.sheetId(), id).orElseThrow(() -> new ClaimNotFoundException(claimId));
+        ClosedPeriods.refuse(periods, change.sheetId(), current.date());
+        ClosedPeriods.refuse(periods, change.sheetId(), date);
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
         if (!claims.update(change.sheetId(), id, change.amount(), date, change.note())) {
             throw new ClaimNotFoundException(claimId);
