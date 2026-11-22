@@ -507,7 +507,7 @@ public class SettingsRepository {
     }
 
     /**
-     * The user's role on the sheet in every rule: the role assigned (clerk when none), or steward while the sheet's
+     * The user's role on the sheet in every rule: the role assigned (clerk when none, or restricted), or steward while the sheet's
      * today is inside a delegation of the steward role to the user.
      */
     public Role roleOf(String sheetId, String user) {
@@ -515,7 +515,8 @@ public class SettingsRepository {
         if (assigned != Role.STEWARD && delegatorOf(sheetId, user).isPresent()) {
             return Role.STEWARD;
         }
-        return assigned;
+        // A restricted user takes every action as a clerk does; the role only narrows the people list they see.
+        return assigned == Role.RESTRICTED ? Role.CLERK : assigned;
     }
 
     /**

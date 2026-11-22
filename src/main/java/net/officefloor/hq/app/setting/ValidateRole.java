@@ -30,7 +30,7 @@ public class ValidateRole {
             throw new InvalidSettingException("A user name is at most 200 characters");
         }
         Role role = Role.parse(request.role())
-                .orElseThrow(() -> new InvalidSettingException("The role must be clerk, steward or viewer"));
+                .orElseThrow(() -> new InvalidSettingException("The role must be clerk, steward, viewer or restricted"));
         out.set(new RoleChange(id, request.user().trim(), name, role));
     }
 }

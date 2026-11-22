@@ -535,7 +535,7 @@ function messageOf(e: unknown): string | null {
           [value]="roleUser()"
           (input)="roleUser.set(value($event)); roleError.set(null)"
         />
-        <label for="role-form-role">Role (clerk, steward or viewer)</label>
+        <label for="role-form-role">Role (clerk, steward, viewer or restricted)</label>
         <input
           id="role-form-role"
           data-testid="role-form-role"
@@ -1065,8 +1065,8 @@ export class Settings {
       return;
     }
     const role = this.role().trim().toLowerCase();
-    if (role !== 'clerk' && role !== 'steward' && role !== 'viewer') {
-      this.roleError.set('The role must be clerk, steward or viewer.');
+    if (role !== 'clerk' && role !== 'steward' && role !== 'viewer' && role !== 'restricted') {
+      this.roleError.set('The role must be clerk, steward, viewer or restricted.');
       return;
     }
     this.assigning = true;

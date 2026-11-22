@@ -1067,9 +1067,31 @@ export class People {
   /** Whether retired people are listed; off when the screen opens, kept across sheet loads. */
   protected readonly showRetired = signal(false);
   /** The people listed: everyone, or (show retired off) those not retired. Totals count everyone. */
-  protected readonly shownPeople = computed(() =>
-    this.showRetired() ? this.people() : this.people().filter((p) => !p.retired),
-  );
+  protected readonly shownPeople = computed(() => {
+    const seen = this.restrictedSeen();
+    const list = seen ? this.people().filter((p) => seen.has(p.id)) : this.people();
+    return this.showRetired() ? list : list.filter((p) => !p.retired);
+  });
+  /**
+   * For a restricted user (assigned the restricted role, and not a steward by delegation on the sheet's today): the
+   * ids of the people they may see on the list — their own person and everyone in the crews that person leads or
+   * belongs to. Null for any other user (the list shows everyone). Only the list is narrowed; every figure is over all.
+   */
+  private readonly restrictedSeen = computed<ReadonlySet<string> | null>(() => {
+    const user = this.session.user();
+    if (!user) return null;
+    if (!this.settings.roles().some((r) => r.name === user && r.role === 'restricted')) return null;
+    if (this.isSteward()) return null;
+    const seen = new Set<string>();
+    const me = this.me();
+    if (!me) return seen;
+    seen.add(me.id);
+    for (const c of this.crews.crews()) {
+      const ids = [c.lead?.personId, ...(c.members ?? []).map((m) => m.personId)].filter((id): id is string => !!id);
+      if (ids.includes(me.id)) ids.forEach((id) => seen.add(id));
+    }
+    return seen;
+  });
   /** How this user's screen orders the list; the screen only — list order itself is unchanged. */
   protected readonly sortKey = signal<SortKey>('added');
   /** The people listed, in the order the screen is sorted; equal keys keep list order. */
