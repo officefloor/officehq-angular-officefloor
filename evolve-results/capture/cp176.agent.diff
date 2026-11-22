@@ -1,0 +1,87 @@
+diff --git a/src/main/frontend/src/app/core/claims.service.ts b/src/main/frontend/src/app/core/claims.service.ts
+index 2e9884d..44c8fa3 100644
+--- a/src/main/frontend/src/app/core/claims.service.ts
++++ b/src/main/frontend/src/app/core/claims.service.ts
+@@ -221,20 +221,17 @@ export function roundsHalfUp(c: Claim, late: Late): boolean {
+ 
+ /**
+  * A claim's due in whole cents: the figure fixed when it was settled (any late charge frozen in),
+- * otherwise the greater of the sheet's floor in force on the claim's date (`floorCents`) and its figure —
+- * the one the person's last statement bound it to, else at the rate of the person's grade (`rates`) in
+- * force on the claim's date — plus the late charge on that figure as of the sheet's today; null (n/a)
++ * else the due the person's last statement bound it to (late charge and floor included, as shown then),
++ * otherwise the greater of the sheet's floor in force on the claim's date (`floorCents`) and its figure at
++ * the rate of the person's grade (`rates`) in force on the claim's date plus the late charge on that
++ * figure as of the sheet's today; null (n/a)
+  * when it has no figure. A correction has no floor and no late charge.
+  */
+ export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: (date: string) => number, late: Late): number | null {
+   if (keepsSettledDue(c) && c.settledDue) return toCents(c.settledDue);
+-  let figure: number | null;
+-  if (isBound(c)) {
+-    figure = c.statedDue ? toCents(c.statedDue) : null;
+-  } else {
+-    const rate = rateOn(rates, c.date, c.id);
+-    figure = rate === null ? null : dueCents(toCents(c.amount), rate, roundsHalfUp(c, late));
+-  }
++  if (isBound(c)) return c.statedDue ? toCents(c.statedDue) : null;
++  const rate = rateOn(rates, c.date, c.id);
++  const figure = rate === null ? null : dueCents(toCents(c.amount), rate, roundsHalfUp(c, late));
+   if (figure === null) return null;
+   const due = figure + lateCents(c, figure, late);
+   return isCorrection(c) ? due : Math.max(due, floorCents(c.date));
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Dues.java b/src/main/java/net/officefloor/hq/app/claim/Dues.java
+index d9b43c2..d2f7b36 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Dues.java
+@@ -201,6 +201,7 @@ public final class Dues {
+ 
+     /**
+      * The claim's due (null: n/a): the figure fixed when it was settled (the late charge frozen in),
++     * else the due its person's last statement bound it to (late charge and floor included, as shown then),
+      * else the greater of the sheet's floor in force on the claim's date and its figure plus the late
+      * charge on it as of the sheet's today. A correction has no floor and no late charge.
+      */
+@@ -208,6 +209,9 @@ public final class Dues {
+         if (frozen(c) && c.settledDue() != null) {
+             return c.settledDue();
+         }
++        if (bound(c)) {
++            return c.statedDue(); // bound as shown: late charge and floor included, not following the sheet's today
++        }
+         BigDecimal figure = figure(c, rateOnDate, late);
+         if (figure == null) {
+             return null;
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java b/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java
+index 50ac1fe..704768e 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java
+@@ -20,8 +20,8 @@ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+  * Take the person's statement: record their due-total now (late charges included), bind each of their
+- * claims that counts live (an open claim dated within one of its person's holds, and not yet bound, does not) to the rate figure it has now — never
+- * the floor or the late charge, which keeps following the sheet's today — and release (make live again) each that does not.
++ * claims that counts live (an open claim dated within one of its person's holds, and not yet bound, does not) to the due it shows now — late charge
++ * and floor included, so it no longer follows the sheet's today (a claim already bound keeps its bound due) — and release (make live again) each that does not.
+  */
+ public class ApplyStatement {
+     public void apply(@PathVariable("personId") String personId, @Val StatementChange change,
+@@ -52,7 +52,7 @@ public class ApplyStatement {
+         for (Claim c : theirs) {
+             if (Dues.countsLive(c, person.leftOutLive(today))) {
+                 claims.bind(change.sheetId(), c.id(),
+-                        Dues.figure(c, rates.findOn(change.sheetId(), person.gradeOn(c.date()), c.date(), c.id()).orElse(null), late));
++                        Dues.due(c, rates.findOn(change.sheetId(), person.gradeOn(c.date()), c.date(), c.id()).orElse(null), floor, late));
+                 counted++;
+             } else if (c.stated()) {
+                 claims.unbind(change.sheetId(), c.id());
+@@ -97,7 +97,7 @@ public class ApplyStatement {
+         for (Claim c : claims.listForPerson(sheetId, person.id())) {
+             Claim was = counted.get(c.id());
+             if (was != null) {
+-                claims.bind(sheetId, c.id(), Dues.figure(was, past.rateOn(then.gradeOn(was.date()), was.date()), late));
++                claims.bind(sheetId, c.id(), Dues.due(was, past.rateOn(then.gradeOn(was.date()), was.date()), floor, late));
+             } else if (c.stated()) {
+                 claims.unbind(sheetId, c.id());
+             }
