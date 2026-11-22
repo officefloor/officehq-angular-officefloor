@@ -8,7 +8,7 @@ function messageOf(e: unknown): string | null {
   return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
 }
 
-// The loaded sheet's settings (the clerk limit, the floor and the terms) and the roles assigned to user names on it.
+// The loaded sheet's settings (the clerk limit, the floor, the terms and the late percent) and the roles assigned to user names on it.
 // Re-reads both from the store whenever the sheet is (re)loaded.
 @Component({
   selector: 'app-settings',
@@ -23,6 +23,8 @@ function messageOf(e: unknown): string | null {
           inputmode="decimal"
           [value]="clerkLimit()"
           (input)="clerkLimit.set(value($event)); clerkLimitEdited = true; settingsError.set(null)"
+          (keydown.delete)="clerkLimitEdited = true; settingsError.set(null)"
+          (keydown.backspace)="clerkLimitEdited = true; settingsError.set(null)"
         />
         <label for="setting-floor">Floor (the least a claim's due can be)</label>
         <input
@@ -31,6 +33,8 @@ function messageOf(e: unknown): string | null {
           inputmode="decimal"
           [value]="floor()"
           (input)="floor.set(value($event)); floorEdited = true; settingsError.set(null)"
+          (keydown.delete)="floorEdited = true; settingsError.set(null)"
+          (keydown.backspace)="floorEdited = true; settingsError.set(null)"
         />
         <label for="setting-terms">Terms (days after its date a claim is due by)</label>
         <input
@@ -39,6 +43,18 @@ function messageOf(e: unknown): string | null {
           inputmode="numeric"
           [value]="terms()"
           (input)="terms.set(value($event)); termsEdited = true; settingsError.set(null)"
+          (keydown.delete)="termsEdited = true; settingsError.set(null)"
+          (keydown.backspace)="termsEdited = true; settingsError.set(null)"
+        />
+        <label for="setting-late-pct">Late percent (of an overdue claim's figure, every full 30 days)</label>
+        <input
+          id="setting-late-pct"
+          data-testid="setting-late-pct"
+          inputmode="decimal"
+          [value]="latePct()"
+          (input)="latePct.set(value($event)); latePctEdited = true; settingsError.set(null)"
+          (keydown.delete)="latePctEdited = true; settingsError.set(null)"
+          (keydown.backspace)="latePctEdited = true; settingsError.set(null)"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
       </form>
@@ -56,6 +72,10 @@ function messageOf(e: unknown): string | null {
       <p>
         Terms in force:
         <strong data-testid="setting-terms-current">{{ service.settings()?.terms ?? '' }}</strong>
+      </p>
+      <p>
+        Late percent in force:
+        <strong data-testid="setting-late-pct-current">{{ service.settings()?.latePct ?? '' }}</strong>
       </p>
 
       <h3 id="roles-heading">Roles</h3>
@@ -115,10 +135,15 @@ export class Settings {
   protected readonly clerkLimit = signal('');
   protected readonly floor = signal('');
   protected readonly terms = signal('');
-  /** Whether each setting's field was edited since the last save: a save sends only those. */
+  protected readonly latePct = signal('');
+  /**
+   * Whether each setting's field was edited since the last save: a save sends only those. Clearing a
+   * field (Delete or Backspace) counts as editing it even when it was already blank.
+   */
   protected clerkLimitEdited = false;
   protected floorEdited = false;
   protected termsEdited = false;
+  protected latePctEdited = false;
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -140,9 +165,11 @@ export class Settings {
             this.clerkLimit.set(this.service.settings()?.clerkLimit ?? '');
             this.floor.set(this.service.settings()?.floor ?? '');
             this.terms.set(this.service.settings()?.terms ?? '');
+            this.latePct.set(this.service.settings()?.latePct ?? '');
             this.clerkLimitEdited = false;
             this.floorEdited = false;
             this.termsEdited = false;
+            this.latePctEdited = false;
           })
           .catch(() => this.listError.set('The settings could not be loaded.'));
       }
@@ -169,13 +196,15 @@ export class Settings {
       return;
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
-    const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited;
+    const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited;
     const floor = this.floor().trim();
     const terms = this.terms().trim();
+    const latePct = this.latePct().trim();
     const changes = {
       clerkLimit: all || this.clerkLimitEdited ? limit : undefined,
       floor: all || this.floorEdited ? floor : undefined,
       terms: all || this.termsEdited ? terms : undefined,
+      latePct: all || this.latePctEdited ? latePct : undefined,
     };
     if (changes.floor !== undefined && !LIMIT_PATTERN.test(floor)) {
       this.settingsError.set('The floor must be a number, 0.00 or more, with at most two decimals.');
@@ -185,15 +214,21 @@ export class Settings {
       this.settingsError.set('The terms must be a whole number of days, 0 to 3650.');
       return;
     }
+    if (changes.latePct !== undefined && !LIMIT_PATTERN.test(latePct)) {
+      this.settingsError.set('The late percent must be a number, 0.00 or more, with at most two decimals.');
+      return;
+    }
     this.saving = true;
     try {
       const saved = await this.service.save(sheet.id, user, changes);
       this.clerkLimit.set(saved.clerkLimit);
       this.floor.set(saved.floor);
       this.terms.set(saved.terms);
+      this.latePct.set(saved.latePct);
       this.clerkLimitEdited = false;
       this.floorEdited = false;
       this.termsEdited = false;
+      this.latePctEdited = false;
     } catch (e) {
       this.settingsError.set(messageOf(e) ?? 'The settings could not be saved.');
     } finally {

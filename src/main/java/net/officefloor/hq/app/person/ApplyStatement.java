@@ -16,8 +16,9 @@ import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /**
- * Take the person's statement: record their due-total now, bind each of their claims that counts to
- * the figure it has now, and release (make live again) each that does not.
+ * Take the person's statement: record their due-total now (late charges included), bind each of their
+ * claims that counts live (an OPEN claim of a held person does not) to the figure it has now — never
+ * the late charge, which keeps following the sheet's today — and release (make live again) each that does not.
  */
 public class ApplyStatement {
     public void apply(@PathVariable("personId") String personId, @Val StatementChange change,
@@ -33,12 +34,13 @@ public class ApplyStatement {
         LocalDate today = sheets.find(change.sheetId()).orElseThrow().today();
         BigDecimal floor = settings.floor(change.sheetId());
         List<Claim> theirs = claims.listForPerson(change.sheetId(), id);
-        BigDecimal total = Dues.total(theirs, today,
-                date -> rates.findOn(change.sheetId(), person.grade(), date).orElse(null), floor);
+        BigDecimal total = Dues.total(theirs, person.held(), today,
+                date -> rates.findOn(change.sheetId(), person.grade(), date).orElse(null), floor,
+                settings.late(change.sheetId(), today));
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
         int counted = 0;
         for (Claim c : theirs) {
-            if (Dues.counts(c)) {
+            if (Dues.countsLive(c, person.held())) {
                 claims.bind(change.sheetId(), c.id(),
                         Dues.figure(c, rates.findOn(change.sheetId(), person.grade(), c.date()).orElse(null), floor));
                 counted++;

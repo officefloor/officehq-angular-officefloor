@@ -132,7 +132,11 @@ export class PersonClaims {
   }
 
   protected due(c: Claim): string {
-    const cents = claimDueCents(c, this.rates(), toCents(this.settings.floor()));
+    const cents = claimDueCents(c, this.rates(), toCents(this.settings.floor()), {
+      terms: this.settings.terms(),
+      today: this.sheets.current()?.today ?? '',
+      pct: this.settings.latePct(),
+    });
     return cents === null ? 'n/a' : formatCents(cents);
   }
 

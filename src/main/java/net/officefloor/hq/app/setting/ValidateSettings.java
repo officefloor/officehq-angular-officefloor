@@ -49,9 +49,16 @@ public class ValidateSettings {
             }
             terms = Integer.toString(days);
         }
-        if (limit == null && floor == null && terms == null) {
+        String latePct = request.latePct() == null ? null : request.latePct().trim();
+        if (latePct != null) {
+            if (!LIMIT.matcher(latePct).matches()) {
+                throw new InvalidSettingException("The late percent must be a number, 0.00 or more, with at most two decimals");
+            }
+            latePct = new BigDecimal(latePct).setScale(2).toPlainString();
+        }
+        if (limit == null && floor == null && terms == null && latePct == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct));
     }
 }

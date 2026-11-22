@@ -20,6 +20,10 @@ public class ApplySettings {
             repository.set(change.sheetId(), SettingsRepository.TERMS, change.terms());
             record(audit, change, SettingsRepository.TERMS, change.terms());
         }
+        if (change.latePct() != null) {
+            repository.set(change.sheetId(), SettingsRepository.LATE_PCT, change.latePct());
+            record(audit, change, SettingsRepository.LATE_PCT, change.latePct());
+        }
         rollup.record(change.sheetId(), change.user(), before);
     }
 

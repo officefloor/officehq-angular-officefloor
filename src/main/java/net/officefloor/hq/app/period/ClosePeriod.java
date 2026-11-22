@@ -11,6 +11,7 @@ import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.hq.app.setting.SettingsRepository;
+import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
@@ -20,7 +21,7 @@ import net.officefloor.plugin.variable.Val;
  */
 public class ClosePeriod {
     public void close(@Val PeriodClose change, PeriodRepository periods, ClaimRepository claims,
-            PersonRepository people, RateRepository rates, SettingsRepository settings, Audit audit, Out<Period> periodOut)
+            PersonRepository people, RateRepository rates, SettingsRepository settings, SheetRepository sheets, Audit audit, Out<Period> periodOut)
             throws InvalidPeriodException {
         periods.lockSheet(change.sheetId());
         Period period = periods.find(change.sheetId(), change.name())
@@ -35,13 +36,14 @@ public class ClosePeriod {
             heldOf.put(p.id(), p.held());
         }
         BigDecimal floor = settings.floor(change.sheetId());
+        Dues.Late late = settings.late(change.sheetId(), sheets.find(change.sheetId()).orElseThrow().today());
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (Claim c : claims.list(change.sheetId())) {
             String grade = gradeOf.get(c.personId());
             if (grade == null || !Dues.countsLive(c, heldOf.get(c.personId())) || !period.contains(c.date())) {
                 continue;
             }
-            BigDecimal due = Dues.figure(c, rates.findOn(change.sheetId(), grade, c.date()).orElse(null), floor);
+            BigDecimal due = Dues.due(c, rates.findOn(change.sheetId(), grade, c.date()).orElse(null), floor, late);
             if (due != null) {
                 total = total.add(due);
             }

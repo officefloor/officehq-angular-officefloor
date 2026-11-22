@@ -1,10 +1,12 @@
 package net.officefloor.hq.app.setting;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import net.officefloor.hq.app.claim.Dues;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -19,6 +21,10 @@ public class SettingsRepository {
     public static final String TERMS = "terms";
     /** The terms (days) a sheet starts with. */
     public static final int DEFAULT_TERMS = 14;
+
+    public static final String LATE_PCT = "late-pct";
+    /** The late percent a sheet starts with. */
+    public static final String DEFAULT_LATE_PCT = "0.00";
 
     private final JdbcTemplate jdbc;
 
@@ -54,6 +60,16 @@ public class SettingsRepository {
     /** The terms: the days after its date by which a claim is due (14 until changed). */
     public int terms(String sheetId) {
         return get(sheetId, TERMS).map(Integer::parseInt).orElse(DEFAULT_TERMS);
+    }
+
+    /** The late percent: charged on an overdue claim's figure for every full 30 days (0.00 until changed). */
+    public BigDecimal latePct(String sheetId) {
+        return new BigDecimal(get(sheetId, LATE_PCT).orElse(DEFAULT_LATE_PCT));
+    }
+
+    /** What makes the late charge on the sheet as of {@code today}. */
+    public Dues.Late late(String sheetId, LocalDate today) {
+        return new Dues.Late(terms(sheetId), today, latePct(sheetId));
     }
 
     /** Every setting on the sheet, by key; one not set is absent. */

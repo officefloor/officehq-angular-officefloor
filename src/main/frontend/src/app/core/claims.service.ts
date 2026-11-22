@@ -61,17 +61,42 @@ export function formatCents(cents: number): string {
   return `${whole}.${frac}`;
 }
 
+/** What makes the late charge: the terms (days), the sheet's today (yyyy-mm-dd) and the late percent. */
+export interface Late {
+  terms: number;
+  today: string;
+  /** Two decimals, e.g. "10.00". */
+  pct: string;
+}
+
 /**
- * A claim's due figure in whole cents: the figure fixed when it was settled, otherwise the figure
- * the person's last statement bound it to, otherwise at the rate of the person's grade (`rates`)
- * in force on the claim's date, at least the sheet's floor (`floorCents`); null (n/a) when none is.
+ * A claim's due in whole cents: the figure fixed when it was settled (any late charge frozen in),
+ * otherwise its figure — the one the person's last statement bound it to, else at the rate of the
+ * person's grade (`rates`) in force on the claim's date, at least the sheet's floor (`floorCents`) —
+ * plus the late charge on that figure as of the sheet's today; null (n/a) when it has no figure.
  * A fixed figure (settled or statement-bound) is not floored again.
  */
-export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: number): number | null {
+export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: number, late: Late): number | null {
   if (c.status === 'SETTLED' && c.settledDue) return toCents(c.settledDue);
-  if (c.stated) return c.statedDue ? toCents(c.statedDue) : null;
-  const rate = rateOn(rates, c.date);
-  return rate === null ? null : Math.max(dueCents(toCents(c.amount), rate), floorCents);
+  let figure: number | null;
+  if (c.stated) {
+    figure = c.statedDue ? toCents(c.statedDue) : null;
+  } else {
+    const rate = rateOn(rates, c.date);
+    figure = rate === null ? null : Math.max(dueCents(toCents(c.amount), rate), floorCents);
+  }
+  return figure === null ? null : figure + lateCents(c, figure, late);
+}
+
+/**
+ * The late charge in whole cents on an overdue claim's figure: the late percent of it for every full
+ * 30 days it is overdue, a half rounding to the even cent; 0 when it is not overdue.
+ */
+export function lateCents(c: Claim, figureCents: number, late: Late): number {
+  if (!late.pct || !isOverdue(c, late.terms, late.today)) return 0;
+  const days = Math.round((Date.parse(late.today) - Date.parse(dueBy(c, late.terms))) / 86_400_000);
+  const periods = Math.floor(days / 30);
+  return periods > 0 ? dueCents(figureCents * periods, late.pct) : 0;
 }
 
 /** A claim's due-by (yyyy-mm-dd): its date plus the terms (days). */

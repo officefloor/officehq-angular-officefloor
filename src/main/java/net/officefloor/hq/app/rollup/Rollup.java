@@ -71,6 +71,7 @@ public class Rollup {
         List<Rate> sheetRates = rates.list(sheetId);
         List<Claim> sheetClaims = claims.list(sheetId);
         BigDecimal floor = settings.floor(sheetId);
+        Dues.Late late = settings.late(sheetId, today);
         Map<Long, Figures> out = new LinkedHashMap<>();
         for (Person p : people.list(sheetId)) {
             List<Claim> theirs = new ArrayList<>();
@@ -85,7 +86,7 @@ public class Rollup {
                     claimed = claimed.add(c.amount());
                 }
             }
-            BigDecimal due = Dues.total(theirs, p.held(), today, date -> rateOn(sheetRates, p.grade(), date), floor);
+            BigDecimal due = Dues.total(theirs, p.held(), today, date -> rateOn(sheetRates, p.grade(), date), floor, late);
             out.put(p.id(), new Figures(p.name(), claimed.setScale(2), due));
         }
         return new Snapshot(out);

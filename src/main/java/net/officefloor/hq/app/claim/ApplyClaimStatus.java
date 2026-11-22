@@ -10,6 +10,7 @@ import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.hq.app.setting.Role;
 import net.officefloor.hq.app.setting.SettingsRepository;
+import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,7 +18,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 /** Move the claim to its next status when the stored status allows it; otherwise refuse and change nothing. */
 public class ApplyClaimStatus {
     public void apply(@PathVariable("claimId") String claimId, @Val ClaimStatusChange change,
-            ClaimRepository claims, PersonRepository people, RateRepository rates, PeriodRepository periods, SettingsRepository settings, Audit audit, Rollup rollup, Out<Claim> claimOut)
+            ClaimRepository claims, PersonRepository people, RateRepository rates, PeriodRepository periods, SettingsRepository settings, SheetRepository sheets, Audit audit, Rollup rollup, Out<Claim> claimOut)
             throws ClaimNotFoundException, InvalidClaimException {
         long id;
         try {
@@ -26,6 +27,8 @@ public class ApplyClaimStatus {
             throw new ClaimNotFoundException(claimId);
         }
         Rollup.Snapshot figures = rollup.snapshot(change.sheetId());
+        // The late charge as of the sheet's today: part of the due, frozen in when the claim is settled.
+        Dues.Late late = settings.late(change.sheetId(), sheets.find(change.sheetId()).orElseThrow().today());
         Claim before = claims.find(change.sheetId(), id).orElseThrow(() -> new ClaimNotFoundException(claimId));
         ClosedPeriods.refuse(periods, change.sheetId(), before.date());
         ClaimStatus.Action action = change.action();
@@ -39,8 +42,8 @@ public class ApplyClaimStatus {
             BigDecimal limit = settings.clerkLimit(change.sheetId()).orElse(null);
             if (limit != null) {
                 Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
-                BigDecimal due = Dues.figure(before, rates.findOn(change.sheetId(), person.grade(), before.date()).orElse(null),
-                        settings.floor(change.sheetId()));
+                BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.grade(), before.date()).orElse(null),
+                        settings.floor(change.sheetId()), late);
                 if (due != null && due.compareTo(limit) > 0) {
                     throw new InvalidClaimException("A clerk cannot settle a claim whose due (" + due.toPlainString()
                             + ") is above the clerk limit (" + limit.toPlainString() + ")");
@@ -59,8 +62,8 @@ public class ApplyClaimStatus {
             // The due is fixed at settling (rounded half to even, like the live figure): amount times the rate in force for the person's grade on the claim's date (none when no rate applies), or its statement-bound figure.
             Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
             // A claim bound by a statement is fixed at its bound figure.
-            BigDecimal due = Dues.figure(before, rates.findOn(change.sheetId(), person.grade(), before.date()).orElse(null),
-                        settings.floor(change.sheetId()));
+            BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.grade(), before.date()).orElse(null),
+                        settings.floor(change.sheetId()), late);
             claims.setSettledDue(change.sheetId(), id, due);
         }
         Claim claim = claims.find(change.sheetId(), id).orElseThrow();

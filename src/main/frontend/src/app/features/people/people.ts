@@ -3,7 +3,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { GRADES, Grade, PeopleService, Person } from '../../core/people.service';
-import { Claim, ClaimsService, claimDueCents, countsLive, formatCents, hasFrozenDue, isOverdue, toCents } from '../../core/claims.service';
+import { Claim, ClaimsService, Late, claimDueCents, countsLive, formatCents, hasFrozenDue, isOverdue, toCents } from '../../core/claims.service';
 import { RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 import { Periods } from '../periods/periods';
@@ -243,9 +243,16 @@ export class People {
    * (a claim without a figure adds nothing; 0 with none). Absent (n/a) when their grade has no rate
    * in force on the sheet's today, unless a settled claim keeps a figure.
    */
+  /** What makes the late charge on the loaded sheet as of its today. */
+  private readonly late = computed<Late>(() => ({
+    terms: this.settings.terms(),
+    today: this.sheets.current()?.today ?? '',
+    pct: this.settings.latePct(),
+  }));
   private readonly dueCentsByPerson = computed(() => {
     const rates = this.rates.byGrade();
     const floor = toCents(this.settings.floor());
+    const late = this.late();
     const today = this.sheets.current()?.today ?? '';
     const claims = this.claimsByPerson();
     const by = new Map<string, number>();
@@ -254,7 +261,7 @@ export class People {
       const counted = (claims.get(p.id) ?? []).filter((c) => countsLive(c, p.held));
       if (rateOn(gradeRates, today) === null && !counted.some(hasFrozenDue)) continue;
       let total = 0;
-      for (const c of counted) total += claimDueCents(c, gradeRates, floor) ?? 0;
+      for (const c of counted) total += claimDueCents(c, gradeRates, floor, late) ?? 0;
       by.set(p.id, total);
     }
     return by;
@@ -278,6 +285,7 @@ export class People {
   protected readonly overdue = computed(() => {
     const rates = this.rates.byGrade();
     const floor = toCents(this.settings.floor());
+    const late = this.late();
     const terms = this.settings.terms();
     const today = this.sheets.current()?.today ?? '';
     const claims = this.claimsByPerson();
@@ -289,7 +297,7 @@ export class People {
       for (const c of claims.get(p.id) ?? []) {
         if (!countsLive(c, p.held) || !isOverdue(c, terms, today)) continue;
         count++;
-        cents += claimDueCents(c, gradeRates, floor) ?? 0;
+        cents += claimDueCents(c, gradeRates, floor, late) ?? 0;
       }
       by.set(p.id, { count, cents });
     }
@@ -314,6 +322,7 @@ export class People {
     const periods = this.periods.periods();
     const rates = this.rates.byGrade();
     const floor = toCents(this.settings.floor());
+    const late = this.late();
     const gradeOf = new Map(this.people().map((p) => [p.id, p.grade]));
     const held = this.heldIds();
     const cents = new Map<string, number>(periods.map((p) => [p.name, 0]));
@@ -323,7 +332,7 @@ export class People {
       if (grade === undefined) continue;
       const period = periodOf(periods, c.date);
       if (!period) continue;
-      cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, rates.get(grade) ?? [], floor) ?? 0));
+      cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, rates.get(grade) ?? [], floor, late) ?? 0));
     }
     const out = new Map<string, string>();
     for (const [name, total] of cents) out.set(name, formatCents(total));
