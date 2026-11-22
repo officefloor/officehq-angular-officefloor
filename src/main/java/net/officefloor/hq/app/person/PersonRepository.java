@@ -16,7 +16,7 @@ import org.springframework.stereotype.Repository;
 public class PersonRepository {
 
     private static final String SELECT =
-            "SELECT id, sheet_id, name, grade, version, statement_count, stated_total, statement_date, retired_from ";
+            "SELECT id, sheet_id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held ";
 
     private final JdbcTemplate jdbc;
 
@@ -27,7 +27,7 @@ public class PersonRepository {
     private static Person map(ResultSet rs, int n) throws SQLException {
         return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
                 rs.getInt("statement_count"), rs.getBigDecimal("stated_total"), rs.getObject("statement_date", LocalDate.class),
-                rs.getObject("retired_from", LocalDate.class));
+                rs.getObject("retired_from", LocalDate.class), rs.getBoolean("held"));
     }
 
     /** Everyone on the sheet, in the order they were added. */
@@ -70,7 +70,7 @@ public class PersonRepository {
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
-        return new Person(id, sheetId, name, grade, 0, 0, null, null, null);
+        return new Person(id, sheetId, name, grade, 0, 0, null, null, null, false);
     }
 
     /**
@@ -89,6 +89,12 @@ public class PersonRepository {
     /** Retire the person from this date. */
     public void retire(String sheetId, long id, LocalDate from) {
         jdbc.update("UPDATE person SET retired_from = ? WHERE sheet_id = ? AND id = ?", from, sheetId, id);
+    }
+
+    /** Put the person on hold or take them off it; false when they already stood that way. */
+    public boolean hold(String sheetId, long id, boolean held) {
+        return jdbc.update("UPDATE person SET held = ? WHERE sheet_id = ? AND id = ? AND held <> ?",
+                held, sheetId, id, held) == 1;
     }
 
     /** Record a statement taken for the person: one more, with its due-total (null: n/a) and date. */

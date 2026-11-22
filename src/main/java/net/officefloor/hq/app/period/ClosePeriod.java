@@ -28,13 +28,15 @@ public class ClosePeriod {
             throw new InvalidPeriodException("The period " + period.name() + " is already closed");
         }
         Map<Long, String> gradeOf = new HashMap<>();
+        Map<Long, Boolean> heldOf = new HashMap<>();
         for (Person p : people.list(change.sheetId())) {
             gradeOf.put(p.id(), p.grade());
+            heldOf.put(p.id(), p.held());
         }
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (Claim c : claims.list(change.sheetId())) {
             String grade = gradeOf.get(c.personId());
-            if (grade == null || !Dues.counts(c) || !period.contains(c.date())) {
+            if (grade == null || !Dues.countsLive(c, heldOf.get(c.personId())) || !period.contains(c.date())) {
                 continue;
             }
             BigDecimal due = Dues.figure(c, rates.findOn(change.sheetId(), grade, c.date()).orElse(null));

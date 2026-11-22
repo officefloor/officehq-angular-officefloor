@@ -22,6 +22,8 @@ export interface Person {
   retired: boolean;
   /** The date (yyyy-mm-dd) the person is retired from; '' when not retired. */
   retiredFrom: string;
+  /** Whether the person is on hold: their OPEN claims then count in no live total. */
+  held: boolean;
 }
 
 /** A statement just taken: the person and their claims (newest first) as they now stand. */
@@ -77,6 +79,13 @@ export class PeopleService {
   retire(sheetId: string, personId: string, user: string, from: string): Promise<Person> {
     return firstValueFrom(
       this.http.post<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/retire`, { user, from }),
+    );
+  }
+
+  /** Put the person on hold (true) or take them off it (false). */
+  hold(sheetId: string, personId: string, user: string, held: boolean): Promise<Person> {
+    return firstValueFrom(
+      this.http.put<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/hold`, { user, held }),
     );
   }
 

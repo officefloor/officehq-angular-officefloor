@@ -33,6 +33,11 @@ export function counts(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'SETTLED';
 }
 
+/** Whether the claim counts in live totals: it counts, and is not OPEN while its person is on hold. */
+export function countsLive(c: Claim, held: boolean): boolean {
+  return counts(c) && !(held && c.status === 'OPEN');
+}
+
 export interface ClaimFields {
   amount: string;
   /** Blank takes the sheet's today. */

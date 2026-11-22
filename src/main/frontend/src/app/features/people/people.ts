@@ -3,7 +3,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { GRADES, Grade, PeopleService, Person } from '../../core/people.service';
-import { Claim, ClaimsService, claimDueCents, counts, formatCents, hasFrozenDue, toCents } from '../../core/claims.service';
+import { Claim, ClaimsService, claimDueCents, countsLive, formatCents, hasFrozenDue, toCents } from '../../core/claims.service';
 import { RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 import { Periods } from '../periods/periods';
@@ -95,6 +95,7 @@ import { PeriodsService, periodOf } from '../../core/periods.service';
             <th scope="col">Stated on</th>
             <th scope="col">Retired</th>
             <th scope="col">Retired from</th>
+            <th scope="col">On hold</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -111,6 +112,7 @@ import { PeriodsService, periodOf } from '../../core/periods.service';
               <td data-testid="person-statement-date">{{ p.statementDate }}</td>
               <td data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</td>
               <td data-testid="person-retired-from">{{ p.retiredFrom }}</td>
+              <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
               <td>
                 <app-person-claims
                   [person]="p"
@@ -154,6 +156,15 @@ import { PeriodsService, periodOf } from '../../core/periods.service';
                 >
                   Retire
                 </button>
+                <button
+                  type="button"
+                  data-testid="person-hold-toggle"
+                  [attr.aria-label]="(p.held ? 'Release ' : 'Hold ') + p.name"
+                  [disabled]="holdBusy() === p.id"
+                  (click)="toggleHold(p)"
+                >
+                  {{ p.held ? 'Release' : 'Hold' }}
+                </button>
                 @if (rowError()?.id === p.id) {
                   <span role="alert" data-testid="person-error">{{ rowError()?.message }}</span>
                 }
@@ -186,6 +197,8 @@ export class People {
   protected readonly retireDates = signal<ReadonlyMap<string, string>>(new Map());
   /** The person being retired. */
   protected readonly retireBusy = signal<string | null>(null);
+  /** The person being put on or taken off hold. */
+  protected readonly holdBusy = signal<string | null>(null);
   /** Every claim on the sheet, newest first. */
   protected readonly claims = signal<Claim[]>([]);
   protected readonly claimsByPerson = computed(() => {
@@ -197,9 +210,12 @@ export class People {
     }
     return by;
   });
+  /** The ids of the people on hold. */
+  private readonly heldIds = computed(() => new Set(this.people().filter((p) => p.held).map((p) => p.id)));
   private readonly claimedCents = computed(() => {
+    const held = this.heldIds();
     const by = new Map<string, number>();
-    for (const c of this.claims()) if (counts(c)) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
+    for (const c of this.claims()) if (countsLive(c, held.has(c.personId))) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
     return by;
   });
   /** Each person's claimed, with two decimals. */
@@ -226,7 +242,7 @@ export class People {
     const by = new Map<string, number>();
     for (const p of this.people()) {
       const gradeRates = rates.get(p.grade) ?? [];
-      const counted = (claims.get(p.id) ?? []).filter(counts);
+      const counted = (claims.get(p.id) ?? []).filter((c) => countsLive(c, p.held));
       if (rateOn(gradeRates, today) === null && !counted.some(hasFrozenDue)) continue;
       let total = 0;
       for (const c of counted) total += claimDueCents(c, gradeRates) ?? 0;
@@ -254,9 +270,10 @@ export class People {
     const periods = this.periods.periods();
     const rates = this.rates.byGrade();
     const gradeOf = new Map(this.people().map((p) => [p.id, p.grade]));
+    const held = this.heldIds();
     const cents = new Map<string, number>(periods.map((p) => [p.name, 0]));
     for (const c of this.claims()) {
-      if (!counts(c)) continue;
+      if (!countsLive(c, held.has(c.personId))) continue;
       const grade = gradeOf.get(c.personId);
       if (grade === undefined) continue;
       const period = periodOf(periods, c.date);
@@ -339,6 +356,29 @@ export class People {
       this.rowError.set({ id: p.id, message: msg ?? 'The person could not be retired.' });
     } finally {
       this.retireBusy.set(null);
+    }
+  }
+
+  /** Put the person on hold, or take them off it when they are held. */
+  protected async toggleHold(p: Person): Promise<void> {
+    if (this.holdBusy() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.holdBusy.set(p.id);
+    try {
+      const saved = await this.service.hold(sheet.id, p.id, user, !p.held);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.people.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: p.id, message: msg ?? (p.held ? 'The person could not be released.' : 'The person could not be put on hold.') });
+    } finally {
+      this.holdBusy.set(null);
     }
   }
 

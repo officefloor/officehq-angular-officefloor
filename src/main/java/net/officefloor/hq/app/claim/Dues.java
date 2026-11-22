@@ -17,6 +17,11 @@ public final class Dues {
         return c.status() == ClaimStatus.OPEN || c.status() == ClaimStatus.SETTLED;
     }
 
+    /** Whether the claim counts in live totals: it counts, and is not OPEN while its person is held. */
+    public static boolean countsLive(Claim c, boolean held) {
+        return counts(c) && !(held && c.status() == ClaimStatus.OPEN);
+    }
+
     /** Whether the claim keeps a figure that does not follow the rates: fixed at settling, or bound by a statement. */
     public static boolean hasFixedFigure(Claim c) {
         return (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) || (c.stated() && c.statedDue() != null);
@@ -44,7 +49,12 @@ public final class Dues {
      * claim keeps a fixed figure.
      */
     public static BigDecimal total(List<Claim> claims, LocalDate today, Function<LocalDate, Rate> rateOn) {
-        List<Claim> counted = claims.stream().filter(Dues::counts).toList();
+        return total(claims, false, today, rateOn);
+    }
+
+    /** As {@link #total(List, LocalDate, Function)}, leaving out OPEN claims when the person is held. */
+    public static BigDecimal total(List<Claim> claims, boolean held, LocalDate today, Function<LocalDate, Rate> rateOn) {
+        List<Claim> counted = claims.stream().filter(c -> countsLive(c, held)).toList();
         if (rateOn.apply(today) == null && counted.stream().noneMatch(Dues::hasFixedFigure)) {
             return null;
         }
