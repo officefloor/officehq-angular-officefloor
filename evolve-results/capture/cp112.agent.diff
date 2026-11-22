@@ -1,0 +1,360 @@
+diff --git a/src/main/frontend/src/app/core/people.service.ts b/src/main/frontend/src/app/core/people.service.ts
+index 814f31e..c2ce667 100644
+--- a/src/main/frontend/src/app/core/people.service.ts
++++ b/src/main/frontend/src/app/core/people.service.ts
+@@ -71,6 +71,9 @@ export interface Person {
+   contact: string;
+   /** The person's aliases, sorted as names are compared. */
+   aliases: string[];
++  /** Whether the person's name or an alias is used on another sheet of the sheet's tree (its ancestors and
++   *  descendants); a clashing person's edit is refused until it renames them to a name that does not clash. */
++  clashing: boolean;
+ }
+ 
+ /** A statement just taken: the person and their claims (newest first) as they now stand. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index bd043f9..13f7785 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -366,6 +366,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+             <th scope="col">Watched</th>
+             <th scope="col">Patrons</th>
+             <th scope="col">Aliases</th>
++            <th scope="col">Clashing</th>
+             <th scope="col">Backing</th>
+             <th scope="col">Excess</th>
+             <th scope="col">Claims</th>
+@@ -433,6 +434,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+               </td>
+               <td data-testid="person-patrons">{{ patronNames().get(p.id) ?? '' }}</td>
+               <td data-testid="person-aliases">{{ aliasNames().get(p.id) ?? '' }}</td>
++              <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
+               <td data-testid="person-backing">{{ backing().get(p.id) ?? '0.00' }}</td>
+               <td data-testid="person-excess">{{ excess().get(p.id) ?? '0.00' }}</td>
+               <td>
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BuildQuickClaim.java b/src/main/java/net/officefloor/hq/app/claim/BuildQuickClaim.java
+index d3937e1..0efe5a7 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BuildQuickClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BuildQuickClaim.java
+@@ -19,7 +19,7 @@ import net.officefloor.plugin.variable.Val;
+  * (grade A) when the name is not on the sheet, and the DRAFT claim dated the entry date while set, else the sheet's today.
+  */
+ public class BuildQuickClaim {
+-    public void build(@Val QuickClaimChange change, PersonRepository people, SheetRepository sheets,
++    public void build(@Val QuickClaimChange change, PersonRepository people, net.officefloor.hq.app.person.NameTree tree, SheetRepository sheets,
+             ClaimRepository claims, PeriodRepository periods, SettingsRepository settings, RateRepository rates, Audit audit, Rollup rollup, Out<QuickClaim> out)
+             throws InvalidClaimException {
+         ClaimChange c = change.claim();
+@@ -27,6 +27,9 @@ public class BuildQuickClaim {
+         LocalDate date = settings.newClaimDate(sheetId, sheets.find(sheetId).orElseThrow().today());
+         periods.lockSheet(sheetId); // holds the sheet's row: one quick-add at a time
+         Optional<Person> found = people.findByNameOrAlias(sheetId, change.name());
++        if (found.isEmpty() && tree.taken(sheetId, change.name())) {
++            throw new InvalidClaimException("The name " + change.name() + " is already used on a sheet of this sheet's tree");
++        }
+         // The due-by the claim would be fixed with decides its period (a new person is grade A, without terms of their own).
+         ClosedPeriods.refuse(periods, sheetId, found.isPresent()
+                 ? settings.dueBy(sheetId, found.get().gradeOn(date), found.get().terms(), date)
+diff --git a/src/main/java/net/officefloor/hq/app/claim/QuickClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/QuickClaimResponse.java
+index ffe47c2..602217e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/QuickClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/QuickClaimResponse.java
+@@ -4,7 +4,7 @@ import net.officefloor.hq.app.person.PersonResponse;
+ 
+ /** A quick-added claim as the screen receives it, with its person and whether the person is new. */
+ public record QuickClaimResponse(PersonResponse person, boolean personAdded, ClaimResponse claim) {
+-    public static QuickClaimResponse from(QuickClaim q) {
+-        return new QuickClaimResponse(PersonResponse.from(q.person()), q.personAdded(), ClaimResponse.from(q.claim()));
++    public static QuickClaimResponse from(QuickClaim q, net.officefloor.hq.app.person.NameTree tree) {
++        return new QuickClaimResponse(PersonResponse.from(q.person(), tree), q.personAdded(), ClaimResponse.from(q.claim()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithQuickClaimCreated.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithQuickClaimCreated.java
+index 44a2c0b..9099546 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithQuickClaimCreated.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithQuickClaimCreated.java
+@@ -6,7 +6,7 @@ import org.springframework.http.HttpStatus;
+ import org.springframework.http.ResponseEntity;
+ 
+ public class RespondWithQuickClaimCreated {
+-    public void respond(@Val QuickClaim quick, ObjectResponse<ResponseEntity<QuickClaimResponse>> response) {
+-        response.send(new ResponseEntity<>(QuickClaimResponse.from(quick), HttpStatus.CREATED));
++    public void respond(@Val QuickClaim quick, net.officefloor.hq.app.person.NameTree tree, ObjectResponse<ResponseEntity<QuickClaimResponse>> response) {
++        response.send(new ResponseEntity<>(QuickClaimResponse.from(quick, tree), HttpStatus.CREATED));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyAlias.java b/src/main/java/net/officefloor/hq/app/person/ApplyAlias.java
+index 02af49e..4169183 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyAlias.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyAlias.java
+@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+  */
+ public class ApplyAlias {
+     public void apply(@PathVariable("personId") String personId, @Val AliasChange change,
+-            PersonRepository people, Audit audit, Out<Person> personOut)
++            PersonRepository people, NameTree tree, Audit audit, Out<Person> personOut)
+             throws PersonNotFoundException, InvalidPersonException {
+         long id;
+         try {
+@@ -23,6 +23,9 @@ public class ApplyAlias {
+                 || people.aliasTaken(change.sheetId(), change.alias())) {
+             throw new InvalidPersonException("The name " + change.alias() + " is already on this sheet");
+         }
++        if (tree.taken(change.sheetId(), change.alias())) {
++            throw new InvalidPersonException("The name " + change.alias() + " is already used on a sheet of this sheet's tree");
++        }
+         people.addAlias(change.sheetId(), person.id(), change.alias());
+         audit.record("PERSON_ALIAS_ADDED sheet=" + change.sheetId() + " by=" + change.user()
+                 + " name=" + person.name() + " alias=" + change.alias());
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index bfa163e..a4325e2 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+  */
+ public class ApplyPerson {
+     public void apply(@PathVariable("personId") String personId, @Val PersonChange change,
+-            PersonRepository repository, SheetRepository sheets, Audit audit, Rollup rollup, Out<Person> personOut) throws PersonNotFoundException, InvalidPersonException,
++            PersonRepository repository, NameTree tree, SheetRepository sheets, Audit audit, Rollup rollup, Out<Person> personOut) throws PersonNotFoundException, InvalidPersonException,
+             PersonConflictException {
+         long id;
+         try {
+@@ -33,6 +33,15 @@ public class ApplyPerson {
+         if (repository.aliasTaken(change.sheetId(), change.name())) {
+             throw new InvalidPersonException("The name " + change.name() + " is already an alias on this sheet");
+         }
++        java.util.Set<String> used = tree.usedElsewhere(change.sheetId());
++        if (used.contains(NameTree.key(change.name()))) {
++            throw new InvalidPersonException("The name " + change.name() + " is already used on a sheet of this sheet's tree");
++        }
++        for (String alias : current.aliases()) {
++            if (used.contains(NameTree.key(alias))) {
++                throw new InvalidPersonException("The alias " + alias + " is already used on a sheet of this sheet's tree");
++            }
++        }
+         if (repository.contactTaken(change.sheetId(), change.contact(), id)) {
+             throw new InvalidPersonException("The contact " + change.contact() + " is already on this sheet");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+index 4c85f6e..f98aa07 100644
+--- a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+@@ -7,7 +7,7 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /** Add the person to the sheet. */
+ public class BuildPerson {
+-    public void build(@Val PersonChange change, PersonRepository repository, Audit audit, Rollup rollup, Out<Person> personOut)
++    public void build(@Val PersonChange change, PersonRepository repository, NameTree tree, Audit audit, Rollup rollup, Out<Person> personOut)
+             throws InvalidPersonException {
+         if (repository.nameTaken(change.sheetId(), change.name(), PersonRepository.NO_PERSON)) {
+             throw new InvalidPersonException("The name " + change.name() + " is already on this sheet");
+@@ -15,6 +15,9 @@ public class BuildPerson {
+         if (repository.aliasTaken(change.sheetId(), change.name())) {
+             throw new InvalidPersonException("The name " + change.name() + " is already an alias on this sheet");
+         }
++        if (tree.taken(change.sheetId(), change.name())) {
++            throw new InvalidPersonException("The name " + change.name() + " is already used on a sheet of this sheet's tree");
++        }
+         if (repository.contactTaken(change.sheetId(), change.contact(), PersonRepository.NO_PERSON)) {
+             throw new InvalidPersonException("The contact " + change.contact() + " is already on this sheet");
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ListPeople.java b/src/main/java/net/officefloor/hq/app/person/ListPeople.java
+index c577a05..4dba6c7 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ListPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/ListPeople.java
+@@ -6,9 +6,11 @@ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /** The people on the sheet, in the order they were added. */
+ public class ListPeople {
+-    public void list(@PathVariable("sheetId") String sheetId, PersonRepository repository,
++    public void list(@PathVariable("sheetId") String sheetId, PersonRepository repository, NameTree tree,
+             ObjectResponse<List<PersonResponse>> response) {
+-        response.send(repository.list(sheetId == null ? "" : sheetId.trim()).stream()
+-                .map(PersonResponse::from).toList());
++        String id = sheetId == null ? "" : sheetId.trim();
++        java.util.Set<String> used = tree.usedElsewhere(id);
++        response.send(repository.list(id).stream()
++                .map(p -> PersonResponse.from(p, NameTree.clashing(p, used))).toList());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/NameTree.java b/src/main/java/net/officefloor/hq/app/person/NameTree.java
+new file mode 100644
+index 0000000..aed613d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/NameTree.java
+@@ -0,0 +1,92 @@
++package net.officefloor.hq.app.person;
++
++import java.util.ArrayDeque;
++import java.util.Deque;
++import java.util.HashSet;
++import java.util.LinkedHashSet;
++import java.util.List;
++import java.util.Locale;
++import java.util.Set;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.jdbc.core.RowCallbackHandler;
++import org.springframework.stereotype.Component;
++
++/**
++ * The names and aliases used on the other sheets of a sheet's tree: its ancestors (up the parent chain) and its
++ * descendants (children naming it as parent, and theirs), among the sheets that exist. Read from the live store.
++ * Names and aliases are compared trimmed and lower-cased.
++ */
++@Component
++public class NameTree {
++
++    private final JdbcTemplate jdbc;
++
++    public NameTree(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    /** A name or alias as names are compared: trimmed and lower-cased. */
++    public static String key(String name) {
++        return name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
++    }
++
++    private boolean exists(String sheetId) {
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM PUBLIC.sheet WHERE id = ?", Integer.class, sheetId);
++        return n != null && n > 0;
++    }
++
++    private String parent(String sheetId) {
++        return jdbc.query("SELECT setting_value FROM PUBLIC.sheet_setting WHERE sheet_id = ? AND setting_key = 'parent'",
++                (rs, n) -> rs.getString(1), sheetId).stream().findFirst().orElse(null);
++    }
++
++    private List<String> children(String sheetId) {
++        return jdbc.query("SELECT sheet_id FROM PUBLIC.sheet_setting WHERE setting_key = 'parent' AND setting_value = ?",
++                (rs, n) -> rs.getString(1), sheetId);
++    }
++
++    /** The other sheets of the sheet's tree that exist (never the sheet itself). */
++    public Set<String> others(String sheetId) {
++        Set<String> seen = new LinkedHashSet<>();
++        seen.add(sheetId);
++        for (String up = parent(sheetId); up != null && !up.isEmpty() && seen.add(up); up = parent(up)) {
++            // collected in seen
++        }
++        Deque<String> queue = new ArrayDeque<>(children(sheetId));
++        while (!queue.isEmpty()) {
++            String id = queue.poll();
++            if (seen.add(id)) {
++                queue.addAll(children(id));
++            }
++        }
++        seen.remove(sheetId);
++        seen.removeIf(id -> !exists(id));
++        return seen;
++    }
++
++    /** Every name and alias (as compared) used on the other sheets of the sheet's tree. */
++    public Set<String> usedElsewhere(String sheetId) {
++        Set<String> used = new HashSet<>();
++        for (String other : others(sheetId)) {
++            jdbc.query("SELECT name FROM PUBLIC.person WHERE sheet_id = ?",
++                    (RowCallbackHandler) rs -> used.add(key(rs.getString(1))), other);
++            jdbc.query("SELECT alias_key FROM PUBLIC.person_alias WHERE sheet_id = ?",
++                    (RowCallbackHandler) rs -> used.add(key(rs.getString(1))), other);
++        }
++        return used;
++    }
++
++    /** Whether another sheet of the sheet's tree uses this name or alias. */
++    public boolean taken(String sheetId, String name) {
++        return usedElsewhere(sheetId).contains(key(name));
++    }
++
++    /** Whether the person's name or any alias is used on another sheet of the tree, given what is used there. */
++    public static boolean clashing(Person person, Set<String> usedElsewhere) {
++        if (usedElsewhere.contains(key(person.name()))) return true;
++        for (String alias : person.aliases()) {
++            if (usedElsewhere.contains(key(alias))) return true;
++        }
++        return false;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 567489c..671bca1 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -9,7 +9,7 @@ import java.util.List;
+  * ("" when none, "n/a" when there was no figure) and date ("" when none); their own terms in days ("" when none). */
+ public record PersonResponse(String id, String name, String grade, long version, int statementCount,
+         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held, List<String> patronIds,
+-        List<String> patronShares, List<GradeFromResponse> grades, List<HoldResponse> holds, String terms, String contact, List<String> aliases) {
++        List<String> patronShares, List<GradeFromResponse> grades, List<HoldResponse> holds, String terms, String contact, List<String> aliases, boolean clashing) {
+     /** A grade the person holds from a date (yyyy-mm-dd; null: from the beginning of time). */
+     public record GradeFromResponse(String grade, String from) {
+     }
+@@ -18,7 +18,17 @@ public record PersonResponse(String id, String name, String grade, long version,
+     public record HoldResponse(String from, String to) {
+     }
+ 
++    /** The person, not clashing with the other sheets of the tree. */
+     public static PersonResponse from(Person p) {
++        return from(p, false);
++    }
++
++    /** The person, with whether their name or an alias is used on another sheet of the sheet's tree. */
++    public static PersonResponse from(Person p, NameTree tree) {
++        return from(p, NameTree.clashing(p, tree.usedElsewhere(p.sheetId())));
++    }
++
++    public static PersonResponse from(Person p, boolean clashing) {
+         return new PersonResponse(Long.toString(p.id()), p.name(), p.grade(), p.version(), p.statementCount(),
+                 p.statementCount() == 0 ? "" : p.statedTotal() == null ? "n/a" : p.statedTotal().setScale(2).toPlainString(),
+                 p.statementDate() == null ? "" : p.statementDate().toString(),
+@@ -30,7 +40,7 @@ public record PersonResponse(String id, String name, String grade, long version,
+                         h.to() == null ? null : h.to().toString())).toList(),
+                 p.terms() == null ? "" : p.terms().toString(),
+                 p.contact() == null ? "" : p.contact(),
+-                p.aliases());
++                p.aliases(), clashing);
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithPerson.java b/src/main/java/net/officefloor/hq/app/person/RespondWithPerson.java
+index 430a023..a2333b7 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RespondWithPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithPerson.java
+@@ -4,7 +4,7 @@ import net.officefloor.plugin.variable.Val;
+ import net.officefloor.web.ObjectResponse;
+ 
+ public class RespondWithPerson {
+-    public void respond(@Val Person person, ObjectResponse<PersonResponse> response) {
+-        response.send(PersonResponse.from(person));
++    public void respond(@Val Person person, NameTree tree, ObjectResponse<PersonResponse> response) {
++        response.send(PersonResponse.from(person, tree));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithPersonCreated.java b/src/main/java/net/officefloor/hq/app/person/RespondWithPersonCreated.java
+index b581ca1..0683c41 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RespondWithPersonCreated.java
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithPersonCreated.java
+@@ -6,7 +6,7 @@ import org.springframework.http.HttpStatus;
+ import org.springframework.http.ResponseEntity;
+ 
+ public class RespondWithPersonCreated {
+-    public void respond(@Val Person person, ObjectResponse<ResponseEntity<PersonResponse>> response) {
+-        response.send(new ResponseEntity<>(PersonResponse.from(person), HttpStatus.CREATED));
++    public void respond(@Val Person person, NameTree tree, ObjectResponse<ResponseEntity<PersonResponse>> response) {
++        response.send(new ResponseEntity<>(PersonResponse.from(person, tree), HttpStatus.CREATED));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithStatement.java b/src/main/java/net/officefloor/hq/app/person/RespondWithStatement.java
+index 4407d09..6ab2d3a 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RespondWithStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithStatement.java
+@@ -6,8 +6,8 @@ import net.officefloor.plugin.variable.Val;
+ import net.officefloor.web.ObjectResponse;
+ 
+ public class RespondWithStatement {
+-    public void respond(@Val Person person, ClaimRepository claims, ObjectResponse<StatementResponse> response) {
+-        response.send(new StatementResponse(PersonResponse.from(person),
++    public void respond(@Val Person person, ClaimRepository claims, NameTree tree, ObjectResponse<StatementResponse> response) {
++        response.send(new StatementResponse(PersonResponse.from(person, tree),
+                 claims.listForPerson(person.sheetId(), person.id()).stream().map(ClaimResponse::from).toList()));
+     }
+ }
