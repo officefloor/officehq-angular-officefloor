@@ -23,7 +23,7 @@ import org.springframework.stereotype.Repository;
 /**
  * Copies a sheet to another, never used, id. The clone gets the sheet's today, settings, roles, rates, holidays, void
  * reasons, templates and tags; its people with their grades, terms, contacts, aliases, holds, retirements and patrons;
- * its pools and periods (all open); and its claims with status, frozen figures, dates, notes, tags, comments and logs.
+ * its pools and periods (all open); and its claims with status, frozen figures, dates, notes, tags, comments, lines and logs.
  * Numbered claims are numbered afresh by the clone's own numbering, in the order the originals were opened (the sheet's
  * today when each was opened, then the order they are added to the clone: people in list order, each person's claims
  * oldest first). Statements, statement bindings, closed-period figures, locks, settle batches, delegations, watches
@@ -108,6 +108,7 @@ public class SheetCloner {
         Function<Map<String, Object>, Object> claim = r -> claimIds.get(number(r.get("CLAIM_ID")));
         copy("claim_log", ofClaims, List.of(from), "id", Map.of("CLAIM_ID", claim), Set.of());
         copy("claim_comment", ofClaims, List.of(from), "id", Map.of("CLAIM_ID", claim), Set.of());
+        copy("claim_line", ofClaims, List.of(from), "id", Map.of("CLAIM_ID", claim), Set.of());
 
         renumber(from, to, people, claimIds);
         return true;

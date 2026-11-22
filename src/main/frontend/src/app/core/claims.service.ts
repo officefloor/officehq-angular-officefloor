@@ -52,6 +52,8 @@ export interface Claim {
   comments?: string[];
   /** The number of the bulk settle batch that settled the claim; '' when none (or settled one at a time). */
   batch?: string;
+  /** Its lines, in the order added: one "<label> <qty> x <unit>" each; with lines the amount is their total. */
+  lines?: string[];
 }
 
 /** A claim's tags as a list, sorted; empty when it has none. */
@@ -331,6 +333,13 @@ export class ClaimsService {
   addComment(sheetId: string, claimId: string, user: string, text: string): Promise<Claim> {
     return firstValueFrom(
       this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/comments`, { user, text }),
+    );
+  }
+
+  /** Add a line to a DRAFT claim; the store refuses a bad line, a claim that is not a DRAFT, one in a closed period or locked by another user. */
+  addLine(sheetId: string, claimId: string, user: string, line: { label: string; qty: string; unit: string }): Promise<Claim> {
+    return firstValueFrom(
+      this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/lines`, { user, ...line }),
     );
   }
 

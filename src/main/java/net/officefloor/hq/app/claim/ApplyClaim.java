@@ -31,6 +31,10 @@ public class ApplyClaim {
         if (current.lockedBy() != null && !current.lockedBy().equals(change.user())) {
             throw new InvalidClaimException("The claim is being edited by " + current.lockedBy());
         }
+        if (claims.hasLines(id) && claims.linesTotal(id).compareTo(change.amount()) != 0) {
+            throw new InvalidClaimException("The claim's amount is the total of its lines, " + claims.linesTotal(id).toPlainString()
+                    + "; add a line to change it");
+        }
         Corrections.refuse(claims, change.sheetId(), current.personId(), change);
         Retirement.refuse(people.find(change.sheetId(), current.personId()).orElseThrow(), date);
         // The claim's period follows its due-by, which an edit leaves as it is.

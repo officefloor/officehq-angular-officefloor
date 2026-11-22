@@ -123,6 +123,46 @@ import { TemplatesService } from '../../core/templates.service';
               <li data-testid="claim-comments-line">{{ line }}</li>
             }
           </ol>
+          <ol class="claim-lines" [attr.aria-label]="'Lines of claim of ' + c.amount + ' on ' + c.date">
+            @for (line of c.lines ?? []; track $index) {
+              <li data-testid="claim-lines-line">{{ line }}</li>
+            }
+          </ol>
+          <label class="claim-line-label">
+            Line
+            <input
+              data-testid="claim-line-label"
+              [value]="lineFields()[c.id]?.label ?? ''"
+              (input)="setLineField(c.id, 'label', value($event))"
+            />
+          </label>
+          <label class="claim-line-qty">
+            Qty
+            <input
+              data-testid="claim-line-qty"
+              inputmode="numeric"
+              [value]="lineFields()[c.id]?.qty ?? ''"
+              (input)="setLineField(c.id, 'qty', value($event))"
+            />
+          </label>
+          <label class="claim-line-unit">
+            Unit
+            <input
+              data-testid="claim-line-unit"
+              inputmode="decimal"
+              [value]="lineFields()[c.id]?.unit ?? ''"
+              (input)="setLineField(c.id, 'unit', value($event))"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="claim-line-add"
+            [attr.aria-label]="'Add a line to claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="busyId() === c.id"
+            (click)="addLine(c)"
+          >
+            Add line
+          </button>
           <label class="claim-comment-text">
             Comment
             <input
@@ -384,6 +424,8 @@ export class PersonClaims {
   protected readonly inlineAmounts = signal<Record<string, string>>({});
   /** The comment typed on each claim's row, by claim id. */
   protected readonly commentTexts = signal<Record<string, string>>({});
+  /** The line typed on each claim's row, by claim id. */
+  protected readonly lineFields = signal<Record<string, { label: string; qty: string; unit: string }>>({});
   /** The reason typed for rejecting each claim, by claim id. */
   protected readonly reasons = signal<Record<string, string>>({});
   /** The void reason chosen on each claim's row, by claim id ('' or absent: none). */
@@ -567,6 +609,39 @@ export class PersonClaims {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.rowError.set({ id: c.id, message: msg ?? 'The comment could not be added.' });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  protected setLineField(id: string, key: 'label' | 'qty' | 'unit', text: string): void {
+    this.lineFields.update((r) => ({ ...r, [id]: { ...(r[id] ?? { label: '', qty: '', unit: '' }), [key]: text } }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Add the typed line to a DRAFT claim; the store decides it (a bad line, not a DRAFT, a closed period, a lock). */
+  protected async addLine(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const f = this.lineFields()[c.id] ?? { label: '', qty: '', unit: '' };
+    const line = { label: f.label.trim(), qty: f.qty.trim(), unit: f.unit.trim() };
+    if (!line.label) {
+      this.rowError.set({ id: c.id, message: 'Type a label for the line.' });
+      return;
+    }
+    this.busyId.set(c.id);
+    try {
+      this.saved.emit(await this.service.addLine(sheet.id, c.id, user, line));
+      this.lineFields.update((r) => ({ ...r, [c.id]: { label: '', qty: '', unit: '' } }));
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: c.id, message: msg ?? 'The line could not be added.' });
     } finally {
       this.busyId.set(null);
     }

@@ -26,7 +26,9 @@ public class ClaimRepository {
             + "CASE WHEN claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL AND claim.deferred_until >"
             + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, "
             + "(SELECT LISTAGG(m.by_user || ' on ' || CAST(m.comment_date AS VARCHAR) || ': ' || m.text, CHAR(10))"
-            + " WITHIN GROUP (ORDER BY m.id) FROM claim_comment m WHERE m.claim_id = claim.id) AS comments, settle_batch";
+            + " WITHIN GROUP (ORDER BY m.id) FROM claim_comment m WHERE m.claim_id = claim.id) AS comments, settle_batch, "
+            + "(SELECT LISTAGG(n.label || ' ' || CAST(n.qty AS VARCHAR) || ' x ' || CAST(n.unit AS VARCHAR), CHAR(10))"
+            + " WITHIN GROUP (ORDER BY n.id) FROM claim_line n WHERE n.claim_id = claim.id) AS claim_lines";
 
     private final JdbcTemplate jdbc;
 
@@ -46,7 +48,7 @@ public class ClaimRepository {
                 rs.getString("split_from"), rs.getString("locked_by"),
                 rs.getBoolean("late_entry"), rs.getObject("reminded_on", LocalDate.class), rs.getString("ext_ref"), rs.getString("tags"),
                 rs.getString("void_reason"), lines(rs.getString("comments")),
-                rs.getObject("settle_batch", Integer.class));
+                rs.getObject("settle_batch", Integer.class), lines(rs.getString("claim_lines")));
     }
 
     private static List<String> lines(String log) {
@@ -363,6 +365,30 @@ public class ClaimRepository {
     public void comment(long id, String user, LocalDate date, String text) {
         jdbc.update("INSERT INTO claim_comment (claim_id, by_user, comment_date, text) VALUES (?, ?, ?, ?)",
                 id, user, date, text);
+    }
+
+    /** Append a line to the claim: its label, quantity and unit amount. */
+    public void addLine(long id, String label, int qty, BigDecimal unit) {
+        jdbc.update("INSERT INTO claim_line (claim_id, label, qty, unit) VALUES (?, ?, ?, ?)", id, label, qty, unit.setScale(2));
+    }
+
+    /** Whether the claim has lines. */
+    public boolean hasLines(long id) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim_line WHERE claim_id = ?", Integer.class, id);
+        return n != null && n > 0;
+    }
+
+    /** The claim's lines added up: the quantities times the unit amounts (0.00 when it has none). */
+    public BigDecimal linesTotal(long id) {
+        BigDecimal t = jdbc.queryForObject("SELECT COALESCE(SUM(qty * unit), 0) FROM claim_line WHERE claim_id = ?",
+                BigDecimal.class, id);
+        return (t == null ? BigDecimal.ZERO : t).setScale(2);
+    }
+
+    /** Set a draft claim's amount; false when there is no such draft on the sheet. */
+    public boolean setDraftAmount(String sheetId, long id, BigDecimal amount) {
+        return jdbc.update("UPDATE claim SET amount = ? WHERE sheet_id = ? AND id = ? AND status = ?",
+                amount, sheetId, id, ClaimStatus.DRAFT.name()) == 1;
     }
 
     /**

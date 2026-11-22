@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/lines — add a line to a DRAFT claim; its amount becomes the lines' total.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaimLine
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyClaimLine
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]
