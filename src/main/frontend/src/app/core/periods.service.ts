@@ -91,6 +91,16 @@ export class PeriodsService {
     return res.made;
   }
 
+  /** Generate the calendar year's four <yyyy>-Q1..Q4 periods; quarters taken or overlapping are left out. How many were made. */
+  async generateQuarters(sheetId: string, user: string, year: string): Promise<number> {
+    const res = await firstValueFrom(
+      this.http.post<{ made: number; periods: Period[] }>(`${this.base(sheetId)}/generate-quarters`, { user, year }),
+    );
+    const names = new Set(res.periods.map((p) => p.name));
+    this.periods.update((list) => [...list.filter((p) => !names.has(p.name)), ...res.periods].sort(byFrom));
+    return res.made;
+  }
+
   /** Generate the fiscal year's twelve yyyy-mm periods, as generate does over its months. How many were made. */
   async generateFy(sheetId: string, user: string, year: string): Promise<number> {
     const res = await firstValueFrom(
