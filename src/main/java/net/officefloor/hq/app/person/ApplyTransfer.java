@@ -1,5 +1,6 @@
 package net.officefloor.hq.app.person;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,8 +21,12 @@ import org.springframework.web.bind.annotation.PathVariable;
  * A steward transfers a person to another sheet by id. The person arrives there with their grades, terms, contact,
  * aliases and claims (status, dates, notes, frozen figures, tags and logs); each numbered claim takes the other sheet's
  * next number in the order the claims were opened. Statement bindings and references are lost; the person leaves this
- * sheet entirely. Refused for anyone but a steward, a retired person, this sheet's own id, an archived other sheet, and
- * when the person's name, an alias or their contact is already on the other sheet.
+ * sheet entirely. When the person's name or an alias
+ * is already on the other sheet (as names are compared), the arriving person is merged into the person holding it there,
+ * as a merge does: their claims listed after that person's, their name and aliases joined to that person's, their bound
+ * figures lost. Refused for anyone but a steward, a retired person, this sheet's own id, an archived other sheet, when
+ * the names belong to more than one person there or to a retired one, and when their contact is already on the other
+ * sheet (other than on the person merged into).
  */
 public class ApplyTransfer {
     public void apply(@PathVariable("personId") String personId, @Val TransferChange change, PersonRepository people,
@@ -44,15 +49,22 @@ public class ApplyTransfer {
         if (sheets.find(to).isPresent() && settings.isArchived(to)) {
             throw new InvalidPersonException("The sheet " + to + " is archived: no one can be transferred to it");
         }
-        if (taken(people, to, person.name())) {
-            throw new InvalidPersonException("The name " + person.name() + " is already on the sheet " + to);
-        }
-        for (String alias : person.aliases()) {
-            if (taken(people, to, alias)) {
-                throw new InvalidPersonException("The alias " + alias + " is already on the sheet " + to);
+        Person into = null;
+        List<String> names = new ArrayList<>();
+        names.add(person.name());
+        names.addAll(person.aliases());
+        for (String name : names) {
+            Person match = people.findByNameOrAlias(to, name).orElse(null);
+            if (match == null) continue;
+            if (into != null && into.id() != match.id()) {
+                throw new InvalidPersonException("The names of " + person.name() + " belong to more than one person on the sheet " + to);
             }
+            into = match;
         }
-        if (people.contactTaken(to, person.contact(), PersonRepository.NO_PERSON)) {
+        if (into != null && into.retired()) {
+            throw new InvalidPersonException("A retired person cannot be merged");
+        }
+        if (people.contactTaken(to, person.contact(), into == null ? PersonRepository.NO_PERSON : into.id())) {
             throw new InvalidPersonException("The contact " + person.contact() + " is already on the sheet " + to);
         }
 
@@ -76,12 +88,13 @@ public class ApplyTransfer {
         audit.record("PERSON_TRANSFERRED sheet=" + sheetId + " by=" + change.user() + " name=" + person.name() + " to=" + to);
         rollup.record(sheetId, change.user(), beforeHere);
         audit.record("PERSON_TRANSFERRED sheet=" + to + " by=" + change.user() + " name=" + person.name() + " from=" + sheetId);
+        if (into != null) {
+            Person arrived = people.find(to, id).orElseThrow();
+            people.mergeJoining(to, arrived, into);
+            audit.record("PERSON_MERGED sheet=" + to + " by=" + change.user() + " from=" + arrived.name() + " into=" + into.name());
+        }
         rollup.record(to, change.user(), beforeThere);
-        personOut.set(people.find(to, id).orElseThrow());
-    }
-
-    private static boolean taken(PersonRepository people, String sheetId, String name) {
-        return people.nameTaken(sheetId, name, PersonRepository.NO_PERSON) || people.aliasTaken(sheetId, name);
+        personOut.set(people.find(to, into == null ? id : into.id()).orElseThrow());
     }
 
     private static long parse(String raw) {

@@ -336,6 +336,31 @@ public class PersonRepository {
     }
 
     /**
+     * Merge a person who has just arrived by transfer into {@code into}, as {@link #merge} does, joining their names:
+     * every alias and the name of {@code from} become aliases of {@code into} even where one compares equal to an alias
+     * {@code into} already has (only exact repeats, and anything equal to into's own name as names are compared, are
+     * left out).
+     */
+    public void mergeJoining(String sheetId, Person from, Person into) {
+        String intoKey = key(into.name());
+        List<String> held = new ArrayList<>(into.aliases());
+        for (String alias : from.aliases()) {
+            if (held.contains(alias.trim()) || key(alias).equals(intoKey)) {
+                jdbc.update("DELETE FROM person_alias WHERE person_id = ? AND alias = ?", from.id(), alias.trim());
+            } else {
+                held.add(alias.trim());
+            }
+        }
+        merge(sheetId, from, into);
+        String name = from.name().trim();
+        if (!key(name).equals(intoKey) && !held.contains(name)) {
+            Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person_alias WHERE person_id = ? AND alias = ?",
+                    Integer.class, into.id(), name);
+            if (n == null || n == 0) addAlias(sheetId, into.id(), name);
+        }
+    }
+
+    /**
      * The person's numbered claims on the sheet, in the order they were opened: by the sheet's today on the first
      * OPEN row of each claim's log (its date when it has none), then by the order they were added.
      */
