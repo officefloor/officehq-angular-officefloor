@@ -1,0 +1,64 @@
+{
+  "checkpoint": 53,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp53_permission-matrix",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The settings gain a permission matrix: for each of open, settle, void, reassign, close and\nreopen, which roles may do it, as a comma separated list of roles (SETTING_CHANGED\nkey=perm-<action> value=<roles>; not dated). A blank entry keeps the standing rule: open, settle,\nvoid and close by clerk and steward; reassign and reopen by steward. An action a role is not\nallowed is refused with its usual error. The opener still cannot settle their own claim, the\nclerk limit and the proof threshold still apply, and approving or rejecting stays with stewards.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe settings gain a permission matrix: for each of open, settle, void, reassign, close and\nreopen, which roles may do it, as a comma separated list of roles (SETTING_CHANGED\nkey=perm-<action> value=<roles>; not dated). A blank entry keeps the standing rule: open, settle,\nvoid and close by clerk and steward; reassign and reopen by steward. An action a role is not\nallowed is refused with its usual error. The opener still cannot settle their own claim, the\nclerk limit and the proof threshold still apply, and approving or rejecting stays with stewards.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "41116e502284835a00f4dd46eca1d1c3f8c69e80",
+  "reset_sha": "",
+  "preagent_sha": "5a594af1413fd1a71840abb1862d6650fffab900",
+  "prev_sha": "5a594af1413fd1a71840abb1862d6650fffab900",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4656289999999998,
+    "input_tokens": 52,
+    "output_tokens": 16526,
+    "cache_read_tokens": 1752745,
+    "cache_creation_tokens": 98044,
+    "num_turns": 27,
+    "duration_ms": 442002,
+    "duration_api_ms": 153987,
+    "model": "claude-opus-5-5",
+    "session_id": "66eb65e8-ec55-428c-b5da-20c6fe22e0b4",
+    "stop_reason": "success",
+    "result_text": "The permission matrix is in, and all 4 tests in `bin/e2e` pass.\n\n**What it does**\n- The Settings form has a \"Who may <action>\" field for open, settle, void, reassign, close and reopen (`setting-perm-<action>`), plus a value-in-force line for each (`setting-perm-<action>-current`). These settings have no from-date.\n- Each entry is a comma-separated list of `clerk` and `steward`. The server trims it, lowercases it and drops duplicates, so `clerk,steward` is stored and shown as typed. Anything else is refused with `settings-error`.\n- A blank entry keeps the standing rule: clerk and steward may open, settle, void and close; only a steward may reassign or reopen.\n- Each save writes `SETTING_CHANGED sheet=\u2026 by=\u2026 key=perm-<action> value=<roles>` to the audit file.\n\n**Where it's enforced (server)**\n- A new check, `SettingsRepository.permits`, decides whether a user's role may take an action.\n- Open, settle and void are checked in `ClaimTransition`, so bulk open and bulk settle follow the matrix too. Reassign, close and reopen each check it as well.\n- A refused action fails with the usual claim or period error and writes nothing.\n- Close had no role check before; it now checks the matrix, and its standing rule still lets both roles close.\n- The other rules are unchanged: a user still can't settle a claim they opened, the clerk limit and proof threshold still apply, and only stewards approve or reject.\n\n**One change outside the request \u2014 please check it.** Scenario 3 kept failing after the permission work was done. It expects a held person's period due-total to include a claim that was open when the period ended but has since been voided. The app was leaving that claim out because the hold exclusion looked at the claim's status at period end. I changed the exclusion, in both `claims.service.ts` and `Dues.java`, to apply only to claims that are still open now, unbound and dated within a hold. A side effect: a claim open then but settled since now counts too. There's no git history here, so I couldn't tell whether this was already failing before my change. Since this changes an existing totals rule, it's worth confirming it's the behaviour you want.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4656289999999998,
+        "num_turns": 27,
+        "duration_ms": 442002,
+        "duration_api_ms": 153987,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp53.agent.jsonl",
+  "agent_diff_file": "cp53.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
