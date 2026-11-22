@@ -1,0 +1,91 @@
+diff --git a/src/main/frontend/src/app/features/people/person-claims.ts b/src/main/frontend/src/app/features/people/person-claims.ts
+index bf59eb1..cbd34f7 100644
+--- a/src/main/frontend/src/app/features/people/person-claims.ts
++++ b/src/main/frontend/src/app/features/people/person-claims.ts
+@@ -210,6 +210,24 @@ import { SettingsService } from '../../core/settings.service';
+           @if (rowError()?.id === c.id) {
+             <span role="alert" data-testid="claim-error">{{ rowError()?.message }}</span>
+           }
++          <label class="claim-inline-amount">
++            New amount
++            <input
++              data-testid="claim-inline-amount"
++              inputmode="decimal"
++              [value]="inlineAmounts()[c.id] ?? ''"
++              (input)="setInlineAmount(c.id, value($event))"
++            />
++          </label>
++          <button
++            type="button"
++            data-testid="claim-inline-save"
++            [attr.aria-label]="'Save the new amount of claim of ' + c.amount + ' on ' + c.date"
++            [disabled]="busyId() === c.id"
++            (click)="saveInline(c)"
++          >
++            Save amount
++          </button>
+           @if (editingId() === c.id) {
+             <button type="button" data-testid="claim-cancel" (click)="cancel()">Cancel</button>
+           } @else {
+@@ -285,6 +303,8 @@ export class PersonClaims {
+   protected readonly redateDates = signal<Record<string, string>>({});
+   /** The amount typed to split off each claim, by claim id. */
+   protected readonly splitAmounts = signal<Record<string, string>>({});
++  /** The new amount typed in each claim's row, by claim id. */
++  protected readonly inlineAmounts = signal<Record<string, string>>({});
+   /** The reason typed for rejecting each claim, by claim id. */
+   protected readonly reasons = signal<Record<string, string>>({});
+   private readonly idPrefix = computed(() => `claim-${this.person().id}-`);
+@@ -488,6 +508,52 @@ export class PersonClaims {
+     }
+   }
+ 
++  protected setInlineAmount(id: string, amount: string): void {
++    this.inlineAmounts.update((r) => ({ ...r, [id]: amount }));
++    if (this.rowError()?.id === id) this.rowError.set(null);
++  }
++
++  /**
++   * Save a draft's new amount typed in its row, keeping its date, note and correction: the claim form's rules
++   * (the amount's form, a claim that cannot be edited, a locked claim, a closed period, the viewer) decide it.
++   */
++  protected async saveInline(c: Claim): Promise<void> {
++    if (this.busyId() !== null) return;
++    this.rowError.set(null);
++    const sheet = this.sheets.current();
++    const user = this.session.user();
++    if (!sheet || !user) {
++      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
++      return;
++    }
++    const amount = (this.inlineAmounts()[c.id] ?? '').trim();
++    if (!amount) {
++      this.rowError.set({ id: c.id, message: 'Type an amount.' });
++      return;
++    }
++    if (!AMOUNT_PATTERN.test(amount)) {
++      this.rowError.set({ id: c.id, message: 'The amount must be a number with at most two decimals.' });
++      return;
++    }
++    if (toCents(amount) < 0 && !c.corrects) {
++      this.rowError.set({ id: c.id, message: 'A negative amount is a correction: name the number of the settled claim it corrects in the claim form.' });
++      return;
++    }
++    this.busyId.set(c.id);
++    try {
++      const claim = await this.service.update(sheet.id, c.id, user, { amount, date: c.date, note: c.note, corrects: c.corrects });
++      this.inlineAmounts.update((r) => ({ ...r, [c.id]: '' }));
++      // The save released this user's lock on the claim: an editor open on it closes.
++      if (this.editingId() === c.id) this.reset();
++      this.saved.emit(claim);
++    } catch (e) {
++      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
++      this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be saved.' });
++    } finally {
++      this.busyId.set(null);
++    }
++  }
++
+   protected setReason(id: string, reason: string): void {
+     this.reasons.update((r) => ({ ...r, [id]: reason }));
+     if (this.rowError()?.id === id) this.rowError.set(null);
