@@ -23,6 +23,8 @@ export interface Period {
   personCarried?: Record<string, string>;
   /** Each person's opening balance pasted for it (two decimals), by person id: added to their live carried figure while open. */
   personOpening?: Record<string, string>;
+  /** Locked by a steward: it cannot be reopened until unlocked. */
+  locked?: boolean;
 }
 
 /** The fiscal year (FY<yyyy>, by the calendar year its first day falls in) that `date` (yyyy-mm-dd) falls in. */
@@ -121,6 +123,24 @@ export class PeriodsService {
   async reopen(sheetId: string, user: string, name: string): Promise<Period> {
     const saved = await firstValueFrom(
       this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/reopen`, { user }),
+    );
+    this.periods.update((list) => list.map((p) => (p.name === saved.name ? saved : p)));
+    return saved;
+  }
+
+  /** Lock (steward only) a period so it cannot be reopened; refused by the store when it is already locked. */
+  async lock(sheetId: string, user: string, name: string): Promise<Period> {
+    return this.post(sheetId, user, name, 'lock');
+  }
+
+  /** Unlock (steward only) a locked period; refused by the store when it is not locked. */
+  async unlock(sheetId: string, user: string, name: string): Promise<Period> {
+    return this.post(sheetId, user, name, 'unlock');
+  }
+
+  private async post(sheetId: string, user: string, name: string, action: string): Promise<Period> {
+    const saved = await firstValueFrom(
+      this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/${action}`, { user }),
     );
     this.periods.update((list) => list.map((p) => (p.name === saved.name ? saved : p)));
     return saved;

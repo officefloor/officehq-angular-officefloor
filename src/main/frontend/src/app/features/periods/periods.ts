@@ -117,6 +117,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <th scope="col">Closed</th>
             <th scope="col">Fiscal year</th>
             <th scope="col">Cap</th>
+            <th scope="col">Locked</th>
             <th scope="col">Actions</th>
           </tr>
         </thead>
@@ -132,6 +133,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               <td data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</td>
               <td data-testid="period-fy">{{ fy(p.from) }}</td>
               <td data-testid="period-cap">{{ p.cap ?? '' }}</td>
+              <td data-testid="period-locked">{{ p.locked ? 'yes' : 'no' }}</td>
               <td>
                 @if (!p.closed) {
                   <button
@@ -158,6 +160,22 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
                   (click)="reopen(p.name)"
                 >
                   Reopen
+                </button>
+                <button
+                  type="button"
+                  data-testid="period-lock"
+                  [attr.aria-label]="'Lock period ' + p.name"
+                  (click)="setLocked(p.name, true)"
+                >
+                  Lock
+                </button>
+                <button
+                  type="button"
+                  data-testid="period-unlock"
+                  [attr.aria-label]="'Unlock period ' + p.name"
+                  (click)="setLocked(p.name, false)"
+                >
+                  Unlock
                 </button>
                 @if (rowError()?.name === p.name) {
                   <span role="alert" data-testid="period-error">{{ rowError()?.message }}</span>
@@ -302,6 +320,27 @@ export class Periods {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.rowError.set({ name, message: msg ?? 'The period could not be reopened.' });
+    } finally {
+      this.closing = false;
+    }
+  }
+
+  /** Lock (or unlock) a period (steward only): a locked period cannot be reopened. */
+  protected async setLocked(name: string, lock: boolean): Promise<void> {
+    if (this.closing) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ name, message: 'Load a sheet first.' });
+      return;
+    }
+    this.closing = true;
+    try {
+      await (lock ? this.periods.lock(sheet.id, user, name) : this.periods.unlock(sheet.id, user, name));
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ name, message: msg ?? `The period could not be ${lock ? 'locked' : 'unlocked'}.` });
     } finally {
       this.closing = false;
     }

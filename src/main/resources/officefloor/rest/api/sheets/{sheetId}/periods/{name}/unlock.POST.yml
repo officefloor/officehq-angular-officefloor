@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/periods/{name}/unlock — unlock a period (steward only).
+validate:
+  class: net.officefloor.hq.app.period.ValidatePeriodClose
+  next: unlock
+unlock:
+  class: net.officefloor.hq.app.period.UnlockPeriod
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithPeriod
+  govern: [ transaction ]

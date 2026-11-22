@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/periods/{name}/lock — lock a period (steward only); a locked period cannot be reopened.
+validate:
+  class: net.officefloor.hq.app.period.ValidatePeriodClose
+  next: lock
+lock:
+  class: net.officefloor.hq.app.period.LockPeriod
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithPeriod
+  govern: [ transaction ]

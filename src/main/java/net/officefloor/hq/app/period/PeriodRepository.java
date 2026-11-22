@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class PeriodRepository {
 
-    private static final String COLUMNS = "SELECT sheet_id, name, from_date, to_date, closed, closed_total, soft_closed, open_cap FROM period ";
+    private static final String COLUMNS = "SELECT sheet_id, name, from_date, to_date, closed, closed_total, soft_closed, open_cap, locked FROM period ";
 
     private final JdbcTemplate jdbc;
 
@@ -27,7 +27,8 @@ public class PeriodRepository {
         return new Period(rs.getString("sheet_id"), rs.getString("name"),
                 rs.getObject("from_date", LocalDate.class), rs.getObject("to_date", LocalDate.class),
                 rs.getBoolean("closed"), rs.getBigDecimal("closed_total"), Map.of(),
-                rs.getBoolean("soft_closed"), rs.getObject("open_cap", Integer.class));
+                rs.getBoolean("soft_closed"), rs.getObject("open_cap", Integer.class), Map.of(),
+                rs.getBoolean("locked"));
     }
 
     /** Attach each closed period's fixed per-person due-totals. */
@@ -50,7 +51,7 @@ public class PeriodRepository {
         return periods.stream().map(p -> p.fixed()
                 ? new Period(p.sheetId(), p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
                         Map.copyOf(byPeriod.getOrDefault(p.name(), Map.of())), p.soft(), p.cap(),
-                        Map.copyOf(carriedByPeriod.getOrDefault(p.name(), Map.of())))
+                        Map.copyOf(carriedByPeriod.getOrDefault(p.name(), Map.of())), p.locked())
                 : p).toList();
     }
 
@@ -144,13 +145,19 @@ public class PeriodRepository {
     /** Reopen a closed or soft-closed period: its due-total is live again; false when it is not there or neither. */
     public boolean reopen(String sheetId, String name) {
         if (jdbc.update("UPDATE period SET closed = FALSE, soft_closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?"
-                + " AND (closed = TRUE OR soft_closed = TRUE)",
+                + " AND (closed = TRUE OR soft_closed = TRUE) AND locked = FALSE",
                 sheetId, name) != 1) {
             return false;
         }
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, name);
         jdbc.update("DELETE FROM period_person_carried WHERE sheet_id = ? AND period_name = ?", sheetId, name);
         return true;
+    }
+
+    /** Lock or unlock a period; false when it is not there or already so. */
+    public boolean setLocked(String sheetId, String name, boolean locked) {
+        return jdbc.update("UPDATE period SET locked = ? WHERE sheet_id = ? AND name = ? AND locked = ?",
+                locked, sheetId, name, !locked) == 1;
     }
 
     /** Add {@code amount} to the person's opening balance for the period. */
