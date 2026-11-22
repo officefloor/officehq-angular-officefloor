@@ -185,6 +185,15 @@ import { TemplatesService } from '../../core/templates.service';
           >
             Add comment
           </button>
+          <label class="claim-settle-date">
+            Settle as of
+            <input
+              type="date"
+              data-testid="claim-settle-date"
+              [value]="settleDates()[c.id] ?? ''"
+              (input)="setSettleDate(c.id, value($event))"
+            />
+          </label>
           @for (a of actions; track a.action) {
             <button
               type="button"
@@ -488,6 +497,8 @@ export class PersonClaims {
   protected readonly others = computed(() => this.people().filter((p) => p.id !== this.person().id));
   /** The date typed to defer each claim until, by claim id. */
   protected readonly deferDates = signal<Record<string, string>>({});
+  /** The date typed to settle each claim as of, by claim id ('' or none: as of the sheet's today). */
+  protected readonly settleDates = signal<Record<string, string>>({});
   /** The new date typed to re-date each claim to, by claim id. */
   protected readonly redateDates = signal<Record<string, string>>({});
   /** The amount typed to part-settle each claim, by claim id. */
@@ -579,6 +590,11 @@ export class PersonClaims {
 
   protected setProofKind(id: string, kind: string): void {
     this.proofKinds.update((r) => ({ ...r, [id]: kind }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  protected setSettleDate(id: string, date: string): void {
+    this.settleDates.update((r) => ({ ...r, [id]: date }));
     if (this.rowError()?.id === id) this.rowError.set(null);
   }
 
@@ -1208,7 +1224,9 @@ export class PersonClaims {
     }
     this.busyId.set(c.id);
     try {
-      this.saved.emit(await this.service.changeStatus(sheet.id, c.id, user, action, reason));
+      const on = action === 'settle' ? (this.settleDates()[c.id] ?? '').trim() || undefined : undefined;
+      this.saved.emit(await this.service.changeStatus(sheet.id, c.id, user, action, reason, on));
+      if (action === 'settle') this.settleDates.update((r) => ({ ...r, [c.id]: '' }));
       if (action === 'reject') this.reasons.update((r) => ({ ...r, [c.id]: '' }));
       if (action === 'void') this.voidChoices.update((r) => ({ ...r, [c.id]: '' }));
     } catch (e) {

@@ -321,10 +321,10 @@ export class ClaimsService {
     );
   }
 
-  /** Open, settle, void, approve or reject (with a reason) a claim; refused by the store when its status does not allow it. */
-  changeStatus(sheetId: string, claimId: string, user: string, action: ClaimAction, reason?: string): Promise<Claim> {
+  /** Open, settle (as of a date, when given), void, approve or reject (with a reason) a claim; refused by the store when its status does not allow it. */
+  changeStatus(sheetId: string, claimId: string, user: string, action: ClaimAction, reason?: string, on?: string): Promise<Claim> {
     return firstValueFrom(
-      this.http.put<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/status`, { user, action, reason }),
+      this.http.put<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/status`, { user, action, reason, on }),
     );
   }
 
