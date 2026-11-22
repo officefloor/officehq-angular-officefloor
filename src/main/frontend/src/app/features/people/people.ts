@@ -12,7 +12,8 @@ import { PersonClaims } from './person-claims';
 import { PersonPlans } from '../plans/person-plans';
 import { PlansService } from '../../core/plans.service';
 import { Periods } from '../periods/periods';
-import { Crews } from '../crews/crews';
+import { Crews, crewDueTotal } from '../crews/crews';
+import { CrewsService } from '../../core/crews.service';
 import { Pools, poolViews } from '../pools/pools';
 import { PoolsService } from '../../core/pools.service';
 import { PeriodsService, periodOf } from '../../core/periods.service';
@@ -46,6 +47,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
       <p aria-label="Your own figures">
         Mine — Due-total: <strong data-testid="my-due-total">{{ myFigures()?.due ?? '' }}</strong>
         · Overdue-total: <strong data-testid="my-overdue-total">{{ myFigures()?.overdue ?? '' }}</strong>
+        · Crew due-total: <strong data-testid="my-crew-due-total">{{ myCrewDueTotal() }}</strong>
       </p>
       <p aria-label="Consolidated over this sheet and the sheets below it">
         Consolidated — People: <strong data-testid="consolidated-people-count">{{ consolidated().people }}</strong>
@@ -1320,14 +1322,33 @@ export class People {
     return { settled: formatCents(settled), open: formatCents(open) };
   });
   /**
+   * The signed-in user's person: the one whose name or alias is the user's name (as names are compared:
+   * trimmed, case-insensitive); null when there is no such person.
+   */
+  private readonly me = computed(() => {
+    const key = (n: string) => n.trim().toLowerCase();
+    const user = key(this.session.user() ?? '');
+    if (!user) return null;
+    return this.people().find((p) => key(p.name) === user || (p.aliases ?? []).some((a) => key(a) === user)) ?? null;
+  });
+  private readonly crews = inject(CrewsService);
+  /**
+   * The signed-in user's crew total: the due-totals of the crews their person leads, added up;
+   * empty when the user's person leads no crew (or there is no such person).
+   */
+  protected readonly myCrewDueTotal = computed(() => {
+    const me = this.me();
+    if (!me) return '';
+    const led = this.crews.crews().filter((c) => c.lead.personId === me.id);
+    if (led.length === 0) return '';
+    return formatCents(led.reduce((sum, c) => sum + toCents(crewDueTotal(c, this.due())), 0));
+  });
+  /**
    * The signed-in user's own figures: the due-total and overdue-total of the person whose name or alias is the
    * user's name (as names are compared: trimmed, case-insensitive); null when there is no such person.
    */
   protected readonly myFigures = computed(() => {
-    const key = (n: string) => n.trim().toLowerCase();
-    const user = key(this.session.user() ?? '');
-    if (!user) return null;
-    const me = this.people().find((p) => key(p.name) === user || (p.aliases ?? []).some((a) => key(a) === user));
+    const me = this.me();
     if (!me) return null;
     return {
       due: this.due().get(me.id) ?? 'n/a',
