@@ -1,0 +1,143 @@
+diff --git a/src/main/frontend/src/app/core/claims.service.ts b/src/main/frontend/src/app/core/claims.service.ts
+index 21293a9..2b7b650 100644
+--- a/src/main/frontend/src/app/core/claims.service.ts
++++ b/src/main/frontend/src/app/core/claims.service.ts
+@@ -26,7 +26,7 @@ export interface Claim {
+   corrects: string;
+   /** The date that decides how the claim's figures round (yyyy-mm-dd): the corrected claim's date for a correction, else its own. */
+   roundDate: string;
+-  /** The due-by (yyyy-mm-dd), fixed when the claim was created: the terms-th business day after its date (skipping weekends and the sheet's holidays), by the terms of its person's grade then. */
++  /** The due-by (yyyy-mm-dd), fixed when the claim was created: the terms-th business day after its date (skipping weekends and the sheet's holidays), by the terms in force on the day it was created (the person's own, else their grade's, else the sheet's then). */
+   dueBy: string;
+   /** Its status log, oldest first: one "<STATUS> by <user> on <date> due=<due>" line per status it has had. */
+   log: string[];
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimSplit.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimSplit.java
+index 28d87ff..c2c4f28 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimSplit.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimSplit.java
+@@ -56,7 +56,7 @@ public class ApplyClaimSplit {
+         }
+         Person person = people.find(sheetId, before.personId()).orElseThrow();
+         Claim created = claims.insert(sheetId, before.personId(), change.amount(), before.date(), before.note(),
+-                settings.dueBy(sheetId, person.gradeOn(before.date()), person.termsOn(before.date()), before.date()));
++                settings.dueBy(sheetId, person, before.date()));
+         claims.updateStatus(sheetId, created.id(), List.of(ClaimStatus.DRAFT), ClaimStatus.OPEN);
+         ClaimTransition.assignNumber(sheetId, created.id(), created.periodDate(), claims, periods, settings, sheets);
+         claims.setOpenedBy(sheetId, created.id(), change.user());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+index 6701b23..262c9eb 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+@@ -31,7 +31,7 @@ public class BuildClaim {
+                 : settings.newClaimDate(change.sheetId(), sheets.find(change.sheetId()).orElseThrow().today());
+         Corrections.refuse(claims, change.sheetId(), id, change);
+         Retirement.refuse(person, date);
+-        LocalDate dueBy = settings.dueBy(change.sheetId(), person.gradeOn(date), person.termsOn(date), date);
++        LocalDate dueBy = settings.dueBy(change.sheetId(), person, date);
+         ClosedPeriods.refuse(periods, change.sheetId(), dueBy);
+         ClaimRules.refuseUsedRef(claims, change.sheetId(), change.ref(), null);
+         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BuildPastedClaims.java b/src/main/java/net/officefloor/hq/app/claim/BuildPastedClaims.java
+index 4057077..fd13b09 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BuildPastedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BuildPastedClaims.java
+@@ -63,7 +63,7 @@ public class BuildPastedClaims {
+                 Claim update = match(claims, sheetId, person, date, c.note(), taken);
+                 if (update == null) {
+                     ClosedPeriods.refuse(periods, sheetId,
+-                            settings.dueBy(sheetId, person.gradeOn(date), person.termsOn(date), date)); // also holds the sheet's row
++                            settings.dueBy(sheetId, person, date)); // also holds the sheet's row
+                     ClaimRules.refuseUsedRef(claims, sheetId, c.ref(), null);
+                 } else {
+                     taken.add(update.id());
+@@ -142,7 +142,7 @@ public class BuildPastedClaims {
+         if (p.update() == null) {
+             Rollup.Snapshot before = rollup.snapshot(sheetId);
+             Claim claim = claims.insert(sheetId, p.person().id(), c.amount(), p.date(), c.note(),
+-                    c.corrects(), settings.dueBy(sheetId, p.person().gradeOn(p.date()), p.person().termsOn(p.date()), p.date()), c.ref());
++                    c.corrects(), settings.dueBy(sheetId, p.person(), p.date()), c.ref());
+             ClaimLog.write(sheetId, claim.id(), change.user(), claims, people, rates, settings, sheets);
+             claim = claims.find(sheetId, claim.id()).orElseThrow();
+             claim = LateEntries.mark(sheetId, claim, periods, claims);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BuildQuickClaim.java b/src/main/java/net/officefloor/hq/app/claim/BuildQuickClaim.java
+index 0109742..9b10705 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BuildQuickClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BuildQuickClaim.java
+@@ -32,8 +32,8 @@ public class BuildQuickClaim {
+         }
+         // The due-by the claim would be fixed with decides its period (a new person is grade A, without terms of their own).
+         ClosedPeriods.refuse(periods, sheetId, found.isPresent()
+-                ? settings.dueBy(sheetId, found.get().gradeOn(date), found.get().termsOn(date), date)
+-                : settings.dueBy(sheetId, "A", null, date));
++                ? settings.dueBy(sheetId, found.get(), date)
++                : settings.dueBy(sheetId, null, date));
+         if (found.isPresent()) {
+             Retirement.refuse(found.get(), date);
+         }
+@@ -49,7 +49,7 @@ public class BuildQuickClaim {
+         }
+         Rollup.Snapshot before = rollup.snapshot(sheetId);
+         Claim claim = claims.insert(sheetId, person.id(), c.amount(), date, c.note(),
+-                settings.dueBy(sheetId, person.gradeOn(date), person.termsOn(date), date));
++                settings.dueBy(sheetId, person, date));
+         ClaimLog.write(sheetId, claim.id(), c.user(), claims, people, rates, settings, sheets);
+         claim = claims.find(sheetId, claim.id()).orElseThrow();
+         claim = LateEntries.mark(sheetId, claim, periods, claims);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 67364f6..91823d5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -9,7 +9,7 @@ import java.util.List;
+  *  to {@code statedDue} (null: n/a).
+  *  {@code corrects} is the number of the SETTLED claim a correction (a negative amount) corrects, else null.
+  *  {@code listed} orders the claims newest first (taken when added, and again when reassigned to another person).
+- *  {@code dueBy} is fixed when it is created: the terms-th business day (skipping weekends and the sheet's holidays) after its date, by the terms of its person's grade in force on that date; fixed again, by the same terms over the holidays then on the sheet, when a holiday on or before it is added while it is not SETTLED or VOID.
++ *  {@code dueBy} is fixed when it is created: the terms-th business day (skipping weekends and the sheet's holidays) after its date, by the terms in force on the day it is created (the sheet's today then): its person's own then, else those of the grade they had then, else the sheet's; fixed again, by the same terms over the holidays then on the sheet, when a holiday on or before it is added while it is not SETTLED or VOID.
+  *  {@code log} is its status log, oldest first: one "<STATUS> by <user> on <date> due=<due>" line per status it has had.
+  *  {@code deferredUntil} is the date it was last deferred until (null: never); {@code deferred} is whether it is deferred now:
+  *  OPEN and the sheet's today is before {@code deferredUntil}.
+diff --git a/src/main/java/net/officefloor/hq/app/claim/GeneratePlanClaims.java b/src/main/java/net/officefloor/hq/app/claim/GeneratePlanClaims.java
+index c66aa7e..d72b520 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/GeneratePlanClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/GeneratePlanClaims.java
+@@ -46,7 +46,7 @@ public class GeneratePlanClaims {
+                 LocalDate dueBy;
+                 try {
+                     Retirement.refuse(person, date);
+-                    dueBy = settings.dueBy(sheetId, person.gradeOn(date), person.termsOn(date), date);
++                    dueBy = settings.dueBy(sheetId, person, date);
+                     ClosedPeriods.refuse(periods, sheetId, dueBy);
+                 } catch (InvalidClaimException refused) {
+                     continue;
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index d20a6b5..87a399f 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -283,9 +283,24 @@ public class SettingsRepository {
+                 .orElseGet(() -> terms(sheetId, date));
+     }
+ 
+-    /** A claim's due-by as fixed when it is created: the terms-th business day after its date, the terms being the person's own when they have them, else those of their grade on that date; business days skip every Saturday, Sunday and the sheet's holidays now. */
+-    public LocalDate dueBy(String sheetId, String grade, Integer personTerms, LocalDate date) {
+-        return businessDaysAfter(date, personTerms != null ? personTerms : termsFor(sheetId, grade, date), holidays(sheetId));
++    /**
++     * A claim's due-by as fixed when it is created: the terms-th business day after its date, the terms being those in
++     * force on the day it is created (the sheet's today now): the person's own then when they have them, else those of
++     * the grade they had then, else the sheet's then; business days skip every Saturday, Sunday and the sheet's holidays
++     * now. A null person is a new one: grade A, without terms of their own.
++     */
++    public LocalDate dueBy(String sheetId, net.officefloor.hq.app.person.Person person, LocalDate date) {
++        LocalDate on = createdOn(sheetId, date);
++        String grade = person == null ? "A" : person.gradeOn(on);
++        Integer personTerms = person == null ? null : person.termsOn(on);
++        return businessDaysAfter(date, personTerms != null ? personTerms : termsFor(sheetId, grade, on), holidays(sheetId));
++    }
++
++    /** The day a claim created now is created on: the sheet's today (the claim's date when the sheet has none). */
++    private LocalDate createdOn(String sheetId, LocalDate date) {
++        List<LocalDate> today = jdbc.query("SELECT today FROM sheet WHERE id = ?",
++                (rs, n) -> rs.getObject(1, LocalDate.class), sheetId);
++        return today.isEmpty() || today.get(0) == null ? date : today.get(0);
+     }
+ 
+     /** The terms-th business day after a date, counting forward from the day after it and skipping every Saturday, Sunday and holiday (terms 0: the date itself). */
