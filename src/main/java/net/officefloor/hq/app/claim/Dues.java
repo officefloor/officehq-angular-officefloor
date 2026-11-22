@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import net.officefloor.hq.app.rate.Rate;
 
 /** What is due on claims — the same rules the screen shows. */
@@ -102,8 +103,19 @@ public final class Dues {
     /** As {@link #total(List, LocalDate, Function, BigDecimal, Late)}, leaving out OPEN claims when the person is held. */
     public static BigDecimal total(List<Claim> claims, boolean held, LocalDate today, Function<LocalDate, Rate> rateOn,
             BigDecimal floor, Late late) {
+        return total(claims, held, today, rateOn, floor, late, date -> false);
+    }
+
+    /**
+     * As {@link #total(List, boolean, LocalDate, Function, BigDecimal, Late)} for a person whose grade is dated:
+     * {@code otherGrade} tells the claim dates on which they held a grade other than the one in force on
+     * {@code today}. A counted claim priced at such a grade, with a figure, also keeps the total from n/a.
+     */
+    public static BigDecimal total(List<Claim> claims, boolean held, LocalDate today, Function<LocalDate, Rate> rateOn,
+            BigDecimal floor, Late late, Predicate<LocalDate> otherGrade) {
         List<Claim> counted = claims.stream().filter(c -> countsLive(c, held)).toList();
-        if (rateOn.apply(today) == null && counted.stream().noneMatch(Dues::hasFixedFigure)) {
+        if (rateOn.apply(today) == null && counted.stream().noneMatch(c -> hasFixedFigure(c)
+                || (otherGrade.test(c.date()) && due(c, rateOn.apply(c.date()), floor, late) != null))) {
             return null;
         }
         BigDecimal total = BigDecimal.ZERO.setScale(2);

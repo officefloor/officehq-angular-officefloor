@@ -99,8 +99,8 @@ export class PersonClaims {
   readonly person = input.required<Person>();
   /** This person's claims, newest first. */
   readonly claims = input.required<Claim[]>();
-  /** The rates of this person's grade, each with its from-date. */
-  readonly rates = input<readonly Rate[]>([]);
+  /** For a date, the rates (each with its from-date) of the grade this person holds on it. */
+  readonly ratesOn = input<(date: string) => readonly Rate[]>(() => []);
   /** A claim that was added or changed in the store. */
   readonly saved = output<Claim>();
 
@@ -132,7 +132,7 @@ export class PersonClaims {
   }
 
   protected due(c: Claim): string {
-    const cents = claimDueCents(c, this.rates(), toCents(this.settings.floor()), {
+    const cents = claimDueCents(c, this.ratesOn()(c.date), toCents(this.settings.floor()), {
       terms: this.settings.terms(),
       today: this.sheets.current()?.today ?? '',
       pct: this.settings.latePct(),

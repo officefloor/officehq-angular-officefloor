@@ -1,9 +1,11 @@
 package net.officefloor.hq.app.person;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Set;
 import net.officefloor.hq.app.sheet.SheetRepository;
 
-/** The rules a person's add or change must meet: a sheet that exists, someone signed in, a name, a grade. */
+/** The rules a person's add or change must meet: a sheet that exists, someone signed in, a name, a grade, a from-date that is blank or a date. */
 public final class PersonRules {
     private static final Set<String> GRADES = Set.of("A", "B", "C");
 
@@ -30,6 +32,18 @@ public final class PersonRules {
         if (!GRADES.contains(grade)) {
             throw new InvalidPersonException("The grade must be A, B or C");
         }
-        return new PersonChange(id, request.user().trim(), name, grade, request.version());
+        String raw = request.gradeFrom() == null ? "" : request.gradeFrom().trim();
+        LocalDate from = null;
+        if (!raw.isEmpty()) {
+            if (!raw.matches("^\\d{4}-\\d{2}-\\d{2}$")) {
+                throw new InvalidPersonException("The grade's from-date must be yyyy-mm-dd");
+            }
+            try {
+                from = LocalDate.parse(raw);
+            } catch (DateTimeParseException e) {
+                throw new InvalidPersonException("The grade's from-date must be yyyy-mm-dd");
+            }
+        }
+        return new PersonChange(id, request.user().trim(), name, grade, from, request.version());
     }
 }

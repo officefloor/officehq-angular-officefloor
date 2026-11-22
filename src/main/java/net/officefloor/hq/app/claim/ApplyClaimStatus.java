@@ -42,7 +42,7 @@ public class ApplyClaimStatus {
             BigDecimal limit = settings.clerkLimit(change.sheetId()).orElse(null);
             if (limit != null) {
                 Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
-                BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.grade(), before.date()).orElse(null),
+                BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null),
                         settings.floor(change.sheetId()), late);
                 if (due != null && due.compareTo(limit) > 0) {
                     throw new InvalidClaimException("A clerk cannot settle a claim whose due (" + due.toPlainString()
@@ -62,7 +62,7 @@ public class ApplyClaimStatus {
             // The due is fixed at settling (rounded half to even, like the live figure): amount times the rate in force for the person's grade on the claim's date (none when no rate applies), or its statement-bound figure.
             Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
             // A claim bound by a statement is fixed at its bound figure.
-            BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.grade(), before.date()).orElse(null),
+            BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null),
                         settings.floor(change.sheetId()), late);
             claims.setSettledDue(change.sheetId(), id, due);
         }

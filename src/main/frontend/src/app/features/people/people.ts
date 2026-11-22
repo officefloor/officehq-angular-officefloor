@@ -2,9 +2,9 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { GRADES, Grade, PeopleService, Person } from '../../core/people.service';
+import { GRADES, Grade, PeopleService, Person, gradeOn } from '../../core/people.service';
 import { Claim, ClaimsService, Late, claimDueCents, countsLive, formatCents, hasFrozenDue, isOverdue, toCents } from '../../core/claims.service';
-import { RatesService, rateOn } from '../../core/rates.service';
+import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 import { Periods } from '../periods/periods';
 import { PeriodsService, periodOf } from '../../core/periods.service';
@@ -38,6 +38,14 @@ import { SettingsService } from '../../core/settings.service';
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
+        <label for="person-form-grade-from">Grade from</label>
+        <input
+          id="person-form-grade-from"
+          type="date"
+          data-testid="person-form-grade-from"
+          [value]="gradeFrom()"
+          (input)="gradeFrom.set(value($event)); error.set(null)"
+        />
         <button type="submit" data-testid="person-form-submit">
           {{ editingId() ? 'Save' : 'Add person' }}
         </button>
@@ -111,7 +119,7 @@ import { SettingsService } from '../../core/settings.service';
           @for (p of shownPeople(); track p.id) {
             <tr [attr.data-testid]="'person-row-' + p.id">
               <td data-testid="person-name">{{ p.name }}</td>
-              <td data-testid="person-grade">{{ p.grade }}</td>
+              <td data-testid="person-grade">{{ gradeToday(p) }}</td>
               <td data-testid="person-claimed">{{ claimed().get(p.id) ?? '0.00' }}</td>
               <td data-testid="person-due-total">{{ due().get(p.id) ?? 'n/a' }}</td>
               <td data-testid="person-overdue-count">{{ overdue().get(p.id)?.count ?? 0 }}</td>
@@ -128,7 +136,7 @@ import { SettingsService } from '../../core/settings.service';
                 <app-person-claims
                   [person]="p"
                   [claims]="claimsByPerson().get(p.id) ?? []"
-                  [rates]="rates.byGrade().get(p.grade) ?? []"
+                  [ratesOn]="ratesOn().get(p.id) ?? noRates"
                   (saved)="claimSaved($event)"
                 />
               </td>
@@ -291,11 +299,16 @@ export class People {
     const claims = this.claimsByPerson();
     const by = new Map<string, number>();
     for (const p of this.people()) {
-      const gradeRates = rates.get(p.grade) ?? [];
+      const on = (date: string) => rates.get(gradeOn(p, date)) ?? [];
       const counted = (claims.get(p.id) ?? []).filter((c) => countsLive(c, p.held));
-      if (rateOn(gradeRates, today) === null && !counted.some(hasFrozenDue)) continue;
+      // n/a when the grade in force today has no rate today, unless a claim keeps a fixed figure or
+      // was priced at another grade the person held on its date
+      const todayGrade = gradeOn(p, today);
+      const otherGradeFigure = (c: Claim) =>
+        gradeOn(p, c.date) !== todayGrade && claimDueCents(c, on(c.date), floor, late) !== null;
+      if (rateOn(on(today), today) === null && !counted.some((c) => hasFrozenDue(c) || otherGradeFigure(c))) continue;
       let total = 0;
-      for (const c of counted) total += claimDueCents(c, gradeRates, floor, late) ?? 0;
+      for (const c of counted) total += claimDueCents(c, on(c.date), floor, late) ?? 0;
       by.set(p.id, total);
     }
     return by;
@@ -347,13 +360,12 @@ export class People {
     const claims = this.claimsByPerson();
     const by = new Map<string, { count: number; cents: number }>();
     for (const p of this.people()) {
-      const gradeRates = rates.get(p.grade) ?? [];
       let count = 0;
       let cents = 0;
       for (const c of claims.get(p.id) ?? []) {
         if (!countsLive(c, p.held) || !isOverdue(c, terms, today)) continue;
         count++;
-        cents += claimDueCents(c, gradeRates, floor, late) ?? 0;
+        cents += claimDueCents(c, rates.get(gradeOn(p, c.date)) ?? [], floor, late) ?? 0;
       }
       by.set(p.id, { count, cents });
     }
@@ -379,16 +391,16 @@ export class People {
     const rates = this.rates.byGrade();
     const floor = toCents(this.settings.floor());
     const late = this.late();
-    const gradeOf = new Map(this.people().map((p) => [p.id, p.grade]));
+    const personOf = new Map(this.people().map((p) => [p.id, p]));
     const held = this.heldIds();
     const cents = new Map<string, number>(periods.map((p) => [p.name, 0]));
     for (const c of this.claims()) {
       if (!countsLive(c, held.has(c.personId))) continue;
-      const grade = gradeOf.get(c.personId);
-      if (grade === undefined) continue;
+      const person = personOf.get(c.personId);
+      if (person === undefined) continue;
       const period = periodOf(periods, c.date);
       if (!period) continue;
-      cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, rates.get(grade) ?? [], floor, late) ?? 0));
+      cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, rates.get(gradeOn(person, c.date)) ?? [], floor, late) ?? 0));
     }
     const out = new Map<string, string>();
     for (const [name, total] of cents) out.set(name, formatCents(total));
@@ -396,6 +408,8 @@ export class People {
   });
   protected readonly name = signal('');
   protected readonly grade = signal<Grade>('A');
+  /** The date the form's grade is in force from; blank: the sheet's today. */
+  protected readonly gradeFrom = signal('');
   protected readonly editingId = signal<string | null>(null);
   /** The version of the person the editor loaded. */
   private editingVersion = 0;
@@ -591,14 +605,30 @@ export class People {
     this.editingId.set(null);
     this.name.set('');
     this.grade.set('A');
+    this.gradeFrom.set('');
     this.error.set(null);
   }
+
+  /** The person's grade in force on the sheet's today. */
+  protected gradeToday(p: Person): Grade {
+    return gradeOn(p, this.sheets.current()?.today ?? '');
+  }
+
+  /** Each person's rates for a date: those of the grade the person holds then. */
+  protected readonly ratesOn = computed(() => {
+    const byGrade = this.rates.byGrade();
+    const out = new Map<string, (date: string) => readonly Rate[]>();
+    for (const p of this.people()) out.set(p.id, (date) => byGrade.get(gradeOn(p, date)) ?? []);
+    return out;
+  });
+  protected readonly noRates = (): readonly Rate[] => [];
 
   protected edit(p: Person): void {
     this.editingId.set(p.id);
     this.editingVersion = p.version;
     this.name.set(p.name);
-    this.grade.set(p.grade);
+    this.grade.set(this.gradeToday(p));
+    this.gradeFrom.set('');
     this.error.set(null);
   }
 
@@ -621,7 +651,7 @@ export class People {
       this.error.set('Type a name.');
       return;
     }
-    const fields = { name, grade: this.grade() };
+    const fields = { name, grade: this.grade(), gradeFrom: this.gradeFrom().trim() };
     const id = this.editingId();
     this.submitting = true;
     try {
@@ -685,7 +715,7 @@ export class People {
       const current = list.find((p) => p.id === id);
       if (current && this.editingId() === id) {
         this.name.set(current.name);
-        this.grade.set(current.grade);
+        this.grade.set(this.gradeToday(current));
         this.editingVersion = current.version;
       }
     } catch {

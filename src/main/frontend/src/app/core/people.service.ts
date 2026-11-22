@@ -6,10 +6,19 @@ import { Claim } from './claims.service';
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
 
+/** A grade a person holds from a date (yyyy-mm-dd); `from` null: from the beginning of time. */
+export interface GradeFrom {
+  grade: Grade;
+  from: string | null;
+}
+
 export interface Person {
   id: string;
   name: string;
+  /** The grade in force on the sheet's today when the person was read. */
   grade: Grade;
+  /** Every grade recorded for the person, each from its date; the first has none. */
+  grades: GradeFrom[];
   /** Raised by one on every change; an edit sends the version it loaded. */
   version: number;
   /** How many statements were taken for the person. */
@@ -44,6 +53,21 @@ export interface QuickAddResult {
 export interface PersonFields {
   name: string;
   grade: Grade;
+  /** The date (yyyy-mm-dd) the grade is in force from; blank: the sheet's today. */
+  gradeFrom: string;
+}
+
+/**
+ * The person's grade in force on `date` (yyyy-mm-dd): the one recorded with the latest from-date on
+ * or before it, the first grade applying from the beginning of time.
+ */
+export function gradeOn(p: Person, date: string): Grade {
+  let best: GradeFrom | null = null;
+  for (const g of p.grades ?? []) {
+    if (g.from !== null && g.from > date) continue;
+    if (best === null || (best.from ?? '') < (g.from ?? '')) best = g;
+  }
+  return best?.grade ?? p.grade;
 }
 
 /** The people on a sheet, read from and written to the store. */

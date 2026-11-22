@@ -17,7 +17,13 @@ import org.springframework.stereotype.Repository;
 public class PersonRepository {
 
     private static final String SELECT =
-            "SELECT id, sheet_id, name, grade, version, statement_count, stated_total, statement_date, retired_from, held,"
+            "SELECT id, sheet_id, name, version,"
+            + " (SELECT pg.grade FROM person_grade pg JOIN sheet s ON s.id = person.sheet_id"
+            + " WHERE pg.person_id = person.id AND (pg.from_date IS NULL OR pg.from_date <= s.today)"
+            + " ORDER BY pg.from_date DESC NULLS LAST LIMIT 1) AS today_grade,"
+            + " (SELECT LISTAGG(COALESCE(CAST(pg.from_date AS VARCHAR), '') || ':' || pg.grade, ',')"
+            + " WITHIN GROUP (ORDER BY pg.from_date NULLS FIRST) FROM person_grade pg WHERE pg.person_id = person.id) AS grades,"
+            + " statement_count, stated_total, statement_date, retired_from, held,"
             + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') WITHIN GROUP (ORDER BY pp.patron_id)"
             + " FROM person_patron pp WHERE pp.person_id = person.id) AS patron_ids ";
 
@@ -28,9 +34,19 @@ public class PersonRepository {
     }
 
     private static Person map(ResultSet rs, int n) throws SQLException {
-        return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
+        return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"), rs.getString("today_grade"), rs.getLong("version"),
                 rs.getInt("statement_count"), rs.getBigDecimal("stated_total"), rs.getObject("statement_date", LocalDate.class),
-                rs.getObject("retired_from", LocalDate.class), rs.getBoolean("held"), ids(rs.getString("patron_ids")));
+                rs.getObject("retired_from", LocalDate.class), rs.getBoolean("held"), ids(rs.getString("patron_ids")),
+                grades(rs.getString("grades")));
+    }
+
+    private static List<GradeFrom> grades(String csv) {
+        if (csv == null || csv.isBlank()) return List.of();
+        return Arrays.stream(csv.split(",")).map(String::trim).map(e -> {
+            int i = e.indexOf(':');
+            String from = e.substring(0, i);
+            return new GradeFrom(e.substring(i + 1), from.isEmpty() ? null : LocalDate.parse(from));
+        }).toList();
     }
 
     private static List<Long> ids(String csv) {
@@ -78,20 +94,28 @@ public class PersonRepository {
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
-        return new Person(id, sheetId, name, grade, 0, 0, null, null, null, false, List.of());
+        jdbc.update("INSERT INTO person_grade (person_id, from_date, grade) VALUES (?, NULL, ?)", id, grade);
+        return new Person(id, sheetId, name, grade, 0, 0, null, null, null, false, List.of(),
+                List.of(new GradeFrom(grade, null)));
+    }
+
+    /** Record the person's grade from a date, replacing one already recorded from that date. */
+    public void recordGrade(long id, String grade, LocalDate from) {
+        jdbc.update("DELETE FROM person_grade WHERE person_id = ? AND from_date = ?", id, from);
+        jdbc.update("INSERT INTO person_grade (person_id, from_date, grade) VALUES (?, ?, ?)", id, from, grade);
     }
 
     /**
-     * Change a person's name and grade, raising its version; when {@code version} is given, only if
+     * Change a person's name, raising its version (grades are recorded with {@link #recordGrade});
      * the person is still at that version. False when there is no such person (at that version).
      */
-    public boolean update(String sheetId, long id, String name, String grade, Long version) {
+    public boolean update(String sheetId, long id, String name, Long version) {
         if (version == null) {
-            return jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
-                    + " WHERE sheet_id = ? AND id = ?", name, grade, sheetId, id) == 1;
+            return jdbc.update("UPDATE person SET name = ?, version = version + 1"
+                    + " WHERE sheet_id = ? AND id = ?", name, sheetId, id) == 1;
         }
-        return jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
-                + " WHERE sheet_id = ? AND id = ? AND version = ?", name, grade, sheetId, id, version) == 1;
+        return jdbc.update("UPDATE person SET name = ?, version = version + 1"
+                + " WHERE sheet_id = ? AND id = ? AND version = ?", name, sheetId, id, version) == 1;
     }
 
     /** Retire the person from this date. */

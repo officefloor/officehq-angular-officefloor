@@ -1,15 +1,21 @@
 package net.officefloor.hq.app.person;
 
 import net.officefloor.hq.app.Audit;
+import java.time.LocalDate;
 import net.officefloor.hq.app.rollup.Rollup;
+import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
-/** Change the person's name and grade. */
+/**
+ * Change the person's name, and record the form's grade from its from-date (blank: the sheet's
+ * today), keeping the grades already recorded — except that a save leaving the grade as the row
+ * showed it (the one in force on the sheet's today), with the from-date blank, records nothing.
+ */
 public class ApplyPerson {
     public void apply(@PathVariable("personId") String personId, @Val PersonChange change,
-            PersonRepository repository, Audit audit, Rollup rollup, Out<Person> personOut) throws PersonNotFoundException, InvalidPersonException,
+            PersonRepository repository, SheetRepository sheets, Audit audit, Rollup rollup, Out<Person> personOut) throws PersonNotFoundException, InvalidPersonException,
             PersonConflictException {
         long id;
         try {
@@ -25,8 +31,13 @@ public class ApplyPerson {
             throw new InvalidPersonException("The name " + change.name() + " is already on this sheet");
         }
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
-        if (!repository.update(change.sheetId(), id, change.name(), change.grade(), change.version())) {
+        if (!repository.update(change.sheetId(), id, change.name(), change.version())) {
             throw new PersonConflictException();      // saved by someone else since it was read above
+        }
+        if (change.gradeFrom() != null || !change.grade().equals(current.grade())) {
+            LocalDate from = change.gradeFrom() != null ? change.gradeFrom()
+                    : sheets.find(change.sheetId()).orElseThrow().today();
+            repository.recordGrade(id, change.grade(), from);
         }
         Person person = repository.find(change.sheetId(), id).orElseThrow();
         audit.record("PERSON_EDITED sheet=" + change.sheetId() + " by=" + change.user()
