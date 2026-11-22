@@ -42,6 +42,9 @@ public class SettingsRepository {
     /** The date from which (the sheet's today on or after it) an opened claim is numbered within its period; blank: off. */
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
 
+    /** The whole days after a period's to-date before a change of today closes it; blank: off (undated). */
+    public static final String GRACE_DAYS = "grace-days";
+
     /** The most a person's due-total can be (two decimals); blank: no cap. */
     public static final String CAP = "cap";
 
@@ -197,6 +200,11 @@ public class SettingsRepository {
     /** The period numbering from-date as set (empty: blank, so off). */
     public Optional<LocalDate> periodNumberingFrom(String sheetId) {
         return get(sheetId, PERIOD_NUMBERING_FROM).map(LocalDate::parse);
+    }
+
+    /** The grace days as set (empty: blank, so no auto close). */
+    public Optional<Integer> graceDays(String sheetId) {
+        return get(sheetId, GRACE_DAYS).map(Integer::parseInt);
     }
 
     /** What makes the late charge on the sheet as of {@code today}. */

@@ -48,6 +48,10 @@ public class ApplySettings {
         if (change.proofThreshold() != null) {
             dated(change, repository, audit, today, SettingsRepository.PROOF_THRESHOLD, change.proofThreshold());
         }
+        if (change.graceDays() != null) {
+            repository.set(change.sheetId(), SettingsRepository.GRACE_DAYS, change.graceDays());
+            record(audit, change, SettingsRepository.GRACE_DAYS, change.graceDays(), null);
+        }
         if (change.perms() != null) {
             for (String action : SettingsRepository.PERM_ACTIONS) {
                 String roles = change.perms().get(action);

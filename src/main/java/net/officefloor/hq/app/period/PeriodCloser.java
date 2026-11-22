@@ -1,0 +1,112 @@
+package net.officefloor.hq.app.period;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.claim.Claim;
+import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.claim.Dues;
+import net.officefloor.hq.app.person.Person;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.setting.SettingsRepository;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import org.springframework.stereotype.Service;
+
+/**
+ * Close an open period, fixing its due-total, and each person's due-total for it, as they stand now: the due figures of the claims dated in it
+ * that count by the status they had at the end of its last day (a claim without a figure adds nothing). Refused when the user's role may not
+ * close, or it is missing or already closed. Used by a close by hand and by the auto close when the sheet's today passes a period's grace days.
+ */
+@Service
+public class PeriodCloser {
+
+    private final PeriodRepository periods;
+    private final ClaimRepository claims;
+    private final PersonRepository people;
+    private final RateRepository rates;
+    private final SettingsRepository settings;
+    private final SheetRepository sheets;
+    private final Audit audit;
+
+    public PeriodCloser(PeriodRepository periods, ClaimRepository claims, PersonRepository people, RateRepository rates,
+            SettingsRepository settings, SheetRepository sheets, Audit audit) {
+        this.periods = periods;
+        this.claims = claims;
+        this.people = people;
+        this.rates = rates;
+        this.settings = settings;
+        this.sheets = sheets;
+        this.audit = audit;
+    }
+
+    /** Close the period by hand. */
+    public Period close(String sheetId, String user, String name) throws InvalidPeriodException {
+        return close(sheetId, user, name, false);
+    }
+
+    /** Close the period; {@code auto} marks a close made by a change of the sheet's today. */
+    public Period close(String sheetId, String user, String name, boolean auto) throws InvalidPeriodException {
+        periods.lockSheet(sheetId);
+        if (!settings.permits(sheetId, "close", user)) {
+            throw new InvalidPeriodException("Your role may not close a period on this sheet");
+        }
+        Period period = periods.find(sheetId, name)
+                .orElseThrow(() -> new InvalidPeriodException("No period named " + name + " is on the sheet"));
+        if (period.closed()) {
+            throw new InvalidPeriodException("The period " + period.name() + " is already closed");
+        }
+        Map<Long, Person> personOf = new HashMap<>();
+        Map<Long, BigDecimal> personTotals = new LinkedHashMap<>();
+        for (Person p : people.list(sheetId)) {
+            personOf.put(p.id(), p);
+            personTotals.put(p.id(), BigDecimal.ZERO.setScale(2));
+        }
+        var floor = settings.floor(sheetId);
+        Dues.Late late = settings.late(sheetId, sheets.find(sheetId).orElseThrow().today());
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        for (Claim c : claims.list(sheetId)) {
+            Person person = personOf.get(c.personId());
+            if (person == null || !period.contains(c.date()) || !Dues.countsAsOf(c, period.to(), person::heldOn)) {
+                continue;
+            }
+            BigDecimal due = Dues.due(c, rates.findOn(sheetId, person.gradeOn(c.date()), c.date()).orElse(null), floor, late);
+            if (due != null) {
+                total = total.add(due);
+                personTotals.merge(person.id(), due, BigDecimal::add);
+            }
+        }
+        if (!periods.close(sheetId, period.name(), total, personTotals)) {
+            throw new InvalidPeriodException("The period " + period.name() + " is already closed");
+        }
+        Period closed = periods.find(sheetId, period.name()).orElseThrow();
+        audit.record("PERIOD_CLOSED sheet=" + sheetId + " by=" + user
+                + " period=" + closed.name() + " total=" + closed.closedTotal().toPlainString() + (auto ? " auto=yes" : ""));
+        return closed;
+    }
+
+    /**
+     * Close, in order of their to-dates, every open period whose to-date plus the sheet's grace days is before {@code today}
+     * (none when the grace days are blank). A period the close would refuse is left open.
+     */
+    public void autoClose(String sheetId, String user, LocalDate today) {
+        var grace = settings.graceDays(sheetId);
+        if (grace.isEmpty()) {
+            return;
+        }
+        var due = periods.list(sheetId).stream()
+                .filter(p -> !p.closed() && p.to().plusDays(grace.get()).isBefore(today))
+                .sorted(java.util.Comparator.comparing(Period::to).thenComparing(Period::name))
+                .toList();
+        for (Period p : due) {
+            try {
+                close(sheetId, user, p.name(), true);
+            } catch (InvalidPeriodException refused) {
+                // a close by hand would be refused too: it stays open
+            }
+        }
+    }
+}

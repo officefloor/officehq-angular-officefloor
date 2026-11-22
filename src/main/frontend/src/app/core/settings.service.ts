@@ -22,6 +22,8 @@ export interface Settings {
   cap: string;
   /** The due above which a claim needs a proof to be settled or approved (two decimals); '' for none. */
   proofThreshold: string;
+  /** The whole days after a period's to-date before a change of today closes it; '' for off. */
+  graceDays: string;
   /** The roles permitted each action (comma separated), by action; '' for the standing rule. */
   perms: Record<string, string>;
   /** Every dated setting's recorded values, by key, oldest from-date first (a value '' is blank). */
@@ -138,7 +140,7 @@ export class SettingsService {
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Record<string, string>; cap?: string; proofThreshold?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
+  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Record<string, string>; cap?: string; proofThreshold?: string; graceDays?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
     const saved = await firstValueFrom(
       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
     );

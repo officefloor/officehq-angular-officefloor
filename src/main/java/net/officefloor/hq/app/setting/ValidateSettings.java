@@ -102,6 +102,13 @@ public class ValidateSettings {
             }
             proofThreshold = new BigDecimal(proofThreshold).setScale(2).toPlainString();
         }
+        String graceDays = request.graceDays() == null ? null : request.graceDays().trim();
+        if (graceDays != null && !graceDays.isEmpty()) {
+            if (!TERMS.matcher(graceDays).matches() || Integer.parseInt(graceDays) > 3650) {
+                throw new InvalidSettingException("The grace days must be a whole number of days, 0 to 3650, or blank for off");
+            }
+            graceDays = Integer.toString(Integer.parseInt(graceDays));
+        }
         Map<String, String> gradeTerms = new LinkedHashMap<>();
         if (request.gradeTerms() != null) {
             for (Map.Entry<String, String> e : request.gradeTerms().entrySet()) {
@@ -160,9 +167,10 @@ public class ValidateSettings {
             }
         }
         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
-                && gradeTerms.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()) {
+                && gradeTerms.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
+                && graceDays == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays));
     }
 }

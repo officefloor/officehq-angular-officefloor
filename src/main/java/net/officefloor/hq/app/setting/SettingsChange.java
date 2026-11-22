@@ -5,10 +5,11 @@ package net.officefloor.hq.app.setting;
  * the floor with two decimals, the terms in whole days, the late percent and the policy date
  * (yyyy-mm-dd, "" for blank); the period numbering from-date (yyyy-mm-dd, "" for off); the grade terms changed, by grade ("" for the sheet's terms); the cap with two decimals ("" for no cap); the proof threshold with two decimals ("" for none); each is null when it is not changed;
  * the roles permitted each action changed, by action (normalized, "" for the standing rule);
+ * the grace days in whole days ("" for off; null when not changed);
  * the from-date given for each dated setting, by key (one not given is from the sheet's today).
  */
 public record SettingsChange(String sheetId, String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
         java.util.Map<String, String> gradeTerms, String cap,
         java.util.Map<String, java.time.LocalDate> from, String proofThreshold,
-        java.util.Map<String, String> perms) {
+        java.util.Map<String, String> perms, String graceDays) {
 }
