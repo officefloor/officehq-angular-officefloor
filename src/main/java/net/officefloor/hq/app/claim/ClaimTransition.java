@@ -1,0 +1,83 @@
+package net.officefloor.hq.app.claim;
+
+import java.math.BigDecimal;
+import java.util.Locale;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.rollup.Rollup;
+import net.officefloor.hq.app.person.Person;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.setting.Role;
+import net.officefloor.hq.app.setting.SettingsRepository;
+import net.officefloor.hq.app.sheet.SheetRepository;
+
+/**
+ * Move one claim to its next status when the stored status allows it; otherwise refuse (throw) before
+ * writing anything. Shared by the single-claim status change and the bulk actions.
+ */
+public final class ClaimTransition {
+    private ClaimTransition() {
+    }
+
+    public static Claim apply(String claimId, ClaimStatusChange change,
+            ClaimRepository claims, PersonRepository people, RateRepository rates, PeriodRepository periods,
+            SettingsRepository settings, SheetRepository sheets, Audit audit, Rollup rollup)
+            throws ClaimNotFoundException, InvalidClaimException {
+        long id;
+        try {
+            id = Long.parseLong(claimId.trim());
+        } catch (NumberFormatException e) {
+            throw new ClaimNotFoundException(claimId);
+        }
+        Rollup.Snapshot figures = rollup.snapshot(change.sheetId());
+        // The late charge as of the sheet's today: part of the due, frozen in when the claim is settled.
+        Dues.Late late = settings.late(change.sheetId(), sheets.find(change.sheetId()).orElseThrow().today());
+        Claim before = claims.find(change.sheetId(), id).orElseThrow(() -> new ClaimNotFoundException(claimId));
+        ClosedPeriods.refuse(periods, change.sheetId(), before.date());
+        ClaimStatus.Action action = change.action();
+        if (action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN
+                && change.user().equals(before.openedBy())) {
+            throw new InvalidClaimException("The user who opened a claim cannot settle it");
+        }
+        if (action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN
+                && settings.roleOf(change.sheetId(), change.user()) == Role.CLERK) {
+            // A clerk settles only a claim whose due is at or below the clerk limit; a due of n/a is within any limit.
+            BigDecimal limit = settings.clerkLimit(change.sheetId()).orElse(null);
+            if (limit != null) {
+                Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
+                BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null),
+                        settings.floor(change.sheetId()), late);
+                if (due != null && due.compareTo(limit) > 0) {
+                    throw new InvalidClaimException("A clerk cannot settle a claim whose due (" + due.toPlainString()
+                            + ") is above the clerk limit (" + limit.toPlainString() + ")");
+                }
+            }
+        }
+        if (!action.from().contains(before.status())
+                || !claims.updateStatus(change.sheetId(), id, action.from(), action.to())) {
+            throw new InvalidClaimException("A " + before.status() + " claim cannot be "
+                    + action.name().toLowerCase(Locale.ROOT) + (action == ClaimStatus.Action.SETTLE ? "d" : "ed"));
+        }
+        if (action == ClaimStatus.Action.OPEN) {
+            claims.assignNextNumber(change.sheetId(), id);
+            claims.setOpenedBy(change.sheetId(), id, change.user());
+        } else if (action == ClaimStatus.Action.SETTLE) {
+            // The due is fixed at settling (rounded half to even, like the live figure): amount times the rate in force for the person's grade on the claim's date (none when no rate applies), or its statement-bound figure.
+            Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
+            // A claim bound by a statement is fixed at its bound figure.
+            BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null),
+                        settings.floor(change.sheetId()), late);
+            claims.setSettledDue(change.sheetId(), id, due);
+        }
+        Claim claim = claims.find(change.sheetId(), id).orElseThrow();
+        String line = ClaimAudit.line(action.event(), change.user(),
+                people.find(change.sheetId(), claim.personId()).orElseThrow(), claim);
+        if (action == ClaimStatus.Action.SETTLE) {
+            line += " due=" + (claim.settledDue() == null ? "n/a" : claim.settledDue().toPlainString());
+        }
+        audit.record(line);
+        rollup.record(change.sheetId(), change.user(), figures);
+        return claim;
+    }
+}

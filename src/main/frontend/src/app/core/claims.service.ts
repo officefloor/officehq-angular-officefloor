@@ -171,4 +171,11 @@ export class ClaimsService {
       this.http.put<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/status`, { user, action }),
     );
   }
+
+  /** Open the selected claims in list order; each that cannot be opened is refused and left as it is. */
+  bulkOpen(sheetId: string, user: string, claimIds: string[]): Promise<{ opened: number; refused: number }> {
+    return firstValueFrom(
+      this.http.post<{ opened: number; refused: number }>(`${this.base(sheetId)}/claims/bulk-open`, { user, claimIds }),
+    );
+  }
 }

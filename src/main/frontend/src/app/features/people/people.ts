@@ -101,6 +101,20 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
       <p>
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
       </p>
+      <p>
+        <button type="button" data-testid="bulk-open" [disabled]="bulkOpenBusy()" (click)="bulkOpen()">
+          Open selected claims
+        </button>
+        @if (bulkOpenResult(); as r) {
+          <span role="status">
+            Opened <strong data-testid="bulk-opened">{{ r.opened }}</strong>,
+            refused <strong data-testid="bulk-refused">{{ r.refused }}</strong>
+          </span>
+        }
+        @if (bulkOpenError(); as err) {
+          <span role="alert" data-testid="bulk-open-error">{{ err }}</span>
+        }
+      </p>
       <p>Claimed in total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due in total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong></p>
@@ -194,6 +208,8 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
                   [person]="p"
                   [claims]="claimsByPerson().get(p.id) ?? []"
                   [ratesOn]="ratesOn().get(p.id) ?? noRates"
+                  [selected]="selectedClaims()"
+                  (toggled)="toggleClaim($event.id, $event.checked)"
                   (saved)="claimSaved($event)"
                 />
               </td>
@@ -551,6 +567,9 @@ export class People {
       this.quickAmount.set('');
       this.quickError.set(null);
       this.claims.set([]);
+      this.selectedClaims.set(new Set());
+      this.bulkOpenResult.set(null);
+      this.bulkOpenError.set(null);
       if (sheet) void this.reload(sheet.id);
     });
   }
@@ -675,6 +694,52 @@ export class People {
       }
     } catch {
       if (seq === this.loadSeq) this.listError.set('The people could not be loaded.');
+    }
+  }
+
+  /** The ids of the claims ticked for a bulk action. */
+  protected readonly selectedClaims = signal<ReadonlySet<string>>(new Set());
+  protected readonly bulkOpenBusy = signal(false);
+  protected readonly bulkOpenResult = signal<{ opened: number; refused: number } | null>(null);
+  protected readonly bulkOpenError = signal<string | null>(null);
+
+  protected toggleClaim(id: string, checked: boolean): void {
+    this.selectedClaims.update((s) => {
+      const next = new Set(s);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  /** Open every selected claim that can be opened (numbered in list order), then show the claims as stored. */
+  protected async bulkOpen(): Promise<void> {
+    if (this.bulkOpenBusy()) return;
+    this.bulkOpenResult.set(null);
+    this.bulkOpenError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.bulkOpenError.set('Load a sheet first.');
+      return;
+    }
+    const ids = [...this.selectedClaims()];
+    if (ids.length === 0) {
+      this.bulkOpenError.set('Select the claims to open first.');
+      return;
+    }
+    this.bulkOpenBusy.set(true);
+    try {
+      const result = await this.claimsService.bulkOpen(sheet.id, user, ids);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.selectedClaims.set(new Set());
+      await this.reload(sheet.id);
+      this.bulkOpenResult.set(result);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.bulkOpenError.set(msg ?? 'The claims could not be opened.');
+    } finally {
+      this.bulkOpenBusy.set(false);
     }
   }
 

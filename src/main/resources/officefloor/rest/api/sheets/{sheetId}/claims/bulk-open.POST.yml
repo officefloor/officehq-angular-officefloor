@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/claims/bulk-open — open the selected claims in list order; report opened and refused.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateBulkOpen
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyBulkOpen
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithBulkOpen
+  govern: [ transaction ]

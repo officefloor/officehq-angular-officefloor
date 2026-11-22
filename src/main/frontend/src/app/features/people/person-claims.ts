@@ -55,6 +55,13 @@ import { SettingsService } from '../../core/settings.service';
     <ul class="claims" [attr.aria-label]="'Claims of ' + person().name">
       @for (c of claims(); track c.id) {
         <li [attr.data-testid]="'claim-row-' + c.id">
+          <input
+            type="checkbox"
+            data-testid="claim-select"
+            [attr.aria-label]="'Select claim of ' + c.amount + ' on ' + c.date"
+            [checked]="selected().has(c.id)"
+            (change)="toggled.emit({ id: c.id, checked: checkedOf($event) })"
+          />
           <span class="claim-number">no. <span data-testid="claim-number">{{ c.number }}</span></span>
           <span data-testid="claim-amount">{{ c.amount }}</span>
           <span data-testid="claim-date">{{ c.date }}</span>
@@ -110,6 +117,10 @@ export class PersonClaims {
   readonly claims = input.required<Claim[]>();
   /** For a date, the rates (each with its from-date) of the grade this person holds on it. */
   readonly ratesOn = input<(date: string) => readonly Rate[]>(() => []);
+  /** The ids of the claims selected for a bulk action. */
+  readonly selected = input<ReadonlySet<string>>(new Set());
+  /** A claim's checkbox was ticked or cleared. */
+  readonly toggled = output<{ id: string; checked: boolean }>();
   /** A claim that was added or changed in the store. */
   readonly saved = output<Claim>();
 
@@ -164,6 +175,10 @@ export class PersonClaims {
 
   protected fid(field: string): string {
     return this.idPrefix() + field;
+  }
+
+  protected checkedOf(event: Event): boolean {
+    return (event.target as HTMLInputElement).checked;
   }
 
   protected value(event: Event): string {
