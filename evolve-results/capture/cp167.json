@@ -1,0 +1,64 @@
+{
+  "checkpoint": 167,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp167_crew-lead-total",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The header shows the signed-in user's crew total when a person with the user's name leads a\ncrew: the due-totals of the crews they lead, added up; nothing otherwise.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe header shows the signed-in user's crew total when a person with the user's name leads a\ncrew: the due-totals of the crews they lead, added up; nothing otherwise.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e7a96f7e77c98d9b6131e1949fc7c17937fc47df",
+  "reset_sha": "",
+  "preagent_sha": "114d9c59929956b8be1470f848c8f612bc331b18",
+  "prev_sha": "114d9c59929956b8be1470f848c8f612bc331b18",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.43069879999999994,
+    "input_tokens": 6,
+    "output_tokens": 521,
+    "cache_read_tokens": 89273,
+    "cache_creation_tokens": 1429,
+    "num_turns": 2,
+    "duration_ms": 6644,
+    "duration_api_ms": 41087,
+    "model": "claude-opus-5-5",
+    "session_id": "03659b47-03f5-43dc-9aaf-835ebcab98b1",
+    "stop_reason": "success",
+    "result_text": "The header now shows your crew total, and all 4 acceptance tests pass with `bin/e2e`.\n\n**What it shows:** a new \"Crew due-total\" figure (`my-crew-due-total`) next to your own due and overdue totals. It adds up the due-totals of every crew led by the person who matches your sign-in name. If no person matches you, or your person leads no crew, it is blank.\n\n**How \"your person\" is found:** the same way your own due-total already finds it \u2014 the name or any alias equals your sign-in name, ignoring case and surrounding spaces. That's why `uma` gets 3.00 in the test once Cam is given the alias \"Uma\" and made lead of Green.\n\n**What changed:** only `src/main/frontend/src/app/features/people/people.ts`.\n- I moved the name-matching into one shared helper, used by both your due-total and the new crew total.\n- The crew total reuses the existing per-crew due-total calculation, so it always agrees with the \"Due-total\" shown on each crew.\n\nNo server, stored-data or audit changes were needed: everything it uses is already loaded on the screen.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.43069879999999994,
+        "num_turns": 2,
+        "duration_ms": 6644,
+        "duration_api_ms": 41087,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp167.agent.jsonl",
+  "agent_diff_file": "cp167.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
