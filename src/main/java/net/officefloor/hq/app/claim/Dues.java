@@ -201,12 +201,16 @@ public final class Dues {
 
     /**
      * The claim's due (null: n/a): the figure fixed when it was settled (the late charge frozen in),
+     * else the due its person's last statement bound it to (late charge and floor included, as shown then),
      * else the greater of the sheet's floor in force on the claim's date and its figure plus the late
      * charge on it as of the sheet's today. A correction has no floor and no late charge.
      */
     public static BigDecimal due(Claim c, Rate rateOnDate, Function<LocalDate, BigDecimal> floor, Late late) {
         if (frozen(c) && c.settledDue() != null) {
             return c.settledDue();
+        }
+        if (bound(c)) {
+            return c.statedDue(); // bound as shown: late charge and floor included, not following the sheet's today
         }
         BigDecimal figure = figure(c, rateOnDate, late);
         if (figure == null) {

@@ -20,8 +20,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * Take the person's statement: record their due-total now (late charges included), bind each of their
- * claims that counts live (an open claim dated within one of its person's holds, and not yet bound, does not) to the rate figure it has now — never
- * the floor or the late charge, which keeps following the sheet's today — and release (make live again) each that does not.
+ * claims that counts live (an open claim dated within one of its person's holds, and not yet bound, does not) to the due it shows now — late charge
+ * and floor included, so it no longer follows the sheet's today (a claim already bound keeps its bound due) — and release (make live again) each that does not.
  */
 public class ApplyStatement {
     public void apply(@PathVariable("personId") String personId, @Val StatementChange change,
@@ -52,7 +52,7 @@ public class ApplyStatement {
         for (Claim c : theirs) {
             if (Dues.countsLive(c, person.leftOutLive(today))) {
                 claims.bind(change.sheetId(), c.id(),
-                        Dues.figure(c, rates.findOn(change.sheetId(), person.gradeOn(c.date()), c.date(), c.id()).orElse(null), late));
+                        Dues.due(c, rates.findOn(change.sheetId(), person.gradeOn(c.date()), c.date(), c.id()).orElse(null), floor, late));
                 counted++;
             } else if (c.stated()) {
                 claims.unbind(change.sheetId(), c.id());
@@ -97,7 +97,7 @@ public class ApplyStatement {
         for (Claim c : claims.listForPerson(sheetId, person.id())) {
             Claim was = counted.get(c.id());
             if (was != null) {
-                claims.bind(sheetId, c.id(), Dues.figure(was, past.rateOn(then.gradeOn(was.date()), was.date()), late));
+                claims.bind(sheetId, c.id(), Dues.due(was, past.rateOn(then.gradeOn(was.date()), was.date()), floor, late));
             } else if (c.stated()) {
                 claims.unbind(sheetId, c.id());
             }
