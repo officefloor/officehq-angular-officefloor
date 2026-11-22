@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/pool-members — add a person to a pool with a share percent.
+validate:
+  class: net.officefloor.hq.app.pool.ValidatePoolMember
+  next: save
+save:
+  class: net.officefloor.hq.app.pool.SavePoolMember
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.pool.RespondWithPoolsAfterMember
+  govern: [ transaction ]

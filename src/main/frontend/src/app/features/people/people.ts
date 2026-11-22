@@ -7,6 +7,7 @@ import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, form
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 import { Periods } from '../periods/periods';
+import { Pools } from '../pools/pools';
 import { PeriodsService, periodOf } from '../../core/periods.service';
 import { SettingsService } from '../../core/settings.service';
 
@@ -22,7 +23,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
 // they were added, each with their claims and what they have claimed. Re-reads the list from the store whenever the sheet is (re)loaded.
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, Periods],
+  imports: [PersonClaims, Periods, Pools],
   template: `
     <header aria-label="Sheet counters" data-testid="header">
       <p>
@@ -35,6 +36,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
       </p>
     </header>
     <app-periods [dueTotals]="periodDue()" />
+    <app-pools [people]="people()" />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <form (submit)="submit($event)" aria-label="Person">

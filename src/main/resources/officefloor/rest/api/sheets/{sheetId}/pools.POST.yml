@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/pools — add a pool (a name, trimmed, not blank, unique on the sheet).
+validate:
+  class: net.officefloor.hq.app.pool.ValidatePool
+  next: save
+save:
+  class: net.officefloor.hq.app.pool.SavePool
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.pool.RespondWithPools
+  govern: [ transaction ]

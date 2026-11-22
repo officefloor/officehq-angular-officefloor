@@ -1,0 +1,33 @@
+package net.officefloor.hq.app.pool;
+
+import java.math.BigDecimal;
+import net.officefloor.hq.app.setting.SettingsRepository;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.plugin.variable.Out;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/** Bind and validate a pool member: a pool and person of the sheet, the person not yet in it, and a good share. */
+public class ValidatePoolMember {
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PoolMemberRequest request,
+            SettingsRepository settings, SheetRepository sheets, PoolRepository pools, Out<PoolMemberChange> out)
+            throws InvalidPoolException {
+        String id = PoolRules.sheet(sheetId, request == null ? null : request.user(), settings, sheets);
+        String pool = request.pool() == null ? "" : request.pool().trim();
+        if (pool.isEmpty() || !pools.exists(id, pool)) {
+            throw new InvalidPoolException("There is no pool " + pool);
+        }
+        long personId;
+        try {
+            personId = Long.parseLong(request.personId() == null ? "" : request.personId().trim());
+        } catch (NumberFormatException e) {
+            throw new InvalidPoolException("Choose a person");
+        }
+        String name = pools.personName(id, personId).orElseThrow(() -> new InvalidPoolException("Choose a person on the sheet"));
+        BigDecimal share = PoolRules.share(request.share());
+        if (pools.isMember(id, pool, personId)) {
+            throw new InvalidPoolException(name + " is already in the pool");
+        }
+        out.set(new PoolMemberChange(id, request.user().trim(), pool, personId, name, share));
+    }
+}
