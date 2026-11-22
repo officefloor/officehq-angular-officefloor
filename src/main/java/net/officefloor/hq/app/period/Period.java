@@ -9,10 +9,16 @@ import java.util.Map;
  * due-total is fixed at {@code closedTotal}, and each person's due-total for it at {@code personTotals}
  * (by person id; a person added after closing has none).
  * {@code soft} when it is soft-closed: its figures are fixed as when closed, but claims dated in it can still change
- * ({@code closed} is false).
+ * ({@code closed} is false). {@code cap} is the most OPEN or PENDING claims a person may have in it (null: no cap).
  */
 public record Period(String sheetId, String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal,
-        Map<Long, BigDecimal> personTotals, boolean soft) {
+        Map<Long, BigDecimal> personTotals, boolean soft, Integer cap) {
+
+    /** A period with no cap on open claims. */
+    public Period(String sheetId, String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal,
+            Map<Long, BigDecimal> personTotals, boolean soft) {
+        this(sheetId, name, from, to, closed, closedTotal, personTotals, soft, null);
+    }
 
     /** Whether its figures are fixed: closed, or soft-closed. */
     public boolean fixed() {

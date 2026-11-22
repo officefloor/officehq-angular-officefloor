@@ -15,10 +15,11 @@ public class BuildPeriod {
         if (repository.overlaps(change.sheetId(), change.from(), change.to())) {
             throw new InvalidPeriodException("The period overlaps another period");
         }
-        repository.insert(change.sheetId(), change.name(), change.from(), change.to());
+        repository.insert(change.sheetId(), change.name(), change.from(), change.to(), change.cap());
         Period period = repository.find(change.sheetId(), change.name()).orElseThrow();
         audit.record("PERIOD_ADDED sheet=" + change.sheetId() + " by=" + change.user()
-                + " period=" + period.name() + " from=" + period.from() + " to=" + period.to());
+                + " period=" + period.name() + " from=" + period.from() + " to=" + period.to()
+                + (period.cap() == null ? "" : " cap=" + period.cap()));
         periodOut.set(period);
     }
 }

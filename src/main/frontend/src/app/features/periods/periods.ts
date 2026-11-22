@@ -38,6 +38,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
           [value]="to()"
           (input)="to.set(value($event)); error.set(null)"
         />
+        <label for="period-form-cap">Open-claim cap</label>
+        <input
+          id="period-form-cap"
+          data-testid="period-form-cap"
+          inputmode="numeric"
+          [value]="cap()"
+          (input)="cap.set(value($event)); error.set(null)"
+        />
         <button type="submit" data-testid="period-form-submit">Add period</button>
       </form>
       @if (error(); as err) {
@@ -91,6 +99,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <th scope="col">Due</th>
             <th scope="col">Closed</th>
             <th scope="col">Fiscal year</th>
+            <th scope="col">Cap</th>
             <th scope="col">Actions</th>
           </tr>
         </thead>
@@ -105,6 +114,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               </td>
               <td data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</td>
               <td data-testid="period-fy">{{ fy(p.from) }}</td>
+              <td data-testid="period-cap">{{ p.cap ?? '' }}</td>
               <td>
                 @if (!p.closed) {
                   <button
@@ -155,6 +165,7 @@ export class Periods {
   protected readonly name = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
+  protected readonly cap = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly listError = signal<string | null>(null);
   /** The error of the last action taken on a period's row, shown on that row. */
@@ -342,6 +353,11 @@ export class Periods {
       this.error.set('The from-date must be on or before the to-date.');
       return;
     }
+    const cap = this.cap().trim();
+    if (cap && (!/^\d{1,9}$/.test(cap) || Number(cap) < 1)) {
+      this.error.set('The cap must be a whole number of 1 or more, or blank.');
+      return;
+    }
     const others = this.periods.periods();
     if (others.some((p) => p.name === name)) {
       this.error.set(`A period named ${name} is already on the sheet.`);
@@ -353,8 +369,9 @@ export class Periods {
     }
     this.submitting = true;
     try {
-      await this.periods.add(sheet.id, user, name, from, to);
+      await this.periods.add(sheet.id, user, name, from, to, cap);
       this.name.set('');
+      this.cap.set('');
       this.from.set('');
       this.to.set('');
     } catch (e) {

@@ -163,6 +163,14 @@ public class ClaimRepository {
         return jdbc.queryForList("SELECT tag FROM sheet_tag WHERE sheet_id = ? ORDER BY tag", String.class, sheetId);
     }
 
+    /** How many of the person's claims are OPEN or PENDING with a due-by (their date when none) from..to inclusive. */
+    public int countOpenOrPendingIn(String sheetId, long personId, LocalDate from, LocalDate to) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " AND status IN ('OPEN', 'PENDING') AND COALESCE(due_by, claim_date) BETWEEN ? AND ?",
+                Integer.class, sheetId, personId, from, to);
+        return n == null ? 0 : n;
+    }
+
     /** Set a claim's status only while it is one of {@code from}; false when it is not (nothing changes). */
     public boolean updateStatus(String sheetId, long id, Collection<ClaimStatus> from, ClaimStatus to) {
         String in = String.join(", ", from.stream().map(s -> "'" + s.name() + "'").toList());

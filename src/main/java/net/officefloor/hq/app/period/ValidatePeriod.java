@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Bind and validate a period for a sheet that exists (a name, from on or before to). */
 public class ValidatePeriod {
     private static final Pattern DATE = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
+    private static final Pattern CAP = Pattern.compile("^\\d{1,9}$");
     private static final Pattern NAME = Pattern.compile("^[A-Za-z0-9 _.-]{1,100}$");
 
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PeriodRequest request, SettingsRepository settings,
@@ -41,7 +42,22 @@ public class ValidatePeriod {
         if (from.isAfter(to)) {
             throw new InvalidPeriodException("The from-date must be on or before the to-date");
         }
-        out.set(new PeriodChange(id, request.user().trim(), name, from, to));
+        Integer cap = null;
+        String rawCap = request.cap() == null ? "" : request.cap().trim();
+        if (!rawCap.isEmpty()) {
+            if (!CAP.matcher(rawCap).matches()) {
+                throw new InvalidPeriodException("The cap must be a whole number of 1 or more, or blank");
+            }
+            try {
+                cap = Integer.valueOf(rawCap);
+            } catch (NumberFormatException e) {
+                throw new InvalidPeriodException("The cap must be a whole number of 1 or more, or blank");
+            }
+            if (cap < 1) {
+                throw new InvalidPeriodException("The cap must be a whole number of 1 or more, or blank");
+            }
+        }
+        out.set(new PeriodChange(id, request.user().trim(), name, from, to, cap));
     }
 
     private static LocalDate date(String raw, String which) throws InvalidPeriodException {

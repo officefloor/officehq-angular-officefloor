@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class PeriodRepository {
 
-    private static final String COLUMNS = "SELECT sheet_id, name, from_date, to_date, closed, closed_total, soft_closed FROM period ";
+    private static final String COLUMNS = "SELECT sheet_id, name, from_date, to_date, closed, closed_total, soft_closed, open_cap FROM period ";
 
     private final JdbcTemplate jdbc;
 
@@ -27,7 +27,7 @@ public class PeriodRepository {
         return new Period(rs.getString("sheet_id"), rs.getString("name"),
                 rs.getObject("from_date", LocalDate.class), rs.getObject("to_date", LocalDate.class),
                 rs.getBoolean("closed"), rs.getBigDecimal("closed_total"), Map.of(),
-                rs.getBoolean("soft_closed"));
+                rs.getBoolean("soft_closed"), rs.getObject("open_cap", Integer.class));
     }
 
     /** Attach each closed period's fixed per-person due-totals. */
@@ -43,7 +43,7 @@ public class PeriodRepository {
                 }, sheetId);
         return periods.stream().map(p -> p.fixed()
                 ? new Period(p.sheetId(), p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
-                        Map.copyOf(byPeriod.getOrDefault(p.name(), Map.of())), p.soft())
+                        Map.copyOf(byPeriod.getOrDefault(p.name(), Map.of())), p.soft(), p.cap())
                 : p).toList();
     }
 
@@ -72,7 +72,13 @@ public class PeriodRepository {
     }
 
     public void insert(String sheetId, String name, LocalDate from, LocalDate to) {
-        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)", sheetId, name, from, to);
+        insert(sheetId, name, from, to, null);
+    }
+
+    /** Add a period with a cap on each person's OPEN or PENDING claims in it (null: none). */
+    public void insert(String sheetId, String name, LocalDate from, LocalDate to, Integer cap) {
+        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, open_cap) VALUES (?, ?, ?, ?, ?)",
+                sheetId, name, from, to, cap);
     }
 
     /** The period on the sheet whose dates contain {@code date}, if any (open or closed). */

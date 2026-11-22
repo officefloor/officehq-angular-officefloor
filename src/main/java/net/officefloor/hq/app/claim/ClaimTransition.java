@@ -156,6 +156,15 @@ public final class ClaimTransition {
                 }
             }
         }
+        if (action == ClaimStatus.Action.OPEN && action.from().contains(before.status())) {
+            // A period with a cap lets a person have at most that many OPEN or PENDING claims in it.
+            var period = periods.on(change.sheetId(), before.periodDate()).orElse(null);
+            if (period != null && period.cap() != null
+                    && claims.countOpenOrPendingIn(change.sheetId(), before.personId(), period.from(), period.to()) >= period.cap()) {
+                throw new InvalidClaimException("The person already has " + period.cap()
+                        + " open or pending claims in the period " + period.name());
+            }
+        }
         if (!action.from().contains(before.status())
                 || !claims.updateStatus(change.sheetId(), id, action.from(), to)) {
             throw new InvalidClaimException("A " + before.status() + " claim cannot be " + pastTense(action));

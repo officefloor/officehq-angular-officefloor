@@ -9,11 +9,11 @@ import java.util.Map;
  * (its figures fixed as when closed, but its claims can still change).
  */
 public record PeriodResponse(String name, String from, String to, boolean closed, String closedTotal,
-        Map<String, String> personTotals, boolean soft) {
+        Map<String, String> personTotals, boolean soft, Integer cap) {
     public static PeriodResponse from(Period p) {
         Map<String, String> totals = new LinkedHashMap<>();
         p.personTotals().forEach((id, t) -> totals.put(Long.toString(id), t.setScale(2).toPlainString()));
         return new PeriodResponse(p.name(), p.from().toString(), p.to().toString(), p.closed(),
-                p.closedTotal() == null ? null : p.closedTotal().toPlainString(), totals, p.soft());
+                p.closedTotal() == null ? null : p.closedTotal().toPlainString(), totals, p.soft(), p.cap());
     }
 }

@@ -17,6 +17,8 @@ export interface Period {
   personTotals?: Record<string, string>;
   /** Soft-closed: its figures are fixed as when closed, but claims dated in it can still change (closed is false). */
   soft?: boolean;
+  /** The most OPEN or PENDING claims a person may have in it; null when there is no cap. */
+  cap?: number | null;
 }
 
 /** The fiscal year (FY<yyyy>, by the calendar year its first day falls in) that `date` (yyyy-mm-dd) falls in. */
@@ -52,9 +54,9 @@ export class PeriodsService {
     if (seq === this.loadSeq) this.periods.set([...list].sort(byFrom));
   }
 
-  /** Add a period; refused by the store when its name is taken, its dates are bad or it overlaps another. */
-  async add(sheetId: string, user: string, name: string, from: string, to: string): Promise<Period> {
-    const saved = await firstValueFrom(this.http.post<Period>(this.base(sheetId), { user, name, from, to }));
+  /** Add a period, with an optional cap (blank: none); refused by the store when its name is taken, its dates or cap are bad or it overlaps another. */
+  async add(sheetId: string, user: string, name: string, from: string, to: string, cap = ''): Promise<Period> {
+    const saved = await firstValueFrom(this.http.post<Period>(this.base(sheetId), { user, name, from, to, cap }));
     this.periods.update((list) => [...list.filter((p) => p.name !== saved.name), saved].sort(byFrom));
     return saved;
   }
