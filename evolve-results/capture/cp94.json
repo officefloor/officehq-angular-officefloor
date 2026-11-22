@@ -1,0 +1,64 @@
+{
+  "checkpoint": 94,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp94_proof-threshold-per-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The proof threshold can be set per grade (settings, SETTING_CHANGED key=proof-threshold-<grade>\nvalue=<amount>, dated like the floor; blank means none). For a claim, the threshold in force is\nits person's grade's threshold in force on the claim's date when one is set, else the sheet's.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe proof threshold can be set per grade (settings, SETTING_CHANGED key=proof-threshold-<grade>\nvalue=<amount>, dated like the floor; blank means none). For a claim, the threshold in force is\nits person's grade's threshold in force on the claim's date when one is set, else the sheet's.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "373c64439ebbd3a465cf01390bd81e94dfa3021b",
+  "reset_sha": "",
+  "preagent_sha": "f67387f896effc6f564c256ae9031a6e534b15e7",
+  "prev_sha": "f67387f896effc6f564c256ae9031a6e534b15e7",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8937754,
+    "input_tokens": 44,
+    "output_tokens": 9990,
+    "cache_read_tokens": 1027477,
+    "cache_creation_tokens": 61038,
+    "num_turns": 22,
+    "duration_ms": 367983,
+    "duration_api_ms": 97310,
+    "model": "claude-opus-5-5",
+    "session_id": "a371f9b9-8e87-4ad4-99aa-b7f3e428f739",
+    "stop_reason": "success",
+    "result_text": "You can now set a proof threshold for each grade, and all 4 tests in `bin/e2e` pass.\n\n**How it works:** For a claim, the threshold used is its person's grade's own threshold in force on the claim's date, if one is set. Otherwise it falls back to the sheet's threshold, as before. \"The person's grade\" means the grade they held on the claim's date, which is how rates and grace days already work. It applies to both settling and approving.\n\n**Saving:** A grade's threshold has a from-date like the floor and is saved as `proof-threshold-<grade>`. Each save writes an audit line like `SETTING_CHANGED \u2026 key=proof-threshold-B value=5.00 from=2026-03-05`. Saving it blank means the grade has no threshold of its own from that date, so the sheet's applies.\n\n**Changes:**\n- **Settings store:** added the `proof-threshold-A/B/C` keys as dated settings. No database change was needed because dated settings are already stored by key.\n- **Server:** the settings request, validation, saving and response now handle the grade thresholds. A new lookup in `SettingsRepository` finds the threshold for a grade and date, and `claim/ClaimTransition.java` uses it.\n- **Front end:** for each grade, the settings screen has `setting-proof-threshold-<g>`, `setting-proof-threshold-<g>-from` and `setting-proof-threshold-<g>-current`. They are built the same way as the per-grade grace-days fields, including the same checks before saving.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8937754,
+        "num_turns": 22,
+        "duration_ms": 367983,
+        "duration_api_ms": 97310,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp94.agent.jsonl",
+  "agent_diff_file": "cp94.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
