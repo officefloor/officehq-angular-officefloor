@@ -1,0 +1,73 @@
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 049c817..193c001 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -12,7 +12,7 @@ function messageOf(e: unknown): string | null {
+   return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+ }
+ 
+-/** A pool as shown: each member's share, the total (a retired member counts 0.00) and whether it is 100.00. */
++/** A pool as shown: each member's share, the total (a retired member's share counts as given) and whether it is 100.00. */
+ export interface PoolView {
+   pool: Pool;
+   total: string;
+@@ -37,7 +37,7 @@ function cutCents(potCents: number, shareHundredths: number, divisor: number): b
+ 
+ /**
+  * The pot cut among the members with a cut in a balanced pool: a retired member, or a person on a hold in force on
+- * the sheet's today, cuts 0.00; each other member the pot times their share / the shares of the members with a cut,
++ * the sheet's today, is left out and cuts 0.00 (their share spread over the others in proportion to their shares); each other member the pot times their share / the shares of the members with a cut,
+  * half to even; what is left over (the pot less the cuts) goes to the largest share, the earliest added on a tie, so
+  * the cuts total the pot (all 0.00 when no member has a cut).
+  */
+@@ -64,7 +64,8 @@ function cuts(members: readonly PoolMember[], hasNoCut: (m: PoolMember) => boole
+ 
+ /**
+  * Each pool with its total: a member whose dates do not include today is left out (no share, no cut); a member
+- * retired now (as the people list says, else as the store read it) counts 0.00; a pool member is never retired. Cuts flow down: a pool that is a member of none shares out the sheet's pot, and a
++ * retired now (as the people list says, else as the store read it) counts its share in the total but has no cut, its
++ * share spread over the others; a pool whose every member is retired shows no cuts; a pool member is never retired. Cuts flow down: a pool that is a member of none shares out the sheet's pot, and a
+  * member pool shares out its cut in the pool above (none when that pool has no cuts).
+  */
+ export function poolViews(
+@@ -86,7 +87,7 @@ export function poolViews(
+   const totals = new Map<string, number>();
+   for (const p of current) {
+     let cents = 0;
+-    for (const m of p.members) if (!isRetired(m)) cents += toCents(m.share);
++    for (const m of p.members) cents += toCents(m.share);
+     totals.set(p.name, cents);
+   }
+   const cutsOf = new Map<string, Map<string, bigint> | null>();
+@@ -104,7 +105,8 @@ export function poolViews(
+       const c = cutsFor(above)?.get(`pool-${name}`);
+       pot = c === undefined ? null : Number(c);
+     }
+-    const result = pot !== null && totals.get(name) === 10000 ? cuts(pool.members, hasNoCut, pot) : null;
++    const allRetired = pool.members.length > 0 && pool.members.every(isRetired);
++    const result = pot !== null && totals.get(name) === 10000 && !allRetired ? cuts(pool.members, hasNoCut, pot) : null;
+     visiting.delete(name);
+     cutsOf.set(name, result);
+     return result;
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java b/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java
+index e2871f6..b06c7d9 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java
+@@ -6,7 +6,7 @@ import java.time.LocalDate;
+ import java.util.List;
+ 
+ /**
+- * A pool as the screen shows it: its members' shares, the total share (a retired member's share counts as 0.00) and
++ * A pool as the screen shows it: its members' shares, the total share (a retired member's share counts as given) and
+  * whether it is balanced (the total exactly 100.00). Percents carry two decimals.
+  */
+ public record PoolResponse(String name, List<MemberResponse> members, String totalShare, boolean balanced) {
+@@ -26,7 +26,7 @@ public record PoolResponse(String name, List<MemberResponse> members, String tot
+     public static PoolResponse from(Pool p, LocalDate today) {
+         BigDecimal total = BigDecimal.ZERO;
+         for (Pool.Member m : p.members()) {
+-            if (!m.retired() && m.activeOn(today)) {
++            if (m.activeOn(today)) {
+                 total = total.add(m.share());
+             }
+         }
