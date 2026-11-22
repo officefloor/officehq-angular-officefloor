@@ -17,8 +17,8 @@ import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
 /**
- * Close an open period, fixing its due-total, and each person's due-total for it, as they stand now: the due figures of the claims that
- * count dated in it (a claim without a figure adds nothing). Refused when it is missing or already closed.
+ * Close an open period, fixing its due-total, and each person's due-total for it, as they stand now: the due figures of the claims dated in it
+ * that count by the status they had at the end of its last day (a claim without a figure adds nothing). Refused when it is missing or already closed.
  */
 public class ClosePeriod {
     public void close(@Val PeriodClose change, PeriodRepository periods, ClaimRepository claims,
@@ -41,7 +41,7 @@ public class ClosePeriod {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (Claim c : claims.list(change.sheetId())) {
             Person person = personOf.get(c.personId());
-            if (person == null || !Dues.countsLive(c, person::heldOn) || !period.contains(c.date())) {
+            if (person == null || !period.contains(c.date()) || !Dues.countsAsOf(c, period.to(), person::heldOn)) {
                 continue;
             }
             BigDecimal due = Dues.due(c, rates.findOn(change.sheetId(), person.gradeOn(c.date()), c.date()).orElse(null), floor, late);

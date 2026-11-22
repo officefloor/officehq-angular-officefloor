@@ -27,6 +27,33 @@ public final class Dues {
         return counts(c) && !c.deferred() && !(c.status().isOpen() && !bound(c) && heldOn.test(c.date()));
     }
 
+    private static final java.util.regex.Pattern LOG_LINE = java.util.regex.Pattern
+            .compile("^(\\S+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=.*$");
+
+    /** The status the claim had at the end of {@code end}, as its status log records it; null when added after it. */
+    public static ClaimStatus statusAsOf(Claim c, LocalDate end) {
+        ClaimStatus status = null;
+        for (String line : c.log() == null ? List.<String>of() : c.log()) {
+            var m = LOG_LINE.matcher(line);
+            if (m.matches() && !LocalDate.parse(m.group(2)).isAfter(end)) {
+                status = ClaimStatus.valueOf(m.group(1));
+            }
+        }
+        return status;
+    }
+
+    /**
+     * Whether the claim counts in a period ending {@code end}: by the status it had then (OPEN, PENDING or SETTLED), not deferred now,
+     * and not (open then, unbound) dated within one of its person's holds.
+     */
+    public static boolean countsAsOf(Claim c, LocalDate end, Predicate<LocalDate> heldOn) {
+        ClaimStatus status = statusAsOf(c, end);
+        if (status == null || !(status.isOpen() || status == ClaimStatus.SETTLED) || c.deferred()) {
+            return false;
+        }
+        return !(status.isOpen() && !bound(c) && heldOn.test(c.date()));
+    }
+
     /** Whether a statement binds the claim's figure now: it was bound, and is not PENDING (a PENDING claim shows its live figure). */
     public static boolean bound(Claim c) {
         return c.stated() && c.status() != ClaimStatus.PENDING;

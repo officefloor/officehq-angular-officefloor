@@ -66,6 +66,32 @@ export function countsLive(c: Claim, heldOn: (date: string) => boolean, today: s
   return counts(c) && !isDeferred(c, today) && !(isOpen(c) && !isBound(c) && heldOn(c.date));
 }
 
+/**
+ * The status the claim had at the end of `end` (yyyy-mm-dd), as its status log records it: the last
+ * line dated on or before it; null when the claim was added after it.
+ */
+export function statusAsOf(c: Claim, end: string): ClaimStatus | null {
+  let status: ClaimStatus | null = null;
+  for (const line of c.log ?? []) {
+    const m = /^(\S+) by .* on (\d{4}-\d{2}-\d{2}) due=/.exec(line);
+    if (m && m[2] <= end) status = m[1] as ClaimStatus;
+  }
+  return status;
+}
+
+/**
+ * Whether the claim counts in a period ending `end`: by the status it had then (OPEN, PENDING or
+ * SETTLED), and not deferred now nor (open then, unbound) dated within one of its person's holds.
+ */
+export function countsAsOf(c: Claim, end: string, heldOn: (date: string) => boolean, today: string): boolean {
+  const status = statusAsOf(c, end);
+  if (status === null) return false;
+  const open = status === 'OPEN' || status === 'PENDING';
+  if (!open && status !== 'SETTLED') return false;
+  if (isDeferred(c, today)) return false;
+  return !(open && !isBound(c) && heldOn(c.date));
+}
+
 /** Whether a statement binds the claim's figure now: it was bound and is not PENDING (which shows its live figure). */
 export function isBound(c: Claim): boolean {
   return c.stated && c.status !== 'PENDING';

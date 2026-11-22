@@ -3,7 +3,7 @@ import { Component, WritableSignal, computed, effect, inject, signal } from '@an
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { GRADES, Grade, PeopleService, Person, gradeOn, heldOn } from '../../core/people.service';
-import { Claim, ClaimsService, Late, claimDueCents, countsLive, formatCents, hasFrozenDue, isOverdue, toCents } from '../../core/claims.service';
+import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isOverdue, toCents } from '../../core/claims.service';
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 import { Periods } from '../periods/periods';
@@ -590,7 +590,8 @@ export class People {
   }
   /**
    * Each person's due-total for each period, in whole cents, by period name then person id: the due
-   * figures of their claims that count dated in it (a claim without a figure adds nothing). A closed
+   * figures, as shown now, of their claims dated in it that count by the status they had at the end of
+   * its last day (a claim without a figure adds nothing). A closed
    * period's figures are those fixed when it was closed (a person added since has none: 0).
    */
   private readonly personPeriodCents = computed(() => {
@@ -615,7 +616,7 @@ export class People {
       if (!period || period.closed) continue;
       const person = personOf.get(c.personId);
       if (person === undefined) continue;
-      if (!countsLive(c, (d) => this.heldOn(c.personId, d), this.sheets.current()?.today ?? '')) continue;
+      if (!countsAsOf(c, period.to, (d) => this.heldOn(c.personId, d), this.sheets.current()?.today ?? '')) continue;
       const byPerson = out.get(period.name)!;
       const due = claimDueCents(c, rates.get(gradeOn(person, c.date)) ?? [], floor, late) ?? 0;
       byPerson.set(person.id, (byPerson.get(person.id) ?? 0) + due);
