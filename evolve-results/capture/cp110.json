@@ -1,0 +1,64 @@
+{
+  "checkpoint": 110,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp110_consolidated-figures",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A sheet's children are the sheets naming it as their parent. The screen gains consolidated figures\nover the sheet and all its descendants: the number of people, the due-total (each sheet's due-total\nas that sheet shows it, added up) and the overdue-total (likewise). A sheet with no children shows\nits own figures there.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA sheet's children are the sheets naming it as their parent. The screen gains consolidated figures\nover the sheet and all its descendants: the number of people, the due-total (each sheet's due-total\nas that sheet shows it, added up) and the overdue-total (likewise). A sheet with no children shows\nits own figures there.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9e01ffb32c7251ac1a627142cad1f0cd1d54454c",
+  "reset_sha": "",
+  "preagent_sha": "85345dfa832fdbb2875540c707d4db7e31133d2f",
+  "prev_sha": "85345dfa832fdbb2875540c707d4db7e31133d2f",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9565835999999999,
+    "input_tokens": 46,
+    "output_tokens": 10230,
+    "cache_read_tokens": 1118638,
+    "cache_creation_tokens": 66009,
+    "num_turns": 24,
+    "duration_ms": 270643,
+    "duration_api_ms": 101302,
+    "model": "claude-opus-5-5",
+    "session_id": "0e547cb3-634e-4a66-b303-e9fa29fe4c42",
+    "stop_reason": "success",
+    "result_text": "The screen now shows consolidated figures for a sheet and every sheet below it: people, due-total and overdue-total. All 4 acceptance tests pass under `bin/e2e`.\n\n**How it works:**\n- **Server:** a new read-only endpoint, `GET /api/sheets/{sheetId}/descendant-figures`, finds the sheet's children (sheets whose `parent` setting names it), then their children, and so on. It skips any sheet it has already seen, so a parent loop can't make it run forever. For each sheet below, it uses the existing `Rollup.snapshot` to get that sheet's figures, which already use that sheet's own \"today\", rates (including ones inherited from parent sheets), holds and cap. It adds them up and returns the totals. The sheet's own figures are not included. Files:\n  - `rollup/ListDescendantFigures.java`\n  - `rollup/DescendantFiguresResponse.java`\n  - the route file `descendant-figures.GET.yml`\n  - a new `children()` query in `SettingsRepository`\n- **Front end:** `people.ts` re-reads those totals whenever the sheet loads. It adds them to the figures the sheet already shows in its own header, and displays the result under `consolidated-people-count`, `consolidated-due-total` and `consolidated-overdue-total`. A sheet with no children therefore shows exactly its own header figures.\n\n**Limitations:**\n- **\"Show as of\" date:** when a parent is viewed as of a past date, the child sheets probably won't be read as of that date too, and may add nothing. I haven't checked this and the tests don't cover it.\n- **Changes from other users:** the consolidated figures are re-read only when the sheet is loaded. If someone else changes a child sheet, the change appears after you reload the parent.\n\nNo new data is stored, so there's no schema change, and nothing new is written to the audit file.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9565835999999999,
+        "num_turns": 24,
+        "duration_ms": 270643,
+        "duration_api_ms": 101302,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp110.agent.jsonl",
+  "agent_diff_file": "cp110.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

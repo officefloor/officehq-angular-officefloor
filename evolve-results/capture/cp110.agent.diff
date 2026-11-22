@@ -1,0 +1,201 @@
+diff --git a/src/main/frontend/src/app/core/people.service.ts b/src/main/frontend/src/app/core/people.service.ts
+index 528744a..c0222a9 100644
+--- a/src/main/frontend/src/app/core/people.service.ts
++++ b/src/main/frontend/src/app/core/people.service.ts
+@@ -110,6 +110,14 @@ export function gradeOn(p: Person, date: string): Grade {
+   return best?.grade ?? p.grade;
+ }
+ 
++/** The figures of every sheet below a sheet (its children, theirs, and so on), each as that sheet shows them, added up. */
++export interface DescendantFigures {
++  sheets: number;
++  people: number;
++  dueTotal: string;
++  overdueTotal: string;
++}
++
+ /** The people on a sheet, read from and written to the store. */
+ @Injectable({ providedIn: 'root' })
+ export class PeopleService {
+@@ -123,6 +131,13 @@ export class PeopleService {
+     return firstValueFrom(this.http.get<Person[]>(this.url(sheetId)));
+   }
+ 
++  /** The figures of the sheet's descendants added up (the sheet's own are not included). */
++  descendantFigures(sheetId: string): Promise<DescendantFigures> {
++    return firstValueFrom(
++      this.http.get<DescendantFigures>(`/api/sheets/${encodeURIComponent(sheetId)}/descendant-figures`),
++    );
++  }
++
+   add(sheetId: string, user: string, f: PersonFields): Promise<Person> {
+     return firstValueFrom(this.http.post<Person>(this.url(sheetId), { user, ...f }));
+   }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 92ac784..86b54fb 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, WritableSignal, computed, effect, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+-import { GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive } from '../../core/people.service';
++import { DescendantFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive } from '../../core/people.service';
+ import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isOpen, isOverdue, tagsOf, toCents } from '../../core/claims.service';
+ import { Rate, RatesService, rateOn } from '../../core/rates.service';
+ import { PersonClaims } from './person-claims';
+@@ -35,6 +35,11 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+         · Due-total: <strong data-testid="header-due-total">{{ dueTotal() }}</strong>
+         · Overdue-total: <strong data-testid="header-overdue-total">{{ overdueTotals().total }}</strong>
+       </p>
++      <p aria-label="Consolidated over this sheet and the sheets below it">
++        Consolidated — People: <strong data-testid="consolidated-people-count">{{ consolidated().people }}</strong>
++        · Due-total: <strong data-testid="consolidated-due-total">{{ consolidated().dueTotal }}</strong>
++        · Overdue-total: <strong data-testid="consolidated-overdue-total">{{ consolidated().overdueTotal }}</strong>
++      </p>
+     </header>
+     <app-periods [dueTotals]="periodDue()" />
+     <app-pools [people]="people()" />
+@@ -949,6 +954,22 @@ export class People {
+     }
+     return { count, total: formatCents(trimmedSum(figures)) };
+   });
++  /** The figures of the sheets below this one, added up, as the store last gave them (null: none read yet). */
++  protected readonly descendantFigures = signal<DescendantFigures | null>(null);
++  /**
++   * The consolidated figures over this sheet and all its descendants: the people, and each sheet's
++   * due-total and overdue-total as that sheet shows it, added up. A sheet with no children shows its own.
++   */
++  protected readonly consolidated = computed(() => {
++    const below = this.descendantFigures();
++    const ownDue = toCents(this.dueTotal());
++    const ownOverdue = toCents(this.overdueTotals().total);
++    return {
++      people: this.people().length + (below?.people ?? 0),
++      dueTotal: formatCents(ownDue + (below ? toCents(below.dueTotal) : 0)),
++      overdueTotal: formatCents(ownOverdue + (below ? toCents(below.overdueTotal) : 0)),
++    };
++  });
+   protected readonly formatCents = formatCents;
+ 
+   /** The people as CSV: every person in list order, retired included, with today's grade,
+@@ -1145,6 +1166,7 @@ export class People {
+       this.pasteError.set(null);
+       if (!same) this.claims.set([]);
+       if (!same) this.tagsUsed.set([]);
++      if (!same) this.descendantFigures.set(null);
+       this.selectedClaims.set(new Set());
+       this.bulkOpenResult.set(null);
+       this.bulkOpenError.set(null);
+@@ -1406,6 +1428,7 @@ export class People {
+   private async reload(sheetId: string): Promise<void> {
+     const seq = ++this.loadSeq;
+     this.listError.set(null);
++    void this.reloadDescendants(sheetId, seq);
+     try {
+       const user = this.session.user();
+       const [list, claims, watched, tags] = await Promise.all([
+@@ -1425,6 +1448,16 @@ export class People {
+     }
+   }
+ 
++  /** Re-read the figures of the sheets below this one. */
++  private async reloadDescendants(sheetId: string, seq: number): Promise<void> {
++    try {
++      const figures = await this.service.descendantFigures(sheetId);
++      if (seq === this.loadSeq) this.descendantFigures.set(figures);
++    } catch {
++      if (seq === this.loadSeq) this.descendantFigures.set(null);
++    }
++  }
++
+   /** The ids of the claims ticked for a bulk action. */
+   protected readonly selectedClaims = signal<ReadonlySet<string>>(new Set());
+   protected readonly bulkOpenBusy = signal(false);
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/DescendantFiguresResponse.java b/src/main/java/net/officefloor/hq/app/rollup/DescendantFiguresResponse.java
+new file mode 100644
+index 0000000..abe9334
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rollup/DescendantFiguresResponse.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.rollup;
++
++/**
++ * The figures of a sheet's descendants added up: how many sheets, how many people, their due-totals and
++ * overdue-totals (each sheet's total as that sheet shows it), two decimals.
++ */
++public record DescendantFiguresResponse(int sheets, int people, String dueTotal, String overdueTotal) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/ListDescendantFigures.java b/src/main/java/net/officefloor/hq/app/rollup/ListDescendantFigures.java
+new file mode 100644
+index 0000000..dd6caa9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rollup/ListDescendantFigures.java
+@@ -0,0 +1,39 @@
++package net.officefloor.hq.app.rollup;
++
++import java.math.BigDecimal;
++import java.util.ArrayDeque;
++import java.util.Deque;
++import java.util.LinkedHashSet;
++import java.util.Set;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** The figures of every sheet below this one (children naming it as parent, and theirs), added up. */
++public class ListDescendantFigures {
++    public void list(@PathVariable("sheetId") String sheetId, SettingsRepository settings, Rollup rollup,
++            ObjectResponse<DescendantFiguresResponse> response) {
++        String root = sheetId == null ? "" : sheetId.trim();
++        Set<String> seen = new LinkedHashSet<>();
++        seen.add(root);
++        Deque<String> queue = new ArrayDeque<>(settings.children(root));
++        int sheets = 0;
++        int people = 0;
++        BigDecimal due = BigDecimal.ZERO.setScale(2);
++        BigDecimal overdue = BigDecimal.ZERO.setScale(2);
++        while (!queue.isEmpty()) {
++            String id = queue.poll();
++            if (!seen.add(id)) {
++                continue;
++            }
++            Rollup.Snapshot figures = rollup.snapshot(id);
++            sheets++;
++            people += figures.people().size();
++            due = due.add(figures.dueTotal());
++            overdue = overdue.add(figures.overdueTotal());
++            queue.addAll(settings.children(id));
++        }
++        response.send(new DescendantFiguresResponse(sheets, people, due.setScale(2).toPlainString(),
++                overdue.setScale(2).toPlainString()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index 6dedffd..2893399 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -107,6 +107,12 @@ public class SettingsRepository {
+                 (rs, n) -> rs.getString(1), sheetId, PARENT).stream().findFirst().orElse("");
+     }
+ 
++    /** The sheets naming this sheet as their parent, in id order; read from the live store. */
++    public List<String> children(String sheetId) {
++        return jdbc.query("SELECT sheet_id FROM PUBLIC.sheet_setting WHERE setting_key = ? AND setting_value = ? ORDER BY sheet_id",
++                (rs, n) -> rs.getString(1), PARENT, sheetId);
++    }
++
+     /** Set the setting (blank removes it). */
+     public void set(String sheetId, String key, String value) {
+         jdbc.update("DELETE FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?", sheetId, key);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/descendant-figures.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/descendant-figures.GET.yml
+new file mode 100644
+index 0000000..1cb325b
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/descendant-figures.GET.yml
+@@ -0,0 +1,5 @@
++# GET /api/sheets/{sheetId}/descendant-figures — the figures of every sheet below this one (its children,
++# their children, and so on), each as that sheet shows them, added up: people, due-total, overdue-total.
++list:
++  class: net.officefloor.hq.app.rollup.ListDescendantFigures
++  govern: [ readonly-transaction ]
