@@ -1,0 +1,67 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index 7ccfa06..ad18043 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -40,6 +40,7 @@ public class ApplyClaim {
+         if (!claims.update(change.sheetId(), id, change.amount(), date, change.note(), change.corrects(), change.ref(), change.tags())) {
+             throw new InvalidClaimException("Only a DRAFT claim can be edited; void it and add a new one");
+         }
++        claims.setEditedBy(change.sheetId(), id, change.user());
+         claims.unlock(change.sheetId(), id, change.user());
+         Claim claim = claims.find(change.sheetId(), id).orElseThrow();
+         audit.record(ClaimAudit.line("CLAIM_EDITED", change.user(),
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index a6ca386..02dd0e0 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -195,6 +195,17 @@ public class ClaimRepository {
+         jdbc.update("UPDATE claim SET opened_by = ? WHERE sheet_id = ? AND id = ?", user, sheetId, id);
+     }
+ 
++    /** Record who last edited the claim. */
++    public void setEditedBy(String sheetId, long id, String user) {
++        jdbc.update("UPDATE claim SET edited_by = ? WHERE sheet_id = ? AND id = ?", user, sheetId, id);
++    }
++
++    /** The user who last edited the claim, else null. */
++    public String editedBy(String sheetId, long id) {
++        return jdbc.queryForList("SELECT edited_by FROM claim WHERE sheet_id = ? AND id = ?", String.class, sheetId, id)
++                .stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
++    }
++
+     /** Fix the claim's due as it was when settled. */
+     public void setSettledDue(String sheetId, long id, BigDecimal due) {
+         jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", due, sheetId, id);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java b/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java
+index eaa8372..56ae49f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimTransition.java
+@@ -86,6 +86,10 @@ public final class ClaimTransition {
+                 && change.user().equals(before.openedBy())) {
+             throw new InvalidClaimException("The user who opened a claim cannot settle it");
+         }
++        if (action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN
++                && change.user().equals(claims.editedBy(change.sheetId(), id))) {
++            throw new InvalidClaimException("The user who last edited a claim cannot settle it");
++        }
+         if ((action == ClaimStatus.Action.APPROVE || action == ClaimStatus.Action.REJECT)
+                 && before.status() == ClaimStatus.PENDING) {
+             if (settings.roleOf(change.sheetId(), change.user()) != Role.STEWARD) {
+@@ -94,6 +98,9 @@ public final class ClaimTransition {
+             if (action == ClaimStatus.Action.APPROVE && change.user().equals(before.openedBy())) {
+                 throw new InvalidClaimException("The user who opened a claim cannot approve it");
+             }
++            if (action == ClaimStatus.Action.APPROVE && change.user().equals(claims.editedBy(change.sheetId(), id))) {
++                throw new InvalidClaimException("The user who last edited a claim cannot approve it");
++            }
+         }
+         if ((action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN)
+                 || (action == ClaimStatus.Action.APPROVE && before.status() == ClaimStatus.PENDING)) {
+diff --git a/src/main/resources/db/migration/V50__claim_edited_by.sql b/src/main/resources/db/migration/V50__claim_edited_by.sql
+new file mode 100644
+index 0000000..b7eb1a9
+--- /dev/null
++++ b/src/main/resources/db/migration/V50__claim_edited_by.sql
+@@ -0,0 +1,2 @@
++-- The user who last edited the claim (through its form or its amount entry), else null.
++ALTER TABLE claim ADD COLUMN edited_by VARCHAR(255);
