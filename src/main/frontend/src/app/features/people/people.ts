@@ -542,12 +542,8 @@ export class People {
     }
     return out;
   });
-  /** The sheet's due-total: everyone's due-total added up, skipping n/a. */
-  protected readonly dueTotal = computed(() => {
-    let total = 0;
-    for (const cents of this.dueCentsByPerson().values()) total += cents;
-    return formatCents(total);
-  });
+  /** The sheet's due-total: everyone's due-total added up, skipping n/a, trimmed (see {@link trimmedSum}). */
+  protected readonly dueTotal = computed(() => formatCents(trimmedSum([...this.dueCentsByPerson().values()])));
   /**
    * Each person's overdue claims: how many of their claims that count are overdue (OPEN, due by a
    * date before the sheet's today) and the due of those in whole cents (a claim without a figure adds nothing).
@@ -571,15 +567,15 @@ export class People {
     }
     return by;
   });
-  /** The sheet's overdue count and overdue-total: everyone's added up. */
+  /** The sheet's overdue count (everyone's added up) and overdue-total (trimmed, see {@link trimmedSum}). */
   protected readonly overdueTotals = computed(() => {
     let count = 0;
-    let cents = 0;
+    const figures: number[] = [];
     for (const o of this.overdue().values()) {
       count += o.count;
-      cents += o.cents;
+      figures.push(o.cents);
     }
-    return { count, total: formatCents(cents) };
+    return { count, total: formatCents(trimmedSum(figures)) };
   });
   protected readonly formatCents = formatCents;
 
@@ -1183,4 +1179,13 @@ export class People {
       // the error shown already says the save was refused
     }
   }
+}
+
+/**
+ * A sheet total of per-person figures: their sum, leaving out the single highest and the single
+ * lowest figure when there are three or more.
+ */
+function trimmedSum(figures: readonly number[]): number {
+  const total = figures.reduce((a, b) => a + b, 0);
+  return figures.length >= 3 ? total - Math.max(...figures) - Math.min(...figures) : total;
 }

@@ -46,12 +46,21 @@ public class Rollup {
         }
 
         BigDecimal dueTotal() {
-            return people.values().stream().map(Figures::due).filter(Objects::nonNull)
-                    .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+            return trimmedSum(people.values().stream().map(Figures::due).filter(Objects::nonNull).toList());
         }
 
         BigDecimal overdueTotal() {
-            return people.values().stream().map(Figures::overdue).reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+            return trimmedSum(people.values().stream().map(Figures::overdue).toList());
+        }
+
+        /** The figures added up, leaving out the single highest and single lowest when there are three or more. */
+        private static BigDecimal trimmedSum(List<BigDecimal> figures) {
+            BigDecimal total = figures.stream().reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+            if (figures.size() >= 3) {
+                total = total.subtract(figures.stream().max(BigDecimal::compareTo).orElseThrow())
+                        .subtract(figures.stream().min(BigDecimal::compareTo).orElseThrow());
+            }
+            return total;
         }
     }
 
