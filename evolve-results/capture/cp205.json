@@ -1,0 +1,64 @@
+{
+  "checkpoint": 205,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp205_plan-history",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A plan's amount can be changed (an entry and a save button on the plan; PLAN_CHANGED\nname=<person> start=<plan start> amount=<new amount>; a bad amount is refused). The new amount\napplies to the claims generated from then on; claims already generated keep theirs. Each plan lists\nits changes, oldest first, as <date> amount=<amount>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA plan's amount can be changed (an entry and a save button on the plan; PLAN_CHANGED\nname=<person> start=<plan start> amount=<new amount>; a bad amount is refused). The new amount\napplies to the claims generated from then on; claims already generated keep theirs. Each plan lists\nits changes, oldest first, as <date> amount=<amount>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "233365f553420bac7ce9c5547c5243cad5341982",
+  "reset_sha": "",
+  "preagent_sha": "6e36e14b90277c30be2930e2511640d5860026f0",
+  "prev_sha": "6e36e14b90277c30be2930e2511640d5860026f0",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8061936000000002,
+    "input_tokens": 6,
+    "output_tokens": 772,
+    "cache_read_tokens": 134795,
+    "cache_creation_tokens": 1397,
+    "num_turns": 2,
+    "duration_ms": 8917,
+    "duration_api_ms": 87625,
+    "model": "claude-opus-5-5",
+    "session_id": "9aa18a9e-6fa5-4fb6-99a3-b56c26303e4e",
+    "stop_reason": "success",
+    "result_text": "A plan's amount can now be changed, and all 4 acceptance tests pass on the first full `bin/e2e` run.\n\n**How it behaves**\n- Each plan row has a \"New amount\" entry (`plan-amount`) and a \"Save amount\" button (`plan-amount-save`).\n- A bad amount (empty, negative, or more than two decimals, like `1.005`) is refused. The error shows on the plan row (`plan-error`), nothing is stored and nothing is written to the audit file. Typing in the entry clears the error.\n- A saved change becomes the plan's current amount, so every claim generated from then on uses it. Claims already generated keep their old amounts.\n- The change is dated with the sheet's today. It is logged as `PLAN_CHANGED sheet=\u2026 by=\u2026 name=<person> start=<plan start> amount=<new amount>`.\n- Each plan lists its changes, oldest first, as `<date> amount=<amount>` (`plan-change-line`).\n\n**What changed**\n- **Stored data:** a new migration `V92__plan_amount_change.sql` adds a `plan_change` table that keeps each change's date and amount. The plan's own amount column holds the latest one.\n- **Server:** a new endpoint `PUT /api/sheets/{sheetId}/plans/{planId}`. It checks who is acting and the amount the same way adding a plan does: viewers and archived sheets are refused. The plan list the screen receives now includes each plan's changes.\n- **Front end:** `plans.service.ts` and `features/plans/person-plans.ts`.\n\nA plan date that was due before a change but hadn't been generated yet also gets the new amount when it is finally generated, because the amount is read at generation time. That follows from \"applies to the claims generated from then on\", but if you'd rather a date take the amount in force on that date, it's a small change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8061936000000002,
+        "num_turns": 2,
+        "duration_ms": 8917,
+        "duration_api_ms": 87625,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp205.agent.jsonl",
+  "agent_diff_file": "cp205.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
