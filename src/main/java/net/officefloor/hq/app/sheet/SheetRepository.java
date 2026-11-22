@@ -1,5 +1,6 @@
 package net.officefloor.hq.app.sheet;
 
+import java.time.LocalDate;
 import java.util.Optional;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,17 +17,28 @@ public class SheetRepository {
     }
 
     public Optional<Sheet> find(String id) {
-        return jdbc.query("SELECT id, created_by FROM sheet WHERE id = ?",
-                (rs, n) -> new Sheet(rs.getString("id"), rs.getString("created_by")), id).stream().findFirst();
+        return jdbc.query("SELECT id, created_by, today FROM sheet WHERE id = ?",
+                (rs, n) -> new Sheet(rs.getString("id"), rs.getString("created_by"),
+                        rs.getObject("today", LocalDate.class)),
+                id).stream().findFirst();
     }
 
-    /** Insert the sheet if it does not exist yet (safe when two users load it at once). */
+    /**
+     * Insert the sheet if it does not exist yet (safe when two users load it at once). A new sheet's
+     * today starts as the real date — the only place the real clock is read.
+     */
     public void createIfAbsent(String id, String user) {
         try {
-            jdbc.update("INSERT INTO sheet (id, created_by) "
-                    + "SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)", id, user, id);
+            jdbc.update("INSERT INTO sheet (id, created_by, today) "
+                    + "SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM sheet WHERE id = ?)",
+                    id, user, LocalDate.now(), id);
         } catch (DuplicateKeyException alreadyCreated) {
             // another user created it at the same moment: it exists, which is all that is needed
         }
+    }
+
+    /** Set the sheet's today. */
+    public void setToday(String id, LocalDate today) {
+        jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", today, id);
     }
 }

@@ -4,6 +4,8 @@ import { firstValueFrom } from 'rxjs';
 
 export interface Sheet {
   id: string;
+  /** The sheet's own date (yyyy-mm-dd). Every date decision and default uses it, never the clock. */
+  today: string;
 }
 
 /** The active sheet. Every load re-reads the sheet from the store. */
@@ -21,5 +23,15 @@ export class SheetService {
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(id)}`, { user }),
     );
     if (seq === this.loadSeq) this.current.set(sheet);
+  }
+
+  /** Change the active sheet's today, then re-read the sheet so everything uses the new date. */
+  async setToday(today: string, user: string): Promise<void> {
+    const sheet = this.current();
+    if (!sheet) throw new Error('No sheet is loaded');
+    await firstValueFrom(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/today`, { user, today }),
+    );
+    await this.load(sheet.id, user);
   }
 }

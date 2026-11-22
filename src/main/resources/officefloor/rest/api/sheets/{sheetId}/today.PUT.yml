@@ -1,0 +1,15 @@
+# PUT /api/sheets/{sheetId}/today — change the sheet's today (the date the app uses in place of the clock).
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateSheetToday
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadSheetForToday
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplySheetToday
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

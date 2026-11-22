@@ -27,6 +27,23 @@ import { SheetService } from '../../core/sheet.service';
         <p>
           Sheet: <strong data-testid="sheet-current-id">{{ sheets.current()?.id ?? '' }}</strong>
         </p>
+        @if (sheets.current(); as sheet) {
+          <p>Today: <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
+          <form (submit)="saveToday($event)" aria-label="Sheet today">
+            <label for="sheet-today-input">Change today</label>
+            <input
+              id="sheet-today-input"
+              type="date"
+              data-testid="sheet-today-input"
+              [value]="todayInput()"
+              (input)="todayInput.set(value($event)); todayError.set(null)"
+            />
+            <button type="submit" data-testid="sheet-today-save">Set today</button>
+          </form>
+          @if (todayError(); as err) {
+            <p role="alert" data-testid="sheet-error">{{ err }}</p>
+          }
+        }
       </section>
     } @else {
       <form (submit)="signIn($event)" aria-label="Sign in">
@@ -53,6 +70,8 @@ export class Home {
   protected readonly signInError = signal<string | null>(null);
   protected readonly sheetIdInput = signal('');
   protected readonly sheetError = signal<string | null>(null);
+  protected readonly todayInput = signal('');
+  protected readonly todayError = signal<string | null>(null);
 
   protected value(event: Event): string {
     return (event.target as HTMLInputElement).value;
@@ -67,6 +86,7 @@ export class Home {
   protected async load(event: Event): Promise<void> {
     event.preventDefault();
     this.sheetError.set(null);
+    this.todayError.set(null);
     const id = this.sheetIdInput().trim();
     const user = this.session.user();
     if (!id || !user) {
@@ -77,6 +97,22 @@ export class Home {
       await this.sheets.load(id, user);
     } catch {
       this.sheetError.set('The sheet could not be loaded.');
+    }
+  }
+
+  protected async saveToday(event: Event): Promise<void> {
+    event.preventDefault();
+    this.todayError.set(null);
+    const today = this.todayInput().trim();
+    const user = this.session.user();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(today) || !user) {
+      this.todayError.set('Pick a date for today.');
+      return;
+    }
+    try {
+      await this.sheets.setToday(today, user);
+    } catch {
+      this.todayError.set('Today could not be changed.');
     }
   }
 }
