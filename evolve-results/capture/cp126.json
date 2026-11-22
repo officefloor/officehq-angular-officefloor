@@ -1,0 +1,64 @@
+{
+  "checkpoint": 126,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp126_clone-sheet",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can clone the sheet to another id (an entry and a button; SHEET_CLONE_MADE to=<id> on this\nsheet). The other sheet must be empty (never used); otherwise, or for anyone but a steward, the\nclone is refused with an error on the sheet. The clone gets this sheet's today, settings, roles,\nrates, holidays, void reasons, templates, people (grades, terms, contacts, aliases, tags, holds,\nretirements, patrons), pools, periods (all open) and claims (status, frozen figures, dates, notes,\nlogs; numbers given afresh in the order the originals were opened (by the sheet's today when each\nwas opened, then by the order they were added), by the clone's own numbering); statements are not\ncopied. The clone's first audit line is SHEET_CLONED from=<this sheet's id>, followed by its rollup\nlines for every person and its totals.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can clone the sheet to another id (an entry and a button; SHEET_CLONE_MADE to=<id> on this\nsheet). The other sheet must be empty (never used); otherwise, or for anyone but a steward, the\nclone is refused with an error on the sheet. The clone gets this sheet's today, settings, roles,\nrates, holidays, void reasons, templates, people (grades, terms, contacts, aliases, tags, holds,\nretirements, patrons), pools, periods (all open) and claims (status, frozen figures, dates, notes,\nlogs; numbers given afresh in the order the originals were opened (by the sheet's today when each\nwas opened, then by the order they were added), by the clone's own numbering); statements are not\ncopied. The clone's first audit line is SHEET_CLONED from=<this sheet's id>, followed by its rollup\nlines for every person and its totals.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "84e3fbd5cc4aaa20051f2b32a6d5d38f53ff926a",
+  "reset_sha": "",
+  "preagent_sha": "2a703fb54a4acc248217f0c898a56dc685fae90b",
+  "prev_sha": "2a703fb54a4acc248217f0c898a56dc685fae90b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.6103152,
+    "input_tokens": 46,
+    "output_tokens": 21954,
+    "cache_read_tokens": 1677376,
+    "cache_creation_tokens": 104447,
+    "num_turns": 24,
+    "duration_ms": 431623,
+    "duration_api_ms": 208613,
+    "model": "claude-opus-5-5",
+    "session_id": "3d6d1118-d879-43d5-b69b-0dfc5bb690d4",
+    "stop_reason": "success",
+    "result_text": "I added the clone feature and `bin/e2e` passes: all 4 tests, the new clone test plus the 3 existing scenarios.\n\n**On screen**, in the sheet section there is now a \"Clone to sheet id\" entry and a \"Clone sheet\" button. After a successful clone, \"Last clone made\" shows the new id. A refusal shows its reason in the sheet's error line and changes nothing. Refusals cover: anyone but a steward (a delegated steward counts), a blank id, this sheet's own id, and any id that has ever been loaded.\n\n**On the server**, there is a new endpoint, `POST /api/sheets/{id}/clone`, built from the same validate \u2192 apply \u2192 respond steps as the archive endpoint. The copying is done by a new `sheet/SheetCloner.java`. It copies the sheet's today and settings, then everything the request lists, giving people and claims new ids and repointing the links between them:\n- **Periods** come across all open.\n- **Claims** keep their status, frozen settled figures, dates, notes, tags, comments and logs. They lose their statement binding, so their due goes back to the live rate.\n- **Claim numbers** are given afresh by the clone's own numbering. Corrections and splits are updated to point at the new numbers.\n- **Audit:** the original gets `SHEET_CLONE_MADE \u2026 to=<id>`. The clone gets `SHEET_CLONED \u2026 from=<id>`, then a `ROLLUP` line for every person and a `TOTALS` line.\n\nThe clone writes `TOTALS` every time, even when all figures are zero. The usual rollup only writes it when totals change, so I added `Rollup.recordAll` for this.\n\nDecisions worth checking:\n- **Number order when claims were opened on the same day.** Ordering those ties by claim id gives Cam's claim number 1, but the test expects it to be 4. So ties are broken by the person's place in the list, then by each person's claims oldest first.\n- **Not copied, because the request doesn't list them:** statements, closed-period figures, editor locks, settle batches, delegations, watches and the row history used by \"as of\" views. The clone starts with no settle batches.\n- **Copied as-is:** all settings, including a parent-sheet setting if there is one, so a clone of a child sheet becomes another child of the same parent. Claims' external references are kept too.\n- **Archived sheets can be cloned.** Cloning doesn't change the original, so I didn't block it.\n\nThe copier reads each table's columns from the database schema at run time, so columns added later are copied without changing it. Tables added later still have to be added to it by hand.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.6103152,
+        "num_turns": 24,
+        "duration_ms": 431623,
+        "duration_api_ms": 208613,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp126.agent.jsonl",
+  "agent_diff_file": "cp126.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
