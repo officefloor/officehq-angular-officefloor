@@ -1,0 +1,64 @@
+{
+  "checkpoint": 121,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp121_history-follows",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A transferred person shows the sheet they came from (nothing for anyone else), and the audit\nviewer, filtered by their name, lists after this sheet's lines about them the lines about them\nfrom the sheet they came from, newest first, each as that sheet's file holds it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA transferred person shows the sheet they came from (nothing for anyone else), and the audit\nviewer, filtered by their name, lists after this sheet's lines about them the lines about them\nfrom the sheet they came from, newest first, each as that sheet's file holds it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c3cb2721e3524f5816dbc45624521167e76bd149",
+  "reset_sha": "",
+  "preagent_sha": "57cfb8be517978e7dc9b01bb309c708a1cb10e2d",
+  "prev_sha": "57cfb8be517978e7dc9b01bb309c708a1cb10e2d",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8057821999999999,
+    "input_tokens": 40,
+    "output_tokens": 7761,
+    "cache_read_tokens": 950051,
+    "cache_creation_tokens": 57549,
+    "num_turns": 20,
+    "duration_ms": 334957,
+    "duration_api_ms": 81072,
+    "model": "claude-opus-5-5",
+    "session_id": "b9d238cb-ae15-4b26-b5a4-02a08b7dcba0",
+    "stop_reason": "success",
+    "result_text": "A transferred person now shows the sheet they came from, and the audit viewer adds that sheet's lines about them. `bin/e2e` passes all 4 tests in the spec. I changed one code comment in `audit-viewer.ts` after that run but didn't rerun the tests.\n\n**What changed:**\n- **Stored data:** a new migration, `V61__person_origin.sql`, adds an `origin_sheet` column to `person`. When someone is transferred, it's set to the sheet they left; everyone else has nothing in it. If a person is transferred more than once, it holds the most recent sheet they left.\n- **Server:**\n  - `Person` and `PersonResponse` carry the origin, sent to the screen as `origin`, which is `\"\"` for people who were never transferred. `PersonRepository` reads it, and its `transfer` method writes it.\n  - `ListAudit`: when you filter by a name that belongs to a transferred person on this sheet, the viewer shows this sheet's lines first. After them come the origin sheet's lines about that person, newest first and exactly as the file holds them.\n- **Front end:** the people table has a new \"From sheet\" column, `data-testid=\"person-origin\"`.\n\n**One choice you may want to change:** I cut the origin sheet's lines off at the record of the person's transfer to this sheet. Anything about the same name written on the old sheet after they left is left out, such as a different person with that name added there later. The spec doesn't test this case, so if you want every line from that sheet shown, it's a one-line change in `ListAudit`.\n\n**Not covered:** the origin lines are matched on the person's current name. If someone is renamed after the transfer, filtering by the new name won't bring up the lines from their old sheet.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8057821999999999,
+        "num_turns": 20,
+        "duration_ms": 334957,
+        "duration_api_ms": 81072,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp121.agent.jsonl",
+  "agent_diff_file": "cp121.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
