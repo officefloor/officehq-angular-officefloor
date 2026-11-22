@@ -1,0 +1,391 @@
+diff --git a/src/main/frontend/src/app/core/settings.service.ts b/src/main/frontend/src/app/core/settings.service.ts
+index 9cff9a9..417f62a 100644
+--- a/src/main/frontend/src/app/core/settings.service.ts
++++ b/src/main/frontend/src/app/core/settings.service.ts
+@@ -16,6 +16,8 @@ export interface Settings {
+   policyDate: string;
+   /** The date from which (the sheet's today on or after it) an opened claim is numbered within its period, yyyy-mm-dd; '' for off. */
+   periodNumberingFrom: string;
++  /** The default date of a new claim while set (in place of the sheet's today), yyyy-mm-dd; '' for off. */
++  entryDate: string;
+   /** Each grade's own terms (whole days), by grade; '' when the grade uses the sheet's terms. */
+   gradeTerms: Record<string, string>;
+   /** The most a person's due-total can be (two decimals); '' for no cap. */
+@@ -159,7 +161,7 @@ export class SettingsService {
+   }
+ 
+   /** Save the settings given; one left out (undefined) is not changed. */
+-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; graceDays?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
++  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; graceDays?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
+     const saved = await firstValueFrom(
+       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
+     );
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index fc93385..d092276 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -131,6 +131,16 @@ function messageOf(e: unknown): string | null {
+           (keydown.delete)="periodNumberingFromEdited = true; settingsError.set(null)"
+           (keydown.backspace)="periodNumberingFromEdited = true; settingsError.set(null)"
+         />
++        <label for="setting-entry-date">Entry date (yyyy-mm-dd; while set, a new claim without a date takes it in place of the sheet's today; blank: off)</label>
++        <input
++          id="setting-entry-date"
++          data-testid="setting-entry-date"
++          placeholder="yyyy-mm-dd"
++          [value]="entryDate()"
++          (input)="entryDate.set(value($event)); entryDateEdited = true; settingsError.set(null)"
++          (keydown.delete)="entryDateEdited = true; settingsError.set(null)"
++          (keydown.backspace)="entryDateEdited = true; settingsError.set(null)"
++        />
+         <label for="setting-grace-days">Grace days (whole days after a period's to-date before a change of today closes it; blank: off)</label>
+         <input
+           id="setting-grace-days"
+@@ -251,6 +261,10 @@ function messageOf(e: unknown): string | null {
+         Period numbering from (blank: off):
+         <strong data-testid="setting-period-numbering-from-current">{{ service.settings()?.periodNumberingFrom ?? '' }}</strong>
+       </p>
++      <p>
++        Entry date (blank: off):
++        <strong data-testid="setting-entry-date-current">{{ service.settings()?.entryDate ?? '' }}</strong>
++      </p>
+       <p>
+         Grace days (blank: off):
+         <strong data-testid="setting-grace-days-current">{{ service.settings()?.graceDays ?? '' }}</strong>
+@@ -347,6 +361,7 @@ export class Settings {
+   protected permsEdited = new Set<string>();
+   protected readonly policyDate = signal('');
+   protected readonly periodNumberingFrom = signal('');
++  protected readonly entryDate = signal('');
+   protected readonly cap = signal('');
+   protected readonly graceDays = signal('');
+   protected readonly proofThreshold = signal('');
+@@ -363,6 +378,7 @@ export class Settings {
+   protected latePctEdited = false;
+   protected policyDateEdited = false;
+   protected periodNumberingFromEdited = false;
++  protected entryDateEdited = false;
+   protected capEdited = false;
+   protected graceDaysEdited = false;
+   protected proofThresholdEdited = false;
+@@ -401,6 +417,8 @@ export class Settings {
+             this.periodNumberingFrom.set(this.service.settings()?.periodNumberingFrom ?? '');
+             this.policyDateEdited = false;
+             this.periodNumberingFromEdited = false;
++            this.entryDate.set(this.service.settings()?.entryDate ?? '');
++            this.entryDateEdited = false;
+             this.cap.set(this.service.settings()?.cap ?? '');
+             this.capEdited = false;
+             this.graceDays.set(this.service.settings()?.graceDays ?? '');
+@@ -458,13 +476,14 @@ export class Settings {
+     }
+     // Only the settings edited are saved; with none edited, all are saved as they stand.
+     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
+-      && !this.periodNumberingFromEdited && !this.capEdited && !this.graceDaysEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && this.gradeTermsEdited.size === 0
++      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && this.gradeTermsEdited.size === 0
+       && this.permsEdited.size === 0;
+     const floor = this.floor().trim();
+     const terms = this.terms().trim();
+     const latePct = this.latePct().trim();
+     const policyDate = this.policyDate().trim();
+     const periodNumberingFrom = this.periodNumberingFrom().trim();
++    const entryDate = this.entryDate().trim();
+     const cap = this.cap().trim();
+     const graceDays = this.graceDays().trim();
+     const proofThreshold = this.proofThreshold().trim();
+@@ -496,6 +515,7 @@ export class Settings {
+       latePct: all || this.latePctEdited ? latePct : undefined,
+       policyDate: all || this.policyDateEdited ? policyDate : undefined,
+       periodNumberingFrom: all || this.periodNumberingFromEdited ? periodNumberingFrom : undefined,
++      entryDate: all || this.entryDateEdited ? entryDate : undefined,
+       cap: all || this.capEdited ? cap : undefined,
+       graceDays: all || this.graceDaysEdited ? graceDays : undefined,
+       proofThreshold: all || this.proofThresholdEdited ? proofThreshold : undefined,
+@@ -537,6 +557,10 @@ export class Settings {
+       this.settingsError.set('The period numbering from-date must be a date (yyyy-mm-dd), or blank for off.');
+       return;
+     }
++    if (changes.entryDate && !DATE_PATTERN.test(entryDate)) {
++      this.settingsError.set('The entry date must be a date (yyyy-mm-dd), or blank for off.');
++      return;
++    }
+     // Each dated setting saved takes its from-date (blank: the sheet's today).
+     const from: Record<string, string> = {};
+     const dated: [string, string | undefined][] = [
+@@ -571,6 +595,8 @@ export class Settings {
+       this.termsEdited = false;
+       this.latePctEdited = false;
+       this.periodNumberingFrom.set(saved.periodNumberingFrom);
++      this.entryDate.set(saved.entryDate);
++      this.entryDateEdited = false;
+       this.policyDateEdited = false;
+       this.periodNumberingFromEdited = false;
+       this.cap.set(saved.cap);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+index 59d9a6a..239019b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+@@ -14,7 +14,7 @@ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+-/** Add the claim to the person; a claim without a date takes the sheet's today. */
++/** Add the claim to the person; a claim without a date takes the entry date while set, else the sheet's today. */
+ public class BuildClaim {
+     public void build(@PathVariable("personId") String personId, @Val ClaimChange change,
+             PersonRepository people, SheetRepository sheets, ClaimRepository claims, PeriodRepository periods, SettingsRepository settings, RateRepository rates, Audit audit, Rollup rollup, Out<Claim> claimOut)
+@@ -28,7 +28,7 @@ public class BuildClaim {
+         Person person = people.find(change.sheetId(), id)
+                 .orElseThrow(() -> new PersonNotFoundException(personId));
+         LocalDate date = change.date() != null ? change.date()
+-                : sheets.find(change.sheetId()).orElseThrow().today();
++                : settings.newClaimDate(change.sheetId(), sheets.find(change.sheetId()).orElseThrow().today());
+         Corrections.refuse(claims, change.sheetId(), id, change);
+         Retirement.refuse(person, date);
+         ClosedPeriods.refuse(periods, change.sheetId(), date);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BuildPastedClaims.java b/src/main/java/net/officefloor/hq/app/claim/BuildPastedClaims.java
+index 9b430bf..48d5149 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BuildPastedClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BuildPastedClaims.java
+@@ -27,7 +27,7 @@ public class BuildPastedClaims {
+             ClaimRepository claims, PeriodRepository periods, SettingsRepository settings, RateRepository rates,
+             Audit audit, Rollup rollup, Out<PastedClaims> out) throws InvalidClaimException {
+         String sheetId = change.sheetId();
+-        LocalDate today = sheets.find(sheetId).orElseThrow().today();
++        LocalDate today = settings.newClaimDate(sheetId, sheets.find(sheetId).orElseThrow().today());
+         List<Planned> planned = new ArrayList<>();
+         for (PasteClaimsChange.Line line : change.lines()) {
+             ClaimChange c = line.claim();
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BuildQuickClaim.java b/src/main/java/net/officefloor/hq/app/claim/BuildQuickClaim.java
+index 79e2356..9db63dc 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BuildQuickClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BuildQuickClaim.java
+@@ -16,7 +16,7 @@ import net.officefloor.plugin.variable.Val;
+ /**
+  * Quick-add as one change: every claim rule is checked before anything is written, so a refused
+  * claim leaves no new person behind and writes nothing to the audit file. Then the person is added
+- * (grade A) when the name is not on the sheet, and the DRAFT claim dated the sheet's today.
++ * (grade A) when the name is not on the sheet, and the DRAFT claim dated the entry date while set, else the sheet's today.
+  */
+ public class BuildQuickClaim {
+     public void build(@Val QuickClaimChange change, PersonRepository people, SheetRepository sheets,
+@@ -24,7 +24,7 @@ public class BuildQuickClaim {
+             throws InvalidClaimException {
+         ClaimChange c = change.claim();
+         String sheetId = c.sheetId();
+-        LocalDate date = sheets.find(sheetId).orElseThrow().today();
++        LocalDate date = settings.newClaimDate(sheetId, sheets.find(sheetId).orElseThrow().today());
+         ClosedPeriods.refuse(periods, sheetId, date); // also holds the sheet's row: one quick-add at a time
+         Optional<Person> found = people.findByName(sheetId, change.name());
+         if (found.isPresent()) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyBulkGrade.java b/src/main/java/net/officefloor/hq/app/person/ApplyBulkGrade.java
+index 64e065b..b43a871 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyBulkGrade.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyBulkGrade.java
+@@ -3,6 +3,7 @@ package net.officefloor.hq.app.person;
+ import java.util.List;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+@@ -10,10 +11,11 @@ import net.officefloor.plugin.variable.Val;
+ /**
+  * Give each selected person, in list order, the grade from the from-date exactly as the person form
+  * would (keeping their name and terms), each with its PERSON_EDITED and rollup lines. A selected
+- * person not on the sheet refuses the whole change before anything is written.
++ * person not on the sheet refuses the whole change before anything is written. A viewer can change
++ * nobody: their bulk grade changes no one and reports 0 changed.
+  */
+ public class ApplyBulkGrade {
+-    public void apply(@Val BulkGradeChange change, PersonRepository repository, SheetRepository sheets, Audit audit,
++    public void apply(@Val BulkGradeChange change, PersonRepository repository, SheetRepository sheets, SettingsRepository settings, Audit audit,
+             Rollup rollup, Out<BulkGradeResponse> out) throws PersonNotFoundException, PersonConflictException {
+         List<Person> selected = repository.list(change.sheetId()).stream()
+                 .filter(p -> change.personIds().contains(p.id())).toList();
+@@ -21,6 +23,10 @@ public class ApplyBulkGrade {
+             throw new PersonNotFoundException(change.personIds().stream()
+                     .filter(id -> selected.stream().noneMatch(p -> p.id() == id)).findFirst().orElseThrow().toString());
+         }
++        if (settings.isViewer(change.sheetId(), change.user())) {
++            out.set(new BulkGradeResponse(0));
++            return;
++        }
+         int changed = 0;
+         for (Person p : selected) {
+             Person current = repository.find(change.sheetId(), p.id()).orElseThrow();
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateBulkGrade.java b/src/main/java/net/officefloor/hq/app/person/ValidateBulkGrade.java
+index 12379a7..adc2d00 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidateBulkGrade.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateBulkGrade.java
+@@ -8,13 +8,10 @@ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+-/** Bind and validate a bulk grade by the person form's rules: a grade, a from-date blank or a date, and people selected. */
++/** Bind and validate a bulk grade by the person form's rules: a grade, a from-date blank or a date, and people selected (a viewer's grades nobody: see ApplyBulkGrade). */
+ public class ValidateBulkGrade {
+     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody BulkGradeRequest request,
+             SettingsRepository settings, SheetRepository sheets, Out<BulkGradeChange> out) throws InvalidPersonException {
+-        if (settings.isViewer(sheetId, request == null ? null : request.user())) {
+-            throw new InvalidPersonException(SettingsRepository.VIEWER_REFUSED);
+-        }
+         if (settings.isArchived(sheetId)) {
+             throw new InvalidPersonException(SettingsRepository.ARCHIVED_REFUSED);
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateWatch.java b/src/main/java/net/officefloor/hq/app/person/ValidateWatch.java
+index 626957d..d4dd82c 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidateWatch.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateWatch.java
+@@ -17,6 +17,9 @@ public class ValidateWatch {
+         if (request == null || request.user() == null || request.user().isBlank()) {
+             throw new InvalidPersonException("Sign in first");
+         }
++        if (settings.isViewer(id, request.user())) {
++            throw new InvalidPersonException(SettingsRepository.VIEWER_REFUSED);
++        }
+         if (settings.isArchived(id)) {
+             throw new InvalidPersonException(SettingsRepository.ARCHIVED_REFUSED);
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java b/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
+index 5cba869..9553eb6 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
+@@ -42,6 +42,10 @@ public class ApplySettings {
+             repository.set(change.sheetId(), SettingsRepository.PERIOD_NUMBERING_FROM, change.periodNumberingFrom());
+             record(audit, change, SettingsRepository.PERIOD_NUMBERING_FROM, change.periodNumberingFrom(), null);
+         }
++        if (change.entryDate() != null) {
++            repository.set(change.sheetId(), SettingsRepository.ENTRY_DATE, change.entryDate());
++            record(audit, change, SettingsRepository.ENTRY_DATE, change.entryDate(), null);
++        }
+         if (change.cap() != null) {
+             dated(change, repository, audit, today, SettingsRepository.CAP, change.cap());
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java b/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java
+index 5d278c3..24ea589 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java
+@@ -6,10 +6,11 @@ package net.officefloor.hq.app.setting;
+  * (yyyy-mm-dd, "" for blank); the period numbering from-date (yyyy-mm-dd, "" for off); the grade terms changed, by grade ("" for the sheet's terms); the cap with two decimals ("" for no cap); the proof threshold with two decimals ("" for none); each is null when it is not changed;
+  * the roles permitted each action changed, by action (normalized, "" for the standing rule);
+  * the grace days in whole days ("" for off; null when not changed); the note threshold with two decimals ("" for none; null when not changed);
++ * the entry date (yyyy-mm-dd, "" for off; null when not changed);
+  * the from-date given for each dated setting, by key (one not given is from the sheet's today).
+  */
+ public record SettingsChange(String sheetId, String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
+         java.util.Map<String, String> gradeTerms, String cap,
+         java.util.Map<String, java.time.LocalDate> from, String proofThreshold,
+-        java.util.Map<String, String> perms, String graceDays, String noteThreshold) {
++        java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index 03839cf..5bc902b 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -42,6 +42,9 @@ public class SettingsRepository {
+     /** The date from which (the sheet's today on or after it) an opened claim is numbered within its period; blank: off. */
+     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
+ 
++    /** The default date of a new claim while set, in place of the sheet's today; blank: off (undated). */
++    public static final String ENTRY_DATE = "entry-date";
++
+     /** The whole days after a period's to-date before a change of today closes it; blank: off (undated). */
+     public static final String GRACE_DAYS = "grace-days";
+ 
+@@ -210,6 +213,16 @@ public class SettingsRepository {
+         return get(sheetId, PERIOD_NUMBERING_FROM).map(LocalDate::parse);
+     }
+ 
++    /** The entry date as set (empty: blank, so off). */
++    public Optional<LocalDate> entryDate(String sheetId) {
++        return get(sheetId, ENTRY_DATE).map(LocalDate::parse);
++    }
++
++    /** The date a new claim takes when none is given: the entry date while set, else {@code today}. */
++    public LocalDate newClaimDate(String sheetId, LocalDate today) {
++        return entryDate(sheetId).orElse(today);
++    }
++
+     /** The grace days as set (empty: blank, so no auto close). */
+     public Optional<Integer> graceDays(String sheetId) {
+         return get(sheetId, GRACE_DAYS).map(Integer::parseInt);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+index 1df696c..15d5b46 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+@@ -5,9 +5,10 @@ package net.officefloor.hq.app.setting;
+  * floor, the terms (whole days), the late percent and the policy date (yyyy-mm-dd; blank: the sheet's today). The period numbering from-date (yyyy-mm-dd; blank: off). A grade's own terms (by grade; blank: the sheet's terms). The cap (blank: no cap). The proof threshold (blank: none). A setting left out (null) is not changed.
+  * The roles permitted each action (perm-<action>), by action, as a comma separated list (blank: the standing rule).
+  * The grace days (whole days; blank: off). The note threshold (blank: none).
++ * The entry date (yyyy-mm-dd; blank: off, a new claim takes the sheet's today).
+  * The from-date of each dated setting saved, by key (yyyy-mm-dd; blank or left out: the sheet's today).
+  */
+ public record SettingsRequest(String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
+         java.util.Map<String, String> gradeTerms, String cap, java.util.Map<String, String> from, String proofThreshold,
+-        java.util.Map<String, String> perms, String graceDays, String noteThreshold) {
++        java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index 983b791..00931cf 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -11,12 +11,12 @@ import java.util.NavigableMap;
+  * The sheet's settings as the screen receives them, each the value in force on the sheet's today: the
+  * clerk limit ("" for no limit), the floor, the terms (days), the late percent, the policy date ("" for
+  * blank: the sheet's today) and the period numbering from-date ("" for off), each grade's own terms
+- * ("" for the sheet's terms), and the cap ("" for no cap), and the proof threshold ("" for none), and the grace days ("" for off), and the note threshold ("" for none). With every dated setting's recorded values,
++ * ("" for the sheet's terms), and the cap ("" for no cap), and the proof threshold ("" for none), and the grace days ("" for off), and the note threshold ("" for none), and the entry date ("" for off). With every dated setting's recorded values,
+  * by key, oldest from-date first.
+  */
+ public record SettingsResponse(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
+         Map<String, String> gradeTerms, String cap, Map<String, List<DatedValue>> history, String proofThreshold,
+-        Map<String, String> perms, String graceDays, String noteThreshold) {
++        Map<String, String> perms, String graceDays, String noteThreshold, String entryDate) {
+ 
+     /** A dated setting's value from a from-date ("" for blank). */
+     public record DatedValue(String from, String value) {
+@@ -49,6 +49,7 @@ public record SettingsResponse(String clerkLimit, String floor, String terms, St
+                 SettingsRepository.on(h.get(SettingsRepository.PROOF_THRESHOLD), today).orElse(""),
+                 repository.perms(sheetId),
+                 repository.get(sheetId, SettingsRepository.GRACE_DAYS).orElse(""),
+-                SettingsRepository.on(h.get(SettingsRepository.NOTE_THRESHOLD), today).orElse(""));
++                SettingsRepository.on(h.get(SettingsRepository.NOTE_THRESHOLD), today).orElse(""),
++                repository.get(sheetId, SettingsRepository.ENTRY_DATE).orElse(""));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+index 505661e..3df87d2 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+@@ -91,6 +91,17 @@ public class ValidateSettings {
+                 throw new InvalidSettingException("The period numbering from-date must be a date (yyyy-mm-dd), or blank for off");
+             }
+         }
++        String entryDate = request.entryDate() == null ? null : request.entryDate().trim();
++        if (entryDate != null && !entryDate.isEmpty()) {
++            if (!DATE.matcher(entryDate).matches()) {
++                throw new InvalidSettingException("The entry date must be a date (yyyy-mm-dd), or blank for off");
++            }
++            try {
++                entryDate = LocalDate.parse(entryDate).toString();
++            } catch (DateTimeParseException e) {
++                throw new InvalidSettingException("The entry date must be a date (yyyy-mm-dd), or blank for off");
++            }
++        }
+         String cap = request.cap() == null ? null : request.cap().trim();
+         if (cap != null && !cap.isEmpty()) {
+             if (!LIMIT.matcher(cap).matches()) {
+@@ -178,9 +189,9 @@ public class ValidateSettings {
+         }
+         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
+                 && gradeTerms.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
+-                && graceDays == null && noteThreshold == null) {
++                && graceDays == null && noteThreshold == null && entryDate == null) {
+             throw new InvalidSettingException("Change a setting first");
+         }
+-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold));
++        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate));
+     }
+ }
