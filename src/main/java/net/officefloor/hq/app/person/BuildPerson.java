@@ -9,6 +9,12 @@ import net.officefloor.plugin.variable.Val;
 public class BuildPerson {
     public void build(@Val PersonChange change, PersonRepository repository, NameTree tree, Audit audit, Rollup rollup, Out<Person> personOut)
             throws InvalidPersonException {
+        checkFree(change, repository, tree);
+        personOut.set(add(change, repository, audit, rollup));
+    }
+
+    /** Refuse the new person when their name or contact is already taken on the sheet (or its tree). */
+    static void checkFree(PersonChange change, PersonRepository repository, NameTree tree) throws InvalidPersonException {
         if (repository.nameTaken(change.sheetId(), change.name(), PersonRepository.NO_PERSON)) {
             throw new InvalidPersonException("The name " + change.name() + " is already on this sheet");
         }
@@ -21,6 +27,10 @@ public class BuildPerson {
         if (repository.contactTaken(change.sheetId(), change.contact(), PersonRepository.NO_PERSON)) {
             throw new InvalidPersonException("The contact " + change.contact() + " is already on this sheet");
         }
+    }
+
+    /** Add the checked person as the person form does, with its PERSON_ADDED and rollup lines. */
+    static Person add(PersonChange change, PersonRepository repository, Audit audit, Rollup rollup) {
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
         Person person = repository.insert(change.sheetId(), change.name(), change.grade(), change.terms(), change.contact());
         audit.record("PERSON_ADDED sheet=" + change.sheetId() + " by=" + change.user()
@@ -28,6 +38,6 @@ public class BuildPerson {
                 + (person.terms() == null ? "" : " terms=" + person.terms())
                 + (person.contact() == null ? "" : " contact=" + person.contact()));
         rollup.record(change.sheetId(), change.user(), before);
-        personOut.set(person);
+        return person;
     }
 }

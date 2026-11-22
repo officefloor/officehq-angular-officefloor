@@ -235,6 +235,13 @@ export class PeopleService {
     );
   }
 
+  /** Import pasted lines of name,grade,terms,contact: every line is checked first; one refused line adds nobody. */
+  importPeople(sheetId: string, user: string, text: string): Promise<{ added: number }> {
+    return firstValueFrom(
+      this.http.post<{ added: number }>(`/api/sheets/${encodeURIComponent(sheetId)}/import-people`, { user, text }),
+    );
+  }
+
   /** Give the selected people a grade from a date (blank: the sheet's today), in list order: how many changed. */
   bulkGrade(sheetId: string, user: string, personIds: string[], grade: Grade, gradeFrom: string): Promise<{ changed: number }> {
     return firstValueFrom(

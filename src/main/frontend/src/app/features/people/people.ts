@@ -136,6 +136,23 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
       @if (pasteError(); as err) {
         <p role="alert" data-testid="paste-error">{{ err }}</p>
       }
+      <form (submit)="importPeople($event)" aria-label="Import people">
+        <label for="import-people">Import people (one per line: name,grade,terms,contact)</label>
+        <textarea
+          id="import-people"
+          data-testid="import-people"
+          rows="4"
+          [value]="importText()"
+          (input)="importText.set(value($event)); importError.set(null)"
+        ></textarea>
+        <button type="submit" data-testid="import-submit" [disabled]="importBusy()">Import people</button>
+        @if (importAdded() !== null) {
+          <span role="status">Added <strong data-testid="import-added">{{ importAdded() }}</strong></span>
+        }
+      </form>
+      @if (importError(); as err) {
+        <p role="alert" data-testid="import-error">{{ err }}</p>
+      }
       @if (listError(); as err) {
         <p role="alert" data-testid="people-error">{{ err }}</p>
       }
@@ -1161,6 +1178,11 @@ export class People {
   protected readonly pasteAdded = signal<number | null>(null);
   protected readonly pasteError = signal<string | null>(null);
   protected readonly pasteBusy = signal(false);
+  protected readonly importText = signal('');
+  /** How many people the last import added; null while an import runs or before one. */
+  protected readonly importAdded = signal<number | null>(null);
+  protected readonly importError = signal<string | null>(null);
+  protected readonly importBusy = signal(false);
   /** The error of the last action taken on a person's row, shown on that row. */
   protected readonly rowError = signal<{ id: string; message: string } | null>(null);
   /** The person whose statement is being taken. */
@@ -1192,6 +1214,9 @@ export class People {
       this.pasteText.set('');
       this.pasteAdded.set(null);
       this.pasteError.set(null);
+      this.importText.set('');
+      this.importAdded.set(null);
+      this.importError.set(null);
       if (!same) this.claims.set([]);
       if (!same) this.tagsUsed.set([]);
       if (!same) this.descendantFigures.set(null);
@@ -1908,6 +1933,37 @@ export class People {
       this.pasteError.set(msg ?? 'The claims could not be added.');
     } finally {
       this.pasteBusy.set(false);
+    }
+  }
+
+  /** Import people: one per line of name,grade,terms,contact; one refused line adds nobody. */
+  protected async importPeople(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.importBusy()) return;
+    this.importAdded.set(null);
+    this.importError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.importError.set('Load a sheet first.');
+      return;
+    }
+    if (!this.importText().trim()) {
+      this.importError.set('Paste at least one line of name,grade,terms,contact.');
+      return;
+    }
+    this.importBusy.set(true);
+    try {
+      const result = await this.service.importPeople(sheet.id, user, this.importText());
+      if (this.sheets.current()?.id !== sheet.id) return;
+      await this.reload(sheet.id);
+      this.importText.set('');
+      this.importAdded.set(result.added);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.importError.set(msg ?? 'The people could not be imported.');
+    } finally {
+      this.importBusy.set(false);
     }
   }
 

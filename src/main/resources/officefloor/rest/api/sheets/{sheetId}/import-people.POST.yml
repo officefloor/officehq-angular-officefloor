@@ -1,0 +1,13 @@
+# POST /api/sheets/{sheetId}/import-people — paste lines of name,grade,terms,contact: every line is
+# checked by the person form's rules first; one refused line adds nobody. Otherwise each person is
+# added in order, as the person form would. Reports how many were added.
+validate:
+  class: net.officefloor.hq.app.person.ValidateImportPeople
+  next: build
+build:
+  class: net.officefloor.hq.app.person.BuildImportedPeople
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithImportedPeople
+  govern: [ transaction ]
