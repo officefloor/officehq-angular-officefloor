@@ -23,7 +23,7 @@ public class ClaimRepository {
             + " || COALESCE(CAST(l.due AS VARCHAR), 'n/a'), CHAR(10)) WITHIN GROUP (ORDER BY l.id)"
             + " FROM claim_log l WHERE l.claim_id = claim.id) AS status_log, deferred_until, "
             + "CASE WHEN claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL AND claim.deferred_until >"
-            + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now, proofs";
+            + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now, proofs, split_from";
 
     private final JdbcTemplate jdbc;
 
@@ -39,7 +39,8 @@ public class ClaimRepository {
                 rs.getBoolean("stated"), rs.getBigDecimal("stated_due"), rs.getString("corrects"),
                 rs.getObject("round_date", LocalDate.class), rs.getLong("listed"),
                 rs.getObject("due_by", LocalDate.class), lines(rs.getString("status_log")),
-                rs.getObject("deferred_until", LocalDate.class), rs.getBoolean("deferred_now"), rs.getInt("proofs"));
+                rs.getObject("deferred_until", LocalDate.class), rs.getBoolean("deferred_now"), rs.getInt("proofs"),
+                rs.getString("split_from"));
     }
 
     private static List<String> lines(String log) {
@@ -174,6 +175,20 @@ public class ClaimRepository {
     public void log(long id, ClaimStatus status, String user, LocalDate date, BigDecimal due) {
         jdbc.update("INSERT INTO claim_log (claim_id, status, by_user, log_date, due) VALUES (?, ?, ?, ?, ?)",
                 id, status.name(), user, date, due == null ? null : due.setScale(2));
+    }
+
+    /**
+     * Split an OPEN claim: its amount becomes {@code remaining} and it is released from any statement binding.
+     * False when it is not OPEN (nothing changes).
+     */
+    public boolean splitOff(String sheetId, long id, BigDecimal remaining) {
+        return jdbc.update("UPDATE claim SET amount = ?, stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND id = ? AND status = ?",
+                remaining, sheetId, id, ClaimStatus.OPEN.name()) == 1;
+    }
+
+    /** Record the number of the claim this claim was split from. */
+    public void setSplitFrom(String sheetId, long id, String number) {
+        jdbc.update("UPDATE claim SET split_from = ? WHERE sheet_id = ? AND id = ?", number, sheetId, id);
     }
 
     /** Bind the claim to a due figure (null: n/a) as of a statement. */

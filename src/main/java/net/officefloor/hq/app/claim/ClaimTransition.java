@@ -99,14 +99,7 @@ public final class ClaimTransition {
         }
         boolean settled = to == ClaimStatus.SETTLED;
         if (action == ClaimStatus.Action.OPEN) {
-            LocalDate today = sheets.find(change.sheetId()).orElseThrow().today();
-            LocalDate from = settings.periodNumberingFrom(change.sheetId()).orElse(null);
-            if (from != null && !today.isBefore(from)) {
-                claims.assignNextPeriodNumber(change.sheetId(), id,
-                        periods.on(change.sheetId(), before.date()).map(p -> p.name()).orElse(null));
-            } else {
-                claims.assignNextNumber(change.sheetId(), id);
-            }
+            assignNumber(change.sheetId(), id, before.date(), claims, periods, settings, sheets);
             claims.setOpenedBy(change.sheetId(), id, change.user());
         } else if (settled) {
             // The due is fixed at settling (rounded half to even, like the live figure): amount times the rate in force for the person's grade on the claim's date (none when no rate applies), or its statement-bound figure.
@@ -128,6 +121,18 @@ public final class ClaimTransition {
         audit.record(line);
         rollup.record(change.sheetId(), change.user(), figures);
         return claim;
+    }
+
+    /** Give an opened claim dated {@code date} the next number: in its period's sequence once period numbering is in force, else the sheet's. */
+    static void assignNumber(String sheetId, long id, LocalDate date, ClaimRepository claims, PeriodRepository periods,
+            SettingsRepository settings, SheetRepository sheets) {
+        LocalDate today = sheets.find(sheetId).orElseThrow().today();
+        LocalDate from = settings.periodNumberingFrom(sheetId).orElse(null);
+        if (from != null && !today.isBefore(from)) {
+            claims.assignNextPeriodNumber(sheetId, id, periods.on(sheetId, date).map(p -> p.name()).orElse(null));
+        } else {
+            claims.assignNextNumber(sheetId, id);
+        }
     }
 
     private static String pastTense(ClaimStatus.Action action) {

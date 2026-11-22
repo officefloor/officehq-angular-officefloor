@@ -76,6 +76,7 @@ import { SettingsService } from '../../core/settings.service';
           <span class="claim-deferred">deferred <span data-testid="claim-deferred">{{ deferred(c) ? 'yes' : 'no' }}</span></span>
           <span class="claim-deferred-until">until <span data-testid="claim-deferred-until">{{ c.deferredUntil }}</span></span>
           <span class="claim-proofs">proofs <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span></span>
+          <span class="claim-split-from">split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span></span>
           <span class="claim-opened-by">opened by <span data-testid="claim-opened-by">{{ c.openedBy }}</span></span>
           <ol class="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
             @for (line of c.log; track $index) {
@@ -128,6 +129,24 @@ import { SettingsService } from '../../core/settings.service';
             (click)="resettle(c)"
           >
             Re-settle
+          </button>
+          <label class="claim-split-amount">
+            Split off
+            <input
+              data-testid="claim-split-amount"
+              inputmode="decimal"
+              [value]="splitAmounts()[c.id] ?? ''"
+              (input)="setSplitAmount(c.id, value($event))"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="claim-split"
+            [attr.aria-label]="'Split claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="busyId() === c.id"
+            (click)="split(c)"
+          >
+            Split
           </button>
           <label class="claim-reject-reason">
             Reject reason
@@ -227,6 +246,8 @@ export class PersonClaims {
   protected readonly others = computed(() => this.people().filter((p) => p.id !== this.person().id));
   /** The date typed to defer each claim until, by claim id. */
   protected readonly deferDates = signal<Record<string, string>>({});
+  /** The amount typed to split off each claim, by claim id. */
+  protected readonly splitAmounts = signal<Record<string, string>>({});
   /** The reason typed for rejecting each claim, by claim id. */
   protected readonly reasons = signal<Record<string, string>>({});
   private readonly idPrefix = computed(() => `claim-${this.person().id}-`);
@@ -308,6 +329,40 @@ export class PersonClaims {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.rowError.set({ id: c.id, message: msg ?? 'The proof could not be added.' });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  protected setSplitAmount(id: string, amount: string): void {
+    this.splitAmounts.update((r) => ({ ...r, [id]: amount }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Split the typed amount off an OPEN claim into a new OPEN claim; the store refuses anything else. */
+  protected async split(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const amount = (this.splitAmounts()[c.id] ?? '').trim();
+    if (!/^(\d{1,12}(\.\d{0,2})?|\.\d{1,2})$/.test(amount)) {
+      this.rowError.set({ id: c.id, message: 'Type the amount to split off, with at most two decimals.' });
+      return;
+    }
+    this.busyId.set(c.id);
+    try {
+      const result = await this.service.split(sheet.id, c.id, user, amount);
+      this.splitAmounts.update((r) => ({ ...r, [c.id]: '' }));
+      this.saved.emit(result.original);
+      this.saved.emit(result.created);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be split.' });
     } finally {
       this.busyId.set(null);
     }

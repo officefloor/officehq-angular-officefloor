@@ -34,6 +34,8 @@ export interface Claim {
   deferredUntil: string;
   /** How many proofs the claim carries. */
   proofs: number;
+  /** The number of the claim this claim was split from; '' when it was not split off another. */
+  splitFrom: string;
 }
 
 /** Whether the claim is deferred now: OPEN and the sheet's today has not reached its deferred-until date. */
@@ -248,6 +250,19 @@ export class ClaimsService {
   resettle(sheetId: string, claimId: string, user: string): Promise<Claim> {
     return firstValueFrom(
       this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/resettle`, { user }),
+    );
+  }
+
+  /**
+   * Split an amount off an OPEN claim: the original (keeping the rest) and the new OPEN claim. The store refuses
+   * any other status, a deferred claim, a closed period, an amount not between 0.00 and the claim's, or a role that may not open.
+   */
+  split(sheetId: string, claimId: string, user: string, amount: string): Promise<{ original: Claim; created: Claim }> {
+    return firstValueFrom(
+      this.http.post<{ original: Claim; created: Claim }>(
+        `${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/split`,
+        { user, amount },
+      ),
     );
   }
 

@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/split — split an amount off an OPEN claim into a new OPEN claim.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaimSplit
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyClaimSplit
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaimSplit
+  govern: [ transaction ]
