@@ -1,0 +1,76 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index d4e4333..6d28efe 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -25,6 +25,8 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+ 
+ // The people on the loaded sheet: a form to add a person or edit one, and the list in the order
+ // they were added, each with their claims and what they have claimed. Re-reads the list from the store whenever the sheet is (re)loaded.
++type SortKey = 'added' | 'name' | 'grade' | 'due-total';
++
+ @Component({
+   selector: 'app-people',
+   imports: [PersonClaims, PersonPlans, Periods, Pools],
+@@ -190,6 +192,13 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+           (change)="showRetired.set(checked($event))"
+         />
+         <label for="show-retired">Show retired</label>
++        <label for="sort-by">Sort by</label>
++        <select id="sort-by" data-testid="sort-by" [value]="sortKey()" (change)="setSortKey($event)">
++          <option value="added">added</option>
++          <option value="name">name</option>
++          <option value="grade">grade</option>
++          <option value="due-total">due-total</option>
++        </select>
+       </p>
+       <p>
+         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+@@ -440,7 +449,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+           </tr>
+         </thead>
+         <tbody>
+-          @for (p of shownPeople(); track p.id) {
++          @for (p of sortedPeople(); track p.id) {
+             <tr [attr.data-testid]="'person-row-' + p.id">
+               <td>
+                 <input
+@@ -744,6 +753,39 @@ export class People {
+   protected readonly shownPeople = computed(() =>
+     this.showRetired() ? this.people() : this.people().filter((p) => !p.retired),
+   );
++  /** How this user's screen orders the list; the screen only — list order itself is unchanged. */
++  protected readonly sortKey = signal<SortKey>('added');
++  /** The people listed, in the order the screen is sorted; equal keys keep list order. */
++  protected readonly sortedPeople = computed(() => {
++    const list = this.shownPeople();
++    const sort = this.sortKey();
++    if (sort === 'added') return list;
++    const keyed = list.map((p, i) => ({ p, i }));
++    let cmp: (a: Person, b: Person) => number;
++    if (sort === 'name') {
++      const key = (n: string) => n.trim().toLowerCase();
++      cmp = (a, b) => {
++        const x = key(a.name);
++        const y = key(b.name);
++        return x < y ? -1 : x > y ? 1 : 0;
++      };
++    } else if (sort === 'grade') {
++      cmp = (a, b) => GRADES.indexOf(this.gradeToday(a)) - GRADES.indexOf(this.gradeToday(b));
++    } else {
++      const due = this.dueCentsByPerson();
++      cmp = (a, b) => {
++        const x = due.get(a.id);
++        const y = due.get(b.id);
++        if (x === undefined || y === undefined) return x === undefined ? (y === undefined ? 0 : 1) : -1;
++        return x - y;
++      };
++    }
++    return keyed.sort((a, b) => cmp(a.p, b.p) || a.i - b.i).map((k) => k.p);
++  });
++  protected setSortKey(event: Event): void {
++    const v = (event.target as HTMLSelectElement).value;
++    this.sortKey.set(v === 'name' || v === 'grade' || v === 'due-total' ? v : 'added');
++  }
+   /** The retirement date typed on each person's row. */
+   protected readonly retireDates = signal<ReadonlyMap<string, string>>(new Map());
+   /** The as-of date typed beside each person's statement button (blank: the statement is taken now). */
