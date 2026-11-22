@@ -1,0 +1,64 @@
+{
+  "checkpoint": 67,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp67_active-people",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person whether they are active: yes when they have an OPEN or PENDING claim that\ncounts dated within the 30 days up to and including the sheet's today. The summary shows per\ngrade the number of active people on that grade (retired people excluded).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person whether they are active: yes when they have an OPEN or PENDING claim that\ncounts dated within the 30 days up to and including the sheet's today. The summary shows per\ngrade the number of active people on that grade (retired people excluded).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "af24f0f93b0dc62877df368eb548674e70aa512a",
+  "reset_sha": "",
+  "preagent_sha": "f4ee17229085a48643fb4c7bf0f86b87387accea",
+  "prev_sha": "f4ee17229085a48643fb4c7bf0f86b87387accea",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4772965999999999,
+    "input_tokens": 26,
+    "output_tokens": 4014,
+    "cache_read_tokens": 425443,
+    "cache_creation_tokens": 38978,
+    "num_turns": 13,
+    "duration_ms": 195729,
+    "duration_api_ms": 39341,
+    "model": "claude-opus-5-5",
+    "session_id": "36fe2fcb-7c6c-44bc-9b8e-59d0b30ecec0",
+    "stop_reason": "success",
+    "result_text": "Each person now shows whether they're active, and the summary shows how many active people each grade has. `bin/e2e` passes all 4 tests.\n\n**What \"active\" means:** a person is active when they have at least one OPEN or PENDING claim that counts, dated within the 30 days up to and including the sheet's today. So with today 2026-03-10, a claim dated 2026-02-09 makes someone active but one dated 2026-02-08 doesn't. I reused the app's existing rule for whether a claim counts, so deferred claims and open claims dated inside one of the person's holds don't make someone active.\n\n**What changed** (all in `src/main/frontend/src/app/features/people/people.ts`):\n- **People table:** a new \"Active\" column showing `yes` or `no` (`person-active`).\n- **Summary by grade:** a new \"Active\" column (`summary-grade-<grade>-active`) counting active people on that grade today. Retired people are left out, the same way the existing People and Due-total columns already leave them out.\n- **Helper:** a small date function, `shiftDays`, at the end of the file, used to work out the start of the 30-day window.\n\nI didn't touch the server or the database. Per-person totals and the summary are already worked out in the front end from data it loads, and the request doesn't call for any new audit records.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4772965999999999,
+        "num_turns": 13,
+        "duration_ms": 195729,
+        "duration_api_ms": 39341,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp67.agent.jsonl",
+  "agent_diff_file": "cp67.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

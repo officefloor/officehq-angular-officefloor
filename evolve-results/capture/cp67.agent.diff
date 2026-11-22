@@ -1,0 +1,94 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 4881a7b..9463f4b 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -3,7 +3,7 @@ import { Component, WritableSignal, computed, effect, inject, signal } from '@an
+ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+ import { GRADES, Grade, PeopleService, Person, gradeOn, heldOn } from '../../core/people.service';
+-import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isOverdue, toCents } from '../../core/claims.service';
++import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isOpen, isOverdue, toCents } from '../../core/claims.service';
+ import { Rate, RatesService, rateOn } from '../../core/rates.service';
+ import { PersonClaims } from './person-claims';
+ import { Periods } from '../periods/periods';
+@@ -173,7 +173,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+         <table>
+           <caption>By grade (today, retired excluded)</caption>
+           <thead>
+-            <tr><th scope="col">Grade</th><th scope="col">People</th><th scope="col">Due-total</th></tr>
++            <tr><th scope="col">Grade</th><th scope="col">People</th><th scope="col">Due-total</th><th scope="col">Active</th></tr>
+           </thead>
+           <tbody>
+             @for (g of gradeSummary(); track g.grade) {
+@@ -181,6 +181,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+                 <th scope="row">{{ g.grade }}</th>
+                 <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
+                 <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ g.due }}</td>
++                <td [attr.data-testid]="'summary-grade-' + g.grade + '-active'">{{ g.active }}</td>
+               </tr>
+             }
+           </tbody>
+@@ -220,6 +221,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+             <th scope="col">Name</th>
+             <th scope="col">Grade</th>
+             <th scope="col">Terms</th>
++            <th scope="col">Active</th>
+             <th scope="col">Claimed</th>
+             <th scope="col">Due</th>
+             @for (pd of periods.periods(); track pd.name) {
+@@ -247,6 +249,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+               <td data-testid="person-name">{{ p.name }}</td>
+               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
+               <td data-testid="person-terms">{{ p.terms }}</td>
++              <td data-testid="person-active">{{ active().has(p.id) ? 'yes' : 'no' }}</td>
+               <td data-testid="person-claimed">{{ claimed().get(p.id) ?? '0.00' }}</td>
+               <td data-testid="person-due-total">{{ due().get(p.id) ?? 'n/a' }}</td>
+               @for (pd of periods.periods(); track pd.name) {
+@@ -669,18 +672,36 @@ export class People {
+    * Per grade: how many people not retired are on it today, and their due-totals added up
+    * (skipping n/a).
+    */
++  /**
++   * The ids of the active people: those with an open (OPEN or PENDING) claim that counts, dated
++   * within the 30 days up to and including the sheet's today.
++   */
++  protected readonly active = computed(() => {
++    const today = this.sheets.current()?.today ?? '';
++    const out = new Set<string>();
++    if (!today) return out;
++    const from = shiftDays(today, -29);
++    for (const c of this.claims()) {
++      if (!isOpen(c) || c.date < from || c.date > today) continue;
++      if (countsLive(c, (d) => this.heldOn(c.personId, d), today)) out.add(c.personId);
++    }
++    return out;
++  });
+   protected readonly gradeSummary = computed(() => {
+     const today = this.sheets.current()?.today ?? '';
+     const due = this.dueCentsByPerson();
++    const active = this.active();
+     return GRADES.map((grade) => {
+       let count = 0;
+       let cents = 0;
++      let activeCount = 0;
+       for (const p of this.people()) {
+         if (p.retired || gradeOn(p, today) !== grade) continue;
+         count++;
+         cents += due.get(p.id) ?? 0;
++        if (active.has(p.id)) activeCount++;
+       }
+-      return { grade, count, due: formatCents(cents) };
++      return { grade, count, due: formatCents(cents), active: activeCount };
+     });
+   });
+   /** Per period: its due-total, as the periods list shows it (the sum of the people's figures for it). */
+@@ -1212,3 +1233,9 @@ function trimmedSum(figures: readonly number[]): number {
+   const total = figures.reduce((a, b) => a + b, 0);
+   return figures.length >= 3 ? total - Math.max(...figures) - Math.min(...figures) : total;
+ }
++
++/** The yyyy-mm-dd date `days` days from `date` (negative: before it). */
++function shiftDays(date: string, days: number): string {
++  const [y, m, d] = date.split('-').map(Number);
++  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
++}
