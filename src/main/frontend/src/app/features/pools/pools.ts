@@ -8,6 +8,26 @@ import { Pool, PoolMember, PoolsService, memberKey, memberOn } from '../../core/
 import { SettingsService } from '../../core/settings.service';
 import { PoolRow } from './pool-row';
 
+/** A CSV value: wrapped in double quotes (inner quotes doubled) when it holds a comma, quote or line break. */
+function csvField(value: string): string {
+  return /[",\r\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
+}
+
+/**
+ * The pools as CSV: a header, then one line per member, pools and members in the order added, a pool member as
+ * pool:<name>, its share, and its cut as shown (empty when none).
+ */
+export function poolsCsv(views: readonly PoolView[]): string {
+  const lines = ['pool,member,share,cut'];
+  for (const v of views) {
+    for (const m of v.pool.members) {
+      const member = m.pool ? `pool:${m.pool}` : m.name;
+      lines.push([v.pool.name, member, m.share, v.cuts[memberKey(m)] ?? ''].map(csvField).join(','));
+    }
+  }
+  return lines.map((l) => l + '\n').join('');
+}
+
 function messageOf(e: unknown): string | null {
   return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
 }
@@ -135,6 +155,7 @@ export function poolViews(
           <p role="alert" data-testid="pool-form-error">{{ err }}</p>
         }
       </form>
+      <button type="button" data-testid="export-pools" (click)="exportCsv()">Export pools (CSV)</button>
       @for (v of views(); track v.pool.name) {
         <app-pool-row [view]="v" [people]="people()" [poolNames]="poolNames()" />
       }
@@ -169,6 +190,19 @@ export class Pools {
         this.service.reload(sheet.id).catch(() => this.error.set('The pools could not be loaded.'));
       }
     });
+  }
+
+  /** Download the pools as a CSV file (see {@link poolsCsv}). */
+  protected exportCsv(): void {
+    const blob = new Blob([poolsCsv(this.views())], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'pools.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   protected value(event: Event): string {
