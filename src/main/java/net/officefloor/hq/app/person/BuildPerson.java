@@ -32,7 +32,12 @@ public class BuildPerson {
     /** Add the checked person as the person form does, with its PERSON_ADDED and rollup lines. */
     static Person add(PersonChange change, PersonRepository repository, Audit audit, Rollup rollup) {
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
-        Person person = repository.insert(change.sheetId(), change.name(), change.grade(), change.terms(), change.contact());
+        Person person = repository.insert(change.sheetId(), change.name(), change.grade(),
+                change.termsFrom() == null ? change.terms() : null, change.contact());
+        if (change.termsFrom() != null) {
+            repository.recordTerms(person.id(), change.terms(), change.termsFrom());
+            person = repository.find(change.sheetId(), person.id()).orElseThrow();
+        }
         if (change.tags() != null && !change.tags().isEmpty()) {
             repository.setTags(change.sheetId(), person.id(), change.tags());
             person = person.withTags(change.tags());

@@ -82,6 +82,7 @@ public class SheetCloner {
         String ofPeople = "person_id IN (SELECT id FROM person WHERE sheet_id = ?)";
         Function<Map<String, Object>, Object> person = r -> people.get(number(r.get("PERSON_ID")));
         copy("person_grade", ofPeople, List.of(from), "person_id, from_date", Map.of("PERSON_ID", person), Set.of());
+        copy("person_terms", ofPeople, List.of(from), "person_id, from_date", Map.of("PERSON_ID", person), Set.of());
         copy("person_hold", ofPeople, List.of(from), "id", Map.of("PERSON_ID", person), Set.of());
         copy("person_retirement", ofPeople, List.of(from), "id", Map.of("PERSON_ID", person), Set.of());
         copy("person_alias", "sheet_id = ?", List.of(from), "person_id, alias_key",

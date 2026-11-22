@@ -52,12 +52,24 @@ public final class PersonRules {
             }
             terms = Integer.parseInt(rawTerms);
         }
+        String rawTermsFrom = request.termsFrom() == null ? "" : request.termsFrom().trim();
+        LocalDate termsFrom = null;
+        if (!rawTermsFrom.isEmpty()) {
+            if (!rawTermsFrom.matches("^\\d{4}-\\d{2}-\\d{2}$")) {
+                throw new InvalidPersonException("The terms' from-date must be yyyy-mm-dd");
+            }
+            try {
+                termsFrom = LocalDate.parse(rawTermsFrom);
+            } catch (DateTimeParseException e) {
+                throw new InvalidPersonException("The terms' from-date must be yyyy-mm-dd");
+            }
+        }
         String contact = request.contact() == null ? "" : request.contact().trim().toLowerCase(java.util.Locale.ROOT);
         if (contact.length() > 200) {
             throw new InvalidPersonException("A contact is at most 200 characters");
         }
         return new PersonChange(id, request.user().trim(), name, grade, from, request.version(), terms,
-                contact.isEmpty() ? null : contact, tags(request.tags()));
+                contact.isEmpty() ? null : contact, tags(request.tags()), termsFrom);
     }
 
     /** The tags of a comma separated text: each trimmed and lower-cased, blanks and repeats dropped, sorted and

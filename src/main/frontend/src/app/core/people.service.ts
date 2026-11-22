@@ -112,6 +112,8 @@ export interface PersonFields {
   gradeFrom: string;
   /** The person's own terms in days; blank for none. */
   terms: string;
+  /** The date (yyyy-mm-dd) the terms are in force from; blank: from the beginning of time. */
+  termsFrom?: string;
   /** The person's contact; blank for none. */
   contact: string;
   /** The person's tags, comma separated; blank for none. */

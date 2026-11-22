@@ -31,7 +31,7 @@ public class BuildClaim {
                 : settings.newClaimDate(change.sheetId(), sheets.find(change.sheetId()).orElseThrow().today());
         Corrections.refuse(claims, change.sheetId(), id, change);
         Retirement.refuse(person, date);
-        LocalDate dueBy = settings.dueBy(change.sheetId(), person.gradeOn(date), person.terms(), date);
+        LocalDate dueBy = settings.dueBy(change.sheetId(), person.gradeOn(date), person.termsOn(date), date);
         ClosedPeriods.refuse(periods, change.sheetId(), dueBy);
         ClaimRules.refuseUsedRef(claims, change.sheetId(), change.ref(), null);
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());

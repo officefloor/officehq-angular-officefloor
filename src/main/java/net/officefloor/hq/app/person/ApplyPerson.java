@@ -63,8 +63,12 @@ public class ApplyPerson {
                     : sheets.find(change.sheetId()).orElseThrow().today();
             repository.recordGrade(id, change.grade(), from);
         }
-        boolean termsChanged = !java.util.Objects.equals(change.terms(), current.terms());
-        if (termsChanged) {
+        // Terms with a from-date are recorded from it (replacing those already from that date); without one they
+        // are the terms from the beginning of time — unless they are left as the row showed them (in force today).
+        boolean termsChanged = change.termsFrom() != null || !java.util.Objects.equals(change.terms(), current.terms());
+        if (change.termsFrom() != null) {
+            repository.recordTerms(id, change.terms(), change.termsFrom());
+        } else if (termsChanged) {
             repository.setTerms(change.sheetId(), id, change.terms());
         }
         boolean contactChanged = !java.util.Objects.equals(change.contact(), current.contact());

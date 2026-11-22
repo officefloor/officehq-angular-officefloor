@@ -22,7 +22,14 @@ import org.springframework.stereotype.Repository;
 public class PersonRepository {
 
     private static final String SELECT =
-            "SELECT id, sheet_id, name, version, terms, contact, tags, origin_sheet,"
+            "SELECT id, sheet_id, name, version, terms AS base_terms, contact, tags, origin_sheet,"
+            + " CASE WHEN EXISTS (SELECT 1 FROM person_terms pt JOIN sheet s ON s.id = person.sheet_id"
+            + " WHERE pt.person_id = person.id AND pt.from_date <= s.today)"
+            + " THEN (SELECT pt.terms FROM person_terms pt JOIN sheet s ON s.id = person.sheet_id"
+            + " WHERE pt.person_id = person.id AND pt.from_date <= s.today ORDER BY pt.from_date DESC LIMIT 1)"
+            + " ELSE person.terms END AS today_terms,"
+            + " (SELECT LISTAGG(CAST(pt.from_date AS VARCHAR) || ':' || COALESCE(CAST(pt.terms AS VARCHAR), ''), ',')"
+            + " WITHIN GROUP (ORDER BY pt.from_date) FROM person_terms pt WHERE pt.person_id = person.id) AS dated_terms,"
             + " (SELECT pg.grade FROM person_grade pg JOIN sheet s ON s.id = person.sheet_id"
             + " WHERE pg.person_id = person.id AND (pg.from_date IS NULL OR pg.from_date <= s.today)"
             + " ORDER BY pg.from_date DESC NULLS LAST LIMIT 1) AS today_grade,"
@@ -50,9 +57,24 @@ public class PersonRepository {
         return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"), rs.getString("today_grade"), rs.getLong("version"),
                 rs.getInt("statement_count"), rs.getBigDecimal("stated_total"), rs.getObject("statement_date", LocalDate.class),
                 rs.getObject("retired_from", LocalDate.class), holds(rs.getString("holds")), ids(rs.getString("patron_ids")),
-                grades(rs.getString("grades")), rs.getObject("terms", Integer.class), rs.getString("contact"))
+                grades(rs.getString("grades")), rs.getObject("today_terms", Integer.class), rs.getString("contact"))
                 .withOrigin(rs.getString("origin_sheet")).withPastRetirements(pastRetirements(rs.getString("past_retirements"))).withTags(rs.getString("tags"))
-                .withSnapshots(snapshots(rs.getString("snapshots"))).withStatementLines(snapshots(rs.getString("statement_lines")));
+                .withSnapshots(snapshots(rs.getString("snapshots"))).withStatementLines(snapshots(rs.getString("statement_lines")))
+                .withTermsHistory(termsHistory(rs.getObject("base_terms", Integer.class), rs.getString("dated_terms")));
+    }
+
+    private static List<TermsFrom> termsHistory(Integer base, String csv) {
+        List<TermsFrom> out = new ArrayList<>();
+        out.add(new TermsFrom(base, null));
+        if (csv != null && !csv.isBlank()) {
+            for (String e : csv.split(",")) {
+                String t = e.trim();
+                int i = t.indexOf(':');
+                String days = t.substring(i + 1);
+                out.add(new TermsFrom(days.isEmpty() ? null : Integer.valueOf(days), LocalDate.parse(t.substring(0, i))));
+            }
+        }
+        return out;
     }
 
     private static List<String> snapshots(String csv) {
@@ -264,7 +286,13 @@ public class PersonRepository {
                 + " WHERE sheet_id = ? AND id = ? AND version = ?", name, sheetId, id, version) == 1;
     }
 
-    /** Set the person's own terms (null: none). */
+    /** Record the person's own terms from a date (null terms: none), replacing those already recorded from that date. */
+    public void recordTerms(long id, Integer terms, LocalDate from) {
+        jdbc.update("DELETE FROM person_terms WHERE person_id = ? AND from_date = ?", id, from);
+        jdbc.update("INSERT INTO person_terms (person_id, from_date, terms) VALUES (?, ?, ?)", id, from, terms);
+    }
+
+    /** Set the person's own terms from the beginning of time (null: none). */
     public void setTerms(String sheetId, long id, Integer terms) {
         jdbc.update("UPDATE person SET terms = ? WHERE sheet_id = ? AND id = ?", terms, sheetId, id);
     }

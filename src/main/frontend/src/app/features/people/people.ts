@@ -95,6 +95,14 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
           [value]="terms()"
           (input)="terms.set(value($event)); error.set(null)"
         />
+        <label for="person-form-terms-from">Terms from</label>
+        <input
+          id="person-form-terms-from"
+          type="date"
+          data-testid="person-form-terms-from"
+          [value]="termsFrom()"
+          (input)="termsFrom.set(value($event)); error.set(null)"
+        />
         <label for="person-form-contact">Contact</label>
         <input
           id="person-form-contact"
@@ -1651,6 +1659,8 @@ export class People {
   protected readonly gradeFrom = signal('');
   /** The form's own terms for the person in days; blank: none. */
   protected readonly terms = signal('');
+  /** The date the form's terms are in force from; blank: from the beginning of time. */
+  protected readonly termsFrom = signal('');
   /** The form's contact for the person; blank: none. */
   protected readonly contact = signal('');
   /** The form's tags for the person, comma separated; blank: none. */
@@ -2485,6 +2495,7 @@ export class People {
     this.grade.set('A');
     this.gradeFrom.set('');
     this.terms.set('');
+    this.termsFrom.set('');
     this.contact.set('');
     this.personTags.set('');
     this.error.set(null);
@@ -2511,6 +2522,7 @@ export class People {
     this.grade.set(this.gradeToday(p));
     this.gradeFrom.set('');
     this.terms.set(p.terms ?? '');
+    this.termsFrom.set('');
     this.contact.set(p.contact ?? '');
     this.personTags.set(p.tags ?? '');
     this.error.set(null);
@@ -2535,7 +2547,7 @@ export class People {
       this.error.set('Type a name.');
       return;
     }
-    const fields = { name, grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), contact: this.contact().trim(), tags: this.personTags().trim() };
+    const fields = { name, grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), termsFrom: this.termsFrom().trim(), contact: this.contact().trim(), tags: this.personTags().trim() };
     const id = this.editingId();
     this.submitting = true;
     try {
