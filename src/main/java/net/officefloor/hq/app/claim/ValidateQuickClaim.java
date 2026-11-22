@@ -21,7 +21,7 @@ public class ValidateQuickClaim {
         } catch (InvalidPersonException e) {
             throw new InvalidClaimException(e.getMessage());
         }
-        ClaimChange claim = ClaimRules.check(sheetId, new ClaimRequest(r.user(), r.amount(), "", "", "", ""), sheets);
+        ClaimChange claim = ClaimRules.check(sheetId, new ClaimRequest(r.user(), r.amount(), "", "", "", "", ""), sheets);
         if (settings.isViewer(sheetId, request == null ? null : request.user())) {
             throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
         }

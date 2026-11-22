@@ -23,7 +23,7 @@ public class ClaimRepository {
             + " || COALESCE(CAST(l.due AS VARCHAR), 'n/a'), CHAR(10)) WITHIN GROUP (ORDER BY l.id)"
             + " FROM claim_log l WHERE l.claim_id = claim.id) AS status_log, deferred_until, "
             + "CASE WHEN claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL AND claim.deferred_until >"
-            + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref";
+            + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags";
 
     private final JdbcTemplate jdbc;
 
@@ -41,7 +41,7 @@ public class ClaimRepository {
                 rs.getObject("due_by", LocalDate.class), lines(rs.getString("status_log")),
                 rs.getObject("deferred_until", LocalDate.class), rs.getBoolean("deferred_now"), rs.getInt("proofs"),
                 rs.getString("split_from"), rs.getString("locked_by"),
-                rs.getBoolean("late_entry"), rs.getObject("reminded_on", LocalDate.class), rs.getString("ext_ref"));
+                rs.getBoolean("late_entry"), rs.getObject("reminded_on", LocalDate.class), rs.getString("ext_ref"), rs.getString("tags"));
     }
 
     private static List<String> lines(String log) {
@@ -60,12 +60,12 @@ public class ClaimRepository {
     }
 
     public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, LocalDate dueBy) {
-        return insert(sheetId, personId, amount, date, note, null, dueBy, null);
+        return insert(sheetId, personId, amount, date, note, null, dueBy, null, null);
     }
 
     public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects,
             LocalDate dueBy) {
-        return insert(sheetId, personId, amount, date, note, corrects, dueBy, null);
+        return insert(sheetId, personId, amount, date, note, corrects, dueBy, null, null);
     }
 
     /** Whether another claim on the sheet (not {@code except}, when given) carries the reference, compared without regard to case. */
@@ -81,10 +81,17 @@ public class ClaimRepository {
      */
     public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects,
             LocalDate dueBy, String ref) {
+        return insert(sheetId, personId, amount, date, note, corrects, dueBy, ref, null);
+    }
+
+    /** Add a draft claim as {@link #insert(String, long, BigDecimal, LocalDate, String, String, LocalDate, String)}, carrying
+     *  {@code tags} (sorted, comma separated; null for none), each recorded as used on the sheet. */
+    public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects,
+            LocalDate dueBy, String ref, String tags) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ext_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ext_ref, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -94,8 +101,10 @@ public class ClaimRepository {
             ps.setObject(6, corrects);
             ps.setObject(7, dueBy);
             ps.setString(8, ref);
+            ps.setString(9, tags);
             return ps;
         }, keys);
+        recordTags(sheetId, tags);
         return find(sheetId, keys.getKey().longValue()).orElseThrow();
     }
 
@@ -108,6 +117,39 @@ public class ClaimRepository {
     public boolean update(String sheetId, long id, BigDecimal amount, LocalDate date, String note, String corrects, String ref) {
         return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ? WHERE sheet_id = ? AND id = ? AND status = ?",
                 amount, date, note, corrects, ref, sheetId, id, ClaimStatus.DRAFT.name()) == 1;
+    }
+
+    /** Change a draft claim's amount, date, note, reference and tags; false when there is no such draft on the sheet. */
+    public boolean update(String sheetId, long id, BigDecimal amount, LocalDate date, String note, String corrects, String ref,
+            String tags) {
+        boolean done = jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ?, tags = ?"
+                + " WHERE sheet_id = ? AND id = ? AND status = ?",
+                amount, date, note, corrects, ref, tags, sheetId, id, ClaimStatus.DRAFT.name()) == 1;
+        if (done) {
+            recordTags(sheetId, tags);
+        }
+        return done;
+    }
+
+    /** Set a claim's tags (sorted, comma separated; null for none), recording each as used on the sheet. */
+    public void setTags(String sheetId, long id, String tags) {
+        jdbc.update("UPDATE claim SET tags = ? WHERE sheet_id = ? AND id = ?", tags, sheetId, id);
+        recordTags(sheetId, tags);
+    }
+
+    /** Record each tag (sorted, comma separated; null for none) as used on the sheet. */
+    private void recordTags(String sheetId, String tags) {
+        if (tags == null || tags.isEmpty()) {
+            return;
+        }
+        for (String tag : tags.split(",")) {
+            jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", sheetId, tag);
+        }
+    }
+
+    /** Every tag ever used on a claim of the sheet, sorted. */
+    public List<String> tagsUsed(String sheetId) {
+        return jdbc.queryForList("SELECT tag FROM sheet_tag WHERE sheet_id = ? ORDER BY tag", String.class, sheetId);
     }
 
     /** Set a claim's status only while it is one of {@code from}; false when it is not (nothing changes). */

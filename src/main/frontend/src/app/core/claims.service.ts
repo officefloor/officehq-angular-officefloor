@@ -44,6 +44,18 @@ export interface Claim {
   remindedOn?: string;
   /** The claim's external reference (trimmed); '' when it has none. */
   ref?: string;
+  /** The claim's tags, sorted, comma and space separated ("a, b"); '' when it has none. */
+  tags?: string;
+}
+
+/** A claim's tags as a list, sorted; empty when it has none. */
+export function tagsOf(c: Claim): string[] {
+  return (c.tags ?? '').split(',').map((t) => t.trim()).filter((t) => t);
+}
+
+/** A claim's tags as the claim form takes them back: comma separated. */
+export function tagsText(c: Claim): string {
+  return tagsOf(c).join(',');
 }
 
 /** Whether the claim is deferred now: OPEN and the sheet's today has not reached its deferred-until date. */
@@ -124,6 +136,8 @@ export interface ClaimFields {
   corrects: string;
   /** The external reference (trimmed by the store); blank for none. Unique on the sheet, without regard to case. */
   ref: string;
+  /** The tags, comma separated (each trimmed and lower-cased, repeats dropped, by the store); blank for none. */
+  tags: string;
 }
 
 /** An amount with at most two decimals; a negative one is a correction. */
@@ -237,6 +251,11 @@ export class ClaimsService {
 
   private base(sheetId: string): string {
     return `/api/sheets/${encodeURIComponent(sheetId)}`;
+  }
+
+  /** Every tag ever used on a claim of the sheet, sorted. */
+  tagsUsed(sheetId: string): Promise<string[]> {
+    return firstValueFrom(this.http.get<string[]>(`${this.base(sheetId)}/tags`));
   }
 
   /** Every claim on the sheet, newest first. */

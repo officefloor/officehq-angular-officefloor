@@ -16,8 +16,9 @@ final class ClaimAudit {
                 + (claim.number() == null ? "" : " number=" + claim.number());
     }
 
-    /** CLAIM_ADDED: the claim's line, with ref=<reference> at its end when it has one. */
+    /** CLAIM_ADDED: the claim's line, with ref=<reference> at its end when it has one, then tags=<sorted, comma separated> when it has any. */
     static String added(String user, Person person, Claim claim) {
-        return line("CLAIM_ADDED", user, person, claim) + (claim.ref() == null ? "" : " ref=" + claim.ref());
+        return line("CLAIM_ADDED", user, person, claim) + (claim.ref() == null ? "" : " ref=" + claim.ref())
+                + (claim.tags() == null ? "" : " tags=" + claim.tags());
     }
 }

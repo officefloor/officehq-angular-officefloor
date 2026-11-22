@@ -71,6 +71,30 @@ public final class ClaimRules {
         if (ref.length() > 250) {
             throw new InvalidClaimException("A reference is at most 250 characters");
         }
-        return new ClaimChange(id, request.user().trim(), value, date, note, corrects, ref.isEmpty() ? null : ref);
+        return new ClaimChange(id, request.user().trim(), value, date, note, corrects, ref.isEmpty() ? null : ref,
+                tags(request.tags()));
+    }
+
+    /** The tags of a comma separated text: each trimmed and lower-cased, blanks and repeats dropped, sorted and
+     *  joined by commas; null when there are none. */
+    static String tags(String raw) throws InvalidClaimException {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        java.util.TreeSet<String> tags = new java.util.TreeSet<>();
+        for (String t : raw.split(",")) {
+            String tag = t.trim().toLowerCase(java.util.Locale.ROOT);
+            if (tag.length() > 250) {
+                throw new InvalidClaimException("A tag is at most 250 characters");
+            }
+            if (!tag.isEmpty()) {
+                tags.add(tag);
+            }
+        }
+        String joined = String.join(",", tags);
+        if (joined.length() > 2000) {
+            throw new InvalidClaimException("A claim's tags are at most 2000 characters together");
+        }
+        return tags.isEmpty() ? null : joined;
     }
 }

@@ -3,7 +3,7 @@ import { Component, WritableSignal, computed, effect, inject, signal } from '@an
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, heldOn, leftOutLive } from '../../core/people.service';
-import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isOpen, isOverdue, toCents } from '../../core/claims.service';
+import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isOpen, isOverdue, tagsOf, toCents } from '../../core/claims.service';
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 import { Periods } from '../periods/periods';
@@ -198,6 +198,22 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
       <p>Open in total: <strong data-testid="rollup-open-total">{{ settledOpenTotals().open }}</strong></p>
       <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong></p>
       <p>Overdue in total: <strong data-testid="rollup-overdue-total">{{ overdueTotals().total }}</strong></p>
+      @if (tagDue().length) {
+        <table class="tag-totals">
+          <caption>Due by tag</caption>
+          <thead>
+            <tr><th scope="col">Tag</th><th scope="col">Due-total</th></tr>
+          </thead>
+          <tbody>
+            @for (t of tagDue(); track t.tag) {
+              <tr>
+                <th scope="row">{{ t.tag }}</th>
+                <td [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ t.total }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
       <section aria-label="Summary" data-testid="summary">
         <h3>Summary</h3>
         <table>
@@ -730,6 +746,33 @@ export class People {
     }
     return by;
   });
+  /** Every tag ever used on a claim of the sheet, as the store last listed them. */
+  protected readonly tagsUsed = signal<readonly string[]>([]);
+  /**
+   * For every tag ever used on the sheet (sorted), the due of the claims that count which carry it, added up
+   * (a claim with two tags counts in both; a claim without a figure adds nothing).
+   */
+  protected readonly tagDue = computed(() => {
+    const rates = this.rates.byGrade();
+    const floor = this.settings.floorCentsOn();
+    const late = this.late();
+    const today = this.sheets.current()?.today ?? '';
+    const claims = this.claimsByPerson();
+    const by = new Map<string, number>();
+    for (const t of this.tagsUsed()) by.set(t, 0);
+    for (const c of this.claims()) for (const t of tagsOf(c)) if (!by.has(t)) by.set(t, 0);
+    for (const p of this.people()) {
+      for (const c of claims.get(p.id) ?? []) {
+        const tags = tagsOf(c);
+        if (!tags.length || !countsLive(c, (d) => leftOutLive(p, d, today), today)) continue;
+        const cents = claimDueCents(c, rates.get(gradeOn(p, c.date)) ?? [], floor, late) ?? 0;
+        for (const t of tags) by.set(t, (by.get(t) ?? 0) + cents);
+      }
+    }
+    return [...by.keys()]
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .map((tag) => ({ tag, total: formatCents(by.get(tag) ?? 0) }));
+  });
   /** The sheet's settled-total and open-total: everyone's figure added up (not trimmed). */
   protected readonly settledOpenTotals = computed(() => {
     let settled = 0;
@@ -930,6 +973,7 @@ export class People {
       this.pasteAdded.set(null);
       this.pasteError.set(null);
       if (!same) this.claims.set([]);
+      if (!same) this.tagsUsed.set([]);
       this.selectedClaims.set(new Set());
       this.bulkOpenResult.set(null);
       this.bulkOpenError.set(null);
@@ -1107,14 +1151,16 @@ export class People {
     this.listError.set(null);
     try {
       const user = this.session.user();
-      const [list, claims, watched] = await Promise.all([
+      const [list, claims, watched, tags] = await Promise.all([
         this.service.list(sheetId),
         this.claimsService.list(sheetId),
         user ? this.service.watched(sheetId, user) : Promise.resolve([]),
+        this.claimsService.tagsUsed(sheetId),
       ]);
       if (seq === this.loadSeq) {
         this.people.set(list);
         this.claims.set(claims);
+        this.tagsUsed.set(tags);
         this.watched.set(new Set(watched));
       }
     } catch {

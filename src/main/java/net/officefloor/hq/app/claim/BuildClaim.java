@@ -35,7 +35,7 @@ public class BuildClaim {
         ClosedPeriods.refuse(periods, change.sheetId(), dueBy);
         ClaimRules.refuseUsedRef(claims, change.sheetId(), change.ref(), null);
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
-        Claim claim = claims.insert(change.sheetId(), id, change.amount(), date, change.note(), change.corrects(), dueBy, change.ref());
+        Claim claim = claims.insert(change.sheetId(), id, change.amount(), date, change.note(), change.corrects(), dueBy, change.ref(), change.tags());
         ClaimLog.write(change.sheetId(), claim.id(), change.user(), claims, people, rates, settings, sheets);
         claim = claims.find(change.sheetId(), claim.id()).orElseThrow();
         claim = LateEntries.mark(change.sheetId(), claim, periods, claims);

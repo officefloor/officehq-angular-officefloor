@@ -10,7 +10,7 @@ import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
-/** Change a draft claim's amount, date and note; a blank date takes the sheet's today. Refused while another
+/** Change a draft claim's amount, date, note, reference and tags; a blank date takes the sheet's today. Refused while another
  *  user's editor locks the claim; a save releases the saver's lock. */
 public class ApplyClaim {
     public void apply(@PathVariable("claimId") String claimId, @Val ClaimChange change,
@@ -37,7 +37,7 @@ public class ApplyClaim {
         ClosedPeriods.refuse(periods, change.sheetId(), current.periodDate());
         ClaimRules.refuseUsedRef(claims, change.sheetId(), change.ref(), id);
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
-        if (!claims.update(change.sheetId(), id, change.amount(), date, change.note(), change.corrects(), change.ref())) {
+        if (!claims.update(change.sheetId(), id, change.amount(), date, change.note(), change.corrects(), change.ref(), change.tags())) {
             throw new InvalidClaimException("Only a DRAFT claim can be edited; void it and add a new one");
         }
         claims.unlock(change.sheetId(), id, change.user());

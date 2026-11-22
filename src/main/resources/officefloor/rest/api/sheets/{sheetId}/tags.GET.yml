@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/tags — every tag ever used on a claim of the sheet, sorted.
+list:
+  class: net.officefloor.hq.app.claim.ListTags
+  govern: [ readonly-transaction ]

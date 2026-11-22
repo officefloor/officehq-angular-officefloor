@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 /**
  * Split an amount (more than 0.00, less than the claim's amount) off an OPEN claim not deferred and not in a closed
  * period, by a user whose role may open a claim. The claim keeps the rest of its amount and is released from any
- * statement binding; a new OPEN claim with the split-off amount, the same date and note, the next number, opened by
+ * statement binding; a new OPEN claim with the split-off amount, the same date, note and tags, the next number, opened by
  * the user, its due-by fixed now from the terms in force on the date, and split from the original's number, is listed
  * as the person's newest claim. Writes CLAIM_SPLIT (the original, ending into=&lt;new number&gt;), then CLAIM_OPENED
  * for the new claim, then the rollup lines. Anything else is refused, changing nothing.
@@ -61,6 +61,7 @@ public class ApplyClaimSplit {
         ClaimTransition.assignNumber(sheetId, created.id(), created.periodDate(), claims, periods, settings, sheets);
         claims.setOpenedBy(sheetId, created.id(), change.user());
         claims.setSplitFrom(sheetId, created.id(), before.number());
+        claims.setTags(sheetId, created.id(), before.tags()); // the split-off claim carries the original's tags
         if (before.lateEntry()) {
             // A split is judged by the original claim alone: the split-off part is a late entry when the original is.
             claims.markLateEntry(sheetId, created.id());

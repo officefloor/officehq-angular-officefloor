@@ -18,12 +18,13 @@ import java.util.List;
  *  {@code lateEntry} whether it was added while the period its due-by falls in was soft-closed.
  *  {@code remindedOn} the last sheet-today a reminder was written for it, else null.
  *  {@code ref} is its external reference (trimmed), else null.
+ *  {@code tags} are its tags, lower-cased, sorted and comma separated ("a,b"), else null.
  *  {@code roundDate} is the date that decides how its figures round: the date of the claim a correction corrects, else its own. */
 public record Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note, ClaimStatus status,
         String number, BigDecimal settledDue, String openedBy, boolean stated, BigDecimal statedDue, String corrects,
         LocalDate roundDate, long listed, LocalDate dueBy,
         List<String> log, LocalDate deferredUntil, boolean deferred, int proofs, String splitFrom,
-        String lockedBy, boolean lateEntry, LocalDate remindedOn, String ref) {
+        String lockedBy, boolean lateEntry, LocalDate remindedOn, String ref, String tags) {
 
     /** The date that decides the claim's period: its due-by as fixed at creation (its date when it has none). */
     public LocalDate periodDate() {

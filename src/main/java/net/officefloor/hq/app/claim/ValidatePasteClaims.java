@@ -22,7 +22,7 @@ public class ValidatePasteClaims {
             SheetRepository sheets, Out<PasteClaimsChange> out) throws InvalidClaimException {
         PasteClaimsRequest r = request == null ? new PasteClaimsRequest(null, null) : request;
         // the sheet and the user, checked once before the lines
-        ClaimRules.check(sheetId, new ClaimRequest(r.user(), "0", "", "", "", ""), sheets);
+        ClaimRules.check(sheetId, new ClaimRequest(r.user(), "0", "", "", "", "", ""), sheets);
         String text = r.text() == null ? "" : r.text();
         List<PasteClaimsChange.Line> lines = new ArrayList<>();
         Set<String> refs = new HashSet<>();
@@ -49,7 +49,7 @@ public class ValidatePasteClaims {
             }
             ClaimChange claim;
             try {
-                claim = ClaimRules.check(sheetId, new ClaimRequest(r.user(), amount, date, note, "", ref), sheets);
+                claim = ClaimRules.check(sheetId, new ClaimRequest(r.user(), amount, date, note, "", ref, ""), sheets);
                 if (claim.ref() != null && !refs.add(claim.ref().toLowerCase(Locale.ROOT))) {
                     throw new InvalidClaimException("The reference " + claim.ref() + " is given twice in the paste");
                 }

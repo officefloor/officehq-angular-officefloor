@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, claimDueCents, formatCents, isDeferred, isOverdue, toCents } from '../../core/claims.service';
+import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, claimDueCents, formatCents, tagsText, isDeferred, isOverdue, toCents } from '../../core/claims.service';
 import { Rate } from '../../core/rates.service';
 import { Person, gradeOn } from '../../core/people.service';
 import { PeriodsService, periodOf } from '../../core/periods.service';
@@ -52,6 +52,13 @@ import { SettingsService } from '../../core/settings.service';
         [value]="ref()"
         (input)="ref.set(value($event)); typed()"
       />
+      <label [for]="fid('tags')">Tags (comma separated)</label>
+      <input
+        [id]="fid('tags')"
+        data-testid="claim-form-tags"
+        [value]="tags()"
+        (input)="tags.set(value($event)); typed()"
+      />
       <button type="submit" data-testid="claim-form-submit">
         {{ editingId() ? 'Save claim' : 'Add claim' }}
       </button>
@@ -79,6 +86,7 @@ import { SettingsService } from '../../core/settings.service';
           <span class="claim-period">period <span data-testid="claim-period">{{ periodName(c) }}</span></span>
           <span class="claim-corrects">corrects <span data-testid="claim-corrects">{{ c.corrects }}</span></span>
           <span class="claim-ref">ref <span data-testid="claim-ref">{{ c.ref ?? '' }}</span></span>
+          <span class="claim-tags">tags <span data-testid="claim-tags">{{ c.tags ?? '' }}</span></span>
           <span data-testid="claim-note">{{ c.note }}</span>
           <span class="claim-status">status <span data-testid="claim-status">{{ c.status }}</span></span>
           <span class="claim-stated">stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span></span>
@@ -281,6 +289,8 @@ export class PersonClaims {
   protected readonly note = signal('');
   /** The claim's external reference; blank for none. */
   protected readonly ref = signal('');
+  /** The claim's tags, comma separated; blank for none. */
+  protected readonly tags = signal('');
   /** The number of the settled claim a negative amount corrects. */
   protected readonly corrects = signal('');
   protected readonly editingId = signal<string | null>(null);
@@ -551,7 +561,7 @@ export class PersonClaims {
     }
     this.busyId.set(c.id);
     try {
-      const claim = await this.service.update(sheet.id, c.id, user, { amount, date: c.date, note: c.note, corrects: c.corrects, ref: c.ref ?? '' });
+      const claim = await this.service.update(sheet.id, c.id, user, { amount, date: c.date, note: c.note, corrects: c.corrects, ref: c.ref ?? '', tags: tagsText(c) });
       this.inlineAmounts.update((r) => ({ ...r, [c.id]: '' }));
       // The save released this user's lock on the claim: an editor open on it closes.
       if (this.editingId() === c.id) this.reset();
@@ -630,6 +640,7 @@ export class PersonClaims {
     this.note.set('');
     this.corrects.set('');
     this.ref.set('');
+    this.tags.set('');
     this.error.set(null);
   }
 
@@ -658,6 +669,7 @@ export class PersonClaims {
     this.note.set(c.note);
     this.corrects.set(c.corrects);
     this.ref.set(c.ref ?? '');
+    this.tags.set(c.tags ?? '');
     this.error.set(null);
   }
 
@@ -759,7 +771,7 @@ export class PersonClaims {
         return;
       }
     }
-    const fields = { amount, date, note: this.note().trim(), corrects, ref: this.ref().trim() };
+    const fields = { amount, date, note: this.note().trim(), corrects, ref: this.ref().trim(), tags: this.tags() };
     const id = this.editingId();
     this.submitting = true;
     try {
