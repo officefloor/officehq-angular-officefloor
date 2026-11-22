@@ -94,8 +94,8 @@ public final class Dues {
     }
 
     /**
-     * What makes the late charge: the sheet's today and the late percent by date (a claim is charged
-     * the one in force on its date); with the policy date that decides how a claim's figures round.
+     * What makes the late charge: the sheet's today and the late percent by date (each 30-day boundary of an
+     * overdue claim is charged the one in force on it); with the policy date that decides how a claim's figures round.
      */
     public record Late(LocalDate today, Function<LocalDate, BigDecimal> pctOn, LocalDate policy) {
         /** No late charge at all (and every figure rounds half to even). */
@@ -114,18 +114,25 @@ public final class Dues {
     }
 
     /**
-     * The late charge on a figure: the late percent of it for every full 30 days the claim is
-     * overdue, rounded as {@link #rounding} says; zero when it is not overdue (or the figure is n/a).
+     * The late charge on a figure: for each full 30 days the claim is overdue, the late percent in
+     * force on that boundary date (its due-by plus 30, 60, 90 ... days) of the figure, each rounded as
+     * {@link #rounding} says, added up; zero when it is not overdue (or the figure is n/a).
      */
     public static BigDecimal lateCharge(Claim c, BigDecimal figure, Late late) {
-        BigDecimal pct = late.pct(c.date());
-        if (figure == null || isCorrection(c) || !overdue(c, late) || pct == null || pct.signum() == 0) {
-            return BigDecimal.ZERO.setScale(2);
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        if (figure == null || isCorrection(c) || !overdue(c, late) || late.pctOn() == null) {
+            return total;
         }
-        long days = ChronoUnit.DAYS.between(c.dueBy(), late.today());
-        long periods = days / 30;
-        return figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
-                .setScale(2, rounding(c, late));
+        long periods = ChronoUnit.DAYS.between(c.dueBy(), late.today()) / 30;
+        RoundingMode mode = rounding(c, late);
+        for (long k = 1; k <= periods; k++) {
+            BigDecimal pct = late.pct(c.dueBy().plusDays(30 * k));
+            if (pct == null || pct.signum() == 0) {
+                continue;
+            }
+            total = total.add(figure.multiply(pct).movePointLeft(2).setScale(2, mode));
+        }
+        return total;
     }
 
     /**

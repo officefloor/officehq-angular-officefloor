@@ -135,7 +135,7 @@ export function formatCents(cents: number): string {
 /** What makes the late charge: the sheet's today (yyyy-mm-dd) and the late percent by date (each claim keeps its own due-by). */
 export interface Late {
   today: string;
-  /** The late percent in force on a date (a claim is charged the one in force on its date), two decimals, e.g. "10.00". */
+  /** The late percent in force on a date (each 30-day boundary is charged the one in force on it), two decimals, e.g. "10.00". */
   pct: (date: string) => string;
   /** The policy date in force (yyyy-mm-dd): a claim dated before it rounds half up, on or after it half to even. */
   policy: string;
@@ -168,15 +168,23 @@ export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: (dat
 }
 
 /**
- * The late charge in whole cents on an overdue claim's figure: the late percent of it for every full
- * 30 days it is overdue, a half rounding as the claim's date and the policy date say; 0 when it is not overdue.
+ * The late charge in whole cents on an overdue claim's figure: for each full 30 days it is overdue,
+ * the late percent in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the figure,
+ * each rounded as the claim's date and the policy date say, added up; 0 when it is not overdue.
  */
 export function lateCents(c: Claim, figureCents: number, late: Late): number {
-  const pct = late.pct(c.date);
-  if (!pct || isCorrection(c) || !isOverdue(c, late.today)) return 0;
-  const days = Math.round((Date.parse(late.today) - Date.parse(c.dueBy)) / 86_400_000);
+  if (isCorrection(c) || !isOverdue(c, late.today)) return 0;
+  const dueBy = Date.parse(c.dueBy);
+  const days = Math.round((Date.parse(late.today) - dueBy) / 86_400_000);
   const periods = Math.floor(days / 30);
-  return periods > 0 ? dueCents(figureCents * periods, pct, roundsHalfUp(c, late)) : 0;
+  const halfUp = roundsHalfUp(c, late);
+  let total = 0;
+  for (let k = 1; k <= periods; k++) {
+    const boundary = new Date(dueBy + 30 * k * 86_400_000).toISOString().slice(0, 10);
+    const pct = late.pct(boundary);
+    if (pct && Number(pct) !== 0) total += dueCents(figureCents, pct, halfUp);
+  }
+  return total;
 }
 
 /** Whether the claim is overdue: open (OPEN or PENDING), not deferred, and its due-by (fixed when created) is before the sheet's today. */

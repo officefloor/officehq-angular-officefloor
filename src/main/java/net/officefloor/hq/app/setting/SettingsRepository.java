@@ -186,7 +186,7 @@ public class SettingsRepository {
         return date.plusDays(termsFor(sheetId, grade, date));
     }
 
-    /** The late percent by date: charged on an overdue claim of that date for every full 30 days (0.00 before any from-date). */
+    /** The late percent by date: charged on an overdue claim for each full 30-day boundary falling on that date (0.00 before any from-date). */
     public Function<LocalDate, BigDecimal> latePct(String sheetId) {
         NavigableMap<LocalDate, String> h = history(sheetId, LATE_PCT);
         return date -> new BigDecimal(on(h, date).orElse(DEFAULT_LATE_PCT));
