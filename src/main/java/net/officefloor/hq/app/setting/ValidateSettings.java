@@ -105,6 +105,13 @@ public class ValidateSettings {
             }
             proofThreshold = new BigDecimal(proofThreshold).setScale(2).toPlainString();
         }
+        String noteThreshold = request.noteThreshold() == null ? null : request.noteThreshold().trim();
+        if (noteThreshold != null && !noteThreshold.isEmpty()) {
+            if (!LIMIT.matcher(noteThreshold).matches()) {
+                throw new InvalidSettingException("The note threshold must be a number, 0.00 or more, with at most two decimals, or blank for none");
+            }
+            noteThreshold = new BigDecimal(noteThreshold).setScale(2).toPlainString();
+        }
         String graceDays = request.graceDays() == null ? null : request.graceDays().trim();
         if (graceDays != null && !graceDays.isEmpty()) {
             if (!TERMS.matcher(graceDays).matches() || Integer.parseInt(graceDays) > 3650) {
@@ -171,9 +178,9 @@ public class ValidateSettings {
         }
         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
                 && gradeTerms.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
-                && graceDays == null) {
+                && graceDays == null && noteThreshold == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold));
     }
 }

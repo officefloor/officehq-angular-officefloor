@@ -10,7 +10,7 @@ function messageOf(e: unknown): string | null {
 }
 
 // The loaded sheet's settings, each shown as the value in force on the sheet's today; a setting that carries a figure is saved from a from-date
-// (the clerk limit, the floor, the terms, the late percent, the policy date, the period numbering from-date, the cap, the proof threshold and the grace days) and the roles assigned to user names on it.
+// (the clerk limit, the floor, the terms, the late percent, the policy date, the period numbering from-date, the cap, the proof threshold, the note threshold and the grace days) and the roles assigned to user names on it.
 // Re-reads both from the store whenever the sheet is (re)loaded.
 @Component({
   selector: 'app-settings',
@@ -177,6 +177,24 @@ function messageOf(e: unknown): string | null {
           [value]="fromOf('proof-threshold')"
           (input)="setFrom('proof-threshold', value($event)); proofThresholdEdited = true"
         />
+        <label for="setting-note-threshold">Note threshold (a claim due above it cannot be opened with an empty note; blank: none)</label>
+        <input
+          id="setting-note-threshold"
+          data-testid="setting-note-threshold"
+          inputmode="decimal"
+          [value]="noteThreshold()"
+          (input)="noteThreshold.set(value($event)); noteThresholdEdited = true; settingsError.set(null)"
+          (keydown.delete)="noteThresholdEdited = true; settingsError.set(null)"
+          (keydown.backspace)="noteThresholdEdited = true; settingsError.set(null)"
+        />
+        <label for="setting-note-threshold-from">Note threshold from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-note-threshold-from"
+          data-testid="setting-note-threshold-from"
+          placeholder="yyyy-mm-dd"
+          [value]="fromOf('note-threshold')"
+          (input)="setFrom('note-threshold', value($event)); noteThresholdEdited = true"
+        />
         <fieldset>
           <legend>Permissions (roles that may take each action, comma separated: clerk, steward; blank: the standing rule)</legend>
           @for (a of permActions; track a) {
@@ -244,6 +262,10 @@ function messageOf(e: unknown): string | null {
       <p>
         Proof threshold in force (blank: none):
         <strong data-testid="setting-proof-threshold-current">{{ service.settings()?.proofThreshold ?? '' }}</strong>
+      </p>
+      <p>
+        Note threshold in force (blank: none):
+        <strong data-testid="setting-note-threshold-current">{{ service.settings()?.noteThreshold ?? '' }}</strong>
       </p>
       @for (a of permActions; track a) {
         <p>
@@ -328,6 +350,7 @@ export class Settings {
   protected readonly cap = signal('');
   protected readonly graceDays = signal('');
   protected readonly proofThreshold = signal('');
+  protected readonly noteThreshold = signal('');
   /** The from-date typed for each dated setting, by key ('' or absent: the sheet's today). */
   protected readonly from = signal<Record<string, string>>({});
   /**
@@ -343,6 +366,7 @@ export class Settings {
   protected capEdited = false;
   protected graceDaysEdited = false;
   protected proofThresholdEdited = false;
+  protected noteThresholdEdited = false;
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -383,6 +407,8 @@ export class Settings {
             this.graceDaysEdited = false;
             this.proofThreshold.set(this.service.settings()?.proofThreshold ?? '');
             this.proofThresholdEdited = false;
+            this.noteThreshold.set(this.service.settings()?.noteThreshold ?? '');
+            this.noteThresholdEdited = false;
             this.from.set({});
           })
           .catch(() => this.listError.set('The settings could not be loaded.'));
@@ -432,7 +458,7 @@ export class Settings {
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
-      && !this.periodNumberingFromEdited && !this.capEdited && !this.graceDaysEdited && !this.proofThresholdEdited && this.gradeTermsEdited.size === 0
+      && !this.periodNumberingFromEdited && !this.capEdited && !this.graceDaysEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && this.gradeTermsEdited.size === 0
       && this.permsEdited.size === 0;
     const floor = this.floor().trim();
     const terms = this.terms().trim();
@@ -442,6 +468,7 @@ export class Settings {
     const cap = this.cap().trim();
     const graceDays = this.graceDays().trim();
     const proofThreshold = this.proofThreshold().trim();
+    const noteThreshold = this.noteThreshold().trim();
     // A grade's own terms are saved only when edited (blank: the grade uses the sheet's terms again).
     const gradeTerms: Record<string, string> = {};
     for (const g of this.gradeTermsEdited) gradeTerms[g] = (this.gradeTerms()[g] ?? '').trim();
@@ -472,6 +499,7 @@ export class Settings {
       cap: all || this.capEdited ? cap : undefined,
       graceDays: all || this.graceDaysEdited ? graceDays : undefined,
       proofThreshold: all || this.proofThresholdEdited ? proofThreshold : undefined,
+      noteThreshold: all || this.noteThresholdEdited ? noteThreshold : undefined,
     };
     if (changes.cap && !LIMIT_PATTERN.test(cap)) {
       this.settingsError.set('The cap must be a number, 0.00 or more, with at most two decimals, or blank for no cap.');
@@ -479,6 +507,10 @@ export class Settings {
     }
     if (changes.proofThreshold && !LIMIT_PATTERN.test(proofThreshold)) {
       this.settingsError.set('The proof threshold must be a number, 0.00 or more, with at most two decimals, or blank for none.');
+      return;
+    }
+    if (changes.noteThreshold && !LIMIT_PATTERN.test(noteThreshold)) {
+      this.settingsError.set('The note threshold must be a number, 0.00 or more, with at most two decimals, or blank for none.');
       return;
     }
     if (changes.graceDays && (!TERMS_PATTERN.test(graceDays) || Number(graceDays) > 3650)) {
@@ -510,6 +542,7 @@ export class Settings {
     const dated: [string, string | undefined][] = [
       ['clerk-limit', changes.clerkLimit], ['floor', changes.floor], ['terms', changes.terms],
       ['late-pct', changes.latePct], ['cap', changes.cap], ['proof-threshold', changes.proofThreshold],
+      ['note-threshold', changes.noteThreshold],
       ...Object.keys(gradeTerms).map((g): [string, string] => ['terms-' + g, gradeTerms[g]]),
     ];
     for (const [key, saving] of dated) {
@@ -546,6 +579,8 @@ export class Settings {
       this.graceDaysEdited = false;
       this.proofThreshold.set(saved.proofThreshold);
       this.proofThresholdEdited = false;
+      this.noteThreshold.set(saved.noteThreshold);
+      this.noteThresholdEdited = false;
       this.from.set({});
     } catch (e) {
       this.settingsError.set(messageOf(e) ?? 'The settings could not be saved.');

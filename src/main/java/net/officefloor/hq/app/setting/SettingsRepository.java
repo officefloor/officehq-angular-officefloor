@@ -51,6 +51,9 @@ public class SettingsRepository {
     /** The due above which a claim of a date cannot be settled or approved without a proof (two decimals); blank: none. */
     public static final String PROOF_THRESHOLD = "proof-threshold";
 
+    /** The due above which a claim of a date cannot be opened with an empty note (two decimals); blank: none. */
+    public static final String NOTE_THRESHOLD = "note-threshold";
+
     /** The actions whose permitted roles are set (setting perm-<action>, undated). */
     public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
 
@@ -90,7 +93,7 @@ public class SettingsRepository {
 
     /** The settings that carry a figure: each is dated, kept as values from from-dates. */
     public static final List<String> DATED = List.of(CLERK_LIMIT, FLOOR, TERMS, termsKey("A"), termsKey("B"),
-            termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD);
+            termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD);
 
     /** Whether the key is a dated setting. */
     public static boolean isDated(String key) {
@@ -162,6 +165,11 @@ public class SettingsRepository {
     /** The proof threshold in force on a date (empty: none). */
     public Optional<BigDecimal> proofThreshold(String sheetId, LocalDate date) {
         return on(history(sheetId, PROOF_THRESHOLD), date).map(BigDecimal::new);
+    }
+
+    /** The note threshold in force on a date (empty: none). */
+    public Optional<BigDecimal> noteThreshold(String sheetId, LocalDate date) {
+        return on(history(sheetId, NOTE_THRESHOLD), date).map(BigDecimal::new);
     }
 
     /** The floor by date: the least a live due can be for a claim of that date (1.00 before any from-date). */

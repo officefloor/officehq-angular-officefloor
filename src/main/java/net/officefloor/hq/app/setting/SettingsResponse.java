@@ -11,12 +11,12 @@ import java.util.NavigableMap;
  * The sheet's settings as the screen receives them, each the value in force on the sheet's today: the
  * clerk limit ("" for no limit), the floor, the terms (days), the late percent, the policy date ("" for
  * blank: the sheet's today) and the period numbering from-date ("" for off), each grade's own terms
- * ("" for the sheet's terms), and the cap ("" for no cap), and the proof threshold ("" for none), and the grace days ("" for off). With every dated setting's recorded values,
+ * ("" for the sheet's terms), and the cap ("" for no cap), and the proof threshold ("" for none), and the grace days ("" for off), and the note threshold ("" for none). With every dated setting's recorded values,
  * by key, oldest from-date first.
  */
 public record SettingsResponse(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
         Map<String, String> gradeTerms, String cap, Map<String, List<DatedValue>> history, String proofThreshold,
-        Map<String, String> perms, String graceDays) {
+        Map<String, String> perms, String graceDays, String noteThreshold) {
 
     /** A dated setting's value from a from-date ("" for blank). */
     public record DatedValue(String from, String value) {
@@ -48,6 +48,7 @@ public record SettingsResponse(String clerkLimit, String floor, String terms, St
                 history,
                 SettingsRepository.on(h.get(SettingsRepository.PROOF_THRESHOLD), today).orElse(""),
                 repository.perms(sheetId),
-                repository.get(sheetId, SettingsRepository.GRACE_DAYS).orElse(""));
+                repository.get(sheetId, SettingsRepository.GRACE_DAYS).orElse(""),
+                SettingsRepository.on(h.get(SettingsRepository.NOTE_THRESHOLD), today).orElse(""));
     }
 }

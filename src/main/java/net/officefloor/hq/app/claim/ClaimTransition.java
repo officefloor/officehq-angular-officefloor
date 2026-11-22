@@ -98,6 +98,20 @@ public final class ClaimTransition {
                 }
             }
         }
+        if (action == ClaimStatus.Action.OPEN && before.status() == ClaimStatus.DRAFT
+                && (before.note() == null || before.note().isBlank())) {
+            // A claim whose due is above the note threshold in force on its date cannot be opened with an empty note.
+            BigDecimal threshold = settings.noteThreshold(change.sheetId(), before.date()).orElse(null);
+            if (threshold != null) {
+                Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
+                BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null),
+                        settings.floor(change.sheetId()), late);
+                if (due != null && due.compareTo(threshold) > 0) {
+                    throw new InvalidClaimException("The claim's due " + due.setScale(2).toPlainString()
+                            + " is above the note threshold " + threshold.toPlainString() + ": add a note first");
+                }
+            }
+        }
         if (action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN
                 && settings.roleOf(change.sheetId(), change.user()) == Role.CLERK) {
             // A clerk settles only a claim whose due is at or below the clerk limit (a due of n/a is within any limit);

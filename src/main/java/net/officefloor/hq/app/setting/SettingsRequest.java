@@ -4,10 +4,10 @@ package net.officefloor.hq.app.setting;
  * Request body to change the sheet's settings: who is acting, the clerk limit (blank: no limit), the
  * floor, the terms (whole days), the late percent and the policy date (yyyy-mm-dd; blank: the sheet's today). The period numbering from-date (yyyy-mm-dd; blank: off). A grade's own terms (by grade; blank: the sheet's terms). The cap (blank: no cap). The proof threshold (blank: none). A setting left out (null) is not changed.
  * The roles permitted each action (perm-<action>), by action, as a comma separated list (blank: the standing rule).
- * The grace days (whole days; blank: off).
+ * The grace days (whole days; blank: off). The note threshold (blank: none).
  * The from-date of each dated setting saved, by key (yyyy-mm-dd; blank or left out: the sheet's today).
  */
 public record SettingsRequest(String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
         java.util.Map<String, String> gradeTerms, String cap, java.util.Map<String, String> from, String proofThreshold,
-        java.util.Map<String, String> perms, String graceDays) {
+        java.util.Map<String, String> perms, String graceDays, String noteThreshold) {
 }
