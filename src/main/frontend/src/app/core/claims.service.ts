@@ -28,18 +28,31 @@ export interface Claim {
   roundDate: string;
 }
 
-/** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
-export type ClaimAction = 'open' | 'settle' | 'void';
+/**
+ * DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID. A clerk settling
+ * above the clerk limit sends an OPEN claim to PENDING; a steward approves it (SETTLED) or rejects it (OPEN).
+ */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
 
-/** Only OPEN and SETTLED claims count toward claimed, due-total and every total. */
-export function counts(c: Claim): boolean {
-  return c.status === 'OPEN' || c.status === 'SETTLED';
+/** Whether the claim is open: OPEN, or PENDING a steward's approval. */
+export function isOpen(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'PENDING';
 }
 
-/** Whether the claim counts in live totals: it counts, and is not OPEN while its person is on hold. */
+/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total. */
+export function counts(c: Claim): boolean {
+  return isOpen(c) || c.status === 'SETTLED';
+}
+
+/** Whether the claim counts in live totals: it counts, and is not open (OPEN or PENDING) while its person is on hold. */
 export function countsLive(c: Claim, held: boolean): boolean {
-  return counts(c) && !(held && c.status === 'OPEN');
+  return counts(c) && !(held && isOpen(c));
+}
+
+/** Whether a statement binds the claim's figure now: it was bound and is not PENDING (which shows its live figure). */
+export function isBound(c: Claim): boolean {
+  return c.stated && c.status !== 'PENDING';
 }
 
 export interface ClaimFields {
@@ -102,7 +115,7 @@ export function roundsHalfUp(c: Claim, late: Late): boolean {
 export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: number, late: Late): number | null {
   if (c.status === 'SETTLED' && c.settledDue) return toCents(c.settledDue);
   let figure: number | null;
-  if (c.stated) {
+  if (isBound(c)) {
     figure = c.statedDue ? toCents(c.statedDue) : null;
   } else {
     const rate = rateOn(rates, c.date);
@@ -129,14 +142,14 @@ export function dueBy(c: Claim, terms: number): string {
   return new Date(Date.UTC(y, m - 1, d + terms)).toISOString().slice(0, 10);
 }
 
-/** Whether the claim is overdue: OPEN and its due-by is before the sheet's today. */
+/** Whether the claim is overdue: open (OPEN or PENDING) and its due-by is before the sheet's today. */
 export function isOverdue(c: Claim, terms: number, today: string): boolean {
-  return c.status === 'OPEN' && !!today && dueBy(c, terms) < today;
+  return isOpen(c) && !!today && dueBy(c, terms) < today;
 }
 
 /** Whether the claim keeps a figure that does not follow the rates: fixed when settled, or bound by a statement. */
 export function hasFrozenDue(c: Claim): boolean {
-  return (c.status === 'SETTLED' && !!c.settledDue) || (c.stated && !!c.statedDue);
+  return (c.status === 'SETTLED' && !!c.settledDue) || (isBound(c) && !!c.statedDue);
 }
 
 /** The claims on a sheet, read from and written to the store. */
@@ -165,10 +178,10 @@ export class ClaimsService {
     );
   }
 
-  /** Open, settle or void a claim; refused by the store when its status does not allow it. */
-  changeStatus(sheetId: string, claimId: string, user: string, action: ClaimAction): Promise<Claim> {
+  /** Open, settle, void, approve or reject (with a reason) a claim; refused by the store when its status does not allow it. */
+  changeStatus(sheetId: string, claimId: string, user: string, action: ClaimAction, reason?: string): Promise<Claim> {
     return firstValueFrom(
-      this.http.put<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/status`, { user, action }),
+      this.http.put<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/status`, { user, action, reason }),
     );
   }
 

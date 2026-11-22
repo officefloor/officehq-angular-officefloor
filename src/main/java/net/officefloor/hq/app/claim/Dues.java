@@ -14,14 +14,19 @@ public final class Dues {
     private Dues() {
     }
 
-    /** Only OPEN and SETTLED claims count toward claimed and due totals. */
+    /** Only OPEN, PENDING and SETTLED claims count toward claimed and due totals. */
     public static boolean counts(Claim c) {
-        return c.status() == ClaimStatus.OPEN || c.status() == ClaimStatus.SETTLED;
+        return c.status().isOpen() || c.status() == ClaimStatus.SETTLED;
     }
 
-    /** Whether the claim counts in live totals: it counts, and is not OPEN while its person is held. */
+    /** Whether the claim counts in live totals: it counts, and is not open (OPEN or PENDING) while its person is held. */
     public static boolean countsLive(Claim c, boolean held) {
-        return counts(c) && !(held && c.status() == ClaimStatus.OPEN);
+        return counts(c) && !(held && c.status().isOpen());
+    }
+
+    /** Whether a statement binds the claim's figure now: it was bound, and is not PENDING (a PENDING claim shows its live figure). */
+    public static boolean bound(Claim c) {
+        return c.stated() && c.status() != ClaimStatus.PENDING;
     }
 
     /** Whether the claim is a correction (a negative amount naming the settled claim it corrects): no floor, no late charge. */
@@ -31,7 +36,7 @@ public final class Dues {
 
     /** Whether the claim keeps a figure that does not follow the rates: fixed at settling, or bound by a statement. */
     public static boolean hasFixedFigure(Claim c) {
-        return (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) || (c.stated() && c.statedDue() != null);
+        return (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) || (bound(c) && c.statedDue() != null);
     }
 
     /**
@@ -44,7 +49,7 @@ public final class Dues {
         if (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) {
             return c.settledDue();
         }
-        if (c.stated()) {
+        if (bound(c)) {
             return c.statedDue();
         }
         if (rateOnDate == null) {
@@ -66,9 +71,9 @@ public final class Dues {
         public static final Late NONE = new Late(0, null, BigDecimal.ZERO, null);
     }
 
-    /** Whether the claim is overdue: OPEN and its due-by (date plus terms) is before today. */
+    /** Whether the claim is overdue: open (OPEN or PENDING) and its due-by (date plus terms) is before today. */
     public static boolean overdue(Claim c, Late late) {
-        return c.status() == ClaimStatus.OPEN && late.today() != null && c.date() != null
+        return c.status().isOpen() && late.today() != null && c.date() != null
                 && c.date().plusDays(late.terms()).isBefore(late.today());
     }
 

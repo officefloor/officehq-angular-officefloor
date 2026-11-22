@@ -22,8 +22,18 @@ public class ValidateClaimStatus {
             action = ClaimStatus.Action.valueOf(
                     (request.action() == null ? "" : request.action().trim()).toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
-            throw new InvalidClaimException("The action must be open, settle or void");
+            throw new InvalidClaimException("The action must be open, settle, void, approve or reject");
         }
-        out.set(new ClaimStatusChange(id, request.user().trim(), action));
+        String reason = null;
+        if (action == ClaimStatus.Action.REJECT) {
+            reason = request.reason() == null ? "" : request.reason().trim();
+            if (reason.isEmpty()) {
+                throw new InvalidClaimException("Give a reason to reject the claim");
+            }
+            if (reason.length() > 1000) {
+                throw new InvalidClaimException("A reason is at most 1000 characters");
+            }
+        }
+        out.set(new ClaimStatusChange(id, request.user().trim(), action, reason));
     }
 }

@@ -1,5 +1,5 @@
 package net.officefloor.hq.app.claim;
 
-/** Request body to change a claim's status: who is acting and the action (open, settle or void). */
-public record ClaimStatusRequest(String user, String action) {
+/** Request body to change a claim's status: who is acting, the action (open, settle, void, approve or reject) and a rejection's reason. */
+public record ClaimStatusRequest(String user, String action, String reason) {
 }

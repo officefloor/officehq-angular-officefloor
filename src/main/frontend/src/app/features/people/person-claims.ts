@@ -85,6 +85,14 @@ import { SettingsService } from '../../core/settings.service';
               {{ a.label }}
             </button>
           }
+          <label class="claim-reject-reason">
+            Reject reason
+            <input
+              data-testid="claim-reject-reason"
+              [value]="reasons()[c.id] ?? ''"
+              (input)="setReason(c.id, value($event))"
+            />
+          </label>
           @if (rowError()?.id === c.id) {
             <span role="alert" data-testid="claim-error">{{ rowError()?.message }}</span>
           }
@@ -140,7 +148,11 @@ export class PersonClaims {
     { action: 'open', label: 'Open' },
     { action: 'settle', label: 'Settle' },
     { action: 'void', label: 'Void' },
+    { action: 'approve', label: 'Approve' },
+    { action: 'reject', label: 'Reject' },
   ];
+  /** The reason typed for rejecting each claim, by claim id. */
+  protected readonly reasons = signal<Record<string, string>>({});
   private readonly idPrefix = computed(() => `claim-${this.person().id}-`);
 
   /**
@@ -171,6 +183,11 @@ export class PersonClaims {
   /** OPEN and due by a date before the sheet's today. */
   protected overdue(c: Claim): boolean {
     return isOverdue(c, this.settings.terms(), this.sheets.current()?.today ?? '');
+  }
+
+  protected setReason(id: string, reason: string): void {
+    this.reasons.update((r) => ({ ...r, [id]: reason }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
   }
 
   protected fid(field: string): string {
@@ -260,7 +277,7 @@ export class PersonClaims {
     }
   }
 
-  /** Open, settle or void a claim; the store refuses a change its status does not allow. */
+  /** Open, settle, void, approve or reject a claim; the store refuses a change its status does not allow. */
   protected async act(c: Claim, action: ClaimAction): Promise<void> {
     if (this.busyId() !== null) return;
     this.rowError.set(null);
@@ -270,9 +287,15 @@ export class PersonClaims {
       this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
       return;
     }
+    const reason = action === 'reject' ? (this.reasons()[c.id] ?? '').trim() : undefined;
+    if (action === 'reject' && !reason) {
+      this.rowError.set({ id: c.id, message: 'Type a reason to reject the claim.' });
+      return;
+    }
     this.busyId.set(c.id);
     try {
-      this.saved.emit(await this.service.changeStatus(sheet.id, c.id, user, action));
+      this.saved.emit(await this.service.changeStatus(sheet.id, c.id, user, action, reason));
+      if (action === 'reject') this.reasons.update((r) => ({ ...r, [c.id]: '' }));
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be changed.' });

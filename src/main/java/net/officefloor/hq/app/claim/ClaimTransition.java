@@ -37,29 +37,42 @@ public final class ClaimTransition {
         Claim before = claims.find(change.sheetId(), id).orElseThrow(() -> new ClaimNotFoundException(claimId));
         ClosedPeriods.refuse(periods, change.sheetId(), before.date());
         ClaimStatus.Action action = change.action();
+        // The status the claim goes to and the audit event: a clerk settling above the clerk limit sends it to PENDING.
+        ClaimStatus to = action.to();
+        String event = action.event();
         if (action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN
                 && change.user().equals(before.openedBy())) {
             throw new InvalidClaimException("The user who opened a claim cannot settle it");
         }
+        if ((action == ClaimStatus.Action.APPROVE || action == ClaimStatus.Action.REJECT)
+                && before.status() == ClaimStatus.PENDING) {
+            if (settings.roleOf(change.sheetId(), change.user()) != Role.STEWARD) {
+                throw new InvalidClaimException("Only a steward can " + action.name().toLowerCase(Locale.ROOT) + " a pending claim");
+            }
+            if (action == ClaimStatus.Action.APPROVE && change.user().equals(before.openedBy())) {
+                throw new InvalidClaimException("The user who opened a claim cannot approve it");
+            }
+        }
         if (action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN
                 && settings.roleOf(change.sheetId(), change.user()) == Role.CLERK) {
-            // A clerk settles only a claim whose due is at or below the clerk limit; a due of n/a is within any limit.
+            // A clerk settles only a claim whose due is at or below the clerk limit (a due of n/a is within any limit);
+            // above it, the claim goes to PENDING a steward's approval.
             BigDecimal limit = settings.clerkLimit(change.sheetId()).orElse(null);
             if (limit != null) {
                 Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
                 BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null),
                         settings.floor(change.sheetId()), late);
                 if (due != null && due.compareTo(limit) > 0) {
-                    throw new InvalidClaimException("A clerk cannot settle a claim whose due (" + due.toPlainString()
-                            + ") is above the clerk limit (" + limit.toPlainString() + ")");
+                    to = ClaimStatus.PENDING;
+                    event = "CLAIM_PENDING";
                 }
             }
         }
         if (!action.from().contains(before.status())
-                || !claims.updateStatus(change.sheetId(), id, action.from(), action.to())) {
-            throw new InvalidClaimException("A " + before.status() + " claim cannot be "
-                    + action.name().toLowerCase(Locale.ROOT) + (action == ClaimStatus.Action.SETTLE ? "d" : "ed"));
+                || !claims.updateStatus(change.sheetId(), id, action.from(), to)) {
+            throw new InvalidClaimException("A " + before.status() + " claim cannot be " + pastTense(action));
         }
+        boolean settled = to == ClaimStatus.SETTLED;
         if (action == ClaimStatus.Action.OPEN) {
             LocalDate today = sheets.find(change.sheetId()).orElseThrow().today();
             LocalDate from = settings.periodNumberingFrom(change.sheetId()).orElse(null);
@@ -70,22 +83,34 @@ public final class ClaimTransition {
                 claims.assignNextNumber(change.sheetId(), id);
             }
             claims.setOpenedBy(change.sheetId(), id, change.user());
-        } else if (action == ClaimStatus.Action.SETTLE) {
+        } else if (settled) {
             // The due is fixed at settling (rounded half to even, like the live figure): amount times the rate in force for the person's grade on the claim's date (none when no rate applies), or its statement-bound figure.
+            // An approved claim was PENDING, so it is fixed at its live figure (a statement does not bind a PENDING claim).
             Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
-            // A claim bound by a statement is fixed at its bound figure.
             BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null),
                         settings.floor(change.sheetId()), late);
             claims.setSettledDue(change.sheetId(), id, due);
         }
         Claim claim = claims.find(change.sheetId(), id).orElseThrow();
-        String line = ClaimAudit.line(action.event(), change.user(),
+        String line = ClaimAudit.line(event, change.user(),
                 people.find(change.sheetId(), claim.personId()).orElseThrow(), claim);
-        if (action == ClaimStatus.Action.SETTLE) {
+        if (settled) {
             line += " due=" + (claim.settledDue() == null ? "n/a" : claim.settledDue().toPlainString());
+        } else if (action == ClaimStatus.Action.REJECT) {
+            line += " reason=" + change.reason();
         }
         audit.record(line);
         rollup.record(change.sheetId(), change.user(), figures);
         return claim;
+    }
+
+    private static String pastTense(ClaimStatus.Action action) {
+        return switch (action) {
+            case OPEN -> "opened";
+            case SETTLE -> "settled";
+            case VOID -> "voided";
+            case APPROVE -> "approved";
+            case REJECT -> "rejected";
+        };
     }
 }
