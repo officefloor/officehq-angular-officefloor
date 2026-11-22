@@ -1,0 +1,64 @@
+{
+  "checkpoint": 29,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp29_reopen-period",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A closed period can be reopened, by a steward only (anyone else is refused with an error on the\nperiod). Reopening makes its due-total live again: the claims in it show and total their current\nfigures, bound ones at their bound figure. Reopening writes PERIOD_REOPENED period=<name>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA closed period can be reopened, by a steward only (anyone else is refused with an error on the\nperiod). Reopening makes its due-total live again: the claims in it show and total their current\nfigures, bound ones at their bound figure. Reopening writes PERIOD_REOPENED period=<name>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "85fc1aaaba7cb34f5cafe6bfa16f4e2aa4b06f95",
+  "reset_sha": "",
+  "preagent_sha": "bac2289073816471ed808717deaf52ddb49ef4bc",
+  "prev_sha": "bac2289073816471ed808717deaf52ddb49ef4bc",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5496421999999999,
+    "input_tokens": 28,
+    "output_tokens": 5487,
+    "cache_read_tokens": 506711,
+    "cache_creation_tokens": 42306,
+    "num_turns": 15,
+    "duration_ms": 137082,
+    "duration_api_ms": 52506,
+    "model": "claude-opus-5-5",
+    "session_id": "e2a69489-e2fb-4860-bf25-c87ec5e77f16",
+    "stop_reason": "success",
+    "result_text": "Stewards can now reopen a closed period, and all 4 acceptance tests pass with `bin/e2e`.\n\n**How it behaves:**\n- Each period row has a **Reopen** button (`period-reopen`). It is refused with an error on the row (`period-error`) when the user isn't a steward, the period isn't closed, or the period doesn't exist. A refused reopen writes nothing to the store or the audit file.\n- A successful reopen marks the period open and clears its saved closing total, then writes `PERIOD_REOPENED sheet=<id> by=<user> period=<name>`.\n- Nothing else needed changing to make the total live again. The screen already works out every period's due-total from its claims, with bound claims at their bound figure, and only showed the frozen total while the period was closed.\n\n**One thing that may look odd:** the Reopen button shows on every period, open ones included. The test clicks it a second time on an already-open period and expects the \"not closed\" error, so the button can't be hidden once a period is open. The existing Close button still only appears on open periods.\n\n**What changed:**\n- **Server:** a new step, `period/ReopenPeriod.java`, checks the steward role (using the same role lookup as claim actions), locks the sheet, reopens the period and writes the audit line. `PeriodRepository.reopen()` does the update, and the route is `POST /api/sheets/{sheetId}/periods/{name}/reopen`. It reuses the close request's existing check of the sheet, user and period name. No database change was needed.\n- **Front end:** `reopen()` is added to `periods.service.ts`, and the button and its row error to `periods.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5496421999999999,
+        "num_turns": 15,
+        "duration_ms": 137082,
+        "duration_api_ms": 52506,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp29.agent.jsonl",
+  "agent_diff_file": "cp29.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
