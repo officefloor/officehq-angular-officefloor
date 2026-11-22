@@ -232,6 +232,17 @@ public class SettingsRepository {
         return due;
     }
 
+    /** How many business days fall after {@code date} up to and including {@code dueBy} (0 when it is not after the date): the terms a due-by was fixed with. */
+    public static int businessDaysBetween(LocalDate date, LocalDate dueBy, java.util.Set<LocalDate> holidays) {
+        int days = 0;
+        for (LocalDate d = date.plusDays(1); !d.isAfter(dueBy); d = d.plusDays(1)) {
+            if (isBusinessDay(d, holidays)) {
+                days++;
+            }
+        }
+        return days;
+    }
+
     /** Whether a day is a business day: not a Saturday, Sunday or one of the holidays. */
     public static boolean isBusinessDay(LocalDate day, java.util.Set<LocalDate> holidays) {
         java.time.DayOfWeek d = day.getDayOfWeek();

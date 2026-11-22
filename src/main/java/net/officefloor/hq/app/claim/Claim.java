@@ -9,7 +9,7 @@ import java.util.List;
  *  to {@code statedDue} (null: n/a).
  *  {@code corrects} is the number of the SETTLED claim a correction (a negative amount) corrects, else null.
  *  {@code listed} orders the claims newest first (taken when added, and again when reassigned to another person).
- *  {@code dueBy} is fixed when it is created: the terms-th business day (skipping weekends and the sheet's holidays) after its date, by the terms of its person's grade in force on that date.
+ *  {@code dueBy} is fixed when it is created: the terms-th business day (skipping weekends and the sheet's holidays) after its date, by the terms of its person's grade in force on that date; fixed again, by the same terms over the holidays then on the sheet, when a holiday on or before it is added while it is not SETTLED or VOID.
  *  {@code log} is its status log, oldest first: one "<STATUS> by <user> on <date> due=<due>" line per status it has had.
  *  {@code deferredUntil} is the date it was last deferred until (null: never); {@code deferred} is whether it is deferred now:
  *  OPEN and the sheet's today is before {@code deferredUntil}.

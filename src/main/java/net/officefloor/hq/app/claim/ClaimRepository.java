@@ -8,6 +8,7 @@ import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import net.officefloor.hq.app.setting.SettingsRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
@@ -91,10 +92,13 @@ public class ClaimRepository {
      *  {@code tags} (sorted, comma separated; null for none), each recorded as used on the sheet. */
     public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects,
             LocalDate dueBy, String ref, String tags) {
+        // The terms the due-by was fixed with: it was just worked out over the sheet's holidays as they stand now.
+        Integer terms = date == null || dueBy == null ? null
+                : SettingsRepository.businessDaysBetween(date, dueBy, holidays(sheetId));
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ext_ref, tags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ext_ref, tags, due_terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -105,6 +109,7 @@ public class ClaimRepository {
             ps.setObject(7, dueBy);
             ps.setString(8, ref);
             ps.setString(9, tags);
+            ps.setObject(10, terms);
             return ps;
         }, keys);
         recordTags(sheetId, tags);
@@ -243,6 +248,36 @@ public class ClaimRepository {
     public boolean defer(String sheetId, long id, LocalDate until) {
         return jdbc.update("UPDATE claim SET deferred_until = ? WHERE sheet_id = ? AND id = ? AND status = ?",
                 until, sheetId, id, ClaimStatus.OPEN.name()) == 1;
+    }
+
+    private java.util.Set<LocalDate> holidays(String sheetId) {
+        return new java.util.HashSet<>(jdbc.query("SELECT holiday_date FROM sheet_holiday WHERE sheet_id = ?",
+                (rs, n) -> rs.getObject(1, LocalDate.class), sheetId));
+    }
+
+    /**
+     * Fix again the due-by of every claim on the sheet that is not SETTLED or VOID and whose due-by is on or after
+     * {@code from}: the terms-th business day after its date, by the terms it was fixed with, over the sheet's
+     * holidays now. Returns how many due-bys moved.
+     */
+    public int refixDueBy(String sheetId, LocalDate from) {
+        java.util.Set<LocalDate> off = holidays(sheetId);
+        record Row(long id, LocalDate date, LocalDate dueBy, int terms) {
+        }
+        List<Row> rows = jdbc.query("SELECT id, claim_date, due_by, due_terms FROM claim WHERE sheet_id = ?"
+                + " AND status NOT IN (?, ?) AND due_by >= ? AND claim_date IS NOT NULL AND due_terms IS NOT NULL",
+                (rs, n) -> new Row(rs.getLong(1), rs.getObject(2, LocalDate.class), rs.getObject(3, LocalDate.class),
+                        rs.getInt(4)),
+                sheetId, ClaimStatus.SETTLED.name(), ClaimStatus.VOID.name(), from);
+        int moved = 0;
+        for (Row r : rows) {
+            LocalDate due = SettingsRepository.businessDaysAfter(r.date(), r.terms(), off);
+            if (!due.equals(r.dueBy())) {
+                jdbc.update("UPDATE claim SET due_by = ? WHERE id = ?", due, r.id());
+                moved++;
+            }
+        }
+        return moved;
     }
 
     /** Change an OPEN or PENDING claim's date (its due-by and statement binding stay); false when it is neither (nothing changes). */
