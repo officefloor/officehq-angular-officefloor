@@ -2,13 +2,13 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { LIMIT_PATTERN, SettingsService } from '../../core/settings.service';
+import { LIMIT_PATTERN, SettingsService, TERMS_PATTERN } from '../../core/settings.service';
 
 function messageOf(e: unknown): string | null {
   return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
 }
 
-// The loaded sheet's settings (the clerk limit and the floor) and the roles assigned to user names on it.
+// The loaded sheet's settings (the clerk limit, the floor and the terms) and the roles assigned to user names on it.
 // Re-reads both from the store whenever the sheet is (re)loaded.
 @Component({
   selector: 'app-settings',
@@ -32,6 +32,14 @@ function messageOf(e: unknown): string | null {
           [value]="floor()"
           (input)="floor.set(value($event)); floorEdited = true; settingsError.set(null)"
         />
+        <label for="setting-terms">Terms (days after its date a claim is due by)</label>
+        <input
+          id="setting-terms"
+          data-testid="setting-terms"
+          inputmode="numeric"
+          [value]="terms()"
+          (input)="terms.set(value($event)); termsEdited = true; settingsError.set(null)"
+        />
         <button type="submit" data-testid="settings-save">Save settings</button>
       </form>
       @if (settingsError(); as err) {
@@ -44,6 +52,10 @@ function messageOf(e: unknown): string | null {
       <p>
         Floor in force:
         <strong data-testid="setting-floor-current">{{ service.settings()?.floor ?? '' }}</strong>
+      </p>
+      <p>
+        Terms in force:
+        <strong data-testid="setting-terms-current">{{ service.settings()?.terms ?? '' }}</strong>
       </p>
 
       <h3 id="roles-heading">Roles</h3>
@@ -102,9 +114,11 @@ export class Settings {
 
   protected readonly clerkLimit = signal('');
   protected readonly floor = signal('');
+  protected readonly terms = signal('');
   /** Whether each setting's field was edited since the last save: a save sends only those. */
   protected clerkLimitEdited = false;
   protected floorEdited = false;
+  protected termsEdited = false;
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -125,8 +139,10 @@ export class Settings {
           .then(() => {
             this.clerkLimit.set(this.service.settings()?.clerkLimit ?? '');
             this.floor.set(this.service.settings()?.floor ?? '');
+            this.terms.set(this.service.settings()?.terms ?? '');
             this.clerkLimitEdited = false;
             this.floorEdited = false;
+            this.termsEdited = false;
           })
           .catch(() => this.listError.set('The settings could not be loaded.'));
       }
@@ -152,15 +168,21 @@ export class Settings {
       this.settingsError.set('The clerk limit must be a number, 0.00 or more, with at most two decimals.');
       return;
     }
-    // Only the settings edited are saved; with none edited, both are saved as they stand.
-    const both = !this.clerkLimitEdited && !this.floorEdited;
+    // Only the settings edited are saved; with none edited, all are saved as they stand.
+    const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited;
     const floor = this.floor().trim();
+    const terms = this.terms().trim();
     const changes = {
-      clerkLimit: both || this.clerkLimitEdited ? limit : undefined,
-      floor: both || this.floorEdited ? floor : undefined,
+      clerkLimit: all || this.clerkLimitEdited ? limit : undefined,
+      floor: all || this.floorEdited ? floor : undefined,
+      terms: all || this.termsEdited ? terms : undefined,
     };
     if (changes.floor !== undefined && !LIMIT_PATTERN.test(floor)) {
       this.settingsError.set('The floor must be a number, 0.00 or more, with at most two decimals.');
+      return;
+    }
+    if (changes.terms !== undefined && (!TERMS_PATTERN.test(terms) || Number(terms) > 3650)) {
+      this.settingsError.set('The terms must be a whole number of days, 0 to 3650.');
       return;
     }
     this.saving = true;
@@ -168,8 +190,10 @@ export class Settings {
       const saved = await this.service.save(sheet.id, user, changes);
       this.clerkLimit.set(saved.clerkLimit);
       this.floor.set(saved.floor);
+      this.terms.set(saved.terms);
       this.clerkLimitEdited = false;
       this.floorEdited = false;
+      this.termsEdited = false;
     } catch (e) {
       this.settingsError.set(messageOf(e) ?? 'The settings could not be saved.');
     } finally {

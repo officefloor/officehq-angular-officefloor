@@ -3,7 +3,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { GRADES, Grade, PeopleService, Person } from '../../core/people.service';
-import { Claim, ClaimsService, claimDueCents, countsLive, formatCents, hasFrozenDue, toCents } from '../../core/claims.service';
+import { Claim, ClaimsService, claimDueCents, countsLive, formatCents, hasFrozenDue, isOverdue, toCents } from '../../core/claims.service';
 import { RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 import { Periods } from '../periods/periods';
@@ -84,6 +84,8 @@ import { SettingsService } from '../../core/settings.service';
       </p>
       <p>Claimed in total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due in total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
+      <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong></p>
+      <p>Overdue in total: <strong data-testid="rollup-overdue-total">{{ overdueTotals().total }}</strong></p>
       <table data-testid="people-list">
         <thead>
           <tr>
@@ -91,6 +93,8 @@ import { SettingsService } from '../../core/settings.service';
             <th scope="col">Grade</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due</th>
+            <th scope="col">Overdue</th>
+            <th scope="col">Overdue due</th>
             <th scope="col">Statements</th>
             <th scope="col">Last stated</th>
             <th scope="col">Stated on</th>
@@ -108,6 +112,8 @@ import { SettingsService } from '../../core/settings.service';
               <td data-testid="person-grade">{{ p.grade }}</td>
               <td data-testid="person-claimed">{{ claimed().get(p.id) ?? '0.00' }}</td>
               <td data-testid="person-due-total">{{ due().get(p.id) ?? 'n/a' }}</td>
+              <td data-testid="person-overdue-count">{{ overdue().get(p.id)?.count ?? 0 }}</td>
+              <td data-testid="person-overdue-total">{{ formatCents(overdue().get(p.id)?.cents ?? 0) }}</td>
               <td data-testid="person-statement-count">{{ p.statementCount }}</td>
               <td data-testid="person-stated-total">{{ p.statedTotal }}</td>
               <td data-testid="person-statement-date">{{ p.statementDate }}</td>
@@ -265,6 +271,41 @@ export class People {
     for (const cents of this.dueCentsByPerson().values()) total += cents;
     return formatCents(total);
   });
+  /**
+   * Each person's overdue claims: how many of their claims that count are overdue (OPEN, due by a
+   * date before the sheet's today) and the due of those in whole cents (a claim without a figure adds nothing).
+   */
+  protected readonly overdue = computed(() => {
+    const rates = this.rates.byGrade();
+    const floor = toCents(this.settings.floor());
+    const terms = this.settings.terms();
+    const today = this.sheets.current()?.today ?? '';
+    const claims = this.claimsByPerson();
+    const by = new Map<string, { count: number; cents: number }>();
+    for (const p of this.people()) {
+      const gradeRates = rates.get(p.grade) ?? [];
+      let count = 0;
+      let cents = 0;
+      for (const c of claims.get(p.id) ?? []) {
+        if (!countsLive(c, p.held) || !isOverdue(c, terms, today)) continue;
+        count++;
+        cents += claimDueCents(c, gradeRates, floor) ?? 0;
+      }
+      by.set(p.id, { count, cents });
+    }
+    return by;
+  });
+  /** The sheet's overdue count and overdue-total: everyone's added up. */
+  protected readonly overdueTotals = computed(() => {
+    let count = 0;
+    let cents = 0;
+    for (const o of this.overdue().values()) {
+      count += o.count;
+      cents += o.cents;
+    }
+    return { count, total: formatCents(cents) };
+  });
+  protected readonly formatCents = formatCents;
   /**
    * Each period's due-total, with two decimals: the due figures of the claims that count dated in
    * it (a claim without a figure adds nothing).

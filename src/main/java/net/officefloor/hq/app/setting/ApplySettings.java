@@ -16,6 +16,10 @@ public class ApplySettings {
             repository.set(change.sheetId(), SettingsRepository.FLOOR, change.floor());
             record(audit, change, SettingsRepository.FLOOR, change.floor());
         }
+        if (change.terms() != null) {
+            repository.set(change.sheetId(), SettingsRepository.TERMS, change.terms());
+            record(audit, change, SettingsRepository.TERMS, change.terms());
+        }
         rollup.record(change.sheetId(), change.user(), before);
     }
 

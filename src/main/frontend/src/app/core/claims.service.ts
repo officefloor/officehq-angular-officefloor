@@ -74,6 +74,17 @@ export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: numb
   return rate === null ? null : Math.max(dueCents(toCents(c.amount), rate), floorCents);
 }
 
+/** A claim's due-by (yyyy-mm-dd): its date plus the terms (days). */
+export function dueBy(c: Claim, terms: number): string {
+  const [y, m, d] = c.date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + terms)).toISOString().slice(0, 10);
+}
+
+/** Whether the claim is overdue: OPEN and its due-by is before the sheet's today. */
+export function isOverdue(c: Claim, terms: number, today: string): boolean {
+  return c.status === 'OPEN' && !!today && dueBy(c, terms) < today;
+}
+
 /** Whether the claim keeps a figure that does not follow the rates: fixed when settled, or bound by a statement. */
 export function hasFrozenDue(c: Claim): boolean {
   return (c.status === 'SETTLED' && !!c.settledDue) || (c.stated && !!c.statedDue);

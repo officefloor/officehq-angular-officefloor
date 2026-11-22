@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, claimDueCents, formatCents, toCents } from '../../core/claims.service';
+import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, claimDueCents, dueBy, formatCents, isOverdue, toCents } from '../../core/claims.service';
 import { Rate } from '../../core/rates.service';
 import { Person } from '../../core/people.service';
 import { PeriodsService, periodOf } from '../../core/periods.service';
@@ -51,6 +51,8 @@ import { SettingsService } from '../../core/settings.service';
           <span data-testid="claim-amount">{{ c.amount }}</span>
           <span data-testid="claim-date">{{ c.date }}</span>
           <span>due <span data-testid="claim-due">{{ due(c) }}</span></span>
+          <span class="claim-due-by">due by <span data-testid="claim-due-by">{{ dueByOf(c) }}</span></span>
+          <span class="claim-overdue">overdue <span data-testid="claim-overdue">{{ overdue(c) ? 'yes' : 'no' }}</span></span>
           <span class="claim-period">period <span data-testid="claim-period">{{ periodName(c) }}</span></span>
           <span data-testid="claim-note">{{ c.note }}</span>
           <span class="claim-status">status <span data-testid="claim-status">{{ c.status }}</span></span>
@@ -132,6 +134,16 @@ export class PersonClaims {
   protected due(c: Claim): string {
     const cents = claimDueCents(c, this.rates(), toCents(this.settings.floor()));
     return cents === null ? 'n/a' : formatCents(cents);
+  }
+
+  /** The claim's date plus the terms in force. */
+  protected dueByOf(c: Claim): string {
+    return dueBy(c, this.settings.terms());
+  }
+
+  /** OPEN and due by a date before the sheet's today. */
+  protected overdue(c: Claim): boolean {
+    return isOverdue(c, this.settings.terms(), this.sheets.current()?.today ?? '');
   }
 
   protected fid(field: string): string {

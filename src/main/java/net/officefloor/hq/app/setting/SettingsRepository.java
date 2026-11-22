@@ -16,6 +16,9 @@ public class SettingsRepository {
     public static final String FLOOR = "floor";
     /** The floor a sheet starts with. */
     public static final String DEFAULT_FLOOR = "1.00";
+    public static final String TERMS = "terms";
+    /** The terms (days) a sheet starts with. */
+    public static final int DEFAULT_TERMS = 14;
 
     private final JdbcTemplate jdbc;
 
@@ -46,6 +49,11 @@ public class SettingsRepository {
     /** The floor: the least a claim's live due can be (1.00 until changed). */
     public BigDecimal floor(String sheetId) {
         return new BigDecimal(get(sheetId, FLOOR).orElse(DEFAULT_FLOOR));
+    }
+
+    /** The terms: the days after its date by which a claim is due (14 until changed). */
+    public int terms(String sheetId) {
+        return get(sheetId, TERMS).map(Integer::parseInt).orElse(DEFAULT_TERMS);
     }
 
     /** Every setting on the sheet, by key; one not set is absent. */

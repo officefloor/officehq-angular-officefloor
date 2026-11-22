@@ -7,10 +7,18 @@ export interface Settings {
   clerkLimit: string;
   /** The least a claim's live due can be (two decimals). */
   floor: string;
+  /** The days after its date by which a claim is due (whole days). */
+  terms: string;
 }
 
 /** The floor a sheet starts with. */
 export const DEFAULT_FLOOR = '1.00';
+
+/** The terms a sheet starts with (days). */
+export const DEFAULT_TERMS = '14';
+
+/** Terms: a whole number of days. */
+export const TERMS_PATTERN = /^\d{1,4}$/;
 
 export type RoleName = 'clerk' | 'steward';
 
@@ -34,6 +42,8 @@ export class SettingsService {
   /** The floor in force on the loaded sheet. */
   readonly floor = computed(() => this.settings()?.floor ?? DEFAULT_FLOOR);
   readonly roles = signal<RoleAssignment[]>([]);
+  /** The terms (days) in force on the loaded sheet. */
+  readonly terms = computed(() => Number(this.settings()?.terms ?? DEFAULT_TERMS));
 
   private base(sheetId: string): string {
     return `/api/sheets/${encodeURIComponent(sheetId)}`;
@@ -54,7 +64,7 @@ export class SettingsService {
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string }): Promise<Settings> {
+  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string }): Promise<Settings> {
     const saved = await firstValueFrom(
       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
     );
