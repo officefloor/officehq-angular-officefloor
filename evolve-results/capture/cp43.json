@@ -1,0 +1,64 @@
+{
+  "checkpoint": 43,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp43_cap",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a cap (two decimals, settings, blank means none; SETTING_CHANGED key=cap\nvalue=<cap>). A person's due-total is at most the cap: when the sum of their figures is above it,\ntheir due-total shows the cap and their excess shows the difference, otherwise the excess is\n0.00. Everything that adds up due-totals (the sheet's due-total, a grade's, backing, the ROLLUP\nand TOTALS lines, the export) uses the capped figure. A due-total of n/a is not capped.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a cap (two decimals, settings, blank means none; SETTING_CHANGED key=cap\nvalue=<cap>). A person's due-total is at most the cap: when the sum of their figures is above it,\ntheir due-total shows the cap and their excess shows the difference, otherwise the excess is\n0.00. Everything that adds up due-totals (the sheet's due-total, a grade's, backing, the ROLLUP\nand TOTALS lines, the export) uses the capped figure. A due-total of n/a is not capped.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d12a3f5f050a175779874eb5db862b1aae822a42",
+  "reset_sha": "",
+  "preagent_sha": "4fdc41ff7bb7e1b7275bda91961ace7bb4b46f2a",
+  "prev_sha": "4fdc41ff7bb7e1b7275bda91961ace7bb4b46f2a",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1455860000000002,
+    "input_tokens": 36,
+    "output_tokens": 9411,
+    "cache_read_tokens": 1072830,
+    "cache_creation_tokens": 92832,
+    "num_turns": 21,
+    "duration_ms": 193573,
+    "duration_api_ms": 87545,
+    "model": "claude-opus-5-5",
+    "session_id": "45fe54dd-af48-4cd1-91d4-536a3845995a",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a cap setting, and all 4 tests in `bin/e2e` pass on the first run.\n\n**What it does**\n- **Setting:** the settings form has a \"Cap\" field (`setting-cap`) and shows the cap in force (`setting-cap-current`). The server accepts a number with at most two decimals, or blank for no cap, and refuses anything else with the usual settings error. Saving it writes `SETTING_CHANGED ... key=cap value=<cap>` (an empty value when cleared). Settings are already stored per sheet by name, so no database migration was needed.\n- **Per person:** if the sum of a person's figures is above the cap, their due-total shows the cap and a new `person-excess` column shows the difference. Otherwise the excess is `0.00`. A due-total of n/a is never capped.\n- **Totals that add up due-totals now use the capped figure:** the sheet's due-total (header and rollup), each grade's due-total, backing, the people CSV export, the ROLLUP and TOTALS audit lines, and the STATEMENT line (so the stored stated-total is capped too).\n- **Changing the cap** writes ROLLUP lines for the people whose figure moved, then a TOTALS line. This reuses the existing before/after comparison.\n\n**Left uncapped on purpose:** single claim dues, overdue totals and period due-totals are not person due-totals, so the cap doesn't apply to them. The tests expect this; for example, a person shows an overdue total of 2.20 while their due-total is capped at 2.00.\n\n**Where the changes are**\n- **Server:** the cap's validation and storage are in the settings classes. The capping rule is one helper in `Dues.java`, used by `Rollup.java` and `ApplyStatement.java`.\n- **Front end:** `settings.service.ts`, `settings.ts` and `people.ts`. In `people.ts`, every total reads one capped per-person figure, and the excess column is computed alongside it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1455860000000002,
+        "num_turns": 21,
+        "duration_ms": 193573,
+        "duration_api_ms": 87545,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp43.agent.jsonl",
+  "agent_diff_file": "cp43.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
