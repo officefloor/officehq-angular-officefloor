@@ -1,0 +1,64 @@
+{
+  "checkpoint": 98,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp98_settle-batches",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A bulk settle that settles at least one claim (a claim that goes to PENDING counts) is a batch,\nnumbered 1, 2, ... on the sheet in the order the batches happen. Each claim settled by it shows its\nbatch number; a claim settled one at a time shows nothing. The screen shows the number of the last\nbatch beside the bulk settle button, or nothing when there has been none.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA bulk settle that settles at least one claim (a claim that goes to PENDING counts) is a batch,\nnumbered 1, 2, ... on the sheet in the order the batches happen. Each claim settled by it shows its\nbatch number; a claim settled one at a time shows nothing. The screen shows the number of the last\nbatch beside the bulk settle button, or nothing when there has been none.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "210e0d1c838e465295e313a405185fb66b7fa2f9",
+  "reset_sha": "",
+  "preagent_sha": "41e3ce43a02bdb3c66f738bdad0d1916f7285620",
+  "prev_sha": "41e3ce43a02bdb3c66f738bdad0d1916f7285620",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.1597726,
+    "input_tokens": 116,
+    "output_tokens": 24144,
+    "cache_read_tokens": 4362143,
+    "cache_creation_tokens": 100500,
+    "num_turns": 59,
+    "duration_ms": 1119060,
+    "duration_api_ms": 251120,
+    "model": "claude-opus-5-5",
+    "session_id": "23c8c427-a254-4b80-8297-e69757fcb70b",
+    "stop_reason": "success",
+    "result_text": "Settle batches are in, and all 4 tests in the spec pass under `bin/e2e`.\n\n**How batches work**\n- **Stored data:** a new migration, `V52__settle_batch.sql`, adds a per-sheet counter of the last batch (`sheet.last_settle_batch`, starting at 0) and a batch number on each claim (`claim.settle_batch`, empty when none).\n- **Server:**\n  - When a bulk settle settles at least one claim (one that goes to PENDING counts), it takes the sheet's next batch number and stamps it on each claim it settled. If it settles nothing, it doesn't use up a number.\n  - Settling a single claim clears that claim's batch number.\n  - Every claim the server returns now includes `batch`. The sheet load and the bulk-settle reply both include `lastBatch`, which is `\"\"` when there has been no batch.\n- **Screen:** each claim row has a `claim-batch` cell, and `bulk-settle-batch` beside the settle button shows the last batch. It updates straight after a bulk settle and again when the sheet is reloaded.\n\n**Two existing bugs I had to fix**\nScenario 2 kept failing on these, and neither came from the batch feature:\n1. **Editing a claim under a delegation was blocked.** The claim editor's on-screen check refused anyone with the viewer role, even while a steward had handed them the steward role for the current date. The server already allowed this; only the screen refused it. It now treats the user as a steward while the delegation covers the sheet's current date (`person-claims.ts`, `knownRefusal`).\n2. **The audit file was missing `for=vic` on SNAPSHOT records.** The spec expects SNAPSHOT lines written by someone acting under a delegation to say whose delegation they used, but `Audit.java` deliberately left them out. I removed SNAPSHOT from that exclusion list; ROLLUP, TOTALS and ALERT still leave it out. This changes the audit output for everyone, so it's worth a look if anything else reads those lines.\n\nOne thing I decided without the request saying: a claim keeps its batch number if it is later approved, reopened or voided. Only settling it one at a time clears it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.1597726,
+        "num_turns": 59,
+        "duration_ms": 1119060,
+        "duration_api_ms": 251120,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp98.agent.jsonl",
+  "agent_diff_file": "cp98.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
