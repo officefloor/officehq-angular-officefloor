@@ -1,0 +1,632 @@
+diff --git a/src/main/frontend/src/app/core/claims.service.ts b/src/main/frontend/src/app/core/claims.service.ts
+index ef62f6d..e8e87a6 100644
+--- a/src/main/frontend/src/app/core/claims.service.ts
++++ b/src/main/frontend/src/app/core/claims.service.ts
+@@ -26,6 +26,8 @@ export interface Claim {
+   corrects: string;
+   /** The date that decides how the claim's figures round (yyyy-mm-dd): the corrected claim's date for a correction, else its own. */
+   roundDate: string;
++  /** The due-by (yyyy-mm-dd), fixed when the claim was created: its date plus the terms of its person's grade then. */
++  dueBy: string;
+ }
+ 
+ /**
+@@ -89,9 +91,8 @@ export function formatCents(cents: number): string {
+   return `${cents < 0 ? '-' : ''}${whole}.${frac}`;
+ }
+ 
+-/** What makes the late charge: the terms (days), the sheet's today (yyyy-mm-dd) and the late percent. */
++/** What makes the late charge: the sheet's today (yyyy-mm-dd) and the late percent (each claim keeps its own due-by). */
+ export interface Late {
+-  terms: number;
+   today: string;
+   /** Two decimals, e.g. "10.00". */
+   pct: string;
+@@ -130,21 +131,15 @@ export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: numb
+  * 30 days it is overdue, a half rounding as the claim's date and the policy date say; 0 when it is not overdue.
+  */
+ export function lateCents(c: Claim, figureCents: number, late: Late): number {
+-  if (!late.pct || isCorrection(c) || !isOverdue(c, late.terms, late.today)) return 0;
+-  const days = Math.round((Date.parse(late.today) - Date.parse(dueBy(c, late.terms))) / 86_400_000);
++  if (!late.pct || isCorrection(c) || !isOverdue(c, late.today)) return 0;
++  const days = Math.round((Date.parse(late.today) - Date.parse(c.dueBy)) / 86_400_000);
+   const periods = Math.floor(days / 30);
+   return periods > 0 ? dueCents(figureCents * periods, late.pct, roundsHalfUp(c, late)) : 0;
+ }
+ 
+-/** A claim's due-by (yyyy-mm-dd): its date plus the terms (days). */
+-export function dueBy(c: Claim, terms: number): string {
+-  const [y, m, d] = c.date.split('-').map(Number);
+-  return new Date(Date.UTC(y, m - 1, d + terms)).toISOString().slice(0, 10);
+-}
+-
+-/** Whether the claim is overdue: open (OPEN or PENDING) and its due-by is before the sheet's today. */
+-export function isOverdue(c: Claim, terms: number, today: string): boolean {
+-  return isOpen(c) && !!today && dueBy(c, terms) < today;
++/** Whether the claim is overdue: open (OPEN or PENDING) and its due-by (fixed when created) is before the sheet's today. */
++export function isOverdue(c: Claim, today: string): boolean {
++  return isOpen(c) && !!today && !!c.dueBy && c.dueBy < today;
+ }
+ 
+ /** Whether the claim keeps a figure that does not follow the rates: fixed when settled, or bound by a statement. */
+diff --git a/src/main/frontend/src/app/core/settings.service.ts b/src/main/frontend/src/app/core/settings.service.ts
+index 799abbd..13010d9 100644
+--- a/src/main/frontend/src/app/core/settings.service.ts
++++ b/src/main/frontend/src/app/core/settings.service.ts
+@@ -15,8 +15,13 @@ export interface Settings {
+   policyDate: string;
+   /** The date from which (the sheet's today on or after it) an opened claim is numbered within its period, yyyy-mm-dd; '' for off. */
+   periodNumberingFrom: string;
++  /** Each grade's own terms (whole days), by grade; '' when the grade uses the sheet's terms. */
++  gradeTerms: Record<string, string>;
+ }
+ 
++/** The grades that may have terms of their own. */
++export const TERM_GRADES = ['A', 'B', 'C'] as const;
++
+ /** The floor a sheet starts with. */
+ export const DEFAULT_FLOOR = '1.00';
+ 
+@@ -82,7 +87,7 @@ export class SettingsService {
+   }
+ 
+   /** Save the settings given; one left out (undefined) is not changed. */
+-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string }): Promise<Settings> {
++  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Record<string, string> }): Promise<Settings> {
+     const saved = await firstValueFrom(
+       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
+     );
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index cc7260d..54f0349 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -362,7 +362,6 @@ export class People {
+    */
+   /** What makes the late charge on the loaded sheet as of its today. */
+   private readonly late = computed<Late>(() => ({
+-    terms: this.settings.terms(),
+     today: this.sheets.current()?.today ?? '',
+     pct: this.settings.latePct(),
+     policy: this.settings.policyDate() || (this.sheets.current()?.today ?? ''),
+@@ -431,7 +430,6 @@ export class People {
+     const rates = this.rates.byGrade();
+     const floor = toCents(this.settings.floor());
+     const late = this.late();
+-    const terms = this.settings.terms();
+     const today = this.sheets.current()?.today ?? '';
+     const claims = this.claimsByPerson();
+     const by = new Map<string, { count: number; cents: number }>();
+@@ -439,7 +437,7 @@ export class People {
+       let count = 0;
+       let cents = 0;
+       for (const c of claims.get(p.id) ?? []) {
+-        if (!countsLive(c, p.held) || !isOverdue(c, terms, today)) continue;
++        if (!countsLive(c, p.held) || !isOverdue(c, today)) continue;
+         count++;
+         cents += claimDueCents(c, rates.get(gradeOn(p, c.date)) ?? [], floor, late) ?? 0;
+       }
+diff --git a/src/main/frontend/src/app/features/people/person-claims.ts b/src/main/frontend/src/app/features/people/person-claims.ts
+index 572ceaa..e345839 100644
+--- a/src/main/frontend/src/app/features/people/person-claims.ts
++++ b/src/main/frontend/src/app/features/people/person-claims.ts
+@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, computed, inject, input, output, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+-import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, claimDueCents, dueBy, formatCents, isOverdue, toCents } from '../../core/claims.service';
++import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, claimDueCents, formatCents, isOverdue, toCents } from '../../core/claims.service';
+ import { Rate } from '../../core/rates.service';
+ import { Person } from '../../core/people.service';
+ import { PeriodsService, periodOf } from '../../core/periods.service';
+@@ -66,7 +66,7 @@ import { SettingsService } from '../../core/settings.service';
+           <span data-testid="claim-amount">{{ c.amount }}</span>
+           <span data-testid="claim-date">{{ c.date }}</span>
+           <span>due <span data-testid="claim-due">{{ due(c) }}</span></span>
+-          <span class="claim-due-by">due by <span data-testid="claim-due-by">{{ dueByOf(c) }}</span></span>
++          <span class="claim-due-by">due by <span data-testid="claim-due-by">{{ c.dueBy }}</span></span>
+           <span class="claim-overdue">overdue <span data-testid="claim-overdue">{{ overdue(c) ? 'yes' : 'no' }}</span></span>
+           <span class="claim-period">period <span data-testid="claim-period">{{ periodName(c) }}</span></span>
+           <span class="claim-corrects">corrects <span data-testid="claim-corrects">{{ c.corrects }}</span></span>
+@@ -197,7 +197,6 @@ export class PersonClaims {
+ 
+   protected due(c: Claim): string {
+     const cents = claimDueCents(c, this.ratesOn()(c.date), toCents(this.settings.floor()), {
+-      terms: this.settings.terms(),
+       today: this.sheets.current()?.today ?? '',
+       pct: this.settings.latePct(),
+       policy: this.settings.policyDate() || (this.sheets.current()?.today ?? ''),
+@@ -205,14 +204,9 @@ export class PersonClaims {
+     return cents === null ? 'n/a' : formatCents(cents);
+   }
+ 
+-  /** The claim's date plus the terms in force. */
+-  protected dueByOf(c: Claim): string {
+-    return dueBy(c, this.settings.terms());
+-  }
+-
+   /** OPEN and due by a date before the sheet's today. */
+   protected overdue(c: Claim): boolean {
+-    return isOverdue(c, this.settings.terms(), this.sheets.current()?.today ?? '');
++    return isOverdue(c, this.sheets.current()?.today ?? '');
+   }
+ 
+   protected setReason(id: string, reason: string): void {
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index c2ca439..58734b6 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, effect, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+-import { DATE_PATTERN, LIMIT_PATTERN, SettingsService, TERMS_PATTERN } from '../../core/settings.service';
++import { DATE_PATTERN, LIMIT_PATTERN, SettingsService, TERMS_PATTERN, TERM_GRADES } from '../../core/settings.service';
+ 
+ function messageOf(e: unknown): string | null {
+   return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+@@ -46,6 +46,18 @@ function messageOf(e: unknown): string | null {
+           (keydown.delete)="termsEdited = true; settingsError.set(null)"
+           (keydown.backspace)="termsEdited = true; settingsError.set(null)"
+         />
++        @for (g of grades; track g) {
++          <label [for]="'setting-terms-' + g">Terms of grade {{ g }} (days; blank: the sheet's terms)</label>
++          <input
++            [id]="'setting-terms-' + g"
++            [attr.data-testid]="'setting-terms-' + g"
++            inputmode="numeric"
++            [value]="gradeTerms()[g] ?? ''"
++            (input)="setGradeTerms(g, value($event))"
++            (keydown.delete)="gradeTermsEdited.add(g); settingsError.set(null)"
++            (keydown.backspace)="gradeTermsEdited.add(g); settingsError.set(null)"
++          />
++        }
+         <label for="setting-late-pct">Late percent (of an overdue claim's figure, every full 30 days)</label>
+         <input
+           id="setting-late-pct"
+@@ -93,6 +105,12 @@ function messageOf(e: unknown): string | null {
+         Terms in force:
+         <strong data-testid="setting-terms-current">{{ service.settings()?.terms ?? '' }}</strong>
+       </p>
++      @for (g of grades; track g) {
++        <p>
++          Terms of grade {{ g }} (blank: the sheet's terms):
++          <strong [attr.data-testid]="'setting-terms-' + g + '-current'">{{ service.settings()?.gradeTerms?.[g] ?? '' }}</strong>
++        </p>
++      }
+       <p>
+         Late percent in force:
+         <strong data-testid="setting-late-pct-current">{{ service.settings()?.latePct ?? '' }}</strong>
+@@ -165,6 +183,11 @@ export class Settings {
+   protected readonly floor = signal('');
+   protected readonly terms = signal('');
+   protected readonly latePct = signal('');
++  protected readonly grades = TERM_GRADES;
++  /** Each grade's own terms as typed, by grade. */
++  protected readonly gradeTerms = signal<Record<string, string>>({});
++  /** The grades whose own terms were edited since the last save. */
++  protected gradeTermsEdited = new Set<string>();
+   protected readonly policyDate = signal('');
+   protected readonly periodNumberingFrom = signal('');
+   /**
+@@ -198,6 +221,8 @@ export class Settings {
+             this.clerkLimit.set(this.service.settings()?.clerkLimit ?? '');
+             this.floor.set(this.service.settings()?.floor ?? '');
+             this.terms.set(this.service.settings()?.terms ?? '');
++            this.gradeTerms.set({ ...(this.service.settings()?.gradeTerms ?? {}) });
++            this.gradeTermsEdited = new Set();
+             this.latePct.set(this.service.settings()?.latePct ?? '');
+             this.policyDate.set(this.service.settings()?.policyDate ?? '');
+             this.clerkLimitEdited = false;
+@@ -213,6 +238,12 @@ export class Settings {
+     });
+   }
+ 
++  protected setGradeTerms(grade: string, days: string): void {
++    this.gradeTerms.update((m) => ({ ...m, [grade]: days }));
++    this.gradeTermsEdited.add(grade);
++    this.settingsError.set(null);
++  }
++
+   protected value(event: Event): string {
+     return (event.target as HTMLInputElement).value;
+   }
+@@ -234,13 +265,23 @@ export class Settings {
+     }
+     // Only the settings edited are saved; with none edited, all are saved as they stand.
+     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
+-      && !this.periodNumberingFromEdited;
++      && !this.periodNumberingFromEdited && this.gradeTermsEdited.size === 0;
+     const floor = this.floor().trim();
+     const terms = this.terms().trim();
+     const latePct = this.latePct().trim();
+     const policyDate = this.policyDate().trim();
+     const periodNumberingFrom = this.periodNumberingFrom().trim();
++    // A grade's own terms are saved only when edited (blank: the grade uses the sheet's terms again).
++    const gradeTerms: Record<string, string> = {};
++    for (const g of this.gradeTermsEdited) gradeTerms[g] = (this.gradeTerms()[g] ?? '').trim();
++    for (const [g, days] of Object.entries(gradeTerms)) {
++      if (days && (!TERMS_PATTERN.test(days) || Number(days) > 3650)) {
++        this.settingsError.set(`The terms of grade ${g} must be a whole number of days, 0 to 3650, or blank for the sheet's terms.`);
++        return;
++      }
++    }
+     const changes = {
++      gradeTerms: Object.keys(gradeTerms).length ? gradeTerms : undefined,
+       clerkLimit: all || this.clerkLimitEdited ? limit : undefined,
+       floor: all || this.floorEdited ? floor : undefined,
+       terms: all || this.termsEdited ? terms : undefined,
+@@ -274,6 +315,8 @@ export class Settings {
+       this.clerkLimit.set(saved.clerkLimit);
+       this.floor.set(saved.floor);
+       this.terms.set(saved.terms);
++      this.gradeTerms.set({ ...(saved.gradeTerms ?? {}) });
++      this.gradeTermsEdited = new Set();
+       this.latePct.set(saved.latePct);
+       this.policyDate.set(saved.policyDate);
+       this.clerkLimitEdited = false;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+index 019b09f..69d8968 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+@@ -7,6 +7,7 @@ import net.officefloor.hq.app.rollup.Rollup;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonNotFoundException;
+ import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+@@ -15,7 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ /** Add the claim to the person; a claim without a date takes the sheet's today. */
+ public class BuildClaim {
+     public void build(@PathVariable("personId") String personId, @Val ClaimChange change,
+-            PersonRepository people, SheetRepository sheets, ClaimRepository claims, PeriodRepository periods, Audit audit, Rollup rollup, Out<Claim> claimOut)
++            PersonRepository people, SheetRepository sheets, ClaimRepository claims, PeriodRepository periods, SettingsRepository settings, Audit audit, Rollup rollup, Out<Claim> claimOut)
+             throws PersonNotFoundException, InvalidClaimException {
+         long id;
+         try {
+@@ -31,7 +32,8 @@ public class BuildClaim {
+         Retirement.refuse(person, date);
+         ClosedPeriods.refuse(periods, change.sheetId(), date);
+         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
+-        Claim claim = claims.insert(change.sheetId(), id, change.amount(), date, change.note(), change.corrects());
++        Claim claim = claims.insert(change.sheetId(), id, change.amount(), date, change.note(), change.corrects(),
++                settings.dueBy(change.sheetId(), person.gradeOn(date), date));
+         audit.record(ClaimAudit.line("CLAIM_ADDED", change.user(), person, claim));
+         rollup.record(change.sheetId(), change.user(), before);
+         claimOut.set(claim);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BuildQuickClaim.java b/src/main/java/net/officefloor/hq/app/claim/BuildQuickClaim.java
+index 80c73a6..0909a73 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BuildQuickClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BuildQuickClaim.java
+@@ -7,6 +7,7 @@ import net.officefloor.hq.app.period.PeriodRepository;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.setting.SettingsRepository;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+@@ -18,7 +19,7 @@ import net.officefloor.plugin.variable.Val;
+  */
+ public class BuildQuickClaim {
+     public void build(@Val QuickClaimChange change, PersonRepository people, SheetRepository sheets,
+-            ClaimRepository claims, PeriodRepository periods, Audit audit, Rollup rollup, Out<QuickClaim> out)
++            ClaimRepository claims, PeriodRepository periods, SettingsRepository settings, Audit audit, Rollup rollup, Out<QuickClaim> out)
+             throws InvalidClaimException {
+         ClaimChange c = change.claim();
+         String sheetId = c.sheetId();
+@@ -39,7 +40,8 @@ public class BuildQuickClaim {
+             rollup.record(sheetId, c.user(), before);
+         }
+         Rollup.Snapshot before = rollup.snapshot(sheetId);
+-        Claim claim = claims.insert(sheetId, person.id(), c.amount(), date, c.note());
++        Claim claim = claims.insert(sheetId, person.id(), c.amount(), date, c.note(),
++                settings.dueBy(sheetId, person.gradeOn(date), date));
+         audit.record(ClaimAudit.line("CLAIM_ADDED", c.user(), person, claim));
+         rollup.record(sheetId, c.user(), before);
+         out.set(new QuickClaim(person, found.isEmpty(), claim));
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 0359a38..66f9b82 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -8,8 +8,9 @@ import java.time.LocalDate;
+  *  to {@code statedDue} (null: n/a).
+  *  {@code corrects} is the number of the SETTLED claim a correction (a negative amount) corrects, else null.
+  *  {@code listed} orders the claims newest first (taken when added, and again when reassigned to another person).
++ *  {@code dueBy} is fixed when it is created: its date plus the terms of its person's grade in force on that date.
+  *  {@code roundDate} is the date that decides how its figures round: the date of the claim a correction corrects, else its own. */
+ public record Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note, ClaimStatus status,
+         String number, BigDecimal settledDue, String openedBy, boolean stated, BigDecimal statedDue, String corrects,
+-        LocalDate roundDate, long listed) {
++        LocalDate roundDate, long listed, LocalDate dueBy) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 0484c39..0bd2ae0 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -16,7 +16,7 @@ import org.springframework.stereotype.Repository;
+ @Repository
+ public class ClaimRepository {
+ 
+-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, "
++    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, "
+             + "COALESCE((SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id"
+             + " AND k.claim_number = claim.corrects), claim_date) AS round_date";
+ 
+@@ -32,7 +32,8 @@ public class ClaimRepository {
+                 rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")),
+                 rs.getString("claim_number"), rs.getBigDecimal("settled_due"), rs.getString("opened_by"),
+                 rs.getBoolean("stated"), rs.getBigDecimal("stated_due"), rs.getString("corrects"),
+-                rs.getObject("round_date", LocalDate.class), rs.getLong("listed"));
++                rs.getObject("round_date", LocalDate.class), rs.getLong("listed"),
++                rs.getObject("due_by", LocalDate.class));
+     }
+ 
+     /** Every claim on the sheet, newest first. */
+@@ -46,16 +47,20 @@ public class ClaimRepository {
+                 ClaimRepository::map, sheetId, id).stream().findFirst();
+     }
+ 
+-    public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note) {
+-        return insert(sheetId, personId, amount, date, note, null);
++    public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, LocalDate dueBy) {
++        return insert(sheetId, personId, amount, date, note, null, dueBy);
+     }
+ 
+-    /** Add a draft claim; {@code corrects} is the number of the claim a correction corrects, else null. */
+-    public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects) {
++    /**
++     * Add a draft claim; {@code corrects} is the number of the claim a correction corrects, else null.
++     * {@code dueBy} is fixed now and never changes after.
++     */
++    public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects,
++            LocalDate dueBy) {
+         GeneratedKeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+             PreparedStatement ps = con.prepareStatement(
+-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
++                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     new String[] { "ID" });
+             ps.setString(1, sheetId);
+             ps.setLong(2, personId);
+@@ -63,6 +68,7 @@ public class ClaimRepository {
+             ps.setObject(4, date);
+             ps.setString(5, note);
+             ps.setObject(6, corrects);
++            ps.setObject(7, dueBy);
+             return ps;
+         }, keys);
+         return find(sheetId, keys.getKey().longValue()).orElseThrow();
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 6aaefbb..d12829f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -2,10 +2,10 @@ package net.officefloor.hq.app.claim;
+ 
+ /** A claim as the screen receives it: the amount with two decimals, the date as yyyy-mm-dd, the due fixed at settling ("" when none), who opened it ("" when never opened),
+  *  whether a statement binds it and the bound figure ("" when not bound or bound at n/a), the number a correction corrects ("" when not a correction)
+- *  and the date that decides how its figures round (the corrected claim's date for a correction, else its own). */
++ *  and the date that decides how its figures round (the corrected claim's date for a correction, else its own), and the due-by fixed when it was created. */
+ public record ClaimResponse(String id, String personId, String amount, String date, String note, String status,
+         String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
+-        String roundDate) {
++        String roundDate, String dueBy) {
+     public static ClaimResponse from(Claim c) {
+         return new ClaimResponse(Long.toString(c.id()), Long.toString(c.personId()),
+                 c.amount().toPlainString(), c.date().toString(), c.note(), c.status().name(),
+@@ -14,6 +14,7 @@ public record ClaimResponse(String id, String personId, String amount, String da
+                 c.openedBy() == null ? "" : c.openedBy(), c.stated(),
+                 c.statedDue() == null ? "" : c.statedDue().setScale(2).toPlainString(),
+                 c.corrects() == null ? "" : c.corrects(),
+-                (c.roundDate() == null ? c.date() : c.roundDate()).toString());
++                (c.roundDate() == null ? c.date() : c.roundDate()).toString(),
++                c.dueBy() == null ? "" : c.dueBy().toString());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Dues.java b/src/main/java/net/officefloor/hq/app/claim/Dues.java
+index 65fa9d7..fdaec9e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Dues.java
+@@ -71,10 +71,10 @@ public final class Dues {
+         public static final Late NONE = new Late(0, null, BigDecimal.ZERO, null);
+     }
+ 
+-    /** Whether the claim is overdue: open (OPEN or PENDING) and its due-by (date plus terms) is before today. */
++    /** Whether the claim is overdue: open (OPEN or PENDING) and its due-by (fixed when it was created) is before today. */
+     public static boolean overdue(Claim c, Late late) {
+-        return c.status().isOpen() && late.today() != null && c.date() != null
+-                && c.date().plusDays(late.terms()).isBefore(late.today());
++        return c.status().isOpen() && late.today() != null && c.dueBy() != null
++                && c.dueBy().isBefore(late.today());
+     }
+ 
+     /**
+@@ -85,7 +85,7 @@ public final class Dues {
+         if (figure == null || isCorrection(c) || !overdue(c, late) || late.pct() == null || late.pct().signum() == 0) {
+             return BigDecimal.ZERO.setScale(2);
+         }
+-        long days = ChronoUnit.DAYS.between(c.date().plusDays(late.terms()), late.today());
++        long days = ChronoUnit.DAYS.between(c.dueBy(), late.today());
+         long periods = days / 30;
+         return figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
+                 .setScale(2, rounding(c, late));
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java b/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
+index ed6e49b..4e9de56 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
+@@ -20,6 +20,16 @@ public class ApplySettings {
+             repository.set(change.sheetId(), SettingsRepository.TERMS, change.terms());
+             record(audit, change, SettingsRepository.TERMS, change.terms());
+         }
++        if (change.gradeTerms() != null) {
++            for (String grade : SettingsRepository.GRADES) {
++                String days = change.gradeTerms().get(grade);
++                if (days != null) {
++                    String key = SettingsRepository.termsKey(grade);
++                    repository.set(change.sheetId(), key, days);
++                    record(audit, change, key, days);
++                }
++            }
++        }
+         if (change.latePct() != null) {
+             repository.set(change.sheetId(), SettingsRepository.LATE_PCT, change.latePct());
+             record(audit, change, SettingsRepository.LATE_PCT, change.latePct());
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java b/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java
+index f20d408..a31bb96 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java
+@@ -3,7 +3,8 @@ package net.officefloor.hq.app.setting;
+ /**
+  * A validated change of the sheet's settings: the clerk limit with two decimals ("" for no limit)
+  * the floor with two decimals, the terms in whole days, the late percent and the policy date
+- * (yyyy-mm-dd, "" for blank); the period numbering from-date (yyyy-mm-dd, "" for off); each is null when it is not changed.
++ * (yyyy-mm-dd, "" for blank); the period numbering from-date (yyyy-mm-dd, "" for off); the grade terms changed, by grade ("" for the sheet's terms); each is null when it is not changed.
+  */
+-public record SettingsChange(String sheetId, String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom) {
++public record SettingsChange(String sheetId, String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
++        java.util.Map<String, String> gradeTerms) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index a4e6c36..6d588b6 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -21,6 +21,13 @@ public class SettingsRepository {
+     public static final String TERMS = "terms";
+     /** The terms (days) a sheet starts with. */
+     public static final int DEFAULT_TERMS = 14;
++    /** The grades that may have terms of their own (setting terms-<grade>). */
++    public static final List<String> GRADES = List.of("A", "B", "C");
++
++    /** The key of a grade's own terms. */
++    public static String termsKey(String grade) {
++        return TERMS + "-" + grade;
++    }
+ 
+     public static final String LATE_PCT = "late-pct";
+     /** The late percent a sheet starts with. */
+@@ -68,6 +75,16 @@ public class SettingsRepository {
+         return get(sheetId, TERMS).map(Integer::parseInt).orElse(DEFAULT_TERMS);
+     }
+ 
++    /** The terms of a grade: its own (terms-<grade>) when set, else the sheet's terms. */
++    public int termsFor(String sheetId, String grade) {
++        return get(sheetId, termsKey(grade)).map(Integer::parseInt).orElseGet(() -> terms(sheetId));
++    }
++
++    /** A claim's due-by as fixed when it is created: its date plus the terms of its person's grade on that date. */
++    public LocalDate dueBy(String sheetId, String grade, LocalDate date) {
++        return date.plusDays(termsFor(sheetId, grade));
++    }
++
+     /** The late percent: charged on an overdue claim's figure for every full 30 days (0.00 until changed). */
+     public BigDecimal latePct(String sheetId) {
+         return new BigDecimal(get(sheetId, LATE_PCT).orElse(DEFAULT_LATE_PCT));
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+index 5994bfb..e0a7612 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+@@ -2,7 +2,8 @@ package net.officefloor.hq.app.setting;
+ 
+ /**
+  * Request body to change the sheet's settings: who is acting, the clerk limit (blank: no limit), the
+- * floor, the terms (whole days), the late percent and the policy date (yyyy-mm-dd; blank: the sheet's today). The period numbering from-date (yyyy-mm-dd; blank: off). A setting left out (null) is not changed.
++ * floor, the terms (whole days), the late percent and the policy date (yyyy-mm-dd; blank: the sheet's today). The period numbering from-date (yyyy-mm-dd; blank: off). A grade's own terms (by grade; blank: the sheet's terms). A setting left out (null) is not changed.
+  */
+-public record SettingsRequest(String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom) {
++public record SettingsRequest(String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
++        java.util.Map<String, String> gradeTerms) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index 462a1c9..8f8e9c2 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -1,13 +1,27 @@
+ package net.officefloor.hq.app.setting;
+ 
+-/** The sheet's settings as the screen receives them: the clerk limit ("" for no limit) the floor, the terms (days), the late percent and the policy date ("" for blank: the sheet's today) and the period numbering from-date ("" for off). */
+-public record SettingsResponse(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom) {
++import java.util.LinkedHashMap;
++import java.util.Map;
++
++/** The sheet's settings as the screen receives them: the clerk limit ("" for no limit) the floor, the terms (days), the late percent and the policy date ("" for blank: the sheet's today) and the period numbering from-date ("" for off), and each grade's own terms ("" for the sheet's terms). */
++public record SettingsResponse(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
++        Map<String, String> gradeTerms) {
+     public static SettingsResponse of(String sheetId, SettingsRepository repository) {
+         return new SettingsResponse(repository.get(sheetId, SettingsRepository.CLERK_LIMIT).orElse(""),
+                 repository.floor(sheetId).setScale(2).toPlainString(),
+                 Integer.toString(repository.terms(sheetId)),
+                 repository.latePct(sheetId).setScale(2).toPlainString(),
+                 repository.get(sheetId, SettingsRepository.POLICY_DATE).orElse(""),
+-                repository.get(sheetId, SettingsRepository.PERIOD_NUMBERING_FROM).orElse(""));
++                repository.get(sheetId, SettingsRepository.PERIOD_NUMBERING_FROM).orElse(""),
++                gradeTerms(sheetId, repository));
++    }
++
++    /** Each grade's own terms ("" when it uses the sheet's terms). */
++    private static Map<String, String> gradeTerms(String sheetId, SettingsRepository repository) {
++        Map<String, String> m = new LinkedHashMap<>();
++        for (String g : SettingsRepository.GRADES) {
++            m.put(g, repository.get(sheetId, SettingsRepository.termsKey(g)).orElse(""));
++        }
++        return m;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+index 3ead7f7..b9a60ad 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+@@ -3,6 +3,8 @@ package net.officefloor.hq.app.setting;
+ import java.math.BigDecimal;
+ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
++import java.util.LinkedHashMap;
++import java.util.Map;
+ import java.util.regex.Pattern;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Out;
+@@ -83,9 +85,29 @@ public class ValidateSettings {
+                 throw new InvalidSettingException("The period numbering from-date must be a date (yyyy-mm-dd), or blank for off");
+             }
+         }
+-        if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null) {
++        Map<String, String> gradeTerms = new LinkedHashMap<>();
++        if (request.gradeTerms() != null) {
++            for (Map.Entry<String, String> e : request.gradeTerms().entrySet()) {
++                String grade = e.getKey() == null ? "" : e.getKey().trim().toUpperCase();
++                if (!SettingsRepository.GRADES.contains(grade)) {
++                    throw new InvalidSettingException("Terms can be set only for grade A, B or C");
++                }
++                if (e.getValue() == null) continue;
++                String days = e.getValue().trim();
++                if (!days.isEmpty()) {
++                    if (!TERMS.matcher(days).matches() || Integer.parseInt(days) > 3650) {
++                        throw new InvalidSettingException("The terms of grade " + grade
++                                + " must be a whole number of days, 0 to 3650, or blank for the sheet's terms");
++                    }
++                    days = Integer.toString(Integer.parseInt(days));
++                }
++                gradeTerms.put(grade, days);
++            }
++        }
++        if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
++                && gradeTerms.isEmpty()) {
+             throw new InvalidSettingException("Change a setting first");
+         }
+-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom));
++        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms));
+     }
+ }
+diff --git a/src/main/resources/db/migration/V25__claim_due_by.sql b/src/main/resources/db/migration/V25__claim_due_by.sql
+new file mode 100644
+index 0000000..a240b3e
+--- /dev/null
++++ b/src/main/resources/db/migration/V25__claim_due_by.sql
+@@ -0,0 +1,7 @@
++-- A claim's due-by is fixed when the claim is created: its date plus the terms of its person's grade
++-- in force on that date (a grade's own terms, setting terms-<grade>, else the sheet's terms). It does
++-- not change when the terms or the claim's date change later. Existing claims take the sheet's terms now.
++ALTER TABLE claim ADD COLUMN due_by DATE;
++UPDATE claim SET due_by = DATEADD(DAY, COALESCE((SELECT CAST(s.setting_value AS INT) FROM sheet_setting s
++  WHERE s.sheet_id = claim.sheet_id AND s.setting_key = 'terms'), 14), claim_date);
++ALTER TABLE claim ALTER COLUMN due_by SET NOT NULL;
