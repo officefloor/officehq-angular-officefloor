@@ -1,0 +1,187 @@
+diff --git a/src/main/frontend/src/app/core/people.service.ts b/src/main/frontend/src/app/core/people.service.ts
+index 89d75de..33e8caf 100644
+--- a/src/main/frontend/src/app/core/people.service.ts
++++ b/src/main/frontend/src/app/core/people.service.ts
+@@ -24,6 +24,19 @@ export function heldOn(p: Person, date: string): boolean {
+   return p.holds.some((h) => (h.from === null || date >= h.from) && (h.to === null || date <= h.to));
+ }
+ 
++/** Whether the person's retirement date is reached on the sheet's today (yyyy-mm-dd): today on or after it. */
++export function retiredOn(p: Person, today: string): boolean {
++  return p.retiredFrom !== '' && today !== '' && today >= p.retiredFrom;
++}
++
++/**
++ * Whether the person's open claims (unbound by a statement) dated on `date` leave every live total as of
++ * the sheet's `today`: a hold covers the date, or the person's retirement date is reached.
++ */
++export function leftOutLive(p: Person, date: string, today: string): boolean {
++  return retiredOn(p, today) || heldOn(p, date);
++}
++
+ export interface Person {
+   id: string;
+   name: string;
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 30511f6..0e2a61f 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, WritableSignal, computed, effect, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+-import { GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, heldOn } from '../../core/people.service';
++import { GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, heldOn, leftOutLive } from '../../core/people.service';
+ import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isOpen, isOverdue, toCents } from '../../core/claims.service';
+ import { Rate, RatesService, rateOn } from '../../core/rates.service';
+ import { PersonClaims } from './person-claims';
+@@ -462,9 +462,15 @@ export class People {
+     const p = this.personById().get(personId);
+     return p !== undefined && heldOn(p, date);
+   }
++  /** Whether the person's open claims dated on the date leave the live totals: held then, or retired by today. */
++  private leftOutLive(personId: string, date: string, today: string): boolean {
++    const p = this.personById().get(personId);
++    return p !== undefined && leftOutLive(p, date, today);
++  }
+   private readonly claimedCents = computed(() => {
+     const by = new Map<string, number>();
+-    for (const c of this.claims()) if (countsLive(c, (d) => this.heldOn(c.personId, d), this.sheets.current()?.today ?? '')) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
++    const today = this.sheets.current()?.today ?? '';
++    for (const c of this.claims()) if (countsLive(c, (d) => this.leftOutLive(c.personId, d, today), today)) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
+     return by;
+   });
+   /** Each person's claimed, with two decimals. */
+@@ -499,7 +505,7 @@ export class People {
+     const by = new Map<string, number>();
+     for (const p of this.people()) {
+       const on = (date: string) => rates.get(gradeOn(p, date)) ?? [];
+-      const counted = (claims.get(p.id) ?? []).filter((c) => countsLive(c, (d) => heldOn(p, d), today));
++      const counted = (claims.get(p.id) ?? []).filter((c) => countsLive(c, (d) => leftOutLive(p, d, today), today));
+       // n/a when the grade in force today has no rate today, unless a claim keeps a fixed figure or
+       // was priced at another grade the person held on its date, or (dated by today) at a rate that has since ended
+       const todayGrade = gradeOn(p, today);
+@@ -595,7 +601,7 @@ export class People {
+       let count = 0;
+       let cents = 0;
+       for (const c of claims.get(p.id) ?? []) {
+-        if (!countsLive(c, (d) => heldOn(p, d), today) || !isOverdue(c, today)) continue;
++        if (!countsLive(c, (d) => leftOutLive(p, d, today), today) || !isOverdue(c, today)) continue;
+         count++;
+         cents += claimDueCents(c, rates.get(gradeOn(p, c.date)) ?? [], floor, late) ?? 0;
+       }
+@@ -706,7 +712,7 @@ export class People {
+     const from = shiftDays(today, -29);
+     for (const c of this.claims()) {
+       if (!isOpen(c) || c.date < from || c.date > today) continue;
+-      if (countsLive(c, (d) => this.heldOn(c.personId, d), today)) out.add(c.personId);
++      if (countsLive(c, (d) => this.leftOutLive(c.personId, d, today), today)) out.add(c.personId);
+     }
+     return out;
+   });
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyRetire.java b/src/main/java/net/officefloor/hq/app/person/ApplyRetire.java
+index 9d56259..753f93c 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyRetire.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyRetire.java
+@@ -2,15 +2,16 @@ package net.officefloor.hq.app.person;
+ 
+ import java.time.LocalDate;
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.rollup.Rollup;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+-/** Retire the person from a date (blank: the sheet's today). They count as retired at once. */
++/** Retire the person from a date (blank: the sheet's today). They count as retired at once; from the day the date is reached their open claims leave the live totals. */
+ public class ApplyRetire {
+     public void apply(@PathVariable("personId") String personId, @Val RetireChange change,
+-            PersonRepository people, SheetRepository sheets, Audit audit, Out<Person> personOut)
++            PersonRepository people, SheetRepository sheets, Audit audit, Rollup rollup, Out<Person> personOut)
+             throws PersonNotFoundException {
+         long id;
+         try {
+@@ -21,9 +22,11 @@ public class ApplyRetire {
+         Person person = people.find(change.sheetId(), id).orElseThrow(() -> new PersonNotFoundException(personId));
+         LocalDate from = change.from() != null ? change.from()
+                 : sheets.find(change.sheetId()).orElseThrow().today();
++        Rollup.Snapshot before = rollup.snapshot(change.sheetId());
+         people.retire(change.sheetId(), id, from);
+         audit.record("PERSON_RETIRED sheet=" + change.sheetId() + " by=" + change.user()
+                 + " name=" + person.name() + " from=" + from);
++        rollup.record(change.sheetId(), change.user(), before); // reaching a retirement date moves figures
+         personOut.set(people.find(change.sheetId(), id).orElseThrow());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java b/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java
+index 76fb11a..3d9dabf 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java
+@@ -35,13 +35,13 @@ public class ApplyStatement {
+         var floor = settings.floor(change.sheetId());
+         List<Claim> theirs = claims.listForPerson(change.sheetId(), id);
+         Dues.Late late = settings.late(change.sheetId(), today);
+-        BigDecimal total = Dues.capped(Dues.total(theirs, person::heldOn, today,
++        BigDecimal total = Dues.capped(Dues.total(theirs, person.leftOutLive(today), today,
+                 date -> rates.findOn(change.sheetId(), person.gradeOn(date), date).orElse(null), floor,
+                 late, date -> !person.gradeOn(date).equals(person.gradeOn(today))), settings.cap(change.sheetId()).orElse(null));
+         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
+         int counted = 0;
+         for (Claim c : theirs) {
+-            if (Dues.countsLive(c, person::heldOn)) {
++            if (Dues.countsLive(c, person.leftOutLive(today))) {
+                 claims.bind(change.sheetId(), c.id(),
+                         Dues.figure(c, rates.findOn(change.sheetId(), person.gradeOn(c.date()), c.date()).orElse(null), late));
+                 counted++;
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index aa85c8a..9437b40 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -23,6 +23,20 @@ public record Person(long id, String sheetId, String name, String grade, long ve
+         return holds.stream().anyMatch(h -> h.covers(date));
+     }
+ 
++    /** Whether the person's retirement date is reached on {@code today} (today on or after it). */
++    public boolean retiredOn(LocalDate today) {
++        return retiredFrom != null && today != null && !today.isBefore(retiredFrom);
++    }
++
++    /**
++     * The dates whose open claims (unbound by a statement) leave every live total as of {@code today}: those within
++     * a hold, or every date once the person's retirement date is reached.
++     */
++    public java.util.function.Predicate<LocalDate> leftOutLive(LocalDate today) {
++        boolean retiredNow = retiredOn(today);
++        return date -> retiredNow || heldOn(date);
++    }
++
+     public boolean retired() {
+         return retiredFrom != null;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index 4cf289b..06c59a2 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -97,10 +97,11 @@ public class Rollup {
+                     theirs.add(c);
+                 }
+             }
++            var leftOut = p.leftOutLive(today);
+             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+             for (Claim c : theirs) {
+-                if (Dues.countsLive(c, p::heldOn)) {
++                if (Dues.countsLive(c, leftOut)) {
+                     claimed = claimed.add(c.amount());
+                     if (Dues.overdue(c, late)) {
+                         BigDecimal d = Dues.due(c, rateOn(sheetRates, p.gradeOn(c.date()), c.date()), floor, late);
+@@ -110,7 +111,7 @@ public class Rollup {
+                     }
+                 }
+             }
+-            BigDecimal due = Dues.total(theirs, p::heldOn, today, date -> rateOn(sheetRates, p.gradeOn(date), date), floor, late,
++            BigDecimal due = Dues.total(theirs, leftOut, today, date -> rateOn(sheetRates, p.gradeOn(date), date), floor, late,
+                     date -> !p.gradeOn(date).equals(p.gradeOn(today)));
+             out.put(p.id(), new Figures(p.name(), claimed.setScale(2), Dues.capped(due, cap), overdue.setScale(2)));
+         }
