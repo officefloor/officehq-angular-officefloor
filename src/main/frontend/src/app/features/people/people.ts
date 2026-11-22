@@ -143,9 +143,9 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
           [value]="pasteText()"
           (input)="pasteText.set(value($event)); pasteError.set(null)"
         ></textarea>
-        <button type="submit" data-testid="paste-submit" [disabled]="pasteBusy()">Add pasted claims</button>
+        <button type="submit" data-testid="paste-submit" [disabled]="pasteBusy()">Add and open pasted claims</button>
         @if (pasteAdded() !== null) {
-          <span role="status">Added <strong data-testid="paste-added">{{ pasteAdded() }}</strong></span>
+          <span role="status">Lines through <strong data-testid="paste-added">{{ pasteAdded() }}</strong></span>
         }
       </form>
       @if (pasteError(); as err) {
@@ -1453,7 +1453,7 @@ export class People {
   /** A quick-add is waiting for the store: a second one is ignored. */
   private quickBusy = false;
   protected readonly pasteText = signal('');
-  /** How many claims the last paste added; null while a paste runs or before one. */
+  /** How many lines the last paste put through; null while a paste runs or before one. */
   protected readonly pasteAdded = signal<number | null>(null);
   protected readonly pasteError = signal<string | null>(null);
   protected readonly pasteBusy = signal(false);
@@ -2377,7 +2377,7 @@ export class People {
     }
   }
 
-  /** Paste claims: a DRAFT claim per line for the named person; one refused line adds nothing. */
+  /** Paste claims: per line, a claim added (or a matching DRAFT updated) and opened; one refused line changes nothing. */
   protected async pasteClaims(event: Event): Promise<void> {
     event.preventDefault();
     if (this.pasteBusy()) return;

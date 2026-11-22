@@ -382,7 +382,7 @@ export class ClaimsService {
     );
   }
 
-  /** Paste lines of name,amount,date,note: a DRAFT claim per line, in order; refused whole when any line fails. */
+  /** Paste lines of name,amount,date,note: per line, in order, a claim added or its matching DRAFT updated, then opened; refused whole when any line fails. */
   paste(sheetId: string, user: string, text: string): Promise<{ added: number; claims: Claim[] }> {
     return firstValueFrom(
       this.http.post<{ added: number; claims: Claim[] }>(`${this.base(sheetId)}/paste-claims`, { user, text }),

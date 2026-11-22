@@ -1,5 +1,6 @@
-# POST /api/sheets/{sheetId}/paste-claims — paste lines of name,amount,date,note: a DRAFT claim per
-# line, in order, for the named person on the sheet. Every line is checked first; one refused line adds nothing.
+# POST /api/sheets/{sheetId}/paste-claims — paste lines of name,amount,date,note: per line, in order, a claim is
+# added (or the person's matching DRAFT updated) and opened. Every line is checked first; one refused line, or a
+# refused open, changes nothing. Reports how many lines went through.
 validate:
   class: net.officefloor.hq.app.claim.ValidatePasteClaims
   next: build
