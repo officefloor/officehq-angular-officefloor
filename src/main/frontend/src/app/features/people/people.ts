@@ -335,13 +335,14 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
         <table>
           <caption>By period</caption>
           <thead>
-            <tr><th scope="col">Period</th><th scope="col">Due-total</th></tr>
+            <tr><th scope="col">Period</th><th scope="col">Due-total</th><th scope="col">Change</th></tr>
           </thead>
           <tbody>
             @for (p of periodSummary(); track p.name) {
               <tr>
                 <th scope="row">{{ p.name }}</th>
                 <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.due }}</td>
+                <td [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ p.change }}</td>
               </tr>
             }
           </tbody>
@@ -1268,12 +1269,24 @@ export class People {
       return { grade, count, due: formatCents(cents), active: activeCount };
     });
   });
-  /** Per period: its due-total, as the periods list shows it (the sum of the people's figures for it). */
+  /**
+   * Per period: its due-total, as the periods list shows it (the sum of the people's figures for it),
+   * and its change from the period before it by from-date (blank for the earliest).
+   */
   protected readonly periodSummary = computed(() => {
     const due = this.periodDue();
-    return this.periods.periods().map((p) => ({
+    const periods = this.periods.periods();
+    const byStart = [...periods].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+    const change = new Map<string, string>();
+    byStart.forEach((p, i) => {
+      if (i === 0) return change.set(p.name, '');
+      const prev = byStart[i - 1];
+      return change.set(p.name, formatCents(toCents(due.get(p.name) ?? '0.00') - toCents(due.get(prev.name) ?? '0.00')));
+    });
+    return periods.map((p) => ({
       name: p.name,
       due: due.get(p.name) ?? '0.00',
+      change: change.get(p.name) ?? '',
     }));
   });
   /** Per status: how many claims on the sheet have it. */
