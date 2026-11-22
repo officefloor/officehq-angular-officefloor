@@ -11,6 +11,8 @@ export interface Settings {
   terms: string;
   /** The percent of an overdue claim's figure charged for every full 30 days overdue (two decimals). */
   latePct: string;
+  /** The date from which claims round half to even (before it half up), yyyy-mm-dd; '' for the sheet's today. */
+  policyDate: string;
 }
 
 /** The floor a sheet starts with. */
@@ -21,6 +23,9 @@ export const DEFAULT_TERMS = '14';
 
 /** The late percent a sheet starts with. */
 export const DEFAULT_LATE_PCT = '0.00';
+
+/** A date: yyyy-mm-dd. */
+export const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Terms: a whole number of days. */
 export const TERMS_PATTERN = /^\d{1,4}$/;
@@ -53,6 +58,9 @@ export class SettingsService {
   /** The late percent in force on the loaded sheet. */
   readonly latePct = computed(() => this.settings()?.latePct ?? DEFAULT_LATE_PCT);
 
+  /** The policy date as set on the loaded sheet ('' when blank: the sheet's today is the policy date). */
+  readonly policyDate = computed(() => this.settings()?.policyDate ?? '');
+
   private base(sheetId: string): string {
     return `/api/sheets/${encodeURIComponent(sheetId)}`;
   }
@@ -72,7 +80,7 @@ export class SettingsService {
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string }): Promise<Settings> {
+  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string }): Promise<Settings> {
     const saved = await firstValueFrom(
       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
     );

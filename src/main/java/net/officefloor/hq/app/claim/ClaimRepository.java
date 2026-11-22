@@ -16,7 +16,9 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, "
+            + "COALESCE((SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id"
+            + " AND k.claim_number = claim.corrects), claim_date) AS round_date";
 
     private final JdbcTemplate jdbc;
 
@@ -29,7 +31,8 @@ public class ClaimRepository {
                 rs.getBigDecimal("amount").setScale(2), rs.getObject("claim_date", LocalDate.class),
                 rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")),
                 rs.getObject("claim_number", Long.class), rs.getBigDecimal("settled_due"), rs.getString("opened_by"),
-                rs.getBoolean("stated"), rs.getBigDecimal("stated_due"), rs.getObject("corrects", Long.class));
+                rs.getBoolean("stated"), rs.getBigDecimal("stated_due"), rs.getObject("corrects", Long.class),
+                rs.getObject("round_date", LocalDate.class));
     }
 
     /** Every claim on the sheet, newest first. */
@@ -62,7 +65,7 @@ public class ClaimRepository {
             ps.setObject(6, corrects);
             return ps;
         }, keys);
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects);
+        return find(sheetId, keys.getKey().longValue()).orElseThrow();
     }
 
     /** Change a draft claim's amount, date and note; false when there is no such draft on the sheet. */

@@ -26,6 +26,9 @@ public class SettingsRepository {
     /** The late percent a sheet starts with. */
     public static final String DEFAULT_LATE_PCT = "0.00";
 
+    /** The date from which claims round half to even (before it, half up); blank: the sheet's today. */
+    public static final String POLICY_DATE = "policy-date";
+
     private final JdbcTemplate jdbc;
 
     public SettingsRepository(JdbcTemplate jdbc) {
@@ -67,9 +70,14 @@ public class SettingsRepository {
         return new BigDecimal(get(sheetId, LATE_PCT).orElse(DEFAULT_LATE_PCT));
     }
 
+    /** The policy date as set (empty: blank, so the sheet's today). */
+    public Optional<LocalDate> policyDate(String sheetId) {
+        return get(sheetId, POLICY_DATE).map(LocalDate::parse);
+    }
+
     /** What makes the late charge on the sheet as of {@code today}. */
     public Dues.Late late(String sheetId, LocalDate today) {
-        return new Dues.Late(terms(sheetId), today, latePct(sheetId));
+        return new Dues.Late(terms(sheetId), today, latePct(sheetId), policyDate(sheetId).orElse(today));
     }
 
     /** Every setting on the sheet, by key; one not set is absent. */

@@ -34,15 +34,16 @@ public class ApplyStatement {
         LocalDate today = sheets.find(change.sheetId()).orElseThrow().today();
         BigDecimal floor = settings.floor(change.sheetId());
         List<Claim> theirs = claims.listForPerson(change.sheetId(), id);
+        Dues.Late late = settings.late(change.sheetId(), today);
         BigDecimal total = Dues.total(theirs, person.held(), today,
                 date -> rates.findOn(change.sheetId(), person.gradeOn(date), date).orElse(null), floor,
-                settings.late(change.sheetId(), today), date -> !person.gradeOn(date).equals(person.gradeOn(today)));
+                late, date -> !person.gradeOn(date).equals(person.gradeOn(today)));
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
         int counted = 0;
         for (Claim c : theirs) {
             if (Dues.countsLive(c, person.held())) {
                 claims.bind(change.sheetId(), c.id(),
-                        Dues.figure(c, rates.findOn(change.sheetId(), person.gradeOn(c.date()), c.date()).orElse(null), floor));
+                        Dues.figure(c, rates.findOn(change.sheetId(), person.gradeOn(c.date()), c.date()).orElse(null), floor, late));
                 counted++;
             } else if (c.stated()) {
                 claims.unbind(change.sheetId(), c.id());

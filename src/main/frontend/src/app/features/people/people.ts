@@ -339,6 +339,7 @@ export class People {
     terms: this.settings.terms(),
     today: this.sheets.current()?.today ?? '',
     pct: this.settings.latePct(),
+    policy: this.settings.policyDate() || (this.sheets.current()?.today ?? ''),
   }));
   private readonly dueCentsByPerson = computed(() => {
     const rates = this.rates.byGrade();

@@ -24,6 +24,8 @@ export interface Claim {
   statedDue: string;
   /** The number of the SETTLED claim this correction (a negative amount) corrects; '' when not a correction. */
   corrects: string;
+  /** The date that decides how the claim's figures round (yyyy-mm-dd): the corrected claim's date for a correction, else its own. */
+  roundDate: string;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
@@ -80,6 +82,14 @@ export interface Late {
   today: string;
   /** Two decimals, e.g. "10.00". */
   pct: string;
+  /** The policy date in force (yyyy-mm-dd): a claim dated before it rounds half up, on or after it half to even. */
+  policy: string;
+}
+
+/** Whether the claim's figures round half up: the date deciding it is before the policy date (else half to even). */
+export function roundsHalfUp(c: Claim, late: Late): boolean {
+  const date = c.roundDate || c.date;
+  return !!late.policy && !!date && date < late.policy;
 }
 
 /**
@@ -96,7 +106,7 @@ export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: numb
     figure = c.statedDue ? toCents(c.statedDue) : null;
   } else {
     const rate = rateOn(rates, c.date);
-    const live = rate === null ? null : dueCents(toCents(c.amount), rate);
+    const live = rate === null ? null : dueCents(toCents(c.amount), rate, roundsHalfUp(c, late));
     figure = live === null ? null : isCorrection(c) ? live : Math.max(live, floorCents);
   }
   return figure === null ? null : figure + lateCents(c, figure, late);
@@ -104,13 +114,13 @@ export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: numb
 
 /**
  * The late charge in whole cents on an overdue claim's figure: the late percent of it for every full
- * 30 days it is overdue, a half rounding to the even cent; 0 when it is not overdue.
+ * 30 days it is overdue, a half rounding as the claim's date and the policy date say; 0 when it is not overdue.
  */
 export function lateCents(c: Claim, figureCents: number, late: Late): number {
   if (!late.pct || isCorrection(c) || !isOverdue(c, late.terms, late.today)) return 0;
   const days = Math.round((Date.parse(late.today) - Date.parse(dueBy(c, late.terms))) / 86_400_000);
   const periods = Math.floor(days / 30);
-  return periods > 0 ? dueCents(figureCents * periods, late.pct) : 0;
+  return periods > 0 ? dueCents(figureCents * periods, late.pct, roundsHalfUp(c, late)) : 0;
 }
 
 /** A claim's due-by (yyyy-mm-dd): its date plus the terms (days). */

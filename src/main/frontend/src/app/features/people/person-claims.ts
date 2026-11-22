@@ -147,6 +147,7 @@ export class PersonClaims {
       terms: this.settings.terms(),
       today: this.sheets.current()?.today ?? '',
       pct: this.settings.latePct(),
+      policy: this.settings.policyDate() || (this.sheets.current()?.today ?? ''),
     });
     return cents === null ? 'n/a' : formatCents(cents);
   }

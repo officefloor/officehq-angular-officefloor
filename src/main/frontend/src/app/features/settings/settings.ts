@@ -2,13 +2,13 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { LIMIT_PATTERN, SettingsService, TERMS_PATTERN } from '../../core/settings.service';
+import { DATE_PATTERN, LIMIT_PATTERN, SettingsService, TERMS_PATTERN } from '../../core/settings.service';
 
 function messageOf(e: unknown): string | null {
   return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
 }
 
-// The loaded sheet's settings (the clerk limit, the floor, the terms and the late percent) and the roles assigned to user names on it.
+// The loaded sheet's settings (the clerk limit, the floor, the terms, the late percent and the policy date) and the roles assigned to user names on it.
 // Re-reads both from the store whenever the sheet is (re)loaded.
 @Component({
   selector: 'app-settings',
@@ -56,6 +56,16 @@ function messageOf(e: unknown): string | null {
           (keydown.delete)="latePctEdited = true; settingsError.set(null)"
           (keydown.backspace)="latePctEdited = true; settingsError.set(null)"
         />
+        <label for="setting-policy-date">Policy date (yyyy-mm-dd; a claim dated before it rounds half up, on or after it half to even; blank: the sheet's today)</label>
+        <input
+          id="setting-policy-date"
+          data-testid="setting-policy-date"
+          placeholder="yyyy-mm-dd"
+          [value]="policyDate()"
+          (input)="policyDate.set(value($event)); policyDateEdited = true; settingsError.set(null)"
+          (keydown.delete)="policyDateEdited = true; settingsError.set(null)"
+          (keydown.backspace)="policyDateEdited = true; settingsError.set(null)"
+        />
         <button type="submit" data-testid="settings-save">Save settings</button>
       </form>
       @if (settingsError(); as err) {
@@ -76,6 +86,11 @@ function messageOf(e: unknown): string | null {
       <p>
         Late percent in force:
         <strong data-testid="setting-late-pct-current">{{ service.settings()?.latePct ?? '' }}</strong>
+      </p>
+
+      <p>
+        Policy date set (blank: the sheet's today):
+        <strong data-testid="setting-policy-date-current">{{ service.settings()?.policyDate ?? '' }}</strong>
       </p>
 
       <h3 id="roles-heading">Roles</h3>
@@ -136,6 +151,7 @@ export class Settings {
   protected readonly floor = signal('');
   protected readonly terms = signal('');
   protected readonly latePct = signal('');
+  protected readonly policyDate = signal('');
   /**
    * Whether each setting's field was edited since the last save: a save sends only those. Clearing a
    * field (Delete or Backspace) counts as editing it even when it was already blank.
@@ -144,6 +160,7 @@ export class Settings {
   protected floorEdited = false;
   protected termsEdited = false;
   protected latePctEdited = false;
+  protected policyDateEdited = false;
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -166,10 +183,12 @@ export class Settings {
             this.floor.set(this.service.settings()?.floor ?? '');
             this.terms.set(this.service.settings()?.terms ?? '');
             this.latePct.set(this.service.settings()?.latePct ?? '');
+            this.policyDate.set(this.service.settings()?.policyDate ?? '');
             this.clerkLimitEdited = false;
             this.floorEdited = false;
             this.termsEdited = false;
             this.latePctEdited = false;
+            this.policyDateEdited = false;
           })
           .catch(() => this.listError.set('The settings could not be loaded.'));
       }
@@ -196,15 +215,17 @@ export class Settings {
       return;
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
-    const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited;
+    const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited;
     const floor = this.floor().trim();
     const terms = this.terms().trim();
     const latePct = this.latePct().trim();
+    const policyDate = this.policyDate().trim();
     const changes = {
       clerkLimit: all || this.clerkLimitEdited ? limit : undefined,
       floor: all || this.floorEdited ? floor : undefined,
       terms: all || this.termsEdited ? terms : undefined,
       latePct: all || this.latePctEdited ? latePct : undefined,
+      policyDate: all || this.policyDateEdited ? policyDate : undefined,
     };
     if (changes.floor !== undefined && !LIMIT_PATTERN.test(floor)) {
       this.settingsError.set('The floor must be a number, 0.00 or more, with at most two decimals.');
@@ -218,6 +239,10 @@ export class Settings {
       this.settingsError.set('The late percent must be a number, 0.00 or more, with at most two decimals.');
       return;
     }
+    if (changes.policyDate && !DATE_PATTERN.test(policyDate)) {
+      this.settingsError.set("The policy date must be a date (yyyy-mm-dd), or blank for the sheet's today.");
+      return;
+    }
     this.saving = true;
     try {
       const saved = await this.service.save(sheet.id, user, changes);
@@ -225,10 +250,12 @@ export class Settings {
       this.floor.set(saved.floor);
       this.terms.set(saved.terms);
       this.latePct.set(saved.latePct);
+      this.policyDate.set(saved.policyDate);
       this.clerkLimitEdited = false;
       this.floorEdited = false;
       this.termsEdited = false;
       this.latePctEdited = false;
+      this.policyDateEdited = false;
     } catch (e) {
       this.settingsError.set(messageOf(e) ?? 'The settings could not be saved.');
     } finally {

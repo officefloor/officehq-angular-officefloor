@@ -24,6 +24,10 @@ public class ApplySettings {
             repository.set(change.sheetId(), SettingsRepository.LATE_PCT, change.latePct());
             record(audit, change, SettingsRepository.LATE_PCT, change.latePct());
         }
+        if (change.policyDate() != null) {
+            repository.set(change.sheetId(), SettingsRepository.POLICY_DATE, change.policyDate());
+            record(audit, change, SettingsRepository.POLICY_DATE, change.policyDate());
+        }
         rollup.record(change.sheetId(), change.user(), before);
     }
 

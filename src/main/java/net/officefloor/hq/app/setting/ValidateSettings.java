@@ -1,6 +1,8 @@
 package net.officefloor.hq.app.setting;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.regex.Pattern;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Out;
@@ -14,6 +16,9 @@ public class ValidateSettings {
 
     /** Whole days: digits only. */
     private static final Pattern TERMS = Pattern.compile("^\\d{1,4}$");
+
+    /** A date: yyyy-mm-dd. */
+    private static final Pattern DATE = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
 
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody SettingsRequest request,
             SheetRepository sheets, Out<SettingsChange> out) throws InvalidSettingException {
@@ -56,9 +61,20 @@ public class ValidateSettings {
             }
             latePct = new BigDecimal(latePct).setScale(2).toPlainString();
         }
-        if (limit == null && floor == null && terms == null && latePct == null) {
+        String policyDate = request.policyDate() == null ? null : request.policyDate().trim();
+        if (policyDate != null && !policyDate.isEmpty()) {
+            if (!DATE.matcher(policyDate).matches()) {
+                throw new InvalidSettingException("The policy date must be a date (yyyy-mm-dd), or blank for the sheet's today");
+            }
+            try {
+                policyDate = LocalDate.parse(policyDate).toString();
+            } catch (DateTimeParseException e) {
+                throw new InvalidSettingException("The policy date must be a date (yyyy-mm-dd), or blank for the sheet's today");
+            }
+        }
+        if (limit == null && floor == null && terms == null && latePct == null && policyDate == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate));
     }
 }

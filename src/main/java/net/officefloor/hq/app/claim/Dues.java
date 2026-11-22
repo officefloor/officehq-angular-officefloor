@@ -37,10 +37,10 @@ public final class Dues {
     /**
      * The claim's due figure (null: n/a): the figure fixed when it was settled, else the figure its
      * person's last statement bound it to, else the amount at {@code rateOnDate} (the rate of its
-     * person's grade in force on the claim's date; null when none), rounded half to even, and at
+     * person's grade in force on the claim's date; null when none), rounded as {@link #rounding} says, and at
      * least the sheet's {@code floor} (a fixed figure is not floored again).
      */
-    public static BigDecimal figure(Claim c, Rate rateOnDate, BigDecimal floor) {
+    public static BigDecimal figure(Claim c, Rate rateOnDate, BigDecimal floor, Late late) {
         if (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) {
             return c.settledDue();
         }
@@ -50,7 +50,7 @@ public final class Dues {
         if (rateOnDate == null) {
             return null;
         }
-        BigDecimal live = c.amount().multiply(rateOnDate.pct()).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+        BigDecimal live = c.amount().multiply(rateOnDate.pct()).movePointLeft(2).setScale(2, rounding(c, late));
         if (isCorrection(c)) {
             return live; // a correction has no floor
         }
@@ -59,11 +59,11 @@ public final class Dues {
 
     /**
      * What makes the late charge: the terms (days after its date a claim is due by), the sheet's
-     * today and the late percent.
+     * today and the late percent; with the policy date that decides how a claim's figures round.
      */
-    public record Late(int terms, LocalDate today, BigDecimal pct) {
-        /** No late charge at all. */
-        public static final Late NONE = new Late(0, null, BigDecimal.ZERO);
+    public record Late(int terms, LocalDate today, BigDecimal pct, LocalDate policy) {
+        /** No late charge at all (and every figure rounds half to even). */
+        public static final Late NONE = new Late(0, null, BigDecimal.ZERO, null);
     }
 
     /** Whether the claim is overdue: OPEN and its due-by (date plus terms) is before today. */
@@ -74,7 +74,7 @@ public final class Dues {
 
     /**
      * The late charge on a figure: the late percent of it for every full 30 days the claim is
-     * overdue, rounded half to even; zero when it is not overdue (or the figure is n/a).
+     * overdue, rounded as {@link #rounding} says; zero when it is not overdue (or the figure is n/a).
      */
     public static BigDecimal lateCharge(Claim c, BigDecimal figure, Late late) {
         if (figure == null || isCorrection(c) || !overdue(c, late) || late.pct() == null || late.pct().signum() == 0) {
@@ -83,7 +83,17 @@ public final class Dues {
         long days = ChronoUnit.DAYS.between(c.date().plusDays(late.terms()), late.today());
         long periods = days / 30;
         return figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
-                .setScale(2, RoundingMode.HALF_EVEN);
+                .setScale(2, rounding(c, late));
+    }
+
+    /**
+     * How the claim's live figures round: half up when the date deciding it (the date of the claim a
+     * correction corrects, else its own) is before the sheet's policy date, else half to even.
+     */
+    public static RoundingMode rounding(Claim c, Late late) {
+        LocalDate date = c.roundDate() != null ? c.roundDate() : c.date();
+        return late.policy() != null && date != null && date.isBefore(late.policy()) ? RoundingMode.HALF_UP
+                : RoundingMode.HALF_EVEN;
     }
 
     /**
@@ -94,7 +104,7 @@ public final class Dues {
         if (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) {
             return c.settledDue();
         }
-        BigDecimal figure = figure(c, rateOnDate, floor);
+        BigDecimal figure = figure(c, rateOnDate, floor, late);
         return figure == null ? null : figure.add(lateCharge(c, figure, late));
     }
 
