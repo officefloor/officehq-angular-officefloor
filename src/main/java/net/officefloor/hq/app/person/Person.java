@@ -14,7 +14,21 @@ import java.util.List;
 /** {@code retiredFrom}: null when not retired; a person with one set counts as retired at once. */
 public record Person(long id, String sheetId, String name, String grade, long version, int statementCount,
         BigDecimal statedTotal, LocalDate statementDate, LocalDate retiredFrom, List<HoldSpan> holds, List<Long> patronIds,
-        List<GradeFrom> grades, Integer terms, String contact, List<String> aliases) {
+        List<GradeFrom> grades, Integer terms, String contact, List<String> aliases, String origin) {
+    /** A person never transferred ({@code origin}: the sheet a transferred person came from; null: none). */
+    public Person(long id, String sheetId, String name, String grade, long version, int statementCount,
+            BigDecimal statedTotal, LocalDate statementDate, LocalDate retiredFrom, List<HoldSpan> holds, List<Long> patronIds,
+            List<GradeFrom> grades, Integer terms, String contact, List<String> aliases) {
+        this(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds, patronIds,
+                grades, terms, contact, aliases, null);
+    }
+
+    /** The person with the sheet they came from. */
+    public Person withOrigin(String from) {
+        return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds,
+                patronIds, grades, terms, contact, aliases, from);
+    }
+
     /** A person without aliases. */
     public Person(long id, String sheetId, String name, String grade, long version, int statementCount,
             BigDecimal statedTotal, LocalDate statementDate, LocalDate retiredFrom, List<HoldSpan> holds, List<Long> patronIds,
@@ -26,7 +40,7 @@ public record Person(long id, String sheetId, String name, String grade, long ve
     /** The person with these aliases. */
     public Person withAliases(List<String> list) {
         return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds,
-                patronIds, grades, terms, contact, List.copyOf(list));
+                patronIds, grades, terms, contact, List.copyOf(list), origin);
     }
 
     /** Whether the person has any hold. */

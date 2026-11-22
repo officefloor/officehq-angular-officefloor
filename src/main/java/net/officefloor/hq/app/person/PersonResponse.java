@@ -6,10 +6,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** A person as the screen receives it: the grade in force on the sheet's today and every grade recorded; with their statement count, and the last statement's due-total
- * ("" when none, "n/a" when there was no figure) and date ("" when none); their own terms in days ("" when none). */
+ * ("" when none, "n/a" when there was no figure) and date ("" when none); their own terms in days ("" when none);
+ * {@code origin}: the sheet a transferred person came from ("" for anyone else). */
 public record PersonResponse(String id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held, List<String> patronIds,
-        List<String> patronShares, List<GradeFromResponse> grades, List<HoldResponse> holds, String terms, String contact, List<String> aliases, boolean clashing) {
+        List<String> patronShares, List<GradeFromResponse> grades, List<HoldResponse> holds, String terms, String contact, List<String> aliases, boolean clashing, String origin) {
     /** A grade the person holds from a date (yyyy-mm-dd; null: from the beginning of time). */
     public record GradeFromResponse(String grade, String from) {
     }
@@ -40,7 +41,7 @@ public record PersonResponse(String id, String name, String grade, long version,
                         h.to() == null ? null : h.to().toString())).toList(),
                 p.terms() == null ? "" : p.terms().toString(),
                 p.contact() == null ? "" : p.contact(),
-                p.aliases(), clashing);
+                p.aliases(), clashing, p.origin() == null ? "" : p.origin());
     }
 
     /**

@@ -74,6 +74,8 @@ export interface Person {
   /** Whether the person's name or an alias is used on another sheet of the sheet's tree (its ancestors and
    *  descendants); a clashing person's edit is refused until it renames them to a name that does not clash. */
   clashing: boolean;
+  /** The sheet a transferred person came from; '' for anyone else. */
+  origin: string;
 }
 
 /** A statement just taken: the person and their claims (newest first) as they now stand. */

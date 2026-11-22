@@ -3,7 +3,8 @@ import { Component, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { SheetService } from '../../core/sheet.service';
 
-// The audit viewer: the sheet's audit lines exactly as the audit file holds them, newest first.
+// The audit viewer: the sheet's audit lines exactly as the audit file holds them, newest first; filtered by a
+// transferred person's name, followed by the lines about them from the sheet they came from.
 // A name in the filter shows only the lines about that person (name= or person=). It reads the
 // file; it is not a second record.
 @Component({

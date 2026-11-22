@@ -22,7 +22,7 @@ import org.springframework.stereotype.Repository;
 public class PersonRepository {
 
     private static final String SELECT =
-            "SELECT id, sheet_id, name, version, terms, contact,"
+            "SELECT id, sheet_id, name, version, terms, contact, origin_sheet,"
             + " (SELECT pg.grade FROM person_grade pg JOIN sheet s ON s.id = person.sheet_id"
             + " WHERE pg.person_id = person.id AND (pg.from_date IS NULL OR pg.from_date <= s.today)"
             + " ORDER BY pg.from_date DESC NULLS LAST LIMIT 1) AS today_grade,"
@@ -44,7 +44,8 @@ public class PersonRepository {
         return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"), rs.getString("today_grade"), rs.getLong("version"),
                 rs.getInt("statement_count"), rs.getBigDecimal("stated_total"), rs.getObject("statement_date", LocalDate.class),
                 rs.getObject("retired_from", LocalDate.class), holds(rs.getString("holds")), ids(rs.getString("patron_ids")),
-                grades(rs.getString("grades")), rs.getObject("terms", Integer.class), rs.getString("contact"));
+                grades(rs.getString("grades")), rs.getObject("terms", Integer.class), rs.getString("contact"))
+                .withOrigin(rs.getString("origin_sheet"));
     }
 
     private static List<GradeFrom> grades(String csv) {
@@ -342,7 +343,8 @@ public class PersonRepository {
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
         jdbc.update("DELETE FROM person_statement WHERE person_id = ?", id);
         jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL, statement_date = NULL,"
-                + " version = version + 1, position = ? WHERE sheet_id = ? AND id = ?", toSheet, endPosition(toSheet), fromSheet, id);
+                + " version = version + 1, position = ?, origin_sheet = ? WHERE sheet_id = ? AND id = ?", toSheet, endPosition(toSheet), fromSheet,
+                fromSheet, id);
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
         jdbc.update("UPDATE claim SET sheet_id = ?, claim_number = NULL, stated = FALSE, stated_due = NULL, ext_ref = NULL,"
                 + " locked_by = NULL, settle_batch = NULL WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
