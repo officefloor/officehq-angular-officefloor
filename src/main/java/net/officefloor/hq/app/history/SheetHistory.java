@@ -54,8 +54,11 @@ public class SheetHistory {
 
     private final JdbcTemplate jdbc;
 
-    public SheetHistory(JdbcTemplate jdbc) {
+    private final SheetTables tables;
+
+    public SheetHistory(JdbcTemplate jdbc, SheetTables tables) {
         this.jdbc = jdbc;
+        this.tables = tables;
     }
 
     /** Record, under the sheet's today, every tracked row that changed (or was added or removed) since the last capture. */
@@ -65,7 +68,13 @@ public class SheetHistory {
         if (today == null) {
             return;
         }
-        for (Tracked t : TRACKED) {
+        List<Tracked> tracked = new ArrayList<>(TRACKED);
+        for (SheetTables.Table t : tables.all()) {
+            if (t.sheetFilter() != null) {
+                tracked.add(new Tracked(SheetTables.FULL + t.name(), t.selectSql(), t.keyColumns()));
+            }
+        }
+        for (Tracked t : tracked) {
             Map<String, String> now = new LinkedHashMap<>();
             jdbc.query(t.sql(), rs -> {
                 int cols = rs.getMetaData().getColumnCount();
@@ -96,13 +105,31 @@ public class SheetHistory {
         }
     }
 
+    /** The id of the last version recorded for the sheet (0: none), which changes whenever a capture records one. */
+    public long lastRecorded(String sheetId) {
+        Long id = jdbc.queryForObject("SELECT MAX(id) FROM row_history WHERE sheet_id = ?", Long.class, sheetId);
+        return id == null ? 0 : id;
+    }
+
+    /** Every version recorded for the tracked table, oldest first. */
+    public List<List<String>> versions(String sheetId, String table) {
+        return jdbc.query("SELECT data FROM row_history WHERE sheet_id = ? AND tbl = ? AND data IS NOT NULL ORDER BY id",
+                (rs, n) -> {
+                    List<String> values = new ArrayList<>();
+                    for (String v : rs.getString(1).split(String.valueOf(SEP), -1)) {
+                        values.add(NULL.equals(v) ? null : v);
+                    }
+                    return values;
+                }, sheetId, table);
+    }
+
     private void record(String sheetId, String table, String key, LocalDate on, String data) {
         jdbc.update("INSERT INTO row_history (sheet_id, tbl, row_key, changed_on, data) VALUES (?, ?, ?, ?, ?)",
                 sheetId, table, key, on, data);
     }
 
     /** The tracked table's rows as they stood at the end of {@code date}, each as its column values. */
-    private List<List<String>> rows(String sheetId, String table, LocalDate date) {
+    public List<List<String>> rows(String sheetId, String table, LocalDate date) {
         return jdbc.query("SELECT h.data FROM row_history h WHERE h.sheet_id = ? AND h.tbl = ? AND h.id ="
                 + " (SELECT MAX(x.id) FROM row_history x WHERE x.sheet_id = h.sheet_id AND x.tbl = h.tbl"
                 + " AND x.row_key = h.row_key AND x.changed_on <= ?) AND h.data IS NOT NULL ORDER BY h.id",

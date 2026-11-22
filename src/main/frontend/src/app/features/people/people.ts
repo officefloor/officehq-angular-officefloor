@@ -1088,15 +1088,15 @@ export class People {
   /** Take the person's statement, then show the person and their claims as the store now has them. */
   protected async statement(p: Person): Promise<void> {
     const asOf = (this.statementAsOfs().get(p.id) ?? '').trim();
-    const taken = await this.runStatement(p, (sheetId, user) => this.service.statement(sheetId, p.id, user, asOf),
+    await this.runStatement(p, (sheetId, user) => this.service.statement(sheetId, p.id, user, asOf),
       'The statement could not be taken.');
-    if (taken) {
-      this.statementAsOfs.update((m) => {
-        const next = new Map(m);
-        next.delete(p.id);
-        return next;
-      });
-    }
+    // Taken or refused, the date typed for it does not carry into the next statement.
+    this.statementAsOfs.update((m) => {
+      if ((m.get(p.id) ?? '').trim() !== asOf) return m; // a new date was typed meanwhile
+      const next = new Map(m);
+      next.delete(p.id);
+      return next;
+    });
   }
 
   /** Cancel the person's last statement, then show the person and their claims as the store now has them. */

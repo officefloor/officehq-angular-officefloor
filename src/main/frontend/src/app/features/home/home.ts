@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
+import { AsOf } from '../../core/as-of';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { People } from '../people/people';
@@ -52,6 +53,22 @@ import { Settings } from '../settings/settings';
           @if (todayError(); as err) {
             <p role="alert" data-testid="sheet-error">{{ err }}</p>
           }
+          <form (submit)="setAsOf($event)" aria-label="As of">
+            <label for="asof-date">Show as of</label>
+            <input
+              id="asof-date"
+              type="date"
+              data-testid="asof-date"
+              [value]="asOfInput()"
+              (input)="asOfInput.set(value($event)); asOfError.set(null)"
+            />
+            <button type="submit" data-testid="asof-set">Show as of</button>
+            <button type="button" data-testid="asof-clear" (click)="clearAsOf()">Show now</button>
+          </form>
+          <p>As of: <strong data-testid="sheet-asof">{{ asOfShown() ?? '' }}</strong></p>
+          @if (asOfError(); as err) {
+            <p role="alert" data-testid="asof-error">{{ err }}</p>
+          }
         }
       </section>
       @if (sheets.current()) {
@@ -80,6 +97,7 @@ import { Settings } from '../settings/settings';
 export class Home {
   protected readonly session = inject(Session);
   protected readonly sheets = inject(SheetService);
+  protected readonly asOf = inject(AsOf);
 
   protected readonly nameInput = signal('');
   protected readonly signInError = signal<string | null>(null);
@@ -87,6 +105,10 @@ export class Home {
   protected readonly sheetError = signal<string | null>(null);
   protected readonly todayInput = signal('');
   protected readonly todayError = signal<string | null>(null);
+  protected readonly asOfInput = signal('');
+  protected readonly asOfError = signal<string | null>(null);
+  /** The as-of date the sheet on screen was read as of. */
+  protected readonly asOfShown = signal<string | null>(null);
   /** A today change is waiting for the store: a second submit is ignored. */
   private savingToday = false;
   /** An archive is waiting for the store: a second press is ignored. */
@@ -136,6 +158,38 @@ export class Home {
       this.todayError.set(refusal(e, 'Today could not be changed.'));
     } finally {
       this.savingToday = false;
+    }
+  }
+
+  /** Show the sheet as it stood at the end of the typed date (this screen only), re-read from the store. */
+  protected async setAsOf(event: Event): Promise<void> {
+    event.preventDefault();
+    this.asOfError.set(null);
+    const date = this.asOfInput().trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      this.asOfError.set('Pick a date to show the sheet as of.');
+      return;
+    }
+    await this.showAsOf(date);
+  }
+
+  /** Show the sheet as it is now again. */
+  protected async clearAsOf(): Promise<void> {
+    this.asOfError.set(null);
+    await this.showAsOf(null);
+  }
+
+  private async showAsOf(date: string | null): Promise<void> {
+    this.todayError.set(null);
+    this.asOf.date.set(date);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) return;
+    try {
+      await this.sheets.load(sheet.id, user);
+      if (this.asOf.date() === date) this.asOfShown.set(date);
+    } catch {
+      this.asOfError.set('The sheet could not be loaded.');
     }
   }
 
