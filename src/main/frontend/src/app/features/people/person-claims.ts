@@ -121,6 +121,24 @@ import { SettingsService } from '../../core/settings.service';
           >
             Defer
           </button>
+          <label class="claim-date-new">
+            Re-date to
+            <input
+              type="date"
+              data-testid="claim-date-new"
+              [value]="redateDates()[c.id] ?? ''"
+              (input)="setRedateDate(c.id, value($event))"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="claim-redate"
+            [attr.aria-label]="'Re-date claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="busyId() === c.id"
+            (click)="redate(c)"
+          >
+            Re-date
+          </button>
           <button
             type="button"
             data-testid="claim-resettle"
@@ -246,6 +264,8 @@ export class PersonClaims {
   protected readonly others = computed(() => this.people().filter((p) => p.id !== this.person().id));
   /** The date typed to defer each claim until, by claim id. */
   protected readonly deferDates = signal<Record<string, string>>({});
+  /** The new date typed to re-date each claim to, by claim id. */
+  protected readonly redateDates = signal<Record<string, string>>({});
   /** The amount typed to split off each claim, by claim id. */
   protected readonly splitAmounts = signal<Record<string, string>>({});
   /** The reason typed for rejecting each claim, by claim id. */
@@ -308,6 +328,41 @@ export class PersonClaims {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be deferred.' });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  protected setRedateDate(id: string, date: string): void {
+    this.redateDates.update((r) => ({ ...r, [id]: date }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /**
+   * Re-date an OPEN or PENDING claim to the typed date; the store refuses anyone but a steward, a date after the
+   * person's retirement, a claim in a closed period or a new date inside one.
+   */
+  protected async redate(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const date = (this.redateDates()[c.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      this.rowError.set({ id: c.id, message: 'Pick the new date for the claim.' });
+      return;
+    }
+    this.busyId.set(c.id);
+    try {
+      this.saved.emit(await this.service.redate(sheet.id, c.id, user, date));
+      this.redateDates.update((r) => ({ ...r, [c.id]: '' }));
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be re-dated.' });
     } finally {
       this.busyId.set(null);
     }

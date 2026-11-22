@@ -165,6 +165,12 @@ public class ClaimRepository {
                 until, sheetId, id, ClaimStatus.OPEN.name()) == 1;
     }
 
+    /** Change an OPEN or PENDING claim's date (its due-by and statement binding stay); false when it is neither (nothing changes). */
+    public boolean redate(String sheetId, long id, LocalDate date) {
+        return jdbc.update("UPDATE claim SET claim_date = ? WHERE sheet_id = ? AND id = ? AND status IN (?, ?)",
+                date, sheetId, id, ClaimStatus.OPEN.name(), ClaimStatus.PENDING.name()) == 1;
+    }
+
     /** Raise the claim's proofs count by one while it is DRAFT, OPEN or PENDING; false when it is not (nothing changes). */
     public boolean addProof(String sheetId, long id) {
         return jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE sheet_id = ? AND id = ? AND status IN (?, ?, ?)",

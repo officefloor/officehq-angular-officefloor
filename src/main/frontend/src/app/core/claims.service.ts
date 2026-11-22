@@ -247,6 +247,16 @@ export class ClaimsService {
     );
   }
 
+  /**
+   * Re-date an OPEN or PENDING claim (stewards only); the store refuses a date after the person's retirement,
+   * a claim in a closed period or a new date inside one.
+   */
+  redate(sheetId: string, claimId: string, user: string, date: string): Promise<Claim> {
+    return firstValueFrom(
+      this.http.put<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/date`, { user, date }),
+    );
+  }
+
   /** Raise the claim's proofs count by one; the store refuses a SETTLED or VOID claim, or one in a closed period. */
   addProof(sheetId: string, claimId: string, user: string): Promise<Claim> {
     return firstValueFrom(
