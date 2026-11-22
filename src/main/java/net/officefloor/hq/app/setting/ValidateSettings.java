@@ -266,6 +266,25 @@ public class ValidateSettings {
                 gradeProof.put(grade, amount);
             }
         }
+        Map<String, String> gradeClerk = new LinkedHashMap<>();
+        if (request.gradeClerk() != null) {
+            for (Map.Entry<String, String> e : request.gradeClerk().entrySet()) {
+                String grade = e.getKey() == null ? "" : e.getKey().trim().toUpperCase();
+                if (!SettingsRepository.GRADES.contains(grade)) {
+                    throw new InvalidSettingException("A clerk limit can be set only for grade A, B or C");
+                }
+                if (e.getValue() == null) continue;
+                String amount = e.getValue().trim();
+                if (!amount.isEmpty()) {
+                    if (!LIMIT.matcher(amount).matches()) {
+                        throw new InvalidSettingException("The clerk limit of grade " + grade
+                                + " must be a number, 0.00 or more, with at most two decimals, or blank for none");
+                    }
+                    amount = new BigDecimal(amount).setScale(2).toPlainString();
+                }
+                gradeClerk.put(grade, amount);
+            }
+        }
         Map<String, String> perms = new LinkedHashMap<>();
         if (request.perms() != null) {
             for (Map.Entry<String, String> e : request.perms().entrySet()) {
@@ -305,11 +324,11 @@ public class ValidateSettings {
             }
         }
         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
-                && gradeTerms.isEmpty() && gradeGrace.isEmpty() && gradeProof.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
+                && gradeTerms.isEmpty() && gradeGrace.isEmpty() && gradeProof.isEmpty() && gradeClerk.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
                 && graceDays == null && noteThreshold == null && entryDate == null && pot == null && parent == null && fiscalStartMonth == null
                 && alertThreshold == null && rounding == null && reviewThreshold == null && escalateAfter == null && reviewSla == null && proofKinds == null && defaultGrade == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerk));
     }
 }

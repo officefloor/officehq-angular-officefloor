@@ -42,6 +42,11 @@ public class SettingsRepository {
         return PROOF_THRESHOLD + "-" + grade;
     }
 
+    /** The key of a grade's own clerk limit (dated, two decimals; blank: none, the sheet's limit applies). */
+    public static String clerkKey(String grade) {
+        return CLERK_LIMIT + "-" + grade;
+    }
+
     public static final String LATE_PCT = "late-pct";
     /** The late percent a sheet starts with. */
     public static final String DEFAULT_LATE_PCT = "0.00";
@@ -161,7 +166,7 @@ public class SettingsRepository {
     /** The settings that carry a figure: each is dated, kept as values from from-dates. */
     public static final List<String> DATED = List.of(CLERK_LIMIT, FLOOR, TERMS, termsKey("A"), termsKey("B"),
             termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, graceKey("A"), graceKey("B"), graceKey("C"),
-            proofKey("A"), proofKey("B"), proofKey("C"), ROUNDING, REVIEW_THRESHOLD);
+            proofKey("A"), proofKey("B"), proofKey("C"), ROUNDING, REVIEW_THRESHOLD, clerkKey("A"), clerkKey("B"), clerkKey("C"));
 
     /** Whether the key is a dated setting. */
     public static boolean isDated(String key) {
@@ -223,6 +228,18 @@ public class SettingsRepository {
     /** The clerk limit in force on the sheet's today (empty: no limit). */
     public Optional<BigDecimal> clerkLimit(String sheetId) {
         return current(sheetId, CLERK_LIMIT).map(BigDecimal::new);
+    }
+
+    /**
+     * The clerk limit in force on the sheet's today for a claim whose person holds a grade: the grade's own limit when
+     * one is set, else the sheet's (empty: no limit).
+     */
+    public Optional<BigDecimal> clerkLimit(String sheetId, String grade) {
+        if (grade != null) {
+            Optional<BigDecimal> own = current(sheetId, clerkKey(grade)).map(BigDecimal::new);
+            if (own.isPresent()) return own;
+        }
+        return clerkLimit(sheetId);
     }
 
     /** The alert threshold: a person's due-total above it is alerted (empty: off; undated). */

@@ -12,12 +12,13 @@ import java.util.NavigableMap;
  * clerk limit ("" for no limit), the floor, the terms (days), the late percent, the policy date ("" for
  * blank: the sheet's today) and the period numbering from-date ("" for off), each grade's own terms
  * ("" for the sheet's terms), and the cap ("" for no cap), and the proof threshold ("" for none), and the grace days ("" for off), and the note threshold ("" for none), and the entry date ("" for off). With every dated setting's recorded values,
- * by key, oldest from-date first. And each grade's grace days ("" for none), and each grade's proof threshold ("" for none). And the pot ("" for none). And the parent sheet id ("" for none). And the fiscal year start month (1 to 12). And the alert threshold ("" for off). And the proof kinds ("" for none). And the default grade ("" for blank: A).
+ * by key, oldest from-date first. And each grade's grace days ("" for none), and each grade's proof threshold ("" for none). And the pot ("" for none). And the parent sheet id ("" for none). And the fiscal year start month (1 to 12). And the alert threshold ("" for off). And the proof kinds ("" for none). And the default grade ("" for blank: A). And each grade's clerk limit ("" for none).
  */
 public record SettingsResponse(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
         Map<String, String> gradeTerms, String cap, Map<String, List<DatedValue>> history, String proofThreshold,
         Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
-        Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade) {
+        Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+        Map<String, String> gradeClerk) {
 
     /** A dated setting's value from a from-date ("" for blank). */
     public record DatedValue(String from, String value) {
@@ -37,6 +38,10 @@ public record SettingsResponse(String clerkLimit, String floor, String terms, St
         Map<String, String> gradeProof = new LinkedHashMap<>();
         for (String g : SettingsRepository.GRADES) {
             gradeProof.put(g, SettingsRepository.on(h.get(SettingsRepository.proofKey(g)), today).orElse(""));
+        }
+        Map<String, String> gradeClerk = new LinkedHashMap<>();
+        for (String g : SettingsRepository.GRADES) {
+            gradeClerk.put(g, SettingsRepository.on(h.get(SettingsRepository.clerkKey(g)), today).orElse(""));
         }
         Map<String, List<DatedValue>> history = new LinkedHashMap<>();
         for (Map.Entry<String, NavigableMap<LocalDate, String>> e : h.entrySet()) {
@@ -71,6 +76,7 @@ public record SettingsResponse(String clerkLimit, String floor, String terms, St
                 repository.get(sheetId, SettingsRepository.ESCALATE_AFTER).orElse(""),
                 repository.get(sheetId, SettingsRepository.REVIEW_SLA).orElse(""),
                 repository.get(sheetId, SettingsRepository.PROOF_KINDS).orElse(""),
-                repository.get(sheetId, SettingsRepository.DEFAULT_GRADE).orElse(""));
+                repository.get(sheetId, SettingsRepository.DEFAULT_GRADE).orElse(""),
+                gradeClerk);
     }
 }

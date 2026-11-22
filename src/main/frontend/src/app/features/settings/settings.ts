@@ -117,6 +117,26 @@ function messageOf(e: unknown): string | null {
           />
         }
         @for (g of grades; track g) {
+          <label [for]="'setting-clerk-limit-' + g">Clerk limit of grade {{ g }} (in place of the sheet's for its people's claims; blank: none)</label>
+          <input
+            [id]="'setting-clerk-limit-' + g"
+            [attr.data-testid]="'setting-clerk-limit-' + g"
+            inputmode="decimal"
+            [value]="gradeClerk()[g] ?? ''"
+            (input)="setGradeClerk(g, value($event))"
+            (keydown.delete)="gradeClerkEdited.add(g); settingsError.set(null)"
+            (keydown.backspace)="gradeClerkEdited.add(g); settingsError.set(null)"
+          />
+          <label [for]="'setting-clerk-limit-' + g + '-from'">Clerk limit of grade {{ g }} from (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-clerk-limit-' + g + '-from'"
+            [attr.data-testid]="'setting-clerk-limit-' + g + '-from'"
+            placeholder="yyyy-mm-dd"
+            [value]="fromOf('clerk-limit-' + g)"
+            (input)="setFrom('clerk-limit-' + g, value($event)); gradeClerkEdited.add(g)"
+          />
+        }
+        @for (g of grades; track g) {
           <label [for]="'setting-proof-threshold-' + g">Proof threshold of grade {{ g }} (in place of the sheet's for its claims; blank: none)</label>
           <input
             [id]="'setting-proof-threshold-' + g"
@@ -394,6 +414,12 @@ function messageOf(e: unknown): string | null {
         Clerk limit in force:
         <strong data-testid="setting-clerk-limit-current">{{ service.settings()?.clerkLimit ?? '' }}</strong>
       </p>
+      @for (g of grades; track g) {
+        <p>
+          Clerk limit of grade {{ g }} in force (blank: none):
+          <strong [attr.data-testid]="'setting-clerk-limit-' + g + '-current'">{{ service.settings()?.gradeClerk?.[g] ?? '' }}</strong>
+        </p>
+      }
       <p>
         Floor in force:
         <strong data-testid="setting-floor-current">{{ service.settings()?.floor ?? '' }}</strong>
@@ -576,6 +602,8 @@ export class Settings {
   protected readonly gradeProof = signal<Record<string, string>>({});
   /** The grades whose proof threshold was edited since the last save. */
   protected gradeProofEdited = new Set<string>();
+  protected readonly gradeClerk = signal<Record<string, string>>({});
+  protected gradeClerkEdited = new Set<string>();
   protected readonly permActions = PERM_ACTIONS;
   protected readonly permDefaults = PERM_DEFAULTS;
   /** Each action's permitted roles as typed, by action. */
@@ -653,6 +681,8 @@ export class Settings {
             this.gradeGraceEdited = new Set();
             this.gradeProof.set({ ...(this.service.settings()?.gradeProof ?? {}) });
             this.gradeProofEdited = new Set();
+            this.gradeClerk.set({ ...(this.service.settings()?.gradeClerk ?? {}) });
+            this.gradeClerkEdited = new Set();
             this.perms.set({ ...(this.service.settings()?.perms ?? {}) });
             this.permsEdited = new Set();
             this.latePct.set(this.service.settings()?.latePct ?? '');
@@ -728,6 +758,12 @@ export class Settings {
     this.settingsError.set(null);
   }
 
+  protected setGradeClerk(grade: string, amount: string): void {
+    this.gradeClerk.update((m) => ({ ...m, [grade]: amount }));
+    this.gradeClerkEdited.add(grade);
+    this.settingsError.set(null);
+  }
+
   protected setPerm(action: string, roles: string): void {
     this.perms.update((m) => ({ ...m, [action]: roles }));
     this.permsEdited.add(action);
@@ -758,6 +794,7 @@ export class Settings {
       && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.escalateAfterEdited && !this.reviewSlaEdited && !this.proofKindsEdited && !this.defaultGradeEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
       && this.gradeGraceEdited.size === 0
       && this.gradeProofEdited.size === 0
+      && this.gradeClerkEdited.size === 0
       && this.permsEdited.size === 0;
     const floor = this.floor().trim();
     const terms = this.terms().trim();
@@ -801,6 +838,15 @@ export class Settings {
         return;
       }
     }
+    // A grade's clerk limit is saved only when edited (blank: none, the sheet's limit applies).
+    const gradeClerk: Record<string, string> = {};
+    for (const g of this.gradeClerkEdited) gradeClerk[g] = (this.gradeClerk()[g] ?? '').trim();
+    for (const [g, amount] of Object.entries(gradeClerk)) {
+      if (amount && !LIMIT_PATTERN.test(amount)) {
+        this.settingsError.set(`The clerk limit of grade ${g} must be a number, 0.00 or more, with at most two decimals, or blank for none.`);
+        return;
+      }
+    }
     // An action's permitted roles are saved only when edited (blank: the standing rule again).
     const perms: Record<string, string> = {};
     for (const a of this.permsEdited) perms[a] = (this.perms()[a] ?? '').trim();
@@ -815,6 +861,7 @@ export class Settings {
       gradeTerms: Object.keys(gradeTerms).length ? gradeTerms : undefined,
       gradeGrace: Object.keys(gradeGrace).length ? gradeGrace : undefined,
       gradeProof: Object.keys(gradeProof).length ? gradeProof : undefined,
+      gradeClerk: Object.keys(gradeClerk).length ? gradeClerk : undefined,
       clerkLimit: all || this.clerkLimitEdited ? limit : undefined,
       floor: all || this.floorEdited ? floor : undefined,
       terms: all || this.termsEdited ? terms : undefined,
@@ -925,6 +972,7 @@ export class Settings {
       ...Object.keys(gradeTerms).map((g): [string, string] => ['terms-' + g, gradeTerms[g]]),
       ...Object.keys(gradeGrace).map((g): [string, string] => ['grace-' + g, gradeGrace[g]]),
       ...Object.keys(gradeProof).map((g): [string, string] => ['proof-threshold-' + g, gradeProof[g]]),
+      ...Object.keys(gradeClerk).map((g): [string, string] => ['clerk-limit-' + g, gradeClerk[g]]),
     ];
     for (const [key, saving] of dated) {
       const date = (this.from()[key] ?? '').trim();
@@ -947,6 +995,8 @@ export class Settings {
       this.gradeGraceEdited = new Set();
       this.gradeProof.set({ ...(saved.gradeProof ?? {}) });
       this.gradeProofEdited = new Set();
+      this.gradeClerk.set({ ...(saved.gradeClerk ?? {}) });
+      this.gradeClerkEdited = new Set();
       this.perms.set({ ...(saved.perms ?? {}) });
       this.permsEdited = new Set();
       this.latePct.set(saved.latePct);

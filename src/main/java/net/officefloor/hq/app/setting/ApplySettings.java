@@ -17,6 +17,14 @@ public class ApplySettings {
         if (change.clerkLimit() != null) {
             dated(change, repository, audit, today, SettingsRepository.CLERK_LIMIT, change.clerkLimit());
         }
+        if (change.gradeClerk() != null) {
+            for (String grade : SettingsRepository.GRADES) {
+                String amount = change.gradeClerk().get(grade);
+                if (amount != null) {
+                    dated(change, repository, audit, today, SettingsRepository.clerkKey(grade), amount);
+                }
+            }
+        }
         if (change.floor() != null) {
             dated(change, repository, audit, today, SettingsRepository.FLOOR, change.floor());
         }
