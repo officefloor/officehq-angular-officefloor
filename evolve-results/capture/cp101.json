@@ -1,0 +1,64 @@
+{
+  "checkpoint": 101,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp101_audit-viewer",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add an audit viewer to the screen: a filter entry, a show button and a list of lines. With the\nfilter blank it lists every audit line of this sheet exactly as the file holds it, newest first.\nWith a name in the filter it lists only the lines about that person: those carrying name=<the\nname> or person=<the name>, compared as names are compared (case and surrounding spaces ignored).\nThe viewer reads what the file holds; it is not a second record.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd an audit viewer to the screen: a filter entry, a show button and a list of lines. With the\nfilter blank it lists every audit line of this sheet exactly as the file holds it, newest first.\nWith a name in the filter it lists only the lines about that person: those carrying name=<the\nname> or person=<the name>, compared as names are compared (case and surrounding spaces ignored).\nThe viewer reads what the file holds; it is not a second record.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e2488da7a86080f71f9acbcc9215dd716f1ac490",
+  "reset_sha": "",
+  "preagent_sha": "e2a3b930e12c0c37713c16b79fcdf8f06e30cb1d",
+  "prev_sha": "e2a3b930e12c0c37713c16b79fcdf8f06e30cb1d",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4980876,
+    "input_tokens": 26,
+    "output_tokens": 5523,
+    "cache_read_tokens": 416658,
+    "cache_creation_tokens": 38024,
+    "num_turns": 13,
+    "duration_ms": 336884,
+    "duration_api_ms": 53327,
+    "model": "claude-opus-5-5",
+    "session_id": "c4150b00-4590-4c79-83c8-405eefa64067",
+    "stop_reason": "success",
+    "result_text": "I added the audit viewer to the screen, and all 4 Playwright tests pass when run with `bin/e2e`.\n\n**How it works:**\n- **Server:** there's a new read-only endpoint, `GET /api/sheets/{sheetId}/audit?name=\u2026` (`src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml`). It calls a new `ListAudit` step, which uses a new `Audit.linesOf(sheetId)` method. That method reads the audit file each time and keeps the lines whose second field is exactly `sheet=<id>`, unchanged. The step puts them newest first.\n- **Filter:**\n  - Left blank, it returns every line for the sheet.\n  - With a name, it keeps only lines that carry `name=<x>` or `person=<x>`, where `<x>` matches the name with case and surrounding spaces ignored. So `\" ada \"` finds Ada's lines.\n  - A name that matches no one, like \"Cam\", gives an empty list.\n- **Front end:** a new `AuditViewer` component (`features/audit/audit-viewer.ts`) sits below the people section. It has the filter box (`audit-filter`), the show button (`audit-show`) and one `audit-line` per line. Pressing Show clears the old list before loading the new one. The list also clears when a different sheet is loaded.\n- Nothing new is stored and nothing is written to the audit file, so no database change was needed.\n\n**Things to know:**\n- A name containing spaces, like `name=Ada Lovelace`, still matches as one name. The value is taken to run until the next ` key=` field rather than stopping at the first space. None of the tests use a name with a space, so this part isn't checked by them.\n- I added an `audit-error` message in case the file can't be read. The tests don't use it.\n- The endpoint doesn't check roles, so any signed-in user who has loaded the sheet can see its audit lines.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4980876,
+        "num_turns": 13,
+        "duration_ms": 336884,
+        "duration_api_ms": 53327,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp101.agent.jsonl",
+  "agent_diff_file": "cp101.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
