@@ -1,0 +1,66 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+
+export interface Settings {
+  /** The most a clerk may settle (two decimals); '' for no limit. */
+  clerkLimit: string;
+}
+
+export type RoleName = 'clerk' | 'steward';
+
+export interface RoleAssignment {
+  /** The user name the role is assigned to. */
+  name: string;
+  role: RoleName;
+}
+
+/** A limit: 0.00 or more with at most two decimals. */
+export const LIMIT_PATTERN = /^(\d{1,12}(\.\d{0,2})?|\.\d{1,2})$/;
+
+/** The active sheet's settings and the roles assigned on it, read from and written to the store. */
+@Injectable({ providedIn: 'root' })
+export class SettingsService {
+  private readonly http = inject(HttpClient);
+  private loadSeq = 0;
+
+  readonly settings = signal<Settings | null>(null);
+  /** The roles assigned on the loaded sheet, by user name; any other name is a clerk. */
+  readonly roles = signal<RoleAssignment[]>([]);
+
+  private base(sheetId: string): string {
+    return `/api/sheets/${encodeURIComponent(sheetId)}`;
+  }
+
+  /** Re-read the sheet's settings and roles from the store. Only the latest load wins. */
+  async reload(sheetId: string): Promise<void> {
+    const seq = ++this.loadSeq;
+    this.settings.set(null);
+    this.roles.set([]);
+    const [settings, roles] = await Promise.all([
+      firstValueFrom(this.http.get<Settings>(`${this.base(sheetId)}/settings`)),
+      firstValueFrom(this.http.get<RoleAssignment[]>(`${this.base(sheetId)}/roles`)),
+    ]);
+    if (seq !== this.loadSeq) return;
+    this.settings.set(settings);
+    this.roles.set(roles);
+  }
+
+  async save(sheetId: string, user: string, clerkLimit: string): Promise<Settings> {
+    const saved = await firstValueFrom(
+      this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, clerkLimit }),
+    );
+    this.settings.set(saved);
+    return saved;
+  }
+
+  async setRole(sheetId: string, user: string, name: string, role: string): Promise<RoleAssignment> {
+    const saved = await firstValueFrom(
+      this.http.put<RoleAssignment>(`${this.base(sheetId)}/roles`, { user, name, role }),
+    );
+    this.roles.update((list) =>
+      [...list.filter((r) => r.name !== saved.name), saved].sort((a, b) => a.name.localeCompare(b.name)),
+    );
+    return saved;
+  }
+}

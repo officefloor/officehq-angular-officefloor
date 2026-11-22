@@ -8,6 +8,8 @@ import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.setting.Role;
+import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -15,7 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 /** Move the claim to its next status when the stored status allows it; otherwise refuse and change nothing. */
 public class ApplyClaimStatus {
     public void apply(@PathVariable("claimId") String claimId, @Val ClaimStatusChange change,
-            ClaimRepository claims, PersonRepository people, RateRepository rates, PeriodRepository periods, Audit audit, Rollup rollup, Out<Claim> claimOut)
+            ClaimRepository claims, PersonRepository people, RateRepository rates, PeriodRepository periods, SettingsRepository settings, Audit audit, Rollup rollup, Out<Claim> claimOut)
             throws ClaimNotFoundException, InvalidClaimException {
         long id;
         try {
@@ -30,6 +32,19 @@ public class ApplyClaimStatus {
         if (action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN
                 && change.user().equals(before.openedBy())) {
             throw new InvalidClaimException("The user who opened a claim cannot settle it");
+        }
+        if (action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN
+                && settings.roleOf(change.sheetId(), change.user()) == Role.CLERK) {
+            // A clerk settles only a claim whose due is at or below the clerk limit; a due of n/a is within any limit.
+            BigDecimal limit = settings.clerkLimit(change.sheetId()).orElse(null);
+            if (limit != null) {
+                Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
+                BigDecimal due = Dues.figure(before, rates.findOn(change.sheetId(), person.grade(), before.date()).orElse(null));
+                if (due != null && due.compareTo(limit) > 0) {
+                    throw new InvalidClaimException("A clerk cannot settle a claim whose due (" + due.toPlainString()
+                            + ") is above the clerk limit (" + limit.toPlainString() + ")");
+                }
+            }
         }
         if (!action.from().contains(before.status())
                 || !claims.updateStatus(change.sheetId(), id, action.from(), action.to())) {

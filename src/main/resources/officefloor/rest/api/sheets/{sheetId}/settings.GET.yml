@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/settings — the sheet's settings (clerk-limit; blank when not set).
+list:
+  class: net.officefloor.hq.app.setting.ListSettings
+  govern: [ readonly-transaction ]

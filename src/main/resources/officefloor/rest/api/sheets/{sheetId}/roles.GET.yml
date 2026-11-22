@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/roles — the roles assigned on the sheet, by user name (any other name is a clerk).
+list:
+  class: net.officefloor.hq.app.setting.ListRoles
+  govern: [ readonly-transaction ]

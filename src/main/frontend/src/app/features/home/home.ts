@@ -3,11 +3,12 @@ import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { People } from '../people/people';
 import { Rates } from '../rates/rates';
+import { Settings } from '../settings/settings';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [People, Rates],
+  imports: [People, Rates, Settings],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -50,6 +51,7 @@ import { Rates } from '../rates/rates';
       </section>
       @if (sheets.current()) {
         <app-rates />
+        <app-settings />
         <app-people />
       }
 
