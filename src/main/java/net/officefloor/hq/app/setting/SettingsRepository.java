@@ -181,9 +181,9 @@ public class SettingsRepository {
                 .orElseGet(() -> terms(sheetId, date));
     }
 
-    /** A claim's due-by as fixed when it is created: its date plus the terms of its person's grade on that date. */
-    public LocalDate dueBy(String sheetId, String grade, LocalDate date) {
-        return date.plusDays(termsFor(sheetId, grade, date));
+    /** A claim's due-by as fixed when it is created: its date plus the person's own terms when they have them, else the terms of their grade on that date. */
+    public LocalDate dueBy(String sheetId, String grade, Integer personTerms, LocalDate date) {
+        return date.plusDays(personTerms != null ? personTerms : termsFor(sheetId, grade, date));
     }
 
     /** The late percent by date: charged on an overdue claim for each full 30-day boundary falling on that date (0.00 before any from-date). */

@@ -8,10 +8,11 @@ import java.util.List;
 /** {@code grade}: the grade in force on the sheet's today; {@code grades}: every grade recorded, each from its date. */
 /** {@code holds}: their holds, oldest first; their OPEN claims dated within one (and not bound by a statement) count in no live total. */
 /** {@code patronIds}: the ids of the people on the sheet named as their patrons. */
+/** {@code terms}: their own terms in days (null: none, so their grade's or the sheet's apply). */
 /** {@code retiredFrom}: null when not retired; a person with one set counts as retired at once. */
 public record Person(long id, String sheetId, String name, String grade, long version, int statementCount,
         BigDecimal statedTotal, LocalDate statementDate, LocalDate retiredFrom, List<HoldSpan> holds, List<Long> patronIds,
-        List<GradeFrom> grades) {
+        List<GradeFrom> grades, Integer terms) {
     /** Whether the person has any hold. */
     public boolean held() {
         return !holds.isEmpty();

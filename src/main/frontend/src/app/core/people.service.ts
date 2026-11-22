@@ -50,6 +50,8 @@ export interface Person {
   holds: HoldSpan[];
   /** The ids of the people on the sheet named as the person's patrons. */
   patronIds: string[];
+  /** The person's own terms in days; '' when they have none. */
+  terms: string;
 }
 
 /** A statement just taken: the person and their claims (newest first) as they now stand. */
@@ -70,6 +72,8 @@ export interface PersonFields {
   grade: Grade;
   /** The date (yyyy-mm-dd) the grade is in force from; blank: the sheet's today. */
   gradeFrom: string;
+  /** The person's own terms in days; blank for none. */
+  terms: string;
 }
 
 /**

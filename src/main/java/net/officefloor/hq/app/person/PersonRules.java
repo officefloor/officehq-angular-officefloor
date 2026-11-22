@@ -44,6 +44,14 @@ public final class PersonRules {
                 throw new InvalidPersonException("The grade's from-date must be yyyy-mm-dd");
             }
         }
-        return new PersonChange(id, request.user().trim(), name, grade, from, request.version());
+        String rawTerms = request.terms() == null ? "" : request.terms().trim();
+        Integer terms = null;
+        if (!rawTerms.isEmpty()) {
+            if (!rawTerms.matches("^\\d{1,4}$") || Integer.parseInt(rawTerms) > 3650) {
+                throw new InvalidPersonException("The terms must be a whole number of days, 0 to 3650, or blank for none");
+            }
+            terms = Integer.parseInt(rawTerms);
+        }
+        return new PersonChange(id, request.user().trim(), name, grade, from, request.version(), terms);
     }
 }

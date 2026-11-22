@@ -64,6 +64,14 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
           [value]="gradeFrom()"
           (input)="gradeFrom.set(value($event)); error.set(null)"
         />
+        <label for="person-form-terms">Terms (days)</label>
+        <input
+          id="person-form-terms"
+          inputmode="numeric"
+          data-testid="person-form-terms"
+          [value]="terms()"
+          (input)="terms.set(value($event)); error.set(null)"
+        />
         <button type="submit" data-testid="person-form-submit">
           {{ editingId() ? 'Save' : 'Add person' }}
         </button>
@@ -211,6 +219,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
           <tr>
             <th scope="col">Name</th>
             <th scope="col">Grade</th>
+            <th scope="col">Terms</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due</th>
             @for (pd of periods.periods(); track pd.name) {
@@ -237,6 +246,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
             <tr [attr.data-testid]="'person-row-' + p.id">
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
+              <td data-testid="person-terms">{{ p.terms }}</td>
               <td data-testid="person-claimed">{{ claimed().get(p.id) ?? '0.00' }}</td>
               <td data-testid="person-due-total">{{ due().get(p.id) ?? 'n/a' }}</td>
               @for (pd of periods.periods(); track pd.name) {
@@ -691,6 +701,8 @@ export class People {
   protected readonly grade = signal<Grade>('A');
   /** The date the form's grade is in force from; blank: the sheet's today. */
   protected readonly gradeFrom = signal('');
+  /** The form's own terms for the person in days; blank: none. */
+  protected readonly terms = signal('');
   protected readonly editingId = signal<string | null>(null);
   /** The version of the person the editor loaded. */
   private editingVersion = 0;
@@ -1032,6 +1044,7 @@ export class People {
     this.name.set('');
     this.grade.set('A');
     this.gradeFrom.set('');
+    this.terms.set('');
     this.error.set(null);
   }
 
@@ -1055,6 +1068,7 @@ export class People {
     this.name.set(p.name);
     this.grade.set(this.gradeToday(p));
     this.gradeFrom.set('');
+    this.terms.set(p.terms ?? '');
     this.error.set(null);
   }
 
@@ -1077,7 +1091,7 @@ export class People {
       this.error.set('Type a name.');
       return;
     }
-    const fields = { name, grade: this.grade(), gradeFrom: this.gradeFrom().trim() };
+    const fields = { name, grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim() };
     const id = this.editingId();
     this.submitting = true;
     try {
@@ -1092,6 +1106,8 @@ export class People {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       if (id && e instanceof HttpErrorResponse && e.status === 409) await this.showCurrent(sheet.id, id);
+      // a save the rules refuse changes nothing: the editor closes, the form back to adding
+      else if (id) this.reset();
       this.error.set(msg ?? (id ? 'The person could not be saved.' : 'The person could not be added.'));
     } finally {
       this.submitting = false;
@@ -1173,6 +1189,7 @@ export class People {
       if (current && this.editingId() === id) {
         this.name.set(current.name);
         this.grade.set(this.gradeToday(current));
+        this.terms.set(current.terms ?? '');
         this.editingVersion = current.version;
       }
     } catch {

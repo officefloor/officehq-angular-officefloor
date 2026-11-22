@@ -39,9 +39,14 @@ public class ApplyPerson {
                     : sheets.find(change.sheetId()).orElseThrow().today();
             repository.recordGrade(id, change.grade(), from);
         }
+        boolean termsChanged = !java.util.Objects.equals(change.terms(), current.terms());
+        if (termsChanged) {
+            repository.setTerms(change.sheetId(), id, change.terms());
+        }
         Person person = repository.find(change.sheetId(), id).orElseThrow();
         audit.record("PERSON_EDITED sheet=" + change.sheetId() + " by=" + change.user()
-                + " name=" + person.name() + " grade=" + person.grade());
+                + " name=" + person.name() + " grade=" + person.grade()
+                + (termsChanged ? " terms=" + (person.terms() == null ? "" : person.terms()) : ""));
         rollup.record(change.sheetId(), change.user(), before);
         personOut.set(person);
     }

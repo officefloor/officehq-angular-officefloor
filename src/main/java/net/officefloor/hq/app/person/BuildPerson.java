@@ -13,9 +13,10 @@ public class BuildPerson {
             throw new InvalidPersonException("The name " + change.name() + " is already on this sheet");
         }
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
-        Person person = repository.insert(change.sheetId(), change.name(), change.grade());
+        Person person = repository.insert(change.sheetId(), change.name(), change.grade(), change.terms());
         audit.record("PERSON_ADDED sheet=" + change.sheetId() + " by=" + change.user()
-                + " name=" + person.name() + " grade=" + person.grade());
+                + " name=" + person.name() + " grade=" + person.grade()
+                + (person.terms() == null ? "" : " terms=" + person.terms()));
         rollup.record(change.sheetId(), change.user(), before);
         personOut.set(person);
     }

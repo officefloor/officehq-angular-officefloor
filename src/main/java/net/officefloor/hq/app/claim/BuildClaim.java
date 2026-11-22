@@ -34,7 +34,7 @@ public class BuildClaim {
         ClosedPeriods.refuse(periods, change.sheetId(), date);
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
         Claim claim = claims.insert(change.sheetId(), id, change.amount(), date, change.note(), change.corrects(),
-                settings.dueBy(change.sheetId(), person.gradeOn(date), date));
+                settings.dueBy(change.sheetId(), person.gradeOn(date), person.terms(), date));
         ClaimLog.write(change.sheetId(), claim.id(), change.user(), claims, people, rates, settings, sheets);
         claim = claims.find(change.sheetId(), claim.id()).orElseThrow();
         audit.record(ClaimAudit.line("CLAIM_ADDED", change.user(), person, claim));

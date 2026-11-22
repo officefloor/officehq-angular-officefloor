@@ -47,7 +47,7 @@ public class BuildPastedClaims {
             ClaimChange c = p.claim();
             Rollup.Snapshot before = rollup.snapshot(sheetId);
             Claim claim = claims.insert(sheetId, p.person().id(), c.amount(), p.date(), c.note(),
-                    settings.dueBy(sheetId, p.person().gradeOn(p.date()), p.date()));
+                    settings.dueBy(sheetId, p.person().gradeOn(p.date()), p.person().terms(), p.date()));
             ClaimLog.write(sheetId, claim.id(), change.user(), claims, people, rates, settings, sheets);
             claim = claims.find(sheetId, claim.id()).orElseThrow();
             audit.record(ClaimAudit.line("CLAIM_ADDED", change.user(), p.person(), claim));

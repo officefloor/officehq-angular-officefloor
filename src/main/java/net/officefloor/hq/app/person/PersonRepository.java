@@ -17,7 +17,7 @@ import org.springframework.stereotype.Repository;
 public class PersonRepository {
 
     private static final String SELECT =
-            "SELECT id, sheet_id, name, version,"
+            "SELECT id, sheet_id, name, version, terms,"
             + " (SELECT pg.grade FROM person_grade pg JOIN sheet s ON s.id = person.sheet_id"
             + " WHERE pg.person_id = person.id AND (pg.from_date IS NULL OR pg.from_date <= s.today)"
             + " ORDER BY pg.from_date DESC NULLS LAST LIMIT 1) AS today_grade,"
@@ -39,7 +39,7 @@ public class PersonRepository {
         return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"), rs.getString("today_grade"), rs.getLong("version"),
                 rs.getInt("statement_count"), rs.getBigDecimal("stated_total"), rs.getObject("statement_date", LocalDate.class),
                 rs.getObject("retired_from", LocalDate.class), holds(rs.getString("holds")), ids(rs.getString("patron_ids")),
-                grades(rs.getString("grades")));
+                grades(rs.getString("grades")), rs.getObject("terms", Integer.class));
     }
 
     private static List<GradeFrom> grades(String csv) {
@@ -95,20 +95,21 @@ public class PersonRepository {
         return n != null && n > 0;
     }
 
-    public Person insert(String sheetId, String name, String grade) {
+    public Person insert(String sheetId, String name, String grade, Integer terms) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)", new String[] { "ID" });
+                    "INSERT INTO person (sheet_id, name, grade, terms) VALUES (?, ?, ?, ?)", new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setString(2, name);
             ps.setString(3, grade);
+            ps.setObject(4, terms, java.sql.Types.INTEGER);
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
         jdbc.update("INSERT INTO person_grade (person_id, from_date, grade) VALUES (?, NULL, ?)", id, grade);
         return new Person(id, sheetId, name, grade, 0, 0, null, null, null, List.of(), List.of(),
-                List.of(new GradeFrom(grade, null)));
+                List.of(new GradeFrom(grade, null)), terms);
     }
 
     /** Record the person's grade from a date, replacing one already recorded from that date. */
@@ -128,6 +129,11 @@ public class PersonRepository {
         }
         return jdbc.update("UPDATE person SET name = ?, version = version + 1"
                 + " WHERE sheet_id = ? AND id = ? AND version = ?", name, sheetId, id, version) == 1;
+    }
+
+    /** Set the person's own terms (null: none). */
+    public void setTerms(String sheetId, long id, Integer terms) {
+        jdbc.update("UPDATE person SET terms = ? WHERE sheet_id = ? AND id = ?", terms, sheetId, id);
     }
 
     /** Retire the person from this date. */

@@ -35,14 +35,14 @@ public class BuildQuickClaim {
             person = found.get();
         } else {
             Rollup.Snapshot before = rollup.snapshot(sheetId);
-            person = people.insert(sheetId, change.name(), "A");
+            person = people.insert(sheetId, change.name(), "A", null);
             audit.record("PERSON_ADDED sheet=" + sheetId + " by=" + c.user()
                     + " name=" + person.name() + " grade=" + person.grade());
             rollup.record(sheetId, c.user(), before);
         }
         Rollup.Snapshot before = rollup.snapshot(sheetId);
         Claim claim = claims.insert(sheetId, person.id(), c.amount(), date, c.note(),
-                settings.dueBy(sheetId, person.gradeOn(date), date));
+                settings.dueBy(sheetId, person.gradeOn(date), person.terms(), date));
         ClaimLog.write(sheetId, claim.id(), c.user(), claims, people, rates, settings, sheets);
         claim = claims.find(sheetId, claim.id()).orElseThrow();
         audit.record(ClaimAudit.line("CLAIM_ADDED", c.user(), person, claim));
