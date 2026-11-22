@@ -97,10 +97,11 @@ public class Rollup {
                     theirs.add(c);
                 }
             }
+            var leftOut = p.leftOutLive(today);
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
             for (Claim c : theirs) {
-                if (Dues.countsLive(c, p::heldOn)) {
+                if (Dues.countsLive(c, leftOut)) {
                     claimed = claimed.add(c.amount());
                     if (Dues.overdue(c, late)) {
                         BigDecimal d = Dues.due(c, rateOn(sheetRates, p.gradeOn(c.date()), c.date()), floor, late);
@@ -110,7 +111,7 @@ public class Rollup {
                     }
                 }
             }
-            BigDecimal due = Dues.total(theirs, p::heldOn, today, date -> rateOn(sheetRates, p.gradeOn(date), date), floor, late,
+            BigDecimal due = Dues.total(theirs, leftOut, today, date -> rateOn(sheetRates, p.gradeOn(date), date), floor, late,
                     date -> !p.gradeOn(date).equals(p.gradeOn(today)));
             out.put(p.id(), new Figures(p.name(), claimed.setScale(2), Dues.capped(due, cap), overdue.setScale(2)));
         }

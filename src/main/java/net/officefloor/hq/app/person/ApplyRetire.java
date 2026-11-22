@@ -2,15 +2,16 @@ package net.officefloor.hq.app.person;
 
 import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
-/** Retire the person from a date (blank: the sheet's today). They count as retired at once. */
+/** Retire the person from a date (blank: the sheet's today). They count as retired at once; from the day the date is reached their open claims leave the live totals. */
 public class ApplyRetire {
     public void apply(@PathVariable("personId") String personId, @Val RetireChange change,
-            PersonRepository people, SheetRepository sheets, Audit audit, Out<Person> personOut)
+            PersonRepository people, SheetRepository sheets, Audit audit, Rollup rollup, Out<Person> personOut)
             throws PersonNotFoundException {
         long id;
         try {
@@ -21,9 +22,11 @@ public class ApplyRetire {
         Person person = people.find(change.sheetId(), id).orElseThrow(() -> new PersonNotFoundException(personId));
         LocalDate from = change.from() != null ? change.from()
                 : sheets.find(change.sheetId()).orElseThrow().today();
+        Rollup.Snapshot before = rollup.snapshot(change.sheetId());
         people.retire(change.sheetId(), id, from);
         audit.record("PERSON_RETIRED sheet=" + change.sheetId() + " by=" + change.user()
                 + " name=" + person.name() + " from=" + from);
+        rollup.record(change.sheetId(), change.user(), before); // reaching a retirement date moves figures
         personOut.set(people.find(change.sheetId(), id).orElseThrow());
     }
 }

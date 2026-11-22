@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, WritableSignal, computed, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, heldOn } from '../../core/people.service';
+import { GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, heldOn, leftOutLive } from '../../core/people.service';
 import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isOpen, isOverdue, toCents } from '../../core/claims.service';
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
@@ -462,9 +462,15 @@ export class People {
     const p = this.personById().get(personId);
     return p !== undefined && heldOn(p, date);
   }
+  /** Whether the person's open claims dated on the date leave the live totals: held then, or retired by today. */
+  private leftOutLive(personId: string, date: string, today: string): boolean {
+    const p = this.personById().get(personId);
+    return p !== undefined && leftOutLive(p, date, today);
+  }
   private readonly claimedCents = computed(() => {
     const by = new Map<string, number>();
-    for (const c of this.claims()) if (countsLive(c, (d) => this.heldOn(c.personId, d), this.sheets.current()?.today ?? '')) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
+    const today = this.sheets.current()?.today ?? '';
+    for (const c of this.claims()) if (countsLive(c, (d) => this.leftOutLive(c.personId, d, today), today)) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
     return by;
   });
   /** Each person's claimed, with two decimals. */
@@ -499,7 +505,7 @@ export class People {
     const by = new Map<string, number>();
     for (const p of this.people()) {
       const on = (date: string) => rates.get(gradeOn(p, date)) ?? [];
-      const counted = (claims.get(p.id) ?? []).filter((c) => countsLive(c, (d) => heldOn(p, d), today));
+      const counted = (claims.get(p.id) ?? []).filter((c) => countsLive(c, (d) => leftOutLive(p, d, today), today));
       // n/a when the grade in force today has no rate today, unless a claim keeps a fixed figure or
       // was priced at another grade the person held on its date, or (dated by today) at a rate that has since ended
       const todayGrade = gradeOn(p, today);
@@ -595,7 +601,7 @@ export class People {
       let count = 0;
       let cents = 0;
       for (const c of claims.get(p.id) ?? []) {
-        if (!countsLive(c, (d) => heldOn(p, d), today) || !isOverdue(c, today)) continue;
+        if (!countsLive(c, (d) => leftOutLive(p, d, today), today) || !isOverdue(c, today)) continue;
         count++;
         cents += claimDueCents(c, rates.get(gradeOn(p, c.date)) ?? [], floor, late) ?? 0;
       }
@@ -706,7 +712,7 @@ export class People {
     const from = shiftDays(today, -29);
     for (const c of this.claims()) {
       if (!isOpen(c) || c.date < from || c.date > today) continue;
-      if (countsLive(c, (d) => this.heldOn(c.personId, d), today)) out.add(c.personId);
+      if (countsLive(c, (d) => this.leftOutLive(c.personId, d, today), today)) out.add(c.personId);
     }
     return out;
   });

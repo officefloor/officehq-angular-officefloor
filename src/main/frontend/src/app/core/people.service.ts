@@ -24,6 +24,19 @@ export function heldOn(p: Person, date: string): boolean {
   return p.holds.some((h) => (h.from === null || date >= h.from) && (h.to === null || date <= h.to));
 }
 
+/** Whether the person's retirement date is reached on the sheet's today (yyyy-mm-dd): today on or after it. */
+export function retiredOn(p: Person, today: string): boolean {
+  return p.retiredFrom !== '' && today !== '' && today >= p.retiredFrom;
+}
+
+/**
+ * Whether the person's open claims (unbound by a statement) dated on `date` leave every live total as of
+ * the sheet's `today`: a hold covers the date, or the person's retirement date is reached.
+ */
+export function leftOutLive(p: Person, date: string, today: string): boolean {
+  return retiredOn(p, today) || heldOn(p, date);
+}
+
 export interface Person {
   id: string;
   name: string;

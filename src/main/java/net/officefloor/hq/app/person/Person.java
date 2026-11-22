@@ -23,6 +23,20 @@ public record Person(long id, String sheetId, String name, String grade, long ve
         return holds.stream().anyMatch(h -> h.covers(date));
     }
 
+    /** Whether the person's retirement date is reached on {@code today} (today on or after it). */
+    public boolean retiredOn(LocalDate today) {
+        return retiredFrom != null && today != null && !today.isBefore(retiredFrom);
+    }
+
+    /**
+     * The dates whose open claims (unbound by a statement) leave every live total as of {@code today}: those within
+     * a hold, or every date once the person's retirement date is reached.
+     */
+    public java.util.function.Predicate<LocalDate> leftOutLive(LocalDate today) {
+        boolean retiredNow = retiredOn(today);
+        return date -> retiredNow || heldOn(date);
+    }
+
     public boolean retired() {
         return retiredFrom != null;
     }
