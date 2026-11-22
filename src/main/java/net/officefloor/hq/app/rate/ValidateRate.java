@@ -50,6 +50,21 @@ public class ValidateRate {
                 throw new InvalidRateException("The from-date must be yyyy-mm-dd");
             }
         }
-        out.set(new RateChange(id, request.user().trim(), g, new BigDecimal(rate).setScale(2), from));
+        LocalDate to = null;
+        String rawTo = request.to() == null ? "" : request.to().trim();
+        if (!rawTo.isEmpty()) {
+            if (!DATE.matcher(rawTo).matches()) {
+                throw new InvalidRateException("The to-date must be yyyy-mm-dd");
+            }
+            try {
+                to = LocalDate.parse(rawTo);
+            } catch (DateTimeParseException e) {
+                throw new InvalidRateException("The to-date must be yyyy-mm-dd");
+            }
+            if (from != null && to.isBefore(from)) {
+                throw new InvalidRateException("The to-date must not be before the from-date");
+            }
+        }
+        out.set(new RateChange(id, request.user().trim(), g, new BigDecimal(rate).setScale(2), from, to));
     }
 }

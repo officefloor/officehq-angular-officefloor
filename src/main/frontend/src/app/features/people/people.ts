@@ -420,11 +420,16 @@ export class People {
       const on = (date: string) => rates.get(gradeOn(p, date)) ?? [];
       const counted = (claims.get(p.id) ?? []).filter((c) => countsLive(c, (d) => heldOn(p, d)));
       // n/a when the grade in force today has no rate today, unless a claim keeps a fixed figure or
-      // was priced at another grade the person held on its date
+      // was priced at another grade the person held on its date, or (dated by today) at a rate that has since ended
       const todayGrade = gradeOn(p, today);
       const otherGradeFigure = (c: Claim) =>
         gradeOn(p, c.date) !== todayGrade && claimDueCents(c, on(c.date), floor, late) !== null;
-      if (rateOn(on(today), today) === null && !counted.some((c) => hasFrozenDue(c) || otherGradeFigure(c))) continue;
+      const endedRateFigure = (c: Claim) => c.date <= today && claimDueCents(c, on(c.date), floor, late) !== null;
+      if (
+        rateOn(on(today), today) === null &&
+        !counted.some((c) => hasFrozenDue(c) || otherGradeFigure(c) || endedRateFigure(c))
+      )
+        continue;
       let total = 0;
       for (const c of counted) total += claimDueCents(c, on(c.date), floor, late) ?? 0;
       by.set(p.id, total);

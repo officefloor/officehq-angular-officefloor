@@ -9,11 +9,12 @@ import net.officefloor.plugin.variable.Val;
 public class ApplyRate {
     public void apply(@Val RateChange change, RateRepository repository, Audit audit, Rollup rollup, Out<Rate> rateOut) {
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
-        repository.set(change.sheetId(), change.grade(), change.pct(), change.from());
+        repository.set(change.sheetId(), change.grade(), change.pct(), change.from(), change.to());
         Rate rate = repository.find(change.sheetId(), change.grade(), change.from()).orElseThrow();
         audit.record("RATE_SET sheet=" + change.sheetId() + " by=" + change.user()
                 + " grade=" + rate.grade() + " rate=" + rate.pct().toPlainString()
-                + (rate.from() == null ? "" : " from=" + rate.from()));
+                + (rate.from() == null ? "" : " from=" + rate.from())
+                + (rate.to() == null ? "" : " to=" + rate.to()));
         rollup.record(change.sheetId(), change.user(), before);
         rateOut.set(rate);
     }

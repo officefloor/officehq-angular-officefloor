@@ -135,13 +135,15 @@ public final class Dues {
     /**
      * As {@link #total(List, Predicate, LocalDate, Function, BigDecimal, Late)} for a person whose grade is dated:
      * {@code otherGrade} tells the claim dates on which they held a grade other than the one in force on
-     * {@code today}. A counted claim priced at such a grade, with a figure, also keeps the total from n/a.
+     * {@code today}. A counted claim priced at such a grade, with a figure, also keeps the total from n/a; so does
+     * one dated on or before {@code today} with a figure (priced at a rate that has since ended at its to-date).
      */
     public static BigDecimal total(List<Claim> claims, Predicate<LocalDate> heldOn, LocalDate today, Function<LocalDate, Rate> rateOn,
             BigDecimal floor, Late late, Predicate<LocalDate> otherGrade) {
         List<Claim> counted = claims.stream().filter(c -> countsLive(c, heldOn)).toList();
         if (rateOn.apply(today) == null && counted.stream().noneMatch(c -> hasFixedFigure(c)
-                || (otherGrade.test(c.date()) && due(c, rateOn.apply(c.date()), floor, late) != null))) {
+                || ((otherGrade.test(c.date()) || (today != null && c.date() != null && !c.date().isAfter(today)))
+                        && due(c, rateOn.apply(c.date()), floor, late) != null))) {
             return null;
         }
         BigDecimal total = BigDecimal.ZERO.setScale(2);

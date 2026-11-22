@@ -40,6 +40,14 @@ import { RATE_PATTERN, RatesService, rateOn } from '../../core/rates.service';
           [value]="from()"
           (input)="from.set(value($event)); error.set(null)"
         />
+        <label for="rate-form-to">To (blank: no end)</label>
+        <input
+          id="rate-form-to"
+          type="date"
+          data-testid="rate-form-to"
+          [value]="to()"
+          (input)="to.set(value($event)); error.set(null)"
+        />
         <button type="submit" data-testid="rate-form-submit">Set rate</button>
       </form>
       @if (error(); as err) {
@@ -71,6 +79,7 @@ import { RATE_PATTERN, RatesService, rateOn } from '../../core/rates.service';
           <tr>
             <th scope="col">Grade</th>
             <th scope="col">From</th>
+            <th scope="col">To</th>
             <th scope="col">Rate (%)</th>
           </tr>
         </thead>
@@ -79,6 +88,7 @@ import { RATE_PATTERN, RatesService, rateOn } from '../../core/rates.service';
             <tr [attr.data-testid]="'rate-row-' + r.grade + '-' + (r.from ?? 'start')">
               <td data-testid="rate-grade">{{ r.grade }}</td>
               <td data-testid="rate-from">{{ r.from ?? '' }}</td>
+              <td data-testid="rate-to">{{ r.to ?? '' }}</td>
               <td data-testid="rate-pct">{{ r.rate }}</td>
             </tr>
           }
@@ -96,6 +106,7 @@ export class Rates {
   protected readonly grade = signal<Grade>('A');
   protected readonly pct = signal('');
   protected readonly from = signal('');
+  protected readonly to = signal('');
   protected readonly today = computed(() => this.sheets.current()?.today ?? '');
   /** Each grade's rate in force on the sheet's today; a grade with none in force is absent. */
   protected readonly current = computed(() => {
@@ -156,11 +167,21 @@ export class Rates {
       this.error.set('Pick a from-date, or leave it blank for always.');
       return;
     }
+    const to = this.to().trim();
+    if (to && !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+      this.error.set('Pick a to-date, or leave it blank for no end.');
+      return;
+    }
+    if (to && from && to < from) {
+      this.error.set('The to-date must not be before the from-date.');
+      return;
+    }
     this.submitting = true;
     try {
-      await this.rates.set(sheet.id, user, this.grade(), pct, from);
+      await this.rates.set(sheet.id, user, this.grade(), pct, from, to);
       this.pct.set('');
       this.from.set('');
+      this.to.set('');
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.error.set(msg ?? 'The rate could not be set.');

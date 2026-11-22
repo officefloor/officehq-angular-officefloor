@@ -119,7 +119,7 @@ public class Rollup {
         return v == null ? "n/a" : v.setScale(2).toPlainString();
     }
 
-    /** The grade's rate in force on a date: the latest from-date on or before it (none when every rate starts later). */
+    /** The grade's rate in force on a date: the latest from-date on or before it (none when every rate starts later, or that rate ended before it). */
     private static Rate rateOn(List<Rate> sheetRates, String grade, LocalDate date) {
         if (date == null) {
             return null;
@@ -127,6 +127,6 @@ public class Rollup {
         Optional<Rate> rate = sheetRates.stream()
                 .filter(r -> r.grade().equals(grade) && (r.from() == null || !r.from().isAfter(date)))
                 .max(Comparator.comparing(Rate::from, Comparator.nullsFirst(Comparator.naturalOrder())));
-        return rate.orElse(null);
+        return rate.filter(r -> r.appliesThrough(date)).orElse(null);
     }
 }

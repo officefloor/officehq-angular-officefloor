@@ -13,7 +13,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class RateRepository {
 
-    private static final String COLUMNS = "SELECT sheet_id, grade, pct, from_date FROM rate ";
+    private static final String COLUMNS = "SELECT sheet_id, grade, pct, from_date, to_date FROM rate ";
 
     private final JdbcTemplate jdbc;
 
@@ -23,7 +23,7 @@ public class RateRepository {
 
     private static Rate map(ResultSet rs, int n) throws SQLException {
         return new Rate(rs.getString("sheet_id"), rs.getString("grade"), rs.getBigDecimal("pct").setScale(2),
-                rs.getObject("from_date", LocalDate.class));
+                rs.getObject("from_date", LocalDate.class), rs.getObject("to_date", LocalDate.class));
     }
 
     /** The rates set on the sheet, by grade, then from-date (one with none first). */
@@ -46,16 +46,16 @@ public class RateRepository {
     public Optional<Rate> findOn(String sheetId, String grade, LocalDate date) {
         return jdbc.query(COLUMNS + "WHERE sheet_id = ? AND grade = ? AND (from_date IS NULL OR from_date <= ?) "
                 + "ORDER BY from_date DESC NULLS LAST LIMIT 1", RateRepository::map, sheetId, grade, date)
-                .stream().findFirst();
+                .stream().findFirst().filter(r -> r.appliesThrough(date));
     }
 
     /** Set (insert or replace) the grade's rate for this from-date on the sheet. */
-    public void set(String sheetId, String grade, BigDecimal pct, LocalDate from) {
+    public void set(String sheetId, String grade, BigDecimal pct, LocalDate from, LocalDate to) {
         if (from == null) {
             jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date IS NULL", sheetId, grade);
         } else {
             jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND from_date = ?", sheetId, grade, from);
         }
-        jdbc.update("INSERT INTO rate (sheet_id, grade, pct, from_date) VALUES (?, ?, ?, ?)", sheetId, grade, pct, from);
+        jdbc.update("INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) VALUES (?, ?, ?, ?, ?)", sheetId, grade, pct, from, to);
     }
 }

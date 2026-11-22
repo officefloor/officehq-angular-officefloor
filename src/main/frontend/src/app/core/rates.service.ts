@@ -9,12 +9,14 @@ export interface Rate {
   rate: string;
   /** The date (yyyy-mm-dd) it is in force from; null when it applies from the beginning of time. */
   from: string | null;
+  /** The last date (yyyy-mm-dd) it applies through; null when it has no end. */
+  to: string | null;
 }
 
 /**
  * The rate in force on `date` (yyyy-mm-dd) among one grade's rates: the one with the latest
  * from-date on or before it, a rate without a from-date applying from the beginning of time.
- * Null when every rate starts later (or there is none).
+ * Null when every rate starts later (or there is none), or when that rate's to-date is before `date`.
  */
 export function rateOn(rates: readonly Rate[], date: string): string | null {
   let best: Rate | null = null;
@@ -22,6 +24,7 @@ export function rateOn(rates: readonly Rate[], date: string): string | null {
     if (r.from !== null && r.from > date) continue;
     if (best === null || (best.from ?? '') < (r.from ?? '')) best = r;
   }
+  if (best !== null && best.to != null && best.to < date) return null;
   return best?.rate ?? null;
 }
 
@@ -81,13 +84,13 @@ export class RatesService {
   }
 
   /** Set the grade's rate from `from` (blank: from the beginning of time), replacing one with that from-date. */
-  async set(sheetId: string, user: string, grade: Grade, rate: string, from: string): Promise<Rate> {
+  async set(sheetId: string, user: string, grade: Grade, rate: string, from: string, to = ''): Promise<Rate> {
     const saved = await firstValueFrom(
-      this.http.put<Rate>(`${this.base(sheetId)}/${encodeURIComponent(grade)}`, { user, rate, from }),
+      this.http.put<Rate>(`${this.base(sheetId)}/${encodeURIComponent(grade)}`, { user, rate, from, to }),
     );
     const fromOf = saved.from ?? null;
     this.rates.update((list) =>
-      [...list.filter((r) => r.grade !== saved.grade || r.from !== fromOf), { ...saved, from: fromOf }].sort(
+      [...list.filter((r) => r.grade !== saved.grade || r.from !== fromOf), { ...saved, from: fromOf, to: saved.to ?? null }].sort(
         byGradeThenFrom,
       ),
     );
