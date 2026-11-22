@@ -903,6 +903,24 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
                 >
                   Flag
                 </button>
+                <span data-testid="person-approver" [attr.aria-label]="'Approver of ' + p.name">{{ p.approver }}</span>
+                <label [for]="'person-approver-input-' + p.id">Approver</label>
+                <input
+                  [id]="'person-approver-input-' + p.id"
+                  type="text"
+                  data-testid="person-approver-input"
+                  [value]="approverInputs().get(p.id) ?? ''"
+                  (input)="setHoldDate(approverInputs, p.id, value($event))"
+                />
+                <button
+                  type="button"
+                  data-testid="person-approver-save"
+                  [attr.aria-label]="'Set the approver of ' + p.name"
+                  [disabled]="approverBusy() === p.id"
+                  (click)="setApprover(p)"
+                >
+                  Set approver
+                </button>
                 <label [for]="'person-patron-select-' + p.id">Patron</label>
                 <select
                   [id]="'person-patron-select-' + p.id"
@@ -1092,6 +1110,10 @@ export class People {
   protected readonly holdFroms = signal<ReadonlyMap<string, string>>(new Map());
   /** The hold to-date typed on each person's row (blank: no end). */
   protected readonly holdTos = signal<ReadonlyMap<string, string>>(new Map());
+  /** The person whose approver is being set. */
+  protected readonly approverBusy = signal<string | null>(null);
+  /** The approver typed on each person's row. */
+  protected readonly approverInputs = signal<ReadonlyMap<string, string>>(new Map());
   /** The person being flagged. */
   protected readonly flagBusy = signal<string | null>(null);
   /** The flag reason typed on each person's row. */
@@ -2371,6 +2393,36 @@ export class People {
       this.rowError.set({ id: p.id, message: msg ?? 'The person could not be flagged.' });
     } finally {
       this.flagBusy.set(null);
+    }
+  }
+
+  /** Name the typed user as the person's approver (blank: none). */
+  protected async setApprover(p: Person): Promise<void> {
+    if (this.approverBusy() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const approver = (this.approverInputs().get(p.id) ?? '').trim();
+    this.approverBusy.set(p.id);
+    try {
+      const saved = await this.service.setApprover(sheet.id, p.id, user, approver);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.people.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+      this.approverInputs.update((m) => {
+        const next = new Map(m);
+        next.delete(p.id);
+        return next;
+      });
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: p.id, message: msg ?? 'The approver could not be set.' });
+    } finally {
+      this.approverBusy.set(null);
     }
   }
 

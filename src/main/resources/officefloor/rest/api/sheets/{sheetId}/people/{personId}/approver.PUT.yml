@@ -1,0 +1,11 @@
+# PUT /api/sheets/{sheetId}/people/{personId}/approver — name the user who may approve or reject the person's PENDING claims.
+validate:
+  class: net.officefloor.hq.app.person.ValidateApprover
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.ApplyApprover
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]

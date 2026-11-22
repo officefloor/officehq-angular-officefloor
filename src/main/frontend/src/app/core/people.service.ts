@@ -86,6 +86,8 @@ export interface Person {
   statementLines: string[];
   /** The reason of the flag in force on the sheet's today ("" when none). */
   flag: string;
+  /** The user named as the person's approver ("" when none). */
+  approver: string;
 }
 
 /** A past retirement: from its date to the day the person was unretired (yyyy-mm-dd). */
@@ -224,6 +226,13 @@ export class PeopleService {
   flag(sheetId: string, personId: string, user: string, reason: string, until: string): Promise<Person> {
     return firstValueFrom(
       this.http.put<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/flag`, { user, reason, until }),
+    );
+  }
+
+  /** Name the user who may approve or reject the person's PENDING claims as a steward may (blank: none). */
+  setApprover(sheetId: string, personId: string, user: string, approver: string): Promise<Person> {
+    return firstValueFrom(
+      this.http.put<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/approver`, { user, approver }),
     );
   }
 

@@ -22,7 +22,7 @@ import org.springframework.stereotype.Repository;
 public class PersonRepository {
 
     private static final String SELECT =
-            "SELECT id, sheet_id, name, version, terms AS base_terms, contact, tags, origin_sheet,"
+            "SELECT id, sheet_id, name, version, approver, terms AS base_terms, contact, tags, origin_sheet,"
             + " CASE WHEN EXISTS (SELECT 1 FROM person_terms pt JOIN sheet s ON s.id = person.sheet_id"
             + " WHERE pt.person_id = person.id AND pt.from_date <= s.today)"
             + " THEN (SELECT pt.terms FROM person_terms pt JOIN sheet s ON s.id = person.sheet_id"
@@ -63,7 +63,7 @@ public class PersonRepository {
                 .withOrigin(rs.getString("origin_sheet")).withPastRetirements(pastRetirements(rs.getString("past_retirements"))).withTags(rs.getString("tags"))
                 .withSnapshots(snapshots(rs.getString("snapshots"))).withStatementLines(snapshots(rs.getString("statement_lines")))
                 .withTermsHistory(termsHistory(rs.getObject("base_terms", Integer.class), rs.getString("dated_terms")))
-                .withFlagShown(rs.getString("flag_shown"));
+                .withFlagShown(rs.getString("flag_shown")).withApprover(rs.getString("approver"));
     }
 
     private static List<TermsFrom> termsHistory(Integer base, String csv) {
@@ -309,6 +309,11 @@ public class PersonRepository {
     public void unretire(String sheetId, long id, LocalDate from, LocalDate on) {
         jdbc.update("INSERT INTO person_retirement (person_id, from_date, to_date) VALUES (?, ?, ?)", id, from, on);
         jdbc.update("UPDATE person SET retired_from = NULL WHERE sheet_id = ? AND id = ?", sheetId, id);
+    }
+
+    /** Name the user as the person's approver (null: none), replacing any they had. */
+    public void setApprover(long id, String user) {
+        jdbc.update("UPDATE person SET approver = ? WHERE id = ?", user, id);
     }
 
     /** Flag the person with a reason until a date (inclusive), replacing any flag they had. */

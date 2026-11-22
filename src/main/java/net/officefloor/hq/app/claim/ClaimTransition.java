@@ -123,8 +123,10 @@ public final class ClaimTransition {
         }
         if ((action == ClaimStatus.Action.APPROVE || action == ClaimStatus.Action.REJECT)
                 && before.status() == ClaimStatus.PENDING) {
-            if (settings.roleOf(change.sheetId(), change.user()) != Role.STEWARD) {
-                throw new InvalidClaimException("Only a steward can " + action.name().toLowerCase(Locale.ROOT) + " a pending claim");
+            // The person's approver may approve or reject their PENDING claims as a steward may.
+            String approver = people.find(change.sheetId(), before.personId()).map(Person::approver).orElse(null);
+            if (settings.roleOf(change.sheetId(), change.user()) != Role.STEWARD && !change.user().equals(approver)) {
+                throw new InvalidClaimException("Only a steward or the person's approver can " + action.name().toLowerCase(Locale.ROOT) + " a pending claim");
             }
             if (action == ClaimStatus.Action.APPROVE && change.user().equals(before.openedBy())) {
                 throw new InvalidClaimException("The user who opened a claim cannot approve it");
