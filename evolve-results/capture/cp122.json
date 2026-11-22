@@ -1,0 +1,64 @@
+{
+  "checkpoint": 122,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp122_pool-membership-dated",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA pool membership may carry a from-date and a to-date (optional; a to-date before the from-date\nis refused; POOL_MEMBER_ADDED gains from=<date> and to=<date> at the end when given). A member whose\ndates do not include the sheet's today is left out entirely: not in the total share, not in the\nbalance, no cut.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "fcee4be5dc1d6ef4e1023f5b03fa09f51f3a8ac7",
+  "reset_sha": "",
+  "preagent_sha": "b8b0b15c6772ddfc513c47063cd2838c9b44029f",
+  "prev_sha": "b8b0b15c6772ddfc513c47063cd2838c9b44029f",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0184008,
+    "input_tokens": 12,
+    "output_tokens": 2306,
+    "cache_read_tokens": 340071,
+    "cache_creation_tokens": 6486,
+    "num_turns": 5,
+    "duration_ms": 242154,
+    "duration_api_ms": 130920,
+    "model": "claude-opus-5-5",
+    "session_id": "0b2fb23a-2ae0-49ea-bbb6-18fd597deb9d",
+    "stop_reason": "success",
+    "result_text": "A pool member can now have a from-date and a to-date, both optional. On a day outside those dates the member counts for nothing in the pool. `bin/e2e` passes all 4 tests in the spec.\n\n**What it does**\n- **Stored data:** new migration `V62__pool_member_dates.sql` adds optional `from_date` and `to_date` columns to both pool-member tables.\n- **Server:**\n  - Adding a member accepts `from` and `to`. A to-date before the from-date is refused, as is a badly formed date.\n  - `POOL_MEMBER_ADDED` gets ` from=<date>` and ` to=<date>` at the end of the line, only for the dates given.\n  - The total share the server sends with the pools now uses the sheet's today, so out-of-date members are left out of it.\n- **Front end:**\n  - Each pool's add-member form has From and To date fields (`pool-member-from`, `pool-member-to`) and refuses a to-date before the from-date.\n  - When computing totals and cuts, a member whose dates don't include today is dropped. That covers the total share, whether the pool balances, how the pot is divided, and each person's cut total.\n  - The member is still listed with its share, but its cut is blank.\n  - Both dates count as included: a member dated to 03-10 still gets a cut on 03-10.\n\n**Two decisions you may want to check**\n- **Pools as members:** a pool that is itself a member of another pool can carry dates too. When it is out of date, it and its own members get no pot that day.\n- **A fix outside pools:** scenario 1 failed in the rate preview, which has nothing to do with pools. The test runs the same preview twice with the same result, and the app left the first result on screen while the rate was retyped, so the test couldn't tell the two results apart. I changed the preview form (`features/rates/rates.ts`) to clear its old result when the grade or rate is changed, the same way it already cleared its error.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0184008,
+        "num_turns": 5,
+        "duration_ms": 242154,
+        "duration_api_ms": 130920,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp122.agent.jsonl",
+  "agent_diff_file": "cp122.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
