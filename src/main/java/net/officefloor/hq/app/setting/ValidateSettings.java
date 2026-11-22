@@ -149,6 +149,25 @@ public class ValidateSettings {
                 gradeTerms.put(grade, days);
             }
         }
+        Map<String, String> gradeGrace = new LinkedHashMap<>();
+        if (request.gradeGrace() != null) {
+            for (Map.Entry<String, String> e : request.gradeGrace().entrySet()) {
+                String grade = e.getKey() == null ? "" : e.getKey().trim().toUpperCase();
+                if (!SettingsRepository.GRADES.contains(grade)) {
+                    throw new InvalidSettingException("Grace days can be set only for grade A, B or C");
+                }
+                if (e.getValue() == null) continue;
+                String days = e.getValue().trim();
+                if (!days.isEmpty()) {
+                    if (!TERMS.matcher(days).matches() || Integer.parseInt(days) > 3650) {
+                        throw new InvalidSettingException("The grace days of grade " + grade
+                                + " must be a whole number of days, 0 to 3650, or blank for none");
+                    }
+                    days = Integer.toString(Integer.parseInt(days));
+                }
+                gradeGrace.put(grade, days);
+            }
+        }
         Map<String, String> perms = new LinkedHashMap<>();
         if (request.perms() != null) {
             for (Map.Entry<String, String> e : request.perms().entrySet()) {
@@ -188,10 +207,10 @@ public class ValidateSettings {
             }
         }
         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
-                && gradeTerms.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
+                && gradeTerms.isEmpty() && gradeGrace.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
                 && graceDays == null && noteThreshold == null && entryDate == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace));
     }
 }

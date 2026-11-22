@@ -94,6 +94,26 @@ function messageOf(e: unknown): string | null {
             (input)="setFrom('terms-' + g, value($event)); gradeTermsEdited.add(g)"
           />
         }
+        @for (g of grades; track g) {
+          <label [for]="'setting-grace-' + g">Grace days of grade {{ g }} (whole days after a claim's due-by before it is overdue; blank: none)</label>
+          <input
+            [id]="'setting-grace-' + g"
+            [attr.data-testid]="'setting-grace-' + g"
+            inputmode="numeric"
+            [value]="gradeGrace()[g] ?? ''"
+            (input)="setGradeGrace(g, value($event))"
+            (keydown.delete)="gradeGraceEdited.add(g); settingsError.set(null)"
+            (keydown.backspace)="gradeGraceEdited.add(g); settingsError.set(null)"
+          />
+          <label [for]="'setting-grace-' + g + '-from'">Grace days of grade {{ g }} from (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-grace-' + g + '-from'"
+            [attr.data-testid]="'setting-grace-' + g + '-from'"
+            placeholder="yyyy-mm-dd"
+            [value]="fromOf('grace-' + g)"
+            (input)="setFrom('grace-' + g, value($event)); gradeGraceEdited.add(g)"
+          />
+        }
         <label for="setting-late-pct">Late percent (of an overdue claim's figure, every full 30 days)</label>
         <input
           id="setting-late-pct"
@@ -249,6 +269,12 @@ function messageOf(e: unknown): string | null {
           <strong [attr.data-testid]="'setting-terms-' + g + '-current'">{{ service.settings()?.gradeTerms?.[g] ?? '' }}</strong>
         </p>
       }
+      @for (g of grades; track g) {
+        <p>
+          Grace days of grade {{ g }} (blank: none):
+          <strong [attr.data-testid]="'setting-grace-' + g + '-current'">{{ service.settings()?.gradeGrace?.[g] ?? '' }}</strong>
+        </p>
+      }
       <p>
         Late percent in force:
         <strong data-testid="setting-late-pct-current">{{ service.settings()?.latePct ?? '' }}</strong>
@@ -355,6 +381,10 @@ export class Settings {
   protected readonly gradeTerms = signal<Record<string, string>>({});
   /** The grades whose own terms were edited since the last save. */
   protected gradeTermsEdited = new Set<string>();
+  /** Each grade's grace days as typed, by grade. */
+  protected readonly gradeGrace = signal<Record<string, string>>({});
+  /** The grades whose grace days were edited since the last save. */
+  protected gradeGraceEdited = new Set<string>();
   protected readonly permActions = PERM_ACTIONS;
   protected readonly permDefaults = PERM_DEFAULTS;
   /** Each action's permitted roles as typed, by action. */
@@ -408,6 +438,8 @@ export class Settings {
             this.terms.set(this.service.settings()?.terms ?? '');
             this.gradeTerms.set({ ...(this.service.settings()?.gradeTerms ?? {}) });
             this.gradeTermsEdited = new Set();
+            this.gradeGrace.set({ ...(this.service.settings()?.gradeGrace ?? {}) });
+            this.gradeGraceEdited = new Set();
             this.perms.set({ ...(this.service.settings()?.perms ?? {}) });
             this.permsEdited = new Set();
             this.latePct.set(this.service.settings()?.latePct ?? '');
@@ -451,6 +483,12 @@ export class Settings {
     this.settingsError.set(null);
   }
 
+  protected setGradeGrace(grade: string, days: string): void {
+    this.gradeGrace.update((m) => ({ ...m, [grade]: days }));
+    this.gradeGraceEdited.add(grade);
+    this.settingsError.set(null);
+  }
+
   protected setPerm(action: string, roles: string): void {
     this.perms.update((m) => ({ ...m, [action]: roles }));
     this.permsEdited.add(action);
@@ -479,6 +517,7 @@ export class Settings {
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
       && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && this.gradeTermsEdited.size === 0
+      && this.gradeGraceEdited.size === 0
       && this.permsEdited.size === 0;
     const floor = this.floor().trim();
     const terms = this.terms().trim();
@@ -499,6 +538,15 @@ export class Settings {
         return;
       }
     }
+    // A grade's grace days are saved only when edited (blank: none).
+    const gradeGrace: Record<string, string> = {};
+    for (const g of this.gradeGraceEdited) gradeGrace[g] = (this.gradeGrace()[g] ?? '').trim();
+    for (const [g, days] of Object.entries(gradeGrace)) {
+      if (days && (!TERMS_PATTERN.test(days) || Number(days) > 3650)) {
+        this.settingsError.set(`The grace days of grade ${g} must be a whole number of days, 0 to 3650, or blank for none.`);
+        return;
+      }
+    }
     // An action's permitted roles are saved only when edited (blank: the standing rule again).
     const perms: Record<string, string> = {};
     for (const a of this.permsEdited) perms[a] = (this.perms()[a] ?? '').trim();
@@ -511,6 +559,7 @@ export class Settings {
     const changes = {
       perms: Object.keys(perms).length ? perms : undefined,
       gradeTerms: Object.keys(gradeTerms).length ? gradeTerms : undefined,
+      gradeGrace: Object.keys(gradeGrace).length ? gradeGrace : undefined,
       clerkLimit: all || this.clerkLimitEdited ? limit : undefined,
       floor: all || this.floorEdited ? floor : undefined,
       terms: all || this.termsEdited ? terms : undefined,
@@ -570,6 +619,7 @@ export class Settings {
       ['late-pct', changes.latePct], ['cap', changes.cap], ['proof-threshold', changes.proofThreshold],
       ['note-threshold', changes.noteThreshold],
       ...Object.keys(gradeTerms).map((g): [string, string] => ['terms-' + g, gradeTerms[g]]),
+      ...Object.keys(gradeGrace).map((g): [string, string] => ['grace-' + g, gradeGrace[g]]),
     ];
     for (const [key, saving] of dated) {
       const date = (this.from()[key] ?? '').trim();
@@ -588,6 +638,8 @@ export class Settings {
       this.terms.set(saved.terms);
       this.gradeTerms.set({ ...(saved.gradeTerms ?? {}) });
       this.gradeTermsEdited = new Set();
+      this.gradeGrace.set({ ...(saved.gradeGrace ?? {}) });
+      this.gradeGraceEdited = new Set();
       this.perms.set({ ...(saved.perms ?? {}) });
       this.permsEdited = new Set();
       this.latePct.set(saved.latePct);

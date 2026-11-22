@@ -4,7 +4,7 @@ import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, claimDueCents, formatCents, isDeferred, isOverdue, toCents } from '../../core/claims.service';
 import { Rate } from '../../core/rates.service';
-import { Person } from '../../core/people.service';
+import { Person, gradeOn } from '../../core/people.service';
 import { PeriodsService, periodOf } from '../../core/periods.service';
 import { SettingsService } from '../../core/settings.service';
 
@@ -325,13 +325,19 @@ export class PersonClaims {
       today: this.sheets.current()?.today ?? '',
       pct: this.settings.latePctOn(),
       policy: this.settings.policyDate() || (this.sheets.current()?.today ?? ''),
+      grace: (claim) => this.grace(claim),
     });
     return cents === null ? 'n/a' : formatCents(cents);
   }
 
   /** OPEN and due by a date before the sheet's today. */
   protected overdue(c: Claim): boolean {
-    return isOverdue(c, this.sheets.current()?.today ?? '');
+    return isOverdue(c, this.sheets.current()?.today ?? '', this.grace(c));
+  }
+
+  /** The claim's grace days: those of this person's grade in force on its date, in force on that date. */
+  private grace(c: Claim): number {
+    return this.settings.graceOn()(gradeOn(this.person(), c.date), c.date);
   }
 
   /** Whether the claim is deferred as of the sheet's today. */

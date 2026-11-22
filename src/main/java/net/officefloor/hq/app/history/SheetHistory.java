@@ -194,7 +194,13 @@ public class SheetHistory {
             String policy = settings.get(SettingsRepository.POLICY_DATE);
             return new Dues.Late(date,
                     on -> new BigDecimal(SettingsRepository.on(h, on).orElse(SettingsRepository.DEFAULT_LATE_PCT)),
-                    policy == null || policy.isEmpty() ? date : LocalDate.parse(policy));
+                    policy == null || policy.isEmpty() ? date : LocalDate.parse(policy),
+                    c -> {
+                        Person p = people.get(c.personId());
+                        if (p == null) return 0;
+                        return SettingsRepository.on(history(SettingsRepository.graceKey(p.gradeOn(c.date()))), c.date())
+                                .map(Integer::parseInt).orElse(0);
+                    });
         }
     }
 

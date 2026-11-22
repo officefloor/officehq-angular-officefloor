@@ -117,9 +117,20 @@ public final class Dues {
      * What makes the late charge: the sheet's today and the late percent by date (each 30-day boundary of an
      * overdue claim is charged the one in force on it); with the policy date that decides how a claim's figures round.
      */
-    public record Late(LocalDate today, Function<LocalDate, BigDecimal> pctOn, LocalDate policy) {
+    public record Late(LocalDate today, Function<LocalDate, BigDecimal> pctOn, LocalDate policy,
+            java.util.function.ToIntFunction<Claim> graceOf) {
         /** No late charge at all (and every figure rounds half to even). */
         public static final Late NONE = new Late(null, date -> BigDecimal.ZERO, null);
+
+        /** Without grace days. */
+        public Late(LocalDate today, Function<LocalDate, BigDecimal> pctOn, LocalDate policy) {
+            this(today, pctOn, policy, c -> 0);
+        }
+
+        /** The claim's grace days: those of its person's grade in force on its date, in force on that date (0: none). */
+        public int grace(Claim c) {
+            return graceOf == null ? 0 : graceOf.applyAsInt(c);
+        }
 
         /** The late percent in force on a date. */
         public BigDecimal pct(LocalDate date) {
@@ -127,10 +138,15 @@ public final class Dues {
         }
     }
 
-    /** Whether the claim is overdue: open (OPEN or PENDING) and its due-by (fixed when it was created) is before today. */
+    /** Whether the claim is overdue: open (OPEN or PENDING) and its due-by (fixed when it was created) plus its grace days is before today. */
     public static boolean overdue(Claim c, Late late) {
         return c.status().isOpen() && !c.deferred() && late.today() != null && c.dueBy() != null
-                && c.dueBy().isBefore(late.today());
+                && graceDueBy(c, late).isBefore(late.today());
+    }
+
+    /** The date the claim's overdue counting starts from: its due-by plus its grace days (the due-by itself is unchanged). */
+    public static LocalDate graceDueBy(Claim c, Late late) {
+        return c.dueBy() == null ? null : c.dueBy().plusDays(late.grace(c));
     }
 
     /**
@@ -143,10 +159,11 @@ public final class Dues {
         if (figure == null || isCorrection(c) || !overdue(c, late) || late.pctOn() == null) {
             return total;
         }
-        long periods = ChronoUnit.DAYS.between(c.dueBy(), late.today()) / 30;
+        LocalDate start = graceDueBy(c, late);
+        long periods = ChronoUnit.DAYS.between(start, late.today()) / 30;
         RoundingMode mode = rounding(c, late);
         for (long k = 1; k <= periods; k++) {
-            BigDecimal pct = late.pct(c.dueBy().plusDays(30 * k));
+            BigDecimal pct = late.pct(start.plusDays(30 * k));
             if (pct == null || pct.signum() == 0) {
                 continue;
             }

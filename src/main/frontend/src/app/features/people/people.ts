@@ -555,7 +555,17 @@ export class People {
     today: this.sheets.current()?.today ?? '',
     pct: this.settings.latePctOn(),
     policy: this.settings.policyDate() || (this.sheets.current()?.today ?? ''),
+    grace: this.graceOf(),
   }));
+  /** The grace days of a claim: those of its person's grade in force on its date, in force on that date. */
+  private readonly graceOf = computed(() => {
+    const graceOn = this.settings.graceOn();
+    const people = new Map(this.people().map((p) => [p.id, p]));
+    return (c: Claim) => {
+      const p = people.get(c.personId);
+      return p ? graceOn(gradeOn(p, c.date), c.date) : 0;
+    };
+  });
   private readonly uncappedCentsByPerson = computed(() => {
     const rates = this.rates.byGrade();
     const floor = this.settings.floorCentsOn();
@@ -661,7 +671,7 @@ export class People {
       let count = 0;
       let cents = 0;
       for (const c of claims.get(p.id) ?? []) {
-        if (!countsLive(c, (d) => leftOutLive(p, d, today), today) || !isOverdue(c, today)) continue;
+        if (!countsLive(c, (d) => leftOutLive(p, d, today), today) || !isOverdue(c, today, late.grace?.(c) ?? 0)) continue;
         count++;
         cents += claimDueCents(c, rates.get(gradeOn(p, c.date)) ?? [], floor, late) ?? 0;
       }

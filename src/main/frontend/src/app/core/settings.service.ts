@@ -20,6 +20,8 @@ export interface Settings {
   entryDate: string;
   /** Each grade's own terms (whole days), by grade; '' when the grade uses the sheet's terms. */
   gradeTerms: Record<string, string>;
+  /** Each grade's grace days in force (whole days after a claim's due-by before it is overdue), by grade; '' for none. */
+  gradeGrace: Record<string, string>;
   /** The most a person's due-total can be (two decimals); '' for no cap. */
   cap: string;
   /** The due above which a claim needs a proof to be settled or approved (two decimals); '' for none. */
@@ -135,6 +137,12 @@ export class SettingsService {
     return (date: string) => valueOn(history, date) || DEFAULT_LATE_PCT;
   });
 
+  /** The grace days of a grade in force on a date (0: blank or none recorded then). */
+  readonly graceOn = computed(() => {
+    const history = this.settings()?.history ?? {};
+    return (grade: string, date: string) => Number(valueOn(history['grace-' + grade], date) || 0);
+  });
+
   /** The policy date as set on the loaded sheet ('' when blank: the sheet's today is the policy date). */
   readonly policyDate = computed(() => this.settings()?.policyDate ?? '');
 
@@ -166,7 +174,7 @@ export class SettingsService {
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; graceDays?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
+  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; gradeGrace?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; graceDays?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
     const saved = await firstValueFrom(
       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
     );

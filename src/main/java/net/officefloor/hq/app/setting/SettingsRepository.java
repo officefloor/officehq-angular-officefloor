@@ -32,6 +32,11 @@ public class SettingsRepository {
         return TERMS + "-" + grade;
     }
 
+    /** The key of a grade's grace days: whole days after a claim's due-by before it is overdue (dated; blank: none). */
+    public static String graceKey(String grade) {
+        return "grace-" + grade;
+    }
+
     public static final String LATE_PCT = "late-pct";
     /** The late percent a sheet starts with. */
     public static final String DEFAULT_LATE_PCT = "0.00";
@@ -96,7 +101,7 @@ public class SettingsRepository {
 
     /** The settings that carry a figure: each is dated, kept as values from from-dates. */
     public static final List<String> DATED = List.of(CLERK_LIMIT, FLOOR, TERMS, termsKey("A"), termsKey("B"),
-            termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD);
+            termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, graceKey("A"), graceKey("B"), graceKey("C"));
 
     /** Whether the key is a dated setting. */
     public static boolean isDated(String key) {
@@ -259,7 +264,48 @@ public class SettingsRepository {
 
     /** What makes the late charge on the sheet as of {@code today}. */
     public Dues.Late late(String sheetId, LocalDate today) {
-        return new Dues.Late(today, latePct(sheetId), policyDate(sheetId).orElse(today));
+        return new Dues.Late(today, latePct(sheetId), policyDate(sheetId).orElse(today), graceOf(sheetId));
+    }
+
+    /**
+     * The grace days of a claim: those of its person's grade in force on the claim's date, as in force on that date
+     * (0: none). Read from the store once, when first asked.
+     */
+    public java.util.function.ToIntFunction<net.officefloor.hq.app.claim.Claim> graceOf(String sheetId) {
+        Map<String, NavigableMap<LocalDate, String>> grace = new LinkedHashMap<>();
+        for (String g : GRADES) {
+            grace.put(g, history(sheetId, graceKey(g)));
+        }
+        if (grace.values().stream().allMatch(Map::isEmpty)) {
+            return c -> 0;
+        }
+        Map<Long, List<GradeAt>> grades = new java.util.HashMap<>();
+        jdbc.query("SELECT pg.person_id, pg.from_date, pg.grade FROM person_grade pg JOIN person p ON p.id = pg.person_id"
+                + " WHERE p.sheet_id = ?", rs -> {
+                    grades.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>())
+                            .add(new GradeAt(rs.getObject(2, LocalDate.class), rs.getString(3)));
+                }, sheetId);
+        return c -> {
+            String grade = gradeOn(grades.getOrDefault(c.personId(), List.of()), c.date());
+            NavigableMap<LocalDate, String> h = grade == null ? null : grace.get(grade);
+            return h == null ? 0 : on(h, c.date()).map(Integer::parseInt).orElse(0);
+        };
+    }
+
+    /** A grade a person holds from a date (null: from the beginning). */
+    private record GradeAt(LocalDate from, String grade) {
+    }
+
+    /** The grade in force on a date: the one with the latest from-date on or before it (null: none recorded). */
+    private static String gradeOn(List<GradeAt> grades, LocalDate date) {
+        GradeAt best = null;
+        for (GradeAt g : grades) {
+            if (g.from() != null && date != null && g.from().isAfter(date)) continue;
+            if (best == null || (best.from() != null ? g.from() != null && g.from().isAfter(best.from()) : g.from() != null)) {
+                best = g;
+            }
+        }
+        return best == null ? null : best.grade();
     }
 
     /** Every setting on the sheet, by key; one not set is absent. */

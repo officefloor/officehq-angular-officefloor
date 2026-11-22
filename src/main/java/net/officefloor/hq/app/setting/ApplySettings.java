@@ -31,6 +31,14 @@ public class ApplySettings {
                 }
             }
         }
+        if (change.gradeGrace() != null) {
+            for (String grade : SettingsRepository.GRADES) {
+                String days = change.gradeGrace().get(grade);
+                if (days != null) {
+                    dated(change, repository, audit, today, SettingsRepository.graceKey(grade), days);
+                }
+            }
+        }
         if (change.latePct() != null) {
             dated(change, repository, audit, today, SettingsRepository.LATE_PCT, change.latePct());
         }

@@ -154,6 +154,18 @@ export interface Late {
   pct: (date: string) => string;
   /** The policy date in force (yyyy-mm-dd): a claim dated before it rounds half up, on or after it half to even. */
   policy: string;
+  /** The grace days of a claim: those of its person's grade in force on its date, in force on that date (0: none). */
+  grace?: (c: Claim) => number;
+}
+
+/** A date (yyyy-mm-dd) plus whole days. */
+export function plusDays(date: string, days: number): string {
+  return days ? new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10) : date;
+}
+
+/** The date a claim's overdue counting starts from: its due-by plus its grace days (the due-by shown is unchanged). */
+export function graceDueBy(c: Claim, grace = 0): string {
+  return c.dueBy ? plusDays(c.dueBy, grace) : c.dueBy;
 }
 
 /** Whether the claim's figures round half up: the date deciding it is before the policy date (else half to even). */
@@ -189,8 +201,9 @@ export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: (dat
  * each rounded as the claim's date and the policy date say, added up; 0 when it is not overdue.
  */
 export function lateCents(c: Claim, figureCents: number, late: Late): number {
-  if (isCorrection(c) || !isOverdue(c, late.today)) return 0;
-  const dueBy = Date.parse(c.dueBy);
+  const grace = late.grace?.(c) ?? 0;
+  if (isCorrection(c) || !isOverdue(c, late.today, grace)) return 0;
+  const dueBy = Date.parse(graceDueBy(c, grace));
   const days = Math.round((Date.parse(late.today) - dueBy) / 86_400_000);
   const periods = Math.floor(days / 30);
   const halfUp = roundsHalfUp(c, late);
@@ -203,9 +216,9 @@ export function lateCents(c: Claim, figureCents: number, late: Late): number {
   return total;
 }
 
-/** Whether the claim is overdue: open (OPEN or PENDING), not deferred, and its due-by (fixed when created) is before the sheet's today. */
-export function isOverdue(c: Claim, today: string): boolean {
-  return isOpen(c) && !isDeferred(c, today) && !!today && !!c.dueBy && c.dueBy < today;
+/** Whether the claim is overdue: open (OPEN or PENDING), not deferred, and its due-by (fixed when created) plus its grace days is before the sheet's today. */
+export function isOverdue(c: Claim, today: string, grace = 0): boolean {
+  return isOpen(c) && !isDeferred(c, today) && !!today && !!c.dueBy && graceDueBy(c, grace) < today;
 }
 
 /** Whether the claim keeps a figure that does not follow the rates: fixed when settled, or bound by a statement. */
