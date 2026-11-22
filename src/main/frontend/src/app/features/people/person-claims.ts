@@ -89,6 +89,7 @@ import { SettingsService } from '../../core/settings.service';
           <span class="claim-tags">tags <span data-testid="claim-tags">{{ c.tags ?? '' }}</span></span>
           <span data-testid="claim-note">{{ c.note }}</span>
           <span class="claim-status">status <span data-testid="claim-status">{{ c.status }}</span></span>
+          <span class="claim-batch">batch <span data-testid="claim-batch">{{ c.batch ?? '' }}</span></span>
           <span class="claim-stated">stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span></span>
           <span class="claim-deferred">deferred <span data-testid="claim-deferred">{{ deferred(c) ? 'yes' : 'no' }}</span></span>
           <span class="claim-deferred-until">until <span data-testid="claim-deferred-until">{{ c.deferredUntil }}</span></span>
@@ -768,7 +769,7 @@ export class PersonClaims {
       return;
     }
     // Refused at once where the screen already knows the store would refuse it; the store decides the rest.
-    const known = this.knownRefusal(c, user, sheet.archived);
+    const known = this.knownRefusal(c, user, sheet.archived, sheet.today);
     if (known) {
       this.rowError.set({ id: c.id, message: known });
       return;
@@ -797,8 +798,10 @@ export class PersonClaims {
   }
 
   /** Why the store would refuse to open the claim's editor, as far as the loaded sheet shows; null when it would not. */
-  private knownRefusal(c: Claim, user: string, archived: boolean): string | null {
-    if (this.settings.roles().some((r) => r.name === user && r.role === 'viewer')) {
+  private knownRefusal(c: Claim, user: string, archived: boolean, today: string): string | null {
+    // A viewer is a steward while the sheet's today is inside a delegation of the steward role to them.
+    const delegated = this.settings.delegations().some((d) => d.user === user && d.from <= today && today <= d.to);
+    if (!delegated && this.settings.roles().some((r) => r.name === user && r.role === 'viewer')) {
       return 'A viewer can change nothing on this sheet.';
     }
     if (archived) return 'This sheet is archived: nothing on it can be changed.';

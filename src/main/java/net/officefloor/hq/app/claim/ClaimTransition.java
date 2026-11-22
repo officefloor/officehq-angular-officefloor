@@ -152,6 +152,10 @@ public final class ClaimTransition {
             throw new InvalidClaimException("A " + before.status() + " claim cannot be " + pastTense(action));
         }
         boolean settled = to == ClaimStatus.SETTLED;
+        if (action == ClaimStatus.Action.SETTLE) {
+            // settled one at a time: no batch (a bulk settle records its batch after this)
+            claims.setSettleBatch(change.sheetId(), id, null);
+        }
         if (action == ClaimStatus.Action.OPEN) {
             assignNumber(change.sheetId(), id, before.periodDate(), claims, periods, settings, sheets);
             claims.setOpenedBy(change.sheetId(), id, change.user());

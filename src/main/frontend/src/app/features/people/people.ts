@@ -154,6 +154,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
         <button type="button" data-testid="bulk-settle" [disabled]="bulkSettleBusy()" (click)="bulkSettle()">
           Settle selected claims
         </button>
+        <span class="bulk-settle-batch">last batch <span data-testid="bulk-settle-batch">{{ sheets.current()?.lastBatch ?? '' }}</span></span>
         @if (bulkSettleResult(); as r) {
           <span role="status">
             Settled <strong data-testid="bulk-settled">{{ r.settled }}</strong>,
@@ -540,7 +541,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
 })
 export class People {
   private readonly session = inject(Session);
-  private readonly sheets = inject(SheetService);
+  protected readonly sheets = inject(SheetService);
   private readonly service = inject(PeopleService);
   private readonly claimsService = inject(ClaimsService);
   protected readonly rates = inject(RatesService);
@@ -1330,9 +1331,10 @@ export class People {
     try {
       const result = await this.claimsService.bulkSettle(sheet.id, user, ids);
       if (this.sheets.current()?.id !== sheet.id) return;
+      this.sheets.setLastBatch(sheet.id, result.lastBatch);
       this.selectedClaims.set(new Set());
       await this.reload(sheet.id);
-      this.bulkSettleResult.set(result);
+      this.bulkSettleResult.set({ settled: result.settled, refused: result.refused });
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.bulkSettleError.set(msg ?? 'The claims could not be settled.');

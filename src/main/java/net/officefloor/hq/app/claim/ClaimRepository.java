@@ -26,7 +26,7 @@ public class ClaimRepository {
             + "CASE WHEN claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL AND claim.deferred_until >"
             + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, "
             + "(SELECT LISTAGG(m.by_user || ' on ' || CAST(m.comment_date AS VARCHAR) || ': ' || m.text, CHAR(10))"
-            + " WITHIN GROUP (ORDER BY m.id) FROM claim_comment m WHERE m.claim_id = claim.id) AS comments";
+            + " WITHIN GROUP (ORDER BY m.id) FROM claim_comment m WHERE m.claim_id = claim.id) AS comments, settle_batch";
 
     private final JdbcTemplate jdbc;
 
@@ -45,7 +45,8 @@ public class ClaimRepository {
                 rs.getObject("deferred_until", LocalDate.class), rs.getBoolean("deferred_now"), rs.getInt("proofs"),
                 rs.getString("split_from"), rs.getString("locked_by"),
                 rs.getBoolean("late_entry"), rs.getObject("reminded_on", LocalDate.class), rs.getString("ext_ref"), rs.getString("tags"),
-                rs.getString("void_reason"), lines(rs.getString("comments")));
+                rs.getString("void_reason"), lines(rs.getString("comments")),
+                rs.getObject("settle_batch", Integer.class));
     }
 
     private static List<String> lines(String log) {
@@ -170,6 +171,18 @@ public class ClaimRepository {
     /** Record the reason a claim was voided with (null: none). */
     public void setVoidReason(String sheetId, long id, String reason) {
         jdbc.update("UPDATE claim SET void_reason = ? WHERE sheet_id = ? AND id = ?", reason, sheetId, id);
+    }
+
+    /** Take the sheet's next settle batch number, atomically so two batches never share one. */
+    public int nextSettleBatch(String sheetId) {
+        Integer next = jdbc.queryForObject("SELECT last_settle_batch FROM FINAL TABLE ("
+                + "UPDATE sheet SET last_settle_batch = last_settle_batch + 1 WHERE id = ?)", Integer.class, sheetId);
+        return next;
+    }
+
+    /** Record the settle batch a claim was settled in (null: settled one at a time). */
+    public void setSettleBatch(String sheetId, long id, Integer batch) {
+        jdbc.update("UPDATE claim SET settle_batch = ? WHERE sheet_id = ? AND id = ?", batch, sheetId, id);
     }
 
     /** Give the claim the sheet's next number, taken atomically so two claims never share one. */

@@ -25,8 +25,9 @@ import org.springframework.stereotype.Service;
 @Service
 public class Audit {
 
-    /** The records that only report figures: they never name who a delegated steward acts for. */
-    private static final Set<String> FIGURES_ONLY = Set.of("ROLLUP", "TOTALS", "ALERT", "SNAPSHOT");
+    /** The records that only report figures: they never name who a delegated steward acts for (a SNAPSHOT, written as
+     *  part of a today change, does). */
+    private static final Set<String> FIGURES_ONLY = Set.of("ROLLUP", "TOTALS", "ALERT");
 
     private final Path file;
     private final ObjectProvider<SettingsRepository> settings;

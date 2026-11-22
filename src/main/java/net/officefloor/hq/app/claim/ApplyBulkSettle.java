@@ -24,15 +24,24 @@ public class ApplyBulkSettle {
         ClaimStatusChange settle = new ClaimStatusChange(change.sheetId(), change.user(), ClaimStatus.Action.SETTLE);
         int settled = 0;
         int refused = selection.missing();
+        java.util.List<Long> done = new java.util.ArrayList<>();
         for (Claim claim : selection.found()) {
             try {
                 ClaimTransition.apply(String.valueOf(claim.id()), settle, claims, people, rates, periods, settings,
                         sheets, audit, rollup, watches);
+                done.add(claim.id());
                 settled++;
             } catch (ClaimNotFoundException | InvalidClaimException e) {
                 refused++;
             }
         }
-        out.set(new BulkSettleResponse(settled, refused));
+        if (!done.isEmpty()) {
+            // a bulk settle that settles at least one claim is the sheet's next batch
+            int batch = claims.nextSettleBatch(change.sheetId());
+            for (Long id : done) {
+                claims.setSettleBatch(change.sheetId(), id, batch);
+            }
+        }
+        out.set(new BulkSettleResponse(settled, refused, sheets.lastSettleBatch(change.sheetId())));
     }
 }

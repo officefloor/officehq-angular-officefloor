@@ -42,6 +42,13 @@ public class SheetRepository {
         jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", today, id);
     }
 
+    /** The number of the sheet's last settle batch, "" when there has been none. */
+    public String lastSettleBatch(String id) {
+        Integer n = jdbc.queryForList("SELECT last_settle_batch FROM sheet WHERE id = ?", Integer.class, id)
+                .stream().findFirst().orElse(0);
+        return n == null || n == 0 ? "" : n.toString();
+    }
+
     /** Archive the sheet; false when it was already archived (nothing written). */
     public boolean archive(String id) {
         return jdbc.update("UPDATE sheet SET archived = TRUE WHERE id = ? AND archived = FALSE", id) == 1;

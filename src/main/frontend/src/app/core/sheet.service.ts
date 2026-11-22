@@ -8,6 +8,8 @@ export interface Sheet {
   today: string;
   /** An archived sheet stays visible, but nothing on it can be changed. */
   archived: boolean;
+  /** The number of the sheet's last bulk settle batch; '' when there has been none. */
+  lastBatch?: string;
 }
 
 /** The active sheet. Every load re-reads the sheet from the store. */
@@ -35,6 +37,12 @@ export class SheetService {
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/today`, { user, today }),
     );
     await this.load(sheet.id, user);
+  }
+
+  /** Show the number of the sheet's last bulk settle batch, as a bulk settle reported it. */
+  setLastBatch(id: string, lastBatch: string): void {
+    const sheet = this.current();
+    if (sheet?.id === id) this.current.set({ ...sheet, lastBatch });
   }
 
   /** Archive the active sheet (a steward only), then show it as stored. */

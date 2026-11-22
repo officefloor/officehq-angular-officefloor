@@ -50,6 +50,8 @@ export interface Claim {
   voidReason?: string;
   /** Its comments, oldest first: one "<user> on <date>: <text>" line each. */
   comments?: string[];
+  /** The number of the bulk settle batch that settled the claim; '' when none (or settled one at a time). */
+  batch?: string;
 }
 
 /** A claim's tags as a list, sorted; empty when it has none. */
@@ -380,9 +382,13 @@ export class ClaimsService {
   }
 
   /** Settle the selected claims in list order by the single-settle rules; a claim sent to PENDING counts as settled. */
-  bulkSettle(sheetId: string, user: string, claimIds: string[]): Promise<{ settled: number; refused: number }> {
+  bulkSettle(
+    sheetId: string,
+    user: string,
+    claimIds: string[],
+  ): Promise<{ settled: number; refused: number; lastBatch: string }> {
     return firstValueFrom(
-      this.http.post<{ settled: number; refused: number }>(`${this.base(sheetId)}/claims/bulk-settle`, { user, claimIds }),
+      this.http.post<{ settled: number; refused: number; lastBatch: string }>(`${this.base(sheetId)}/claims/bulk-settle`, { user, claimIds }),
     );
   }
 
