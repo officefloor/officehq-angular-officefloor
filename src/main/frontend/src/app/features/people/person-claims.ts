@@ -202,6 +202,21 @@ import { TemplatesService } from '../../core/templates.service';
           </button>
           <button
             type="button"
+            data-testid="claim-timeline"
+            [attr.aria-label]="'Show the timeline of claim of ' + c.amount + ' on ' + c.date"
+            (click)="showTimeline(c)"
+          >
+            Timeline
+          </button>
+          @if (timelines()[c.id]; as lines) {
+            <ol class="claim-timeline" [attr.aria-label]="'Timeline of claim of ' + c.amount + ' on ' + c.date">
+              @for (line of lines; track $index) {
+                <li data-testid="claim-timeline-line">{{ line }}</li>
+              }
+            </ol>
+          }
+          <button
+            type="button"
             data-testid="claim-remind"
             [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date"
             [disabled]="busyId() === c.id"
@@ -393,6 +408,10 @@ export class PersonClaims {
   /** The error of the last action taken on a claim's row, shown on that row. */
   protected readonly rowError = signal<{ id: string; message: string } | null>(null);
   protected readonly busyId = signal<string | null>(null);
+  /** The timeline shown on each claim's row (newest first), by claim id. */
+  protected readonly timelines = signal<Record<string, string[]>>({});
+  /** The latest timeline request of each claim: an older answer is not shown. */
+  private readonly timelineSeq: Record<string, number> = {};
   /** A submit is waiting for the store: a second one is ignored, so one record is stored. */
   private submitting = false;
   /** The lock the open editor asked the store for, while the store has not answered: resolves true when taken. */
@@ -560,6 +579,30 @@ export class PersonClaims {
       this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be re-dated.' });
     } finally {
       this.busyId.set(null);
+    }
+  }
+
+  /** Show the claim's timeline: the audit lines about it, newest first, read afresh on each press. */
+  protected async showTimeline(c: Claim): Promise<void> {
+    const seq = (this.timelineSeq[c.id] ?? 0) + 1;
+    this.timelineSeq[c.id] = seq;
+    this.timelines.update((r) => {
+      const { [c.id]: _, ...rest } = r;
+      return rest;
+    });
+    if (this.rowError()?.id === c.id) this.rowError.set(null);
+    const sheet = this.sheets.current();
+    if (!sheet) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    try {
+      const lines = await this.service.timeline(sheet.id, c.id);
+      if (this.timelineSeq[c.id] === seq) this.timelines.update((r) => ({ ...r, [c.id]: lines }));
+    } catch {
+      if (this.timelineSeq[c.id] === seq) {
+        this.rowError.set({ id: c.id, message: 'The timeline could not be read.' });
+      }
     }
   }
 

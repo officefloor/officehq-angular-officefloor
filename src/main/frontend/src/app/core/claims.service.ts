@@ -274,6 +274,13 @@ export class ClaimsService {
     return firstValueFrom(this.http.get<string[]>(`${this.base(sheetId)}/tags`));
   }
 
+  /** The audit lines about the claim, newest first, as the audit file holds them. */
+  timeline(sheetId: string, claimId: string): Promise<string[]> {
+    return firstValueFrom(
+      this.http.get<string[]>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/timeline`),
+    );
+  }
+
   /** Every claim on the sheet, newest first. */
   list(sheetId: string): Promise<Claim[]> {
     return firstValueFrom(this.http.get<Claim[]>(`${this.base(sheetId)}/claims`));
