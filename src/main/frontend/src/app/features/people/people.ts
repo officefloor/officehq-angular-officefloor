@@ -1003,7 +1003,7 @@ export class People {
    */
   protected readonly cutTotals = computed(() => {
     const totals = new Map<string, number>();
-    const views = poolViews(this.pools.pools(), this.people(), this.settings.pot());
+    const views = poolViews(this.pools.pools(), this.people(), this.settings.pot(), this.sheets.current()?.today ?? '');
     for (const v of views) {
       for (const m of v.pool.members) {
         if (m.pool) continue;
