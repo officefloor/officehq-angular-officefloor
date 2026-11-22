@@ -200,6 +200,13 @@ export class ClaimsService {
     );
   }
 
+  /** Paste lines of name,amount,date,note: a DRAFT claim per line, in order; refused whole when any line fails. */
+  paste(sheetId: string, user: string, text: string): Promise<{ added: number; claims: Claim[] }> {
+    return firstValueFrom(
+      this.http.post<{ added: number; claims: Claim[] }>(`${this.base(sheetId)}/paste-claims`, { user, text }),
+    );
+  }
+
   /** Open the selected claims in list order; each that cannot be opened is refused and left as it is. */
   bulkOpen(sheetId: string, user: string, claimIds: string[]): Promise<{ opened: number; refused: number }> {
     return firstValueFrom(

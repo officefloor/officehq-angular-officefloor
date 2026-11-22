@@ -95,6 +95,23 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
       @if (quickError(); as err) {
         <p role="alert" data-testid="quick-error">{{ err }}</p>
       }
+      <form (submit)="pasteClaims($event)" aria-label="Paste claims">
+        <label for="paste-claims">Paste claims (one per line: name,amount,date,note)</label>
+        <textarea
+          id="paste-claims"
+          data-testid="paste-claims"
+          rows="4"
+          [value]="pasteText()"
+          (input)="pasteText.set(value($event)); pasteError.set(null)"
+        ></textarea>
+        <button type="submit" data-testid="paste-submit" [disabled]="pasteBusy()">Add pasted claims</button>
+        @if (pasteAdded() !== null) {
+          <span role="status">Added <strong data-testid="paste-added">{{ pasteAdded() }}</strong></span>
+        }
+      </form>
+      @if (pasteError(); as err) {
+        <p role="alert" data-testid="paste-error">{{ err }}</p>
+      }
       @if (listError(); as err) {
         <p role="alert" data-testid="people-error">{{ err }}</p>
       }
@@ -671,6 +688,11 @@ export class People {
   protected readonly quickError = signal<string | null>(null);
   /** A quick-add is waiting for the store: a second one is ignored. */
   private quickBusy = false;
+  protected readonly pasteText = signal('');
+  /** How many claims the last paste added; null while a paste runs or before one. */
+  protected readonly pasteAdded = signal<number | null>(null);
+  protected readonly pasteError = signal<string | null>(null);
+  protected readonly pasteBusy = signal(false);
   /** The error of the last action taken on a person's row, shown on that row. */
   protected readonly rowError = signal<{ id: string; message: string } | null>(null);
   /** The person whose statement is being taken. */
@@ -688,6 +710,9 @@ export class People {
       this.quickName.set('');
       this.quickAmount.set('');
       this.quickError.set(null);
+      this.pasteText.set('');
+      this.pasteAdded.set(null);
+      this.pasteError.set(null);
       this.claims.set([]);
       this.selectedClaims.set(new Set());
       this.bulkOpenResult.set(null);
@@ -1056,6 +1081,37 @@ export class People {
       this.quickError.set(msg ?? 'The claim could not be added.');
     } finally {
       this.quickBusy = false;
+    }
+  }
+
+  /** Paste claims: a DRAFT claim per line for the named person; one refused line adds nothing. */
+  protected async pasteClaims(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.pasteBusy()) return;
+    this.pasteAdded.set(null);
+    this.pasteError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.pasteError.set('Load a sheet first.');
+      return;
+    }
+    if (!this.pasteText().trim()) {
+      this.pasteError.set('Paste at least one line of name,amount,date,note.');
+      return;
+    }
+    this.pasteBusy.set(true);
+    try {
+      const result = await this.claimsService.paste(sheet.id, user, this.pasteText());
+      if (this.sheets.current()?.id !== sheet.id) return;
+      for (const c of result.claims) this.claimSaved(c);
+      this.pasteText.set('');
+      this.pasteAdded.set(result.added);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.pasteError.set(msg ?? 'The claims could not be added.');
+    } finally {
+      this.pasteBusy.set(false);
     }
   }
 
