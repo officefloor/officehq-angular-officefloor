@@ -1,0 +1,64 @@
+{
+  "checkpoint": 118,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp118_import-rates",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Rates can be pasted as lines of grade,rate,from,to (the last two may be absent or blank) into a\nrate import box. Every line is checked first with the rate form's rules; if any fails, an error\nshows and nothing is set; otherwise every line is set in order exactly as the form would set it\n(replacing a rate for the same grade and from-date, writing RATE_SET). Show how many were set.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nRates can be pasted as lines of grade,rate,from,to (the last two may be absent or blank) into a\nrate import box. Every line is checked first with the rate form's rules; if any fails, an error\nshows and nothing is set; otherwise every line is set in order exactly as the form would set it\n(replacing a rate for the same grade and from-date, writing RATE_SET). Show how many were set.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1b34886cc26646fd252fc396dad14fe3ebf07c62",
+  "reset_sha": "",
+  "preagent_sha": "e8a72b3eaf8d0e53738f2fbf7b11d134cb9f2d8b",
+  "prev_sha": "e8a72b3eaf8d0e53738f2fbf7b11d134cb9f2d8b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6673741999999999,
+    "input_tokens": 28,
+    "output_tokens": 8072,
+    "cache_read_tokens": 561311,
+    "cache_creation_tokens": 49195,
+    "num_turns": 15,
+    "duration_ms": 351225,
+    "duration_api_ms": 69610,
+    "model": "claude-opus-5-5",
+    "session_id": "20be9b4d-3254-4342-b293-0a57b7521dc3",
+    "stop_reason": "success",
+    "result_text": "The rate import box is in place, and all 4 acceptance tests pass with `bin/e2e`.\n\n**How it works:** you paste lines of `grade,rate,from,to` into a box in the Rates section and press Import. Every line is checked against the rate form's rules before anything is saved. If any line fails, an error naming that line appears and nothing is set. Otherwise the lines are set in order, exactly as the form would set them: a rate with the same grade and from-date is replaced, a `RATE_SET` record is written to the audit file, and any change to people's due totals is recorded too. The screen then shows how many rates were set. Blank lines are skipped, and a paste with no lines in it is refused.\n\n**What changed:**\n- **Server:** the form's checks now live in one place, `RateRules.check`, and so does the saving step (`ApplyRate.set`). The existing rate form and the new import both use them, so the two can't drift apart.\n- **New endpoint:** `POST /api/sheets/{sheetId}/import-rates`, with the endpoint classes alongside the existing rate code in `rate/`.\n- **Front end:** a new `importRates` call in `rates.service.ts`, and the import box in `features/rates/rates.ts`. The count clears while an import runs, and an error clears when you edit the box or submit again.\n\nNo database change was needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6673741999999999,
+        "num_turns": 15,
+        "duration_ms": 351225,
+        "duration_api_ms": 69610,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp118.agent.jsonl",
+  "agent_diff_file": "cp118.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
