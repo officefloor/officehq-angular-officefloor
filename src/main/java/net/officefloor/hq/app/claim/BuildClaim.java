@@ -33,12 +33,13 @@ public class BuildClaim {
         Retirement.refuse(person, date);
         LocalDate dueBy = settings.dueBy(change.sheetId(), person.gradeOn(date), person.terms(), date);
         ClosedPeriods.refuse(periods, change.sheetId(), dueBy);
+        ClaimRules.refuseUsedRef(claims, change.sheetId(), change.ref(), null);
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
-        Claim claim = claims.insert(change.sheetId(), id, change.amount(), date, change.note(), change.corrects(), dueBy);
+        Claim claim = claims.insert(change.sheetId(), id, change.amount(), date, change.note(), change.corrects(), dueBy, change.ref());
         ClaimLog.write(change.sheetId(), claim.id(), change.user(), claims, people, rates, settings, sheets);
         claim = claims.find(change.sheetId(), claim.id()).orElseThrow();
         claim = LateEntries.mark(change.sheetId(), claim, periods, claims);
-        audit.record(ClaimAudit.line("CLAIM_ADDED", change.user(), person, claim));
+        audit.record(ClaimAudit.added(change.user(), person, claim));
         LateEntries.audit(claim, change.user(), person, audit);
         rollup.record(change.sheetId(), change.user(), before);
         claimOut.set(claim);

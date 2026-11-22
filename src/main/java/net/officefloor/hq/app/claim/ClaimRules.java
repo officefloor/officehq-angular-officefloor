@@ -16,6 +16,13 @@ public final class ClaimRules {
     private ClaimRules() {
     }
 
+    /** Refuse a reference already used by another claim on the sheet (compared without regard to case); null is no reference. */
+    static void refuseUsedRef(ClaimRepository claims, String sheetId, String ref, Long except) throws InvalidClaimException {
+        if (ref != null && claims.refUsed(sheetId, ref, except)) {
+            throw new InvalidClaimException("The reference " + ref + " is already used on the sheet");
+        }
+    }
+
     public static ClaimChange check(String sheetId, ClaimRequest request, SheetRepository sheets)
             throws InvalidClaimException {
         String id = sheetId == null ? "" : sheetId.trim();
@@ -60,6 +67,10 @@ public final class ClaimRules {
             }
             corrects = raw;
         }
-        return new ClaimChange(id, request.user().trim(), value, date, note, corrects);
+        String ref = request.ref() == null ? "" : request.ref().trim();
+        if (ref.length() > 250) {
+            throw new InvalidClaimException("A reference is at most 250 characters");
+        }
+        return new ClaimChange(id, request.user().trim(), value, date, note, corrects, ref.isEmpty() ? null : ref);
     }
 }

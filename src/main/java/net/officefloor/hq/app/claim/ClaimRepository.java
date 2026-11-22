@@ -23,7 +23,7 @@ public class ClaimRepository {
             + " || COALESCE(CAST(l.due AS VARCHAR), 'n/a'), CHAR(10)) WITHIN GROUP (ORDER BY l.id)"
             + " FROM claim_log l WHERE l.claim_id = claim.id) AS status_log, deferred_until, "
             + "CASE WHEN claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL AND claim.deferred_until >"
-            + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now, proofs, split_from, locked_by, late_entry, reminded_on";
+            + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref";
 
     private final JdbcTemplate jdbc;
 
@@ -41,7 +41,7 @@ public class ClaimRepository {
                 rs.getObject("due_by", LocalDate.class), lines(rs.getString("status_log")),
                 rs.getObject("deferred_until", LocalDate.class), rs.getBoolean("deferred_now"), rs.getInt("proofs"),
                 rs.getString("split_from"), rs.getString("locked_by"),
-                rs.getBoolean("late_entry"), rs.getObject("reminded_on", LocalDate.class));
+                rs.getBoolean("late_entry"), rs.getObject("reminded_on", LocalDate.class), rs.getString("ext_ref"));
     }
 
     private static List<String> lines(String log) {
@@ -60,19 +60,31 @@ public class ClaimRepository {
     }
 
     public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, LocalDate dueBy) {
-        return insert(sheetId, personId, amount, date, note, null, dueBy);
+        return insert(sheetId, personId, amount, date, note, null, dueBy, null);
+    }
+
+    public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects,
+            LocalDate dueBy) {
+        return insert(sheetId, personId, amount, date, note, corrects, dueBy, null);
+    }
+
+    /** Whether another claim on the sheet (not {@code except}, when given) carries the reference, compared without regard to case. */
+    public boolean refUsed(String sheetId, String ref, Long except) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND LOWER(ext_ref) = LOWER(?) AND id <> ?",
+                Integer.class, sheetId, ref, except == null ? -1L : except);
+        return n != null && n > 0;
     }
 
     /**
      * Add a draft claim; {@code corrects} is the number of the claim a correction corrects, else null.
-     * {@code dueBy} is fixed now and never changes after.
+     * {@code dueBy} is fixed now and never changes after. {@code ref} is its external reference, else null.
      */
     public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects,
-            LocalDate dueBy) {
+            LocalDate dueBy, String ref) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, ext_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -81,6 +93,7 @@ public class ClaimRepository {
             ps.setString(5, note);
             ps.setObject(6, corrects);
             ps.setObject(7, dueBy);
+            ps.setString(8, ref);
             return ps;
         }, keys);
         return find(sheetId, keys.getKey().longValue()).orElseThrow();
@@ -91,10 +104,10 @@ public class ClaimRepository {
         jdbc.update("UPDATE claim SET late_entry = TRUE WHERE sheet_id = ? AND id = ?", sheetId, id);
     }
 
-    /** Change a draft claim's amount, date and note; false when there is no such draft on the sheet. */
-    public boolean update(String sheetId, long id, BigDecimal amount, LocalDate date, String note, String corrects) {
-        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE sheet_id = ? AND id = ? AND status = ?",
-                amount, date, note, corrects, sheetId, id, ClaimStatus.DRAFT.name()) == 1;
+    /** Change a draft claim's amount, date, note and reference; false when there is no such draft on the sheet. */
+    public boolean update(String sheetId, long id, BigDecimal amount, LocalDate date, String note, String corrects, String ref) {
+        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ?, ext_ref = ? WHERE sheet_id = ? AND id = ? AND status = ?",
+                amount, date, note, corrects, ref, sheetId, id, ClaimStatus.DRAFT.name()) == 1;
     }
 
     /** Set a claim's status only while it is one of {@code from}; false when it is not (nothing changes). */

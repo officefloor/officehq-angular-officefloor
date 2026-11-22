@@ -42,6 +42,8 @@ export interface Claim {
   lateEntry?: boolean;
   /** The last sheet-today (yyyy-mm-dd) a reminder was written for the claim; '' when never reminded. */
   remindedOn?: string;
+  /** The claim's external reference (trimmed); '' when it has none. */
+  ref?: string;
 }
 
 /** Whether the claim is deferred now: OPEN and the sheet's today has not reached its deferred-until date. */
@@ -120,6 +122,8 @@ export interface ClaimFields {
   note: string;
   /** The number of the settled claim a negative amount corrects; ignored for any other amount. */
   corrects: string;
+  /** The external reference (trimmed by the store); blank for none. Unique on the sheet, without regard to case. */
+  ref: string;
 }
 
 /** An amount with at most two decimals; a negative one is a correction. */

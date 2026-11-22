@@ -1,6 +1,9 @@
 package net.officefloor.hq.app.claim;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 import java.util.List;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.hq.app.setting.SettingsRepository;
@@ -10,7 +13,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Bind a paste and check every line with the claim form's rules. A line is name,amount,date,note:
- * the date may be blank (the sheet's today), the note may be absent and may hold commas. Blank
+ * the date may be blank (the sheet's today), the note may be absent and may hold commas, and may end in " #<reference>" (the claim's
+ * reference, not part of the note; a reference given twice in the paste refuses it). Blank
  * lines are skipped; a paste with no line is refused.
  */
 public class ValidatePasteClaims {
@@ -18,9 +22,10 @@ public class ValidatePasteClaims {
             SheetRepository sheets, Out<PasteClaimsChange> out) throws InvalidClaimException {
         PasteClaimsRequest r = request == null ? new PasteClaimsRequest(null, null) : request;
         // the sheet and the user, checked once before the lines
-        ClaimRules.check(sheetId, new ClaimRequest(r.user(), "0", "", "", ""), sheets);
+        ClaimRules.check(sheetId, new ClaimRequest(r.user(), "0", "", "", "", ""), sheets);
         String text = r.text() == null ? "" : r.text();
         List<PasteClaimsChange.Line> lines = new ArrayList<>();
+        Set<String> refs = new HashSet<>();
         String[] raw = text.split("\\r?\\n|\\r", -1);
         for (int i = 0; i < raw.length; i++) {
             if (raw[i].isBlank()) {
@@ -34,10 +39,20 @@ public class ValidatePasteClaims {
             }
             String amount = f.length > 1 ? f[1] : "";
             String date = f.length > 2 ? f[2] : "";
-            String note = f.length > 3 ? f[3] : "";
+            String note = (f.length > 3 ? f[3] : "").trim();
+            // " #<reference>" at the end of the note is the claim's reference, not part of its note
+            String ref = "";
+            int hash = note.lastIndexOf(" #");
+            if (hash >= 0 && !note.substring(hash + 2).isBlank()) {
+                ref = note.substring(hash + 2).trim();
+                note = note.substring(0, hash);
+            }
             ClaimChange claim;
             try {
-                claim = ClaimRules.check(sheetId, new ClaimRequest(r.user(), amount, date, note, ""), sheets);
+                claim = ClaimRules.check(sheetId, new ClaimRequest(r.user(), amount, date, note, "", ref), sheets);
+                if (claim.ref() != null && !refs.add(claim.ref().toLowerCase(Locale.ROOT))) {
+                    throw new InvalidClaimException("The reference " + claim.ref() + " is given twice in the paste");
+                }
             } catch (InvalidClaimException e) {
                 throw new InvalidClaimException("Line " + number + ": " + e.getMessage());
             }

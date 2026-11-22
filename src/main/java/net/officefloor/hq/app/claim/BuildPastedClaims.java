@@ -16,7 +16,7 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * A paste as one change: every line is checked (its person on the sheet, retirement, closed
- * periods) before anything is written, so a refused line adds nothing and writes nothing to the
+ * periods, a reference already used on the sheet) before anything is written, so a refused line adds nothing and writes nothing to the
  * audit file. Then each line's DRAFT claim is added in order, as the claim form adds it.
  */
 public class BuildPastedClaims {
@@ -38,6 +38,7 @@ public class BuildPastedClaims {
                 Retirement.refuse(person, date);
                 ClosedPeriods.refuse(periods, sheetId,
                         settings.dueBy(sheetId, person.gradeOn(date), person.terms(), date)); // also holds the sheet's row
+                ClaimRules.refuseUsedRef(claims, sheetId, c.ref(), null);
                 planned.add(new Planned(person, date, c));
             } catch (InvalidClaimException e) {
                 throw new InvalidClaimException("Line " + line.number() + ": " + e.getMessage());
@@ -48,11 +49,11 @@ public class BuildPastedClaims {
             ClaimChange c = p.claim();
             Rollup.Snapshot before = rollup.snapshot(sheetId);
             Claim claim = claims.insert(sheetId, p.person().id(), c.amount(), p.date(), c.note(),
-                    settings.dueBy(sheetId, p.person().gradeOn(p.date()), p.person().terms(), p.date()));
+                    c.corrects(), settings.dueBy(sheetId, p.person().gradeOn(p.date()), p.person().terms(), p.date()), c.ref());
             ClaimLog.write(sheetId, claim.id(), change.user(), claims, people, rates, settings, sheets);
             claim = claims.find(sheetId, claim.id()).orElseThrow();
             claim = LateEntries.mark(sheetId, claim, periods, claims);
-            audit.record(ClaimAudit.line("CLAIM_ADDED", change.user(), p.person(), claim));
+            audit.record(ClaimAudit.added(change.user(), p.person(), claim));
             LateEntries.audit(claim, change.user(), p.person(), audit);
             rollup.record(sheetId, change.user(), before);
             added.add(claim);
