@@ -1,0 +1,122 @@
+diff --git a/src/main/frontend/src/app/core/people.service.ts b/src/main/frontend/src/app/core/people.service.ts
+index a966e49..df05225 100644
+--- a/src/main/frontend/src/app/core/people.service.ts
++++ b/src/main/frontend/src/app/core/people.service.ts
+@@ -189,6 +189,15 @@ export class PeopleService {
+     );
+   }
+ 
++  /** Whether a sheet exists and its per-grade summary due-totals (retired people left out); reading never creates it. */
++  gradeDueTotals(sheetId: string): Promise<{ exists: boolean; gradeDueTotals: Record<string, string> }> {
++    return firstValueFrom(
++      this.http.get<{ exists: boolean; gradeDueTotals: Record<string, string> }>(
++        `/api/sheets/${encodeURIComponent(sheetId)}/grade-due-totals`,
++      ),
++    );
++  }
++
+   add(sheetId: string, user: string, f: PersonFields): Promise<Person> {
+     return firstValueFrom(this.http.post<Person>(this.url(sheetId), { user, ...f }));
+   }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 6ba9ef9..64b98f4 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -401,6 +401,19 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+           (input)="snapshotTo.set(value($event))" />
+         <button type="submit" data-testid="snapshot-compare">Compare snapshots</button>
+       </form>
++      <form class="inline" aria-label="Compare with another sheet" (submit)="$event.preventDefault(); compareSheet()">
++        <label for="compare-sheet">Compare with sheet</label>
++        <input id="compare-sheet" type="text" data-testid="compare-sheet" [value]="compareSheetId()"
++          (input)="compareSheetId.set(value($event))" />
++        <button type="submit" data-testid="compare">Compare sheets</button>
++      </form>
++      @if (compareLines().length > 0) {
++        <ul aria-label="Sheet comparison">
++          @for (line of compareLines(); track $index) {
++            <li data-testid="compare-line">{{ line }}</li>
++          }
++        </ul>
++      }
+       @if (snapshotLines().length > 0) {
+         <ul aria-label="Snapshot comparison">
+           @for (line of snapshotLines(); track $index) {
+@@ -2895,6 +2908,33 @@ export class People {
+     );
+   }
+ 
++  /** The id of the sheet to compare this one with. */
++  protected readonly compareSheetId = signal('');
++  /** The last comparison with another sheet: per grade, "<grade> <this sheet's due-total> <the other's>". */
++  protected readonly compareLines = signal<string[]>([]);
++  private compareSeq = 0;
++
++  /**
++   * Compare this sheet with another, grade by grade: this sheet's summary due-total for the grade and the other's
++   * (0.00 for a grade it has no one on); a sheet that does not exist gives no lines.
++   */
++  protected async compareSheet(): Promise<void> {
++    const seq = ++this.compareSeq;
++    this.compareLines.set([]);
++    const other = this.compareSheetId().trim();
++    if (other === '') return;
++    try {
++      const figures = await this.service.gradeDueTotals(other);
++      if (seq !== this.compareSeq) return;
++      if (!figures.exists) return;
++      this.compareLines.set(
++        this.gradeSummary().map((g) => `${g.grade} ${g.due} ${figures.gradeDueTotals[g.grade] ?? '0.00'}`),
++      );
++    } catch {
++      if (seq === this.compareSeq) this.compareLines.set([]);
++    }
++  }
++
+   protected readonly bulkRetireDate = signal('');
+   protected readonly bulkRetireBusy = signal(false);
+   /** How many people the last bulk retire retired; null while one runs or before one. */
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/ListGradeDueTotals.java b/src/main/java/net/officefloor/hq/app/rollup/ListGradeDueTotals.java
+new file mode 100644
+index 0000000..2b95db6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rollup/ListGradeDueTotals.java
+@@ -0,0 +1,27 @@
++package net.officefloor.hq.app.rollup;
++
++import java.util.Map;
++import java.util.TreeMap;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Whether a sheet exists and its per-grade due-totals (retired people left out), two decimals; nothing when absent. */
++public class ListGradeDueTotals {
++
++    /** {@code exists} false for a sheet never loaded, with no grades. */
++    public record GradeDueTotalsResponse(boolean exists, Map<String, String> gradeDueTotals) {
++    }
++
++    public void list(@PathVariable("sheetId") String sheetId, SheetRepository sheets, Rollup rollup,
++            ObjectResponse<GradeDueTotalsResponse> response) {
++        String id = sheetId == null ? "" : sheetId.trim();
++        if (id.isEmpty() || sheets.find(id).isEmpty()) {
++            response.send(new GradeDueTotalsResponse(false, Map.of()));
++            return;
++        }
++        Map<String, String> out = new TreeMap<>();
++        rollup.breakdown(id).gradeDue().forEach((g, d) -> out.put(g, d.setScale(2).toPlainString()));
++        response.send(new GradeDueTotalsResponse(true, out));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-due-totals.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-due-totals.GET.yml
+new file mode 100644
+index 0000000..42cbc9a
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-due-totals.GET.yml
+@@ -0,0 +1,5 @@
++# GET /api/sheets/{sheetId}/grade-due-totals — whether the sheet exists and, per grade, the summary due-total of the
++# people on it (retired people left out), as the store holds it now. Reading never creates the sheet.
++list:
++  class: net.officefloor.hq.app.rollup.ListGradeDueTotals
++  govern: [ readonly-transaction ]
