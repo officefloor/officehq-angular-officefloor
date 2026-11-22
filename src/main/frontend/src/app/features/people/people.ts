@@ -502,6 +502,24 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
                 >
                   Cancel statement
                 </button>
+                <button
+                  type="button"
+                  data-testid="person-move-up"
+                  [attr.aria-label]="'Move ' + p.name + ' up'"
+                  [disabled]="moveBusy() !== null"
+                  (click)="move(p, 'up')"
+                >
+                  Up
+                </button>
+                <button
+                  type="button"
+                  data-testid="person-move-down"
+                  [attr.aria-label]="'Move ' + p.name + ' down'"
+                  [disabled]="moveBusy() !== null"
+                  (click)="move(p, 'down')"
+                >
+                  Down
+                </button>
                 <label [for]="'person-retire-date-' + p.id">Retire from</label>
                 <input
                   [id]="'person-retire-date-' + p.id"
@@ -1260,6 +1278,33 @@ export class People {
   protected setRetireDate(id: string, date: string): void {
     this.retireDates.update((m) => new Map(m).set(id, date));
     if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** The person being moved up or down the list. */
+  protected readonly moveBusy = signal<string | null>(null);
+
+  /** Swap the person with the one above or below them; the list is re-read in its new order. */
+  protected async move(p: Person, direction: 'up' | 'down'): Promise<void> {
+    if (this.moveBusy() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.moveBusy.set(p.id);
+    try {
+      await this.service.move(sheet.id, p.id, user, direction);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      await this.reload(sheet.id);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: p.id, message: msg ?? 'The person could not be moved.' });
+    } finally {
+      this.moveBusy.set(null);
+    }
   }
 
   /** Retire the person from the date typed on their row (blank: the sheet's today). */

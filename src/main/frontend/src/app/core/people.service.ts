@@ -177,6 +177,13 @@ export class PeopleService {
     );
   }
 
+  /** Swap the person with the one above (`up`) or below them in the list. */
+  move(sheetId: string, personId: string, user: string, direction: 'up' | 'down'): Promise<Person> {
+    return firstValueFrom(
+      this.http.post<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/move`, { user, direction }),
+    );
+  }
+
   /** Put the person on hold from a date (blank: the sheet's today) to an optional date (blank: no end). */
   hold(sheetId: string, personId: string, user: string, from: string, to: string): Promise<Person> {
     return firstValueFrom(

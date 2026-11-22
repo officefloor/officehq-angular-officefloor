@@ -28,7 +28,7 @@ public class ApplyBulkSettle {
             RateRepository rates, PeriodRepository periods, SettingsRepository settings, SheetRepository sheets,
             Audit audit, Rollup rollup, WatchRepository watches, PlatformTransactionManager transactions,
             Out<BulkSettleResponse> out) {
-        BulkClaims.Selection selection = BulkClaims.inListOrder(change.sheetId(), change.claimIds(), claims);
+        BulkClaims.Selection selection = BulkClaims.inListOrder(change.sheetId(), change.claimIds(), claims, people);
         int selected = selection.found().size() + selection.missing();
         if (selection.missing() > 0 || selection.found().isEmpty()) {
             out.set(new BulkSettleResponse(0, selected, sheets.lastSettleBatch(change.sheetId())));

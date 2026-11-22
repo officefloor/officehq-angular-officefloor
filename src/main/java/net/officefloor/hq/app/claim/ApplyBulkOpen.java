@@ -21,7 +21,7 @@ public class ApplyBulkOpen {
     public void apply(@Val BulkOpenChange change, ClaimRepository claims, PersonRepository people,
             RateRepository rates, PeriodRepository periods, SettingsRepository settings, SheetRepository sheets,
             Audit audit, Rollup rollup, WatchRepository watches, Out<BulkOpenResponse> out) {
-        BulkClaims.Selection selection = BulkClaims.inListOrder(change.sheetId(), change.claimIds(), claims);
+        BulkClaims.Selection selection = BulkClaims.inListOrder(change.sheetId(), change.claimIds(), claims, people);
         List<Claim> found = selection.found();
         int refused = selection.missing();
         ClaimStatusChange open = new ClaimStatusChange(change.sheetId(), change.user(), ClaimStatus.Action.OPEN);

@@ -87,10 +87,42 @@ public class PersonRepository {
         return found.stream().map(p -> p.withAliases(all.getOrDefault(p.id(), List.of()))).toList();
     }
 
-    /** Everyone on the sheet, in the order they were added. */
+    /** Everyone on the sheet, in list order (their positions). */
     public List<Person> list(String sheetId) {
-        return withAliases(sheetId, jdbc.query(SELECT + "FROM person WHERE sheet_id = ? ORDER BY id",
+        return withAliases(sheetId, jdbc.query(SELECT + "FROM person WHERE sheet_id = ? ORDER BY position, id",
                 PersonRepository::map, sheetId));
+    }
+
+    /** The ids of everyone on the sheet, in list order. */
+    public List<Long> orderedIds(String sheetId) {
+        return jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? ORDER BY position, id", Long.class, sheetId);
+    }
+
+    /** The next position at the end of the sheet's list. */
+    private long endPosition(String sheetId) {
+        Long max = jdbc.queryForObject("SELECT MAX(position) FROM person WHERE sheet_id = ?", Long.class, sheetId);
+        return max == null ? 1 : max + 1;
+    }
+
+    /**
+     * Swap the person with the one above ({@code up}) or below them in the list: their new place, counting from 1;
+     * -1 when there is no one there to swap with (nothing changes).
+     */
+    public int move(String sheetId, long id, boolean up) {
+        List<Long> order = orderedIds(sheetId);
+        int at = order.indexOf(id);
+        if (at < 0) return -1;
+        int to = up ? at - 1 : at + 1;
+        if (to < 0 || to >= order.size()) return -1;
+        // Re-number the whole list contiguously with the two swapped, so positions stay distinct.
+        Long other = order.get(to);
+        order.set(to, id);
+        order.set(at, other);
+        for (int i = 0; i < order.size(); i++) {
+            jdbc.update("UPDATE person SET position = ? WHERE sheet_id = ? AND id = ? AND position <> ?",
+                    i + 1, sheetId, order.get(i), i + 1);
+        }
+        return to + 1;
     }
 
     public Optional<Person> find(String sheetId, long id) {
@@ -162,14 +194,17 @@ public class PersonRepository {
 
     public Person insert(String sheetId, String name, String grade, Integer terms, String contact) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
+        long position = endPosition(sheetId);
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade, terms, contact) VALUES (?, ?, ?, ?, ?)", new String[] { "ID" });
+                    "INSERT INTO person (sheet_id, name, grade, terms, contact, position) VALUES (?, ?, ?, ?, ?, ?)",
+                    new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setString(2, name);
             ps.setString(3, grade);
             ps.setObject(4, terms, java.sql.Types.INTEGER);
             ps.setString(5, contact);
+            ps.setLong(6, position);
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
@@ -307,7 +342,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
         jdbc.update("DELETE FROM person_statement WHERE person_id = ?", id);
         jdbc.update("UPDATE person SET sheet_id = ?, statement_count = 0, stated_total = NULL, statement_date = NULL,"
-                + " version = version + 1 WHERE sheet_id = ? AND id = ?", toSheet, fromSheet, id);
+                + " version = version + 1, position = ? WHERE sheet_id = ? AND id = ?", toSheet, endPosition(toSheet), fromSheet, id);
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
         jdbc.update("UPDATE claim SET sheet_id = ?, claim_number = NULL, stated = FALSE, stated_due = NULL, ext_ref = NULL,"
                 + " locked_by = NULL, settle_batch = NULL WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);

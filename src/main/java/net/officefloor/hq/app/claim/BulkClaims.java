@@ -5,7 +5,7 @@ import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 
-/** The claims selected for a bulk action, found and put in list order (people as added, newest claim first). */
+/** The claims selected for a bulk action, found and put in list order (people in their list positions, newest claim first). */
 public final class BulkClaims {
     private BulkClaims() {
     }
@@ -14,7 +14,8 @@ public final class BulkClaims {
     public record Selection(List<Claim> found, int missing) {
     }
 
-    public static Selection inListOrder(String sheetId, List<String> claimIds, ClaimRepository claims) {
+    public static Selection inListOrder(String sheetId, List<String> claimIds, ClaimRepository claims,
+            net.officefloor.hq.app.person.PersonRepository people) {
         List<Claim> found = new ArrayList<>();
         int missing = 0;
         for (String raw : new LinkedHashSet<>(claimIds)) {
@@ -30,7 +31,11 @@ public final class BulkClaims {
                 found.add(claim);
             }
         }
-        found.sort(Comparator.comparingLong(Claim::personId)
+        java.util.Map<Long, Integer> place = new java.util.HashMap<>();
+        List<Long> order = people.orderedIds(sheetId);
+        for (int i = 0; i < order.size(); i++) place.put(order.get(i), i);
+        found.sort(Comparator.<Claim>comparingInt(c -> place.getOrDefault(c.personId(), Integer.MAX_VALUE))
+                .thenComparingLong(Claim::personId)
                 .thenComparing(Comparator.comparingLong(Claim::listed).reversed()));
         return new Selection(found, missing);
     }

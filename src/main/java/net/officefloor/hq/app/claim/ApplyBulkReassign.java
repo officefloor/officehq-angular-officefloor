@@ -26,7 +26,7 @@ public class ApplyBulkReassign {
         String sheetId = change.sheetId();
         Person to = people.find(sheetId, change.personId())
                 .orElseThrow(() -> new InvalidClaimException("Choose a person on this sheet to move the claims to"));
-        BulkClaims.Selection selection = BulkClaims.inListOrder(sheetId, change.claimIds(), claims);
+        BulkClaims.Selection selection = BulkClaims.inListOrder(sheetId, change.claimIds(), claims, people);
         boolean permitted = settings.permits(sheetId, "reassign", change.user());
         int reassigned = 0;
         int refused = selection.missing();
