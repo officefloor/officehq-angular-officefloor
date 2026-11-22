@@ -185,6 +185,13 @@ export class ClaimsService {
     );
   }
 
+  /** Re-settle a SETTLED claim (a steward only) at the figure it would have today as an open, unbound claim. */
+  resettle(sheetId: string, claimId: string, user: string): Promise<Claim> {
+    return firstValueFrom(
+      this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/resettle`, { user }),
+    );
+  }
+
   /** Move a DRAFT, OPEN or PENDING claim to another person (a steward only); the store refuses anything else. */
   reassign(sheetId: string, claimId: string, user: string, personId: string): Promise<Claim> {
     return firstValueFrom(

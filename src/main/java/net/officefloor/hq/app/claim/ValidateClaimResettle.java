@@ -1,0 +1,21 @@
+package net.officefloor.hq.app.claim;
+
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.plugin.variable.Out;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/** Bind and validate a re-settle of a claim on a sheet that exists. */
+public class ValidateClaimResettle {
+    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ClaimResettleRequest request,
+            SheetRepository sheets, Out<ClaimResettleChange> out) throws InvalidClaimException {
+        String id = sheetId == null ? "" : sheetId.trim();
+        if (id.isEmpty() || sheets.find(id).isEmpty()) {
+            throw new InvalidClaimException("Load the sheet first");
+        }
+        if (request == null || request.user() == null || request.user().isBlank()) {
+            throw new InvalidClaimException("Sign in first");
+        }
+        out.set(new ClaimResettleChange(id, request.user().trim()));
+    }
+}

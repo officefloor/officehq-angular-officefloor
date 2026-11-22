@@ -90,6 +90,15 @@ import { SettingsService } from '../../core/settings.service';
               {{ a.label }}
             </button>
           }
+          <button
+            type="button"
+            data-testid="claim-resettle"
+            [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="busyId() === c.id"
+            (click)="resettle(c)"
+          >
+            Re-settle
+          </button>
           <label class="claim-reject-reason">
             Reject reason
             <input
@@ -361,6 +370,27 @@ export class PersonClaims {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be changed.' });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  /** Re-settle a SETTLED claim at today's figure; the store refuses anyone but a steward, any other status or a closed period. */
+  protected async resettle(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.busyId.set(c.id);
+    try {
+      this.saved.emit(await this.service.resettle(sheet.id, c.id, user));
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be re-settled.' });
     } finally {
       this.busyId.set(null);
     }

@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/resettle — a steward re-settles a SETTLED claim at today's figure.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaimResettle
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyClaimResettle
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]

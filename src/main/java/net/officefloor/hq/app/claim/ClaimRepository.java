@@ -127,6 +127,12 @@ public class ClaimRepository {
         jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", due, sheetId, id);
     }
 
+    /** Fix a SETTLED claim's due again (null: n/a); false when it is not SETTLED (nothing changes). */
+    public boolean resettle(String sheetId, long id, BigDecimal due) {
+        return jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ? AND status = ?",
+                due, sheetId, id, ClaimStatus.SETTLED.name()) == 1;
+    }
+
     /** The person's claim with the given number on the sheet, if any. */
     public Optional<Claim> findByNumber(String sheetId, long personId, String number) {
         return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_number = ?",
