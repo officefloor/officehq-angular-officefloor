@@ -1,8 +1,10 @@
 package net.officefloor.hq.app.person;
 
+import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -13,6 +15,9 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class PersonRepository {
 
+    private static final String SELECT =
+            "SELECT id, sheet_id, name, grade, version, statement_count, stated_total, statement_date ";
+
     private final JdbcTemplate jdbc;
 
     public PersonRepository(JdbcTemplate jdbc) {
@@ -20,17 +25,18 @@ public class PersonRepository {
     }
 
     private static Person map(ResultSet rs, int n) throws SQLException {
-        return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"));
+        return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
+                rs.getInt("statement_count"), rs.getBigDecimal("stated_total"), rs.getObject("statement_date", LocalDate.class));
     }
 
     /** Everyone on the sheet, in the order they were added. */
     public List<Person> list(String sheetId) {
-        return jdbc.query("SELECT id, sheet_id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id",
+        return jdbc.query(SELECT + "FROM person WHERE sheet_id = ? ORDER BY id",
                 PersonRepository::map, sheetId);
     }
 
     public Optional<Person> find(String sheetId, long id) {
-        return jdbc.query("SELECT id, sheet_id, name, grade, version FROM person WHERE sheet_id = ? AND id = ?",
+        return jdbc.query(SELECT + "FROM person WHERE sheet_id = ? AND id = ?",
                 PersonRepository::map, sheetId, id).stream().findFirst();
     }
 
@@ -57,7 +63,7 @@ public class PersonRepository {
             return ps;
         }, keys);
         long id = keys.getKey().longValue();
-        return new Person(id, sheetId, name, grade, 0);
+        return new Person(id, sheetId, name, grade, 0, 0, null, null);
     }
 
     /**
@@ -71,5 +77,11 @@ public class PersonRepository {
         }
         return jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
                 + " WHERE sheet_id = ? AND id = ? AND version = ?", name, grade, sheetId, id, version) == 1;
+    }
+
+    /** Record a statement taken for the person: one more, with its due-total (null: n/a) and date. */
+    public void recordStatement(String sheetId, long id, BigDecimal dueTotal, LocalDate date) {
+        jdbc.update("UPDATE person SET statement_count = statement_count + 1, stated_total = ?, statement_date = ?"
+                + " WHERE sheet_id = ? AND id = ?", dueTotal, date, sheetId, id);
     }
 }

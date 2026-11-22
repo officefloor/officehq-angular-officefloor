@@ -1,7 +1,6 @@
 package net.officefloor.hq.app.claim;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.Locale;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.person.Person;
@@ -39,18 +38,18 @@ public class ApplyClaimStatus {
         } else if (action == ClaimStatus.Action.VOID) {
             claims.clearNumber(change.sheetId(), id);
         } else if (action == ClaimStatus.Action.SETTLE) {
-            // The due is fixed at settling (rounded half to even, like the live figure): amount times the rate in force for the person's grade on the claim's date (none when no rate applies).
+            // The due is fixed at settling (rounded half to even, like the live figure): amount times the rate in force for the person's grade on the claim's date (none when no rate applies), or its statement-bound figure.
             Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
-            BigDecimal due = rates.findOn(change.sheetId(), person.grade(), before.date())
-                    .map(r -> before.amount().multiply(r.pct()).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN))
-                    .orElse(null);
+            // A claim bound by a statement is fixed at its bound figure.
+            BigDecimal due = Dues.figure(before, rates.findOn(change.sheetId(), person.grade(), before.date()).orElse(null));
             claims.setSettledDue(change.sheetId(), id, due);
         }
         Claim claim = claims.find(change.sheetId(), id).orElseThrow();
         // A voided claim's audit line carries the number it had.
         Claim audited = action == ClaimStatus.Action.VOID
                 ? new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amount(), claim.date(),
-                        claim.note(), claim.status(), before.number(), claim.settledDue(), claim.openedBy())
+                        claim.note(), claim.status(), before.number(), claim.settledDue(), claim.openedBy(),
+                        claim.stated(), claim.statedDue())
                 : claim;
         String line = ClaimAudit.line(action.event(), change.user(),
                 people.find(change.sheetId(), claim.personId()).orElseThrow(), audited);

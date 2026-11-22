@@ -18,6 +18,10 @@ export interface Claim {
   settledDue: string;
   /** The user who opened the claim; '' when it was never opened. */
   openedBy: string;
+  /** Whether the person's last statement bound the claim to `statedDue`. */
+  stated: boolean;
+  /** The figure a statement bound the claim to (two decimals); '' when not bound, or bound at n/a. */
+  statedDue: string;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
@@ -53,18 +57,20 @@ export function formatCents(cents: number): string {
 }
 
 /**
- * A claim's due figure in whole cents: the figure fixed when it was settled, otherwise at the
- * rate of the person's grade (`rates`) in force on the claim's date; null (n/a) when none is.
+ * A claim's due figure in whole cents: the figure fixed when it was settled, otherwise the figure
+ * the person's last statement bound it to, otherwise at the rate of the person's grade (`rates`)
+ * in force on the claim's date; null (n/a) when none is.
  */
 export function claimDueCents(c: Claim, rates: readonly Rate[]): number | null {
   if (c.status === 'SETTLED' && c.settledDue) return toCents(c.settledDue);
+  if (c.stated) return c.statedDue ? toCents(c.statedDue) : null;
   const rate = rateOn(rates, c.date);
   return rate === null ? null : dueCents(toCents(c.amount), rate);
 }
 
-/** Whether the claim keeps a figure fixed when it was settled. */
+/** Whether the claim keeps a figure that does not follow the rates: fixed when settled, or bound by a statement. */
 export function hasFrozenDue(c: Claim): boolean {
-  return c.status === 'SETTLED' && !!c.settledDue;
+  return (c.status === 'SETTLED' && !!c.settledDue) || (c.stated && !!c.statedDue);
 }
 
 /** The claims on a sheet, read from and written to the store. */

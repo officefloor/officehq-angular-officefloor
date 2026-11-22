@@ -16,7 +16,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due";
 
     private final JdbcTemplate jdbc;
 
@@ -28,7 +28,8 @@ public class ClaimRepository {
         return new Claim(rs.getLong("id"), rs.getString("sheet_id"), rs.getLong("person_id"),
                 rs.getBigDecimal("amount").setScale(2), rs.getObject("claim_date", LocalDate.class),
                 rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")),
-                rs.getObject("claim_number", Long.class), rs.getBigDecimal("settled_due"), rs.getString("opened_by"));
+                rs.getObject("claim_number", Long.class), rs.getBigDecimal("settled_due"), rs.getString("opened_by"),
+                rs.getBoolean("stated"), rs.getBigDecimal("stated_due"));
     }
 
     /** Every claim on the sheet, newest first. */
@@ -55,7 +56,7 @@ public class ClaimRepository {
             ps.setString(5, note);
             return ps;
         }, keys);
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null);
     }
 
     /** Change a claim's amount, date and note; false when there is no such claim on the sheet. */
@@ -86,6 +87,22 @@ public class ClaimRepository {
     /** Fix the claim's due as it was when settled. */
     public void setSettledDue(String sheetId, long id, BigDecimal due) {
         jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", due, sheetId, id);
+    }
+
+    /** Every claim of the person on the sheet, newest first. */
+    public List<Claim> listForPerson(String sheetId, long personId) {
+        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC",
+                ClaimRepository::map, sheetId, personId);
+    }
+
+    /** Bind the claim to a due figure (null: n/a) as of a statement. */
+    public void bind(String sheetId, long id, BigDecimal due) {
+        jdbc.update("UPDATE claim SET stated = TRUE, stated_due = ? WHERE sheet_id = ? AND id = ?", due, sheetId, id);
+    }
+
+    /** Release the claim from any statement binding: its figure is live again. */
+    public void unbind(String sheetId, long id) {
+        jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND id = ?", sheetId, id);
     }
 
     /** Clear the claim's number; it is not handed out again. */

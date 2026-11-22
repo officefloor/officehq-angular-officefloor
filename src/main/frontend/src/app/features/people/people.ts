@@ -56,6 +56,9 @@ import { PersonClaims } from './person-claims';
             <th scope="col">Grade</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due</th>
+            <th scope="col">Statements</th>
+            <th scope="col">Last stated</th>
+            <th scope="col">Stated on</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -67,6 +70,9 @@ import { PersonClaims } from './person-claims';
               <td data-testid="person-grade">{{ p.grade }}</td>
               <td data-testid="person-claimed">{{ claimed().get(p.id) ?? '0.00' }}</td>
               <td data-testid="person-due-total">{{ due().get(p.id) ?? 'n/a' }}</td>
+              <td data-testid="person-statement-count">{{ p.statementCount }}</td>
+              <td data-testid="person-stated-total">{{ p.statedTotal }}</td>
+              <td data-testid="person-statement-date">{{ p.statementDate }}</td>
               <td>
                 <app-person-claims
                   [person]="p"
@@ -80,10 +86,22 @@ import { PersonClaims } from './person-claims';
                   type="button"
                   [attr.data-testid]="'person-edit-' + p.id"
                   [attr.aria-label]="'Edit ' + p.name"
-                  (click)="edit(p)"
+                  (click)="rowError.set(null); edit(p)"
                 >
                   Edit
                 </button>
+                <button
+                  type="button"
+                  data-testid="person-statement"
+                  [attr.aria-label]="'Take statement for ' + p.name"
+                  [disabled]="statementBusy() === p.id"
+                  (click)="statement(p)"
+                >
+                  Statement
+                </button>
+                @if (rowError()?.id === p.id) {
+                  <span role="alert" data-testid="person-error">{{ rowError()?.message }}</span>
+                }
               </td>
             </tr>
           }
@@ -171,12 +189,17 @@ export class People {
   private submitting = false;
   protected readonly error = signal<string | null>(null);
   protected readonly listError = signal<string | null>(null);
+  /** The error of the last action taken on a person's row, shown on that row. */
+  protected readonly rowError = signal<{ id: string; message: string } | null>(null);
+  /** The person whose statement is being taken. */
+  protected readonly statementBusy = signal<string | null>(null);
 
   constructor() {
     effect(() => {
       const sheet = this.sheets.current();
       this.reset();
       this.people.set([]);
+      this.rowError.set(null);
       this.claims.set([]);
       if (sheet) void this.reload(sheet.id);
     });
@@ -214,6 +237,31 @@ export class People {
         ? list.map((c) => (c.id === claim.id ? claim : c))
         : [claim, ...list],
     );
+  }
+
+  /** Take the person's statement, then show the person and their claims as the store now has them. */
+  protected async statement(p: Person): Promise<void> {
+    if (this.statementBusy() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.statementBusy.set(p.id);
+    try {
+      const result = await this.service.statement(sheet.id, p.id, user);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      const byId = new Map(result.claims.map((c) => [c.id, c]));
+      this.claims.update((list) => list.map((c) => byId.get(c.id) ?? c));
+      this.people.update((list) => list.map((x) => (x.id === result.person.id ? result.person : x)));
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: p.id, message: msg ?? 'The statement could not be taken.' });
+    } finally {
+      this.statementBusy.set(null);
+    }
   }
 
   private reset(): void {

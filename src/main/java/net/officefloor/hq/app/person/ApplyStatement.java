@@ -1,0 +1,50 @@
+package net.officefloor.hq.app.person;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.claim.Claim;
+import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.claim.Dues;
+import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.plugin.variable.Out;
+import net.officefloor.plugin.variable.Val;
+import org.springframework.web.bind.annotation.PathVariable;
+
+/**
+ * Take the person's statement: record their due-total now, bind each of their claims that counts to
+ * the figure it has now, and release (make live again) each that does not.
+ */
+public class ApplyStatement {
+    public void apply(@PathVariable("personId") String personId, @Val StatementChange change,
+            PersonRepository people, ClaimRepository claims, RateRepository rates, SheetRepository sheets,
+            Audit audit, Out<Person> personOut) throws PersonNotFoundException {
+        long id;
+        try {
+            id = Long.parseLong(personId.trim());
+        } catch (NumberFormatException e) {
+            throw new PersonNotFoundException(personId);
+        }
+        Person person = people.find(change.sheetId(), id).orElseThrow(() -> new PersonNotFoundException(personId));
+        LocalDate today = sheets.find(change.sheetId()).orElseThrow().today();
+        List<Claim> theirs = claims.listForPerson(change.sheetId(), id);
+        BigDecimal total = Dues.total(theirs, today,
+                date -> rates.findOn(change.sheetId(), person.grade(), date).orElse(null));
+        int counted = 0;
+        for (Claim c : theirs) {
+            if (Dues.counts(c)) {
+                claims.bind(change.sheetId(), c.id(),
+                        Dues.figure(c, rates.findOn(change.sheetId(), person.grade(), c.date()).orElse(null)));
+                counted++;
+            } else if (c.stated()) {
+                claims.unbind(change.sheetId(), c.id());
+            }
+        }
+        people.recordStatement(change.sheetId(), id, total, today);
+        audit.record("STATEMENT sheet=" + change.sheetId() + " by=" + change.user() + " name=" + person.name()
+                + " due-total=" + (total == null ? "n/a" : total.toPlainString()) + " claims=" + counted);
+        personOut.set(people.find(change.sheetId(), id).orElseThrow());
+    }
+}

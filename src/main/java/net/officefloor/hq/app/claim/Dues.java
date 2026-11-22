@@ -1,0 +1,60 @@
+package net.officefloor.hq.app.claim;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.function.Function;
+import net.officefloor.hq.app.rate.Rate;
+
+/** What is due on claims — the same rules the screen shows. */
+public final class Dues {
+    private Dues() {
+    }
+
+    /** Only OPEN and SETTLED claims count toward claimed and due totals. */
+    public static boolean counts(Claim c) {
+        return c.status() == ClaimStatus.OPEN || c.status() == ClaimStatus.SETTLED;
+    }
+
+    /** Whether the claim keeps a figure that does not follow the rates: fixed at settling, or bound by a statement. */
+    public static boolean hasFixedFigure(Claim c) {
+        return (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) || (c.stated() && c.statedDue() != null);
+    }
+
+    /**
+     * The claim's due figure (null: n/a): the figure fixed when it was settled, else the figure its
+     * person's last statement bound it to, else the amount at {@code rateOnDate} (the rate of its
+     * person's grade in force on the claim's date; null when none), rounded half to even.
+     */
+    public static BigDecimal figure(Claim c, Rate rateOnDate) {
+        if (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) {
+            return c.settledDue();
+        }
+        if (c.stated()) {
+            return c.statedDue();
+        }
+        return rateOnDate == null ? null
+                : c.amount().multiply(rateOnDate.pct()).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+    }
+
+    /**
+     * A person's due-total: the sum of the figures of their claims that count (a claim without one
+     * adds nothing). Null (n/a) when their grade has no rate in force on {@code today} and no counted
+     * claim keeps a fixed figure.
+     */
+    public static BigDecimal total(List<Claim> claims, LocalDate today, Function<LocalDate, Rate> rateOn) {
+        List<Claim> counted = claims.stream().filter(Dues::counts).toList();
+        if (rateOn.apply(today) == null && counted.stream().noneMatch(Dues::hasFixedFigure)) {
+            return null;
+        }
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        for (Claim c : counted) {
+            BigDecimal due = figure(c, rateOn.apply(c.date()));
+            if (due != null) {
+                total = total.add(due);
+            }
+        }
+        return total;
+    }
+}

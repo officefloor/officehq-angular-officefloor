@@ -51,6 +51,7 @@ import { Person } from '../../core/people.service';
           <span>due <span data-testid="claim-due">{{ due(c) }}</span></span>
           <span data-testid="claim-note">{{ c.note }}</span>
           <span class="claim-status">status <span data-testid="claim-status">{{ c.status }}</span></span>
+          <span class="claim-stated">stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span></span>
           <span class="claim-opened-by">opened by <span data-testid="claim-opened-by">{{ c.openedBy }}</span></span>
           @for (a of actions; track a.action) {
             <button
@@ -114,8 +115,9 @@ export class PersonClaims {
   private readonly idPrefix = computed(() => `claim-${this.person().id}-`);
 
   /**
-   * What is due on a claim: the figure fixed when it was settled, otherwise at the rate of this
-   * person's grade in force on the claim's date, or n/a when none is in force then.
+   * What is due on a claim: the figure fixed when it was settled, otherwise the figure the person's
+   * last statement bound it to, otherwise at the rate of this person's grade in force on the
+   * claim's date, or n/a when none is in force then.
    */
   protected due(c: Claim): string {
     const cents = claimDueCents(c, this.rates());
