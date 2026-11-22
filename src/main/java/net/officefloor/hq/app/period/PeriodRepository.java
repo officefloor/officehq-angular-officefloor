@@ -152,4 +152,24 @@ public class PeriodRepository {
         jdbc.update("DELETE FROM period_person_carried WHERE sheet_id = ? AND period_name = ?", sheetId, name);
         return true;
     }
+
+    /** Add {@code amount} to the person's opening balance for the period. */
+    public void addOpening(String sheetId, String periodName, long personId, BigDecimal amount) {
+        if (jdbc.update("UPDATE period_person_opening SET amount = amount + ? WHERE sheet_id = ? AND period_name = ? AND person_id = ?",
+                amount, sheetId, periodName, personId) == 0) {
+            jdbc.update("INSERT INTO period_person_opening (sheet_id, period_name, person_id, amount) VALUES (?, ?, ?, ?)",
+                    sheetId, periodName, personId, amount);
+        }
+    }
+
+    /** Each person's opening balance for each period on the sheet, by period name then person id. */
+    public Map<String, Map<Long, BigDecimal>> openings(String sheetId) {
+        Map<String, Map<Long, BigDecimal>> out = new LinkedHashMap<>();
+        jdbc.query("SELECT period_name, person_id, amount FROM period_person_opening WHERE sheet_id = ? ORDER BY person_id",
+                rs -> {
+                    out.computeIfAbsent(rs.getString("period_name"), k -> new LinkedHashMap<>())
+                            .put(rs.getLong("person_id"), rs.getBigDecimal("amount"));
+                }, sheetId);
+        return out;
+    }
 }

@@ -1,6 +1,8 @@
 package net.officefloor.hq.app.period;
 
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 
@@ -8,7 +10,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class ListPeriods {
     public void list(@PathVariable("sheetId") String sheetId, PeriodRepository repository,
             ObjectResponse<List<PeriodResponse>> response) {
-        response.send(repository.list(sheetId == null ? "" : sheetId.trim()).stream()
-                .map(PeriodResponse::from).toList());
+        String id = sheetId == null ? "" : sheetId.trim();
+        Map<String, Map<Long, BigDecimal>> openings = repository.openings(id);
+        response.send(repository.list(id).stream()
+                .map(p -> PeriodResponse.from(p, openings.getOrDefault(p.name(), Map.of()))).toList());
     }
 }

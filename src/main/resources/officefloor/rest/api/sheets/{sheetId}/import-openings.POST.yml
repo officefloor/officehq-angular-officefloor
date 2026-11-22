@@ -1,0 +1,14 @@
+# POST /api/sheets/{sheetId}/import-openings — paste lines of name,period,amount (a person on the sheet by name or
+# alias, a period on the sheet, an amount of two decimals, 0.00 or more): every line is checked first; one refused
+# line changes nothing. Otherwise each line, in order, adds its amount to the person's opening (carried) figure for
+# the period. Reports how many lines went through.
+validate:
+  class: net.officefloor.hq.app.period.ValidateImportOpenings
+  next: apply
+apply:
+  class: net.officefloor.hq.app.period.ApplyImportedOpenings
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithImportedOpenings
+  govern: [ transaction ]

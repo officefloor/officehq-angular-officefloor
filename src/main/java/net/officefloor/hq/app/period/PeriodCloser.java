@@ -126,6 +126,12 @@ public class PeriodCloser {
                 personCarried.merge(person.id(), due, BigDecimal::add);
             }
         }
+        // Opening balances pasted for this period add to the carried figure.
+        periods.openings(sheetId).getOrDefault(period.name(), Map.of()).forEach((id, amount) -> {
+            if (personOf.containsKey(id)) {
+                personCarried.merge(id, amount, BigDecimal::add);
+            }
+        });
         if (!periods.close(sheetId, period.name(), total, personTotals, personCarried, soft)) {
             throw new InvalidPeriodException("The period " + period.name() + " is already closed");
         }

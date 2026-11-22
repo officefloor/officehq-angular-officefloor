@@ -21,6 +21,8 @@ export interface Period {
   cap?: number | null;
   /** Each person's carried figure for it fixed when it was closed or soft-closed (two decimals), by person id; empty while open. */
   personCarried?: Record<string, string>;
+  /** Each person's opening balance pasted for it (two decimals), by person id: added to their live carried figure while open. */
+  personOpening?: Record<string, string>;
 }
 
 /** The fiscal year (FY<yyyy>, by the calendar year its first day falls in) that `date` (yyyy-mm-dd) falls in. */
@@ -54,6 +56,20 @@ export class PeriodsService {
     this.periods.set([]);
     const list = await firstValueFrom(this.http.get<Period[]>(this.base(sheetId)));
     if (seq === this.loadSeq) this.periods.set([...list].sort(byFrom));
+  }
+
+  /**
+   * Paste opening balances, one per line of name,period,amount; one refused line changes nothing. How many lines
+   * went through. The periods are then re-read so their openings show.
+   */
+  async importOpenings(sheetId: string, user: string, text: string): Promise<number> {
+    const res = await firstValueFrom(
+      this.http.post<{ imported: number }>(`/api/sheets/${encodeURIComponent(sheetId)}/import-openings`, { user, text }),
+    );
+    const seq = ++this.loadSeq;
+    const list = await firstValueFrom(this.http.get<Period[]>(this.base(sheetId)));
+    if (seq === this.loadSeq) this.periods.set([...list].sort(byFrom));
+    return res.imported;
   }
 
   /** Add a period, with an optional cap (blank: none); refused by the store when its name is taken, its dates or cap are bad or it overlaps another. */

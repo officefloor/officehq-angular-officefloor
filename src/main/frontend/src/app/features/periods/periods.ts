@@ -87,6 +87,23 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
       @if (genError(); as err) {
         <p role="alert" data-testid="period-generate-error">{{ err }}</p>
       }
+      <form (submit)="importOpenings($event)" aria-label="Paste opening balances">
+        <label for="opening-import">Opening balances (one per line: name,period,amount)</label>
+        <textarea
+          id="opening-import"
+          data-testid="opening-import"
+          rows="3"
+          [value]="openingText()"
+          (input)="openingText.set(value($event)); openingError.set(null)"
+        ></textarea>
+        <button type="submit" data-testid="opening-import-submit" [disabled]="openingBusy()">Paste opening balances</button>
+        @if (openingDone() !== null) {
+          <span role="status">Went through <strong data-testid="opening-import-done">{{ openingDone() }}</strong></span>
+        }
+      </form>
+      @if (openingError(); as err) {
+        <p role="alert" data-testid="opening-error">{{ err }}</p>
+      }
       @if (listError(); as err) {
         <p role="alert" data-testid="periods-error">{{ err }}</p>
       }
@@ -177,6 +194,11 @@ export class Periods {
   /** How many periods the last generate made; null while one runs or before any. */
   protected readonly generated = signal<number | null>(null);
   private generating = false;
+  protected readonly openingText = signal('');
+  /** How many lines the last opening-balance paste took; null while one runs or before any. */
+  protected readonly openingDone = signal<number | null>(null);
+  protected readonly openingError = signal<string | null>(null);
+  protected readonly openingBusy = signal(false);
   private closing = false;
   /** A submit is waiting for the store: a second one is ignored, so one record is stored. */
   private submitting = false;
@@ -189,10 +211,37 @@ export class Periods {
       this.rowError.set(null);
       this.genError.set(null);
       this.generated.set(null);
+      this.openingDone.set(null);
+      this.openingError.set(null);
       if (sheet) {
         this.periods.reload(sheet.id).catch(() => this.listError.set('The periods could not be loaded.'));
       }
     });
+  }
+
+  /** Paste opening balances: one per line of name,period,amount; one refused line changes nothing. */
+  protected async importOpenings(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.openingBusy()) return;
+    this.openingDone.set(null);
+    this.openingError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.openingError.set('Load a sheet first.');
+      return;
+    }
+    this.openingBusy.set(true);
+    try {
+      const n = await this.periods.importOpenings(sheet.id, user, this.openingText());
+      this.openingDone.set(n);
+      this.openingText.set('');
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.openingError.set(msg ?? 'The opening balances could not be pasted.');
+    } finally {
+      this.openingBusy.set(false);
+    }
   }
 
   /** Close a period: its due-total is fixed as it stands now. */

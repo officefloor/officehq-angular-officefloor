@@ -1496,7 +1496,8 @@ export class People {
   /**
    * Each person's carried figure for each period, with two decimals, by period name then person id: the
    * due figures, as shown now, of their claims that count and belong to a period ending before it starts,
-   * still OPEN or PENDING by the status log at the end of its last day (0.00 when nothing is carried). A closed
+   * still OPEN or PENDING by the status log at the end of its last day, plus any opening balance pasted for it
+   * (0.00 when nothing is carried). A closed
    * (or soft-closed) period's figures are those fixed when it was closed (a person added since has none: 0.00).
    */
   protected readonly personPeriodCarried = computed(() => {
@@ -1523,6 +1524,10 @@ export class People {
         if (!countsAsOf(c, period.to, (d) => this.leftOutLive(c.personId, d, today), today)) continue;
         const due = claimDueCents(c, rates.get(gradeOn(person, c.date)) ?? [], floor, late) ?? 0;
         byPerson.set(person.id, (byPerson.get(person.id) ?? 0) + due);
+      }
+      for (const [id, amount] of Object.entries(period.personOpening ?? {})) {
+        if (!personOf.has(id)) continue;
+        byPerson.set(id, (byPerson.get(id) ?? 0) + toCents(amount));
       }
       out.set(period.name, new Map([...byPerson].map(([id, cents]) => [id, formatCents(cents)])));
     }

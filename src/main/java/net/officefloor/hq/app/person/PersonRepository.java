@@ -473,6 +473,7 @@ public class PersonRepository {
         jdbc.update("DELETE FROM person_hold WHERE person_id = ?", id);
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
         jdbc.update("DELETE FROM period_person_carried WHERE person_id = ?", id);
+        jdbc.update("DELETE FROM period_person_opening WHERE person_id = ?", id);
         jdbc.update("UPDATE person SET sheet_id = ?,"
                 + " version = version + 1, position = ?, origin_sheet = ? WHERE sheet_id = ? AND id = ?", toSheet, endPosition(toSheet), fromSheet,
                 fromSheet, id);
