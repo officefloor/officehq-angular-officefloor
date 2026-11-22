@@ -1,0 +1,64 @@
+{
+  "checkpoint": 206,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp206_restricted-role",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A fourth role, restricted, can be assigned. A restricted user sees on the people list only the\npeople of the crews they lead or belong to (by a person with the user's name) and that person\nthemselves: no other row is on the screen. Every other figure (the totals row, the header, the\nsummary, the periods, the pools) is still over everyone on the sheet.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA fourth role, restricted, can be assigned. A restricted user sees on the people list only the\npeople of the crews they lead or belong to (by a person with the user's name) and that person\nthemselves: no other row is on the screen. Every other figure (the totals row, the header, the\nsummary, the periods, the pools) is still over everyone on the sheet.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c6aa2b69924705739b89e77ad2717c7bfd463833",
+  "reset_sha": "",
+  "preagent_sha": "3274dd160bfaef7658c64e0898bd78cc51cd0892",
+  "prev_sha": "3274dd160bfaef7658c64e0898bd78cc51cd0892",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7625622000000001,
+    "input_tokens": 52,
+    "output_tokens": 7575,
+    "cache_read_tokens": 1024351,
+    "cache_creation_tokens": 50748,
+    "num_turns": 26,
+    "duration_ms": 336404,
+    "duration_api_ms": 79905,
+    "model": "claude-opus-5-5",
+    "session_id": "17088842-c925-4b5f-9246-c176d16539cb",
+    "stop_reason": "success",
+    "result_text": "The restricted role is in, and all 4 acceptance tests pass with `bin/e2e`.\n\n**What a restricted user sees:** the people list shows only their own person (the one with their user name or alias) and everyone in the crews that person leads or belongs to. Every other figure (totals row, header, summary, periods, pools) still covers the whole sheet. A restricted user with no matching person sees no rows. If a restricted user is delegated the steward role, they see the full list while the delegation lasts.\n\n**What a restricted user can do:** everything a clerk can. The role only narrows the list. I chose this myself because the request didn't say; it fits what the tests do with restricted users, such as opening claims, merging people and setting rates.\n\n**Changes:**\n- **Database:** new migration `V93__role_restricted.sql` adds `restricted` to the allowed values for a user's role.\n- **Server:** `Role.java` has the new value and `ValidateRole.java` accepts it. In `SettingsRepository.roleOf` a restricted user counts as a clerk in every permission check.\n- **Front end:** `people.ts` filters the list in a new `restrictedSeen` step that feeds `shownPeople`. The role is also added to the role type in `settings.service.ts` and to the role form's check and label in `settings.ts`.\n\n**One gap:** the list is narrowed only on screen. The people API still sends every person to a restricted user's browser, because the sheet-wide figures are worked out there from the full list. If the hidden people must not be readable at all, the server would need to work out those figures and send only the allowed people. That's a bigger change, and I can make it if you want.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7625622000000001,
+        "num_turns": 26,
+        "duration_ms": 336404,
+        "duration_api_ms": 79905,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp206.agent.jsonl",
+  "agent_diff_file": "cp206.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
