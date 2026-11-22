@@ -107,6 +107,12 @@ public class SettingsRepository {
                 (rs, n) -> rs.getString(1), sheetId, PARENT).stream().findFirst().orElse("");
     }
 
+    /** The sheets naming this sheet as their parent, in id order; read from the live store. */
+    public List<String> children(String sheetId) {
+        return jdbc.query("SELECT sheet_id FROM PUBLIC.sheet_setting WHERE setting_key = ? AND setting_value = ? ORDER BY sheet_id",
+                (rs, n) -> rs.getString(1), PARENT, sheetId);
+    }
+
     /** Set the setting (blank removes it). */
     public void set(String sheetId, String key, String value) {
         jdbc.update("DELETE FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?", sheetId, key);

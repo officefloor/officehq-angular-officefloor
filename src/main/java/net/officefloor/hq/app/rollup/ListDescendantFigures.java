@@ -1,0 +1,39 @@
+package net.officefloor.hq.app.rollup;
+
+import java.math.BigDecimal;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import net.officefloor.hq.app.setting.SettingsRepository;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+
+/** The figures of every sheet below this one (children naming it as parent, and theirs), added up. */
+public class ListDescendantFigures {
+    public void list(@PathVariable("sheetId") String sheetId, SettingsRepository settings, Rollup rollup,
+            ObjectResponse<DescendantFiguresResponse> response) {
+        String root = sheetId == null ? "" : sheetId.trim();
+        Set<String> seen = new LinkedHashSet<>();
+        seen.add(root);
+        Deque<String> queue = new ArrayDeque<>(settings.children(root));
+        int sheets = 0;
+        int people = 0;
+        BigDecimal due = BigDecimal.ZERO.setScale(2);
+        BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+        while (!queue.isEmpty()) {
+            String id = queue.poll();
+            if (!seen.add(id)) {
+                continue;
+            }
+            Rollup.Snapshot figures = rollup.snapshot(id);
+            sheets++;
+            people += figures.people().size();
+            due = due.add(figures.dueTotal());
+            overdue = overdue.add(figures.overdueTotal());
+            queue.addAll(settings.children(id));
+        }
+        response.send(new DescendantFiguresResponse(sheets, people, due.setScale(2).toPlainString(),
+                overdue.setScale(2).toPlainString()));
+    }
+}

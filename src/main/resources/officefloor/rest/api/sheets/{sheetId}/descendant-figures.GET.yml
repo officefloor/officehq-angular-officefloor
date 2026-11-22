@@ -1,0 +1,5 @@
+# GET /api/sheets/{sheetId}/descendant-figures — the figures of every sheet below this one (its children,
+# their children, and so on), each as that sheet shows them, added up: people, due-total, overdue-total.
+list:
+  class: net.officefloor.hq.app.rollup.ListDescendantFigures
+  govern: [ readonly-transaction ]

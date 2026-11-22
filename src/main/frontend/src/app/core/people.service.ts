@@ -110,6 +110,14 @@ export function gradeOn(p: Person, date: string): Grade {
   return best?.grade ?? p.grade;
 }
 
+/** The figures of every sheet below a sheet (its children, theirs, and so on), each as that sheet shows them, added up. */
+export interface DescendantFigures {
+  sheets: number;
+  people: number;
+  dueTotal: string;
+  overdueTotal: string;
+}
+
 /** The people on a sheet, read from and written to the store. */
 @Injectable({ providedIn: 'root' })
 export class PeopleService {
@@ -121,6 +129,13 @@ export class PeopleService {
 
   list(sheetId: string): Promise<Person[]> {
     return firstValueFrom(this.http.get<Person[]>(this.url(sheetId)));
+  }
+
+  /** The figures of the sheet's descendants added up (the sheet's own are not included). */
+  descendantFigures(sheetId: string): Promise<DescendantFigures> {
+    return firstValueFrom(
+      this.http.get<DescendantFigures>(`/api/sheets/${encodeURIComponent(sheetId)}/descendant-figures`),
+    );
   }
 
   add(sheetId: string, user: string, f: PersonFields): Promise<Person> {

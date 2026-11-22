@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, WritableSignal, computed, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive } from '../../core/people.service';
+import { DescendantFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive } from '../../core/people.service';
 import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isOpen, isOverdue, tagsOf, toCents } from '../../core/claims.service';
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
@@ -34,6 +34,11 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
         }
         · Due-total: <strong data-testid="header-due-total">{{ dueTotal() }}</strong>
         · Overdue-total: <strong data-testid="header-overdue-total">{{ overdueTotals().total }}</strong>
+      </p>
+      <p aria-label="Consolidated over this sheet and the sheets below it">
+        Consolidated — People: <strong data-testid="consolidated-people-count">{{ consolidated().people }}</strong>
+        · Due-total: <strong data-testid="consolidated-due-total">{{ consolidated().dueTotal }}</strong>
+        · Overdue-total: <strong data-testid="consolidated-overdue-total">{{ consolidated().overdueTotal }}</strong>
       </p>
     </header>
     <app-periods [dueTotals]="periodDue()" />
@@ -949,6 +954,22 @@ export class People {
     }
     return { count, total: formatCents(trimmedSum(figures)) };
   });
+  /** The figures of the sheets below this one, added up, as the store last gave them (null: none read yet). */
+  protected readonly descendantFigures = signal<DescendantFigures | null>(null);
+  /**
+   * The consolidated figures over this sheet and all its descendants: the people, and each sheet's
+   * due-total and overdue-total as that sheet shows it, added up. A sheet with no children shows its own.
+   */
+  protected readonly consolidated = computed(() => {
+    const below = this.descendantFigures();
+    const ownDue = toCents(this.dueTotal());
+    const ownOverdue = toCents(this.overdueTotals().total);
+    return {
+      people: this.people().length + (below?.people ?? 0),
+      dueTotal: formatCents(ownDue + (below ? toCents(below.dueTotal) : 0)),
+      overdueTotal: formatCents(ownOverdue + (below ? toCents(below.overdueTotal) : 0)),
+    };
+  });
   protected readonly formatCents = formatCents;
 
   /** The people as CSV: every person in list order, retired included, with today's grade,
@@ -1145,6 +1166,7 @@ export class People {
       this.pasteError.set(null);
       if (!same) this.claims.set([]);
       if (!same) this.tagsUsed.set([]);
+      if (!same) this.descendantFigures.set(null);
       this.selectedClaims.set(new Set());
       this.bulkOpenResult.set(null);
       this.bulkOpenError.set(null);
@@ -1406,6 +1428,7 @@ export class People {
   private async reload(sheetId: string): Promise<void> {
     const seq = ++this.loadSeq;
     this.listError.set(null);
+    void this.reloadDescendants(sheetId, seq);
     try {
       const user = this.session.user();
       const [list, claims, watched, tags] = await Promise.all([
@@ -1422,6 +1445,16 @@ export class People {
       }
     } catch {
       if (seq === this.loadSeq) this.listError.set('The people could not be loaded.');
+    }
+  }
+
+  /** Re-read the figures of the sheets below this one. */
+  private async reloadDescendants(sheetId: string, seq: number): Promise<void> {
+    try {
+      const figures = await this.service.descendantFigures(sheetId);
+      if (seq === this.loadSeq) this.descendantFigures.set(figures);
+    } catch {
+      if (seq === this.loadSeq) this.descendantFigures.set(null);
     }
   }
 
