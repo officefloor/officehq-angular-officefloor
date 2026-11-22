@@ -1,0 +1,50 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+
+export interface Period {
+  /** Unique on the sheet. */
+  name: string;
+  /** yyyy-mm-dd, inclusive. */
+  from: string;
+  /** yyyy-mm-dd, inclusive. */
+  to: string;
+}
+
+/** The period whose dates (inclusive) contain `date` (yyyy-mm-dd); null when none does. Periods never overlap. */
+export function periodOf(periods: readonly Period[], date: string): Period | null {
+  return periods.find((p) => p.from <= date && date <= p.to) ?? null;
+}
+
+/** The periods on the active sheet, read from and written to the store. */
+@Injectable({ providedIn: 'root' })
+export class PeriodsService {
+  private readonly http = inject(HttpClient);
+  private loadSeq = 0;
+
+  /** The periods on the loaded sheet, by from-date. */
+  readonly periods = signal<Period[]>([]);
+
+  private base(sheetId: string): string {
+    return `/api/sheets/${encodeURIComponent(sheetId)}/periods`;
+  }
+
+  /** Re-read the sheet's periods from the store. Only the latest load wins. */
+  async reload(sheetId: string): Promise<void> {
+    const seq = ++this.loadSeq;
+    this.periods.set([]);
+    const list = await firstValueFrom(this.http.get<Period[]>(this.base(sheetId)));
+    if (seq === this.loadSeq) this.periods.set([...list].sort(byFrom));
+  }
+
+  /** Add a period; refused by the store when its name is taken, its dates are bad or it overlaps another. */
+  async add(sheetId: string, user: string, name: string, from: string, to: string): Promise<Period> {
+    const saved = await firstValueFrom(this.http.post<Period>(this.base(sheetId), { user, name, from, to }));
+    this.periods.update((list) => [...list.filter((p) => p.name !== saved.name), saved].sort(byFrom));
+    return saved;
+  }
+}
+
+function byFrom(a: Period, b: Period): number {
+  return a.from.localeCompare(b.from) || a.name.localeCompare(b.name);
+}

@@ -5,6 +5,7 @@ import { SheetService } from '../../core/sheet.service';
 import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, claimDueCents, formatCents } from '../../core/claims.service';
 import { Rate } from '../../core/rates.service';
 import { Person } from '../../core/people.service';
+import { PeriodsService, periodOf } from '../../core/periods.service';
 
 // One person's claims: a form to add a claim (or edit one, chosen with its edit button) and the
 // claims listed newest first.
@@ -49,6 +50,7 @@ import { Person } from '../../core/people.service';
           <span data-testid="claim-amount">{{ c.amount }}</span>
           <span data-testid="claim-date">{{ c.date }}</span>
           <span>due <span data-testid="claim-due">{{ due(c) }}</span></span>
+          <span class="claim-period">period <span data-testid="claim-period">{{ periodName(c) }}</span></span>
           <span data-testid="claim-note">{{ c.note }}</span>
           <span class="claim-status">status <span data-testid="claim-status">{{ c.status }}</span></span>
           <span class="claim-stated">stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span></span>
@@ -88,6 +90,7 @@ export class PersonClaims {
   private readonly session = inject(Session);
   private readonly sheets = inject(SheetService);
   private readonly service = inject(ClaimsService);
+  private readonly periods = inject(PeriodsService);
 
   readonly person = input.required<Person>();
   /** This person's claims, newest first. */
@@ -119,6 +122,11 @@ export class PersonClaims {
    * last statement bound it to, otherwise at the rate of this person's grade in force on the
    * claim's date, or n/a when none is in force then.
    */
+  /** The name of the period the claim's date falls in; '' when none. */
+  protected periodName(c: Claim): string {
+    return periodOf(this.periods.periods(), c.date)?.name ?? '';
+  }
+
   protected due(c: Claim): string {
     const cents = claimDueCents(c, this.rates());
     return cents === null ? 'n/a' : formatCents(cents);

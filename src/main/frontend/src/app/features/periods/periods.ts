@@ -1,0 +1,149 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, effect, inject, input, signal } from '@angular/core';
+import { Session } from '../../core/session';
+import { SheetService } from '../../core/sheet.service';
+import { PeriodsService } from '../../core/periods.service';
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+// The periods on the loaded sheet: a form to add one and the list by from-date, each with the
+// due-total of the claims that count dated in it. Re-reads the periods whenever the sheet is (re)loaded.
+@Component({
+  selector: 'app-periods',
+  template: `
+    <section aria-labelledby="periods-heading">
+      <h2 id="periods-heading">Periods</h2>
+      <form (submit)="submit($event)" aria-label="Period">
+        <label for="period-form-name">Name</label>
+        <input
+          id="period-form-name"
+          data-testid="period-form-name"
+          [value]="name()"
+          (input)="name.set(value($event)); error.set(null)"
+        />
+        <label for="period-form-from">From</label>
+        <input
+          id="period-form-from"
+          type="date"
+          data-testid="period-form-from"
+          [value]="from()"
+          (input)="from.set(value($event)); error.set(null)"
+        />
+        <label for="period-form-to">To</label>
+        <input
+          id="period-form-to"
+          type="date"
+          data-testid="period-form-to"
+          [value]="to()"
+          (input)="to.set(value($event)); error.set(null)"
+        />
+        <button type="submit" data-testid="period-form-submit">Add period</button>
+      </form>
+      @if (error(); as err) {
+        <p role="alert" data-testid="period-form-error">{{ err }}</p>
+      }
+      @if (listError(); as err) {
+        <p role="alert" data-testid="periods-error">{{ err }}</p>
+      }
+      <table data-testid="periods-list">
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">From</th>
+            <th scope="col">To</th>
+            <th scope="col">Due</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of periods.periods(); track p.name) {
+            <tr [attr.data-testid]="'period-row-' + p.name">
+              <td data-testid="period-name">{{ p.name }}</td>
+              <td data-testid="period-from">{{ p.from }}</td>
+              <td data-testid="period-to">{{ p.to }}</td>
+              <td data-testid="period-due-total">{{ dueTotals().get(p.name) ?? '0.00' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </section>
+  `,
+})
+export class Periods {
+  private readonly session = inject(Session);
+  private readonly sheets = inject(SheetService);
+  protected readonly periods = inject(PeriodsService);
+
+  /** Each period's due-total (two decimals), by name. */
+  readonly dueTotals = input<ReadonlyMap<string, string>>(new Map());
+
+  protected readonly name = signal('');
+  protected readonly from = signal('');
+  protected readonly to = signal('');
+  protected readonly error = signal<string | null>(null);
+  protected readonly listError = signal<string | null>(null);
+  /** A submit is waiting for the store: a second one is ignored, so one record is stored. */
+  private submitting = false;
+
+  constructor() {
+    effect(() => {
+      const sheet = this.sheets.current();
+      this.error.set(null);
+      this.listError.set(null);
+      if (sheet) {
+        this.periods.reload(sheet.id).catch(() => this.listError.set('The periods could not be loaded.'));
+      }
+    });
+  }
+
+  protected value(event: Event): string {
+    return (event.target as HTMLInputElement).value;
+  }
+
+  protected async submit(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.submitting) return;
+    this.error.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.error.set('Load a sheet first.');
+      return;
+    }
+    const name = this.name().trim();
+    if (!name) {
+      this.error.set('Type a name.');
+      return;
+    }
+    const from = this.from().trim() || sheet.today;
+    const to = this.to().trim();
+    if (!DATE.test(from) || !DATE.test(to)) {
+      this.error.set('Pick a from-date and a to-date.');
+      return;
+    }
+    if (from > to) {
+      this.error.set('The from-date must be on or before the to-date.');
+      return;
+    }
+    const others = this.periods.periods();
+    if (others.some((p) => p.name === name)) {
+      this.error.set(`A period named ${name} is already on the sheet.`);
+      return;
+    }
+    if (others.some((p) => p.from <= to && from <= p.to)) {
+      this.error.set('The period overlaps another period.');
+      return;
+    }
+    this.submitting = true;
+    try {
+      await this.periods.add(sheet.id, user, name, from, to);
+      this.name.set('');
+      this.from.set('');
+      this.to.set('');
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.error.set(msg ?? 'The period could not be added.');
+    } finally {
+      this.submitting = false;
+    }
+  }
+}

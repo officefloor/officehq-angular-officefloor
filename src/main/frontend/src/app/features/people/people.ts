@@ -6,13 +6,16 @@ import { GRADES, Grade, PeopleService, Person } from '../../core/people.service'
 import { Claim, ClaimsService, claimDueCents, counts, formatCents, hasFrozenDue, toCents } from '../../core/claims.service';
 import { RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
+import { Periods } from '../periods/periods';
+import { PeriodsService, periodOf } from '../../core/periods.service';
 
 // The people on the loaded sheet: a form to add a person or edit one, and the list in the order
 // they were added, each with their claims and what they have claimed. Re-reads the list from the store whenever the sheet is (re)loaded.
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims],
+  imports: [PersonClaims, Periods],
   template: `
+    <app-periods [dueTotals]="periodDue()" />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <form (submit)="submit($event)" aria-label="Person">
@@ -116,6 +119,7 @@ export class People {
   private readonly service = inject(PeopleService);
   private readonly claimsService = inject(ClaimsService);
   protected readonly rates = inject(RatesService);
+  private readonly periods = inject(PeriodsService);
   private loadSeq = 0;
 
   protected readonly grades = GRADES;
@@ -179,6 +183,27 @@ export class People {
     let total = 0;
     for (const cents of this.dueCentsByPerson().values()) total += cents;
     return formatCents(total);
+  });
+  /**
+   * Each period's due-total, with two decimals: the due figures of the claims that count dated in
+   * it (a claim without a figure adds nothing).
+   */
+  protected readonly periodDue = computed(() => {
+    const periods = this.periods.periods();
+    const rates = this.rates.byGrade();
+    const gradeOf = new Map(this.people().map((p) => [p.id, p.grade]));
+    const cents = new Map<string, number>(periods.map((p) => [p.name, 0]));
+    for (const c of this.claims()) {
+      if (!counts(c)) continue;
+      const grade = gradeOf.get(c.personId);
+      if (grade === undefined) continue;
+      const period = periodOf(periods, c.date);
+      if (!period) continue;
+      cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, rates.get(grade) ?? []) ?? 0));
+    }
+    const out = new Map<string, string>();
+    for (const [name, total] of cents) out.set(name, formatCents(total));
+    return out;
   });
   protected readonly name = signal('');
   protected readonly grade = signal<Grade>('A');

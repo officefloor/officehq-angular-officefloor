@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/periods — add a period (a unique name, an inclusive from/to date range overlapping no other).
+validate:
+  class: net.officefloor.hq.app.period.ValidatePeriod
+  next: build
+build:
+  class: net.officefloor.hq.app.period.BuildPeriod
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithPeriodCreated
+  govern: [ transaction ]
