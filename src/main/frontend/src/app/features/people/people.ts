@@ -512,6 +512,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
             @if (columns.shown('statement-date')) {
               <th scope="col">Stated on</th>
             }
+            <th scope="col">Statement lines</th>
             @if (columns.shown('retired')) {
               <th scope="col">Retired</th>
             }
@@ -605,6 +606,15 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
               @if (columns.shown('statement-date')) {
                 <td data-testid="person-statement-date">{{ p.statementDate }}</td>
               }
+              <td>
+                @if (p.statementLines.length > 0) {
+                  <ul aria-label="Statements">
+                    @for (line of p.statementLines; track $index) {
+                      <li data-testid="person-statement-line-line">{{ line }}</li>
+                    }
+                  </ul>
+                }
+              </td>
               @if (columns.shown('retired')) {
                 <td data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</td>
               }

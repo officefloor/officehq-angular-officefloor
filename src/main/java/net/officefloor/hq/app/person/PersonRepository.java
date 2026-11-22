@@ -35,6 +35,8 @@ public class PersonRepository {
             + " WITHIN GROUP (ORDER BY pr.id) FROM person_retirement pr WHERE pr.person_id = person.id) AS past_retirements,"
             + " (SELECT LISTAGG(CAST(ps.snapshot_day AS VARCHAR) || ' ' || COALESCE(CAST(ps.due_total AS VARCHAR), 'n/a'), ',')"
             + " WITHIN GROUP (ORDER BY ps.id) FROM person_snapshot ps WHERE ps.person_id = person.id) AS snapshots,"
+            + " (SELECT LISTAGG(COALESCE(CAST(st.statement_date AS VARCHAR), '') || ' ' || COALESCE(CAST(st.due_total AS VARCHAR), 'n/a'), ',')"
+            + " WITHIN GROUP (ORDER BY st.statement_date NULLS FIRST, st.seq) FROM person_statement st WHERE st.person_id = person.id) AS statement_lines,"
             + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') WITHIN GROUP (ORDER BY pp.named, pp.patron_id)"
             + " FROM person_patron pp WHERE pp.person_id = person.id) AS patron_ids ";
 
@@ -50,7 +52,7 @@ public class PersonRepository {
                 rs.getObject("retired_from", LocalDate.class), holds(rs.getString("holds")), ids(rs.getString("patron_ids")),
                 grades(rs.getString("grades")), rs.getObject("terms", Integer.class), rs.getString("contact"))
                 .withOrigin(rs.getString("origin_sheet")).withPastRetirements(pastRetirements(rs.getString("past_retirements"))).withTags(rs.getString("tags"))
-                .withSnapshots(snapshots(rs.getString("snapshots")));
+                .withSnapshots(snapshots(rs.getString("snapshots"))).withStatementLines(snapshots(rs.getString("statement_lines")));
     }
 
     private static List<String> snapshots(String csv) {

@@ -9,11 +9,12 @@ import java.util.List;
  * ("" when none, "n/a" when there was no figure) and date ("" when none); their own terms in days ("" when none);
  * {@code origin}: the sheet a transferred person came from ("" for anyone else);
  * {@code tags}: their tags, sorted and comma-and-space separated ("" when none);
- * {@code snapshots}: one line per SNAPSHOT written for them, oldest first, as "<the day being left> <due-total>". */
+ * {@code snapshots}: one line per SNAPSHOT written for them, oldest first, as "<the day being left> <due-total>";
+ * {@code statementLines}: one line per statement still standing, oldest first by date, as "<statement date> <due-total>". */
 public record PersonResponse(String id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held, List<String> patronIds,
         List<String> patronShares, List<GradeFromResponse> grades, List<HoldResponse> holds, String terms, String contact, List<String> aliases, boolean clashing, String origin,
-        List<RetirementResponse> pastRetirements, String tags, List<String> snapshots) {
+        List<RetirementResponse> pastRetirements, String tags, List<String> snapshots, List<String> statementLines) {
     /** A past retirement from a date to the day the person was unretired (yyyy-mm-dd). */
     public record RetirementResponse(String from, String to) {
     }
@@ -50,7 +51,7 @@ public record PersonResponse(String id, String name, String grade, long version,
                 p.contact() == null ? "" : p.contact(),
                 p.aliases(), clashing, p.origin() == null ? "" : p.origin(),
                 p.pastRetirements().stream().map(r -> new RetirementResponse(r.from().toString(), r.to().toString())).toList(),
-                p.tags() == null ? "" : p.tags().replace(",", ", "), p.snapshots());
+                p.tags() == null ? "" : p.tags().replace(",", ", "), p.snapshots(), p.statementLines());
     }
 
     /**

@@ -14,10 +14,26 @@ import java.util.List;
 /** {@code retiredFrom}: null when not retired; a person with one set counts as retired at once. */
 /** {@code pastRetirements}: their retirements ended by unretiring them, oldest first. */
 /** {@code snapshots}: one line per SNAPSHOT written for them, oldest first, as "<the day being left> <due-total>". */
+/** {@code statementLines}: one line per statement still standing (merged and transferred ones too), oldest first by date, as "<statement date> <due-total>". */
 public record Person(long id, String sheetId, String name, String grade, long version, int statementCount,
         BigDecimal statedTotal, LocalDate statementDate, LocalDate retiredFrom, List<HoldSpan> holds, List<Long> patronIds,
         List<GradeFrom> grades, Integer terms, String contact, List<String> aliases, String origin,
-        List<RetirementSpan> pastRetirements, String tags, List<String> snapshots) {
+        List<RetirementSpan> pastRetirements, String tags, List<String> snapshots, List<String> statementLines) {
+    /** A person without statement lines. */
+    public Person(long id, String sheetId, String name, String grade, long version, int statementCount,
+            BigDecimal statedTotal, LocalDate statementDate, LocalDate retiredFrom, List<HoldSpan> holds, List<Long> patronIds,
+            List<GradeFrom> grades, Integer terms, String contact, List<String> aliases, String origin,
+            List<RetirementSpan> pastRetirements, String tags, List<String> snapshots) {
+        this(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds, patronIds,
+                grades, terms, contact, aliases, origin, pastRetirements, tags, snapshots, List.of());
+    }
+
+    /** The person with these statement lines, oldest first. */
+    public Person withStatementLines(List<String> list) {
+        return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds,
+                patronIds, grades, terms, contact, aliases, origin, pastRetirements, tags, snapshots, List.copyOf(list));
+    }
+
     /** A person without snapshot lines. */
     public Person(long id, String sheetId, String name, String grade, long version, int statementCount,
             BigDecimal statedTotal, LocalDate statementDate, LocalDate retiredFrom, List<HoldSpan> holds, List<Long> patronIds,
@@ -45,7 +61,7 @@ public record Person(long id, String sheetId, String name, String grade, long ve
     /** The person with these tags (sorted and comma separated; null: none). */
     public Person withTags(String list) {
         return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds,
-                patronIds, grades, terms, contact, aliases, origin, pastRetirements, list, snapshots);
+                patronIds, grades, terms, contact, aliases, origin, pastRetirements, list, snapshots, statementLines);
     }
 
     /** A person with no past retirements. */
@@ -59,7 +75,7 @@ public record Person(long id, String sheetId, String name, String grade, long ve
     /** The person with these past retirements, oldest first. */
     public Person withPastRetirements(List<RetirementSpan> list) {
         return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds,
-                patronIds, grades, terms, contact, aliases, origin, List.copyOf(list), tags, snapshots);
+                patronIds, grades, terms, contact, aliases, origin, List.copyOf(list), tags, snapshots, statementLines);
     }
 
     /** A person never transferred ({@code origin}: the sheet a transferred person came from; null: none). */
@@ -73,7 +89,7 @@ public record Person(long id, String sheetId, String name, String grade, long ve
     /** The person with the sheet they came from. */
     public Person withOrigin(String from) {
         return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds,
-                patronIds, grades, terms, contact, aliases, from, pastRetirements, tags, snapshots);
+                patronIds, grades, terms, contact, aliases, from, pastRetirements, tags, snapshots, statementLines);
     }
 
     /** A person without aliases. */
@@ -87,7 +103,7 @@ public record Person(long id, String sheetId, String name, String grade, long ve
     /** The person with these aliases. */
     public Person withAliases(List<String> list) {
         return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds,
-                patronIds, grades, terms, contact, List.copyOf(list), origin, pastRetirements, tags, snapshots);
+                patronIds, grades, terms, contact, List.copyOf(list), origin, pastRetirements, tags, snapshots, statementLines);
     }
 
     /** Whether the person has any hold. */
