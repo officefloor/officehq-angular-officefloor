@@ -475,8 +475,8 @@ public class PersonRepository {
         jdbc.update("DELETE FROM period_person_carried WHERE person_id = ?", id);
         jdbc.update("DELETE FROM period_person_opening WHERE person_id = ?", id);
         jdbc.update("UPDATE person SET sheet_id = ?,"
-                + " version = version + 1, position = ?, origin_sheet = ? WHERE sheet_id = ? AND id = ?", toSheet, endPosition(toSheet), fromSheet,
-                fromSheet, id);
+                + " version = version + 1, position = ?, origin_sheet = ?, arrived_on = (SELECT today FROM sheet WHERE id = ?)"
+                + " WHERE sheet_id = ? AND id = ?", toSheet, endPosition(toSheet), fromSheet, toSheet, fromSheet, id);
         jdbc.update("UPDATE person_alias SET sheet_id = ? WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
         jdbc.update("UPDATE claim SET sheet_id = ?, claim_number = NULL, ext_ref = NULL,"
                 + " locked_by = NULL, settle_batch = NULL WHERE sheet_id = ? AND person_id = ?", toSheet, fromSheet, id);
@@ -489,6 +489,13 @@ public class PersonRepository {
                 }
             }
         }
+    }
+
+    /** The sheet's today on which the person arrived on it by transfer (empty: they did not arrive by transfer). */
+    public java.util.Optional<java.time.LocalDate> arrivedOn(String sheetId, long id) {
+        return jdbc.query("SELECT arrived_on FROM person WHERE sheet_id = ? AND id = ? AND origin_sheet IS NOT NULL",
+                (rs, n) -> rs.getObject("arrived_on", java.time.LocalDate.class), sheetId, id)
+                .stream().filter(java.util.Objects::nonNull).findFirst();
     }
 
     /** Remap the person's claims' corrects and split-from numbers through {@code numbers} (old to new; unknown: none). */

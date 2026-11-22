@@ -249,6 +249,13 @@ export class PeopleService {
     );
   }
 
+  /** Undo the transfer that brought the person to this sheet, as a steward on the day they arrived: the person as stored back on the sheet they came from. */
+  transferUndo(sheetId: string, personId: string, user: string): Promise<Person> {
+    return firstValueFrom(
+      this.http.post<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/transfer-undo`, { user }),
+    );
+  }
+
   /** Transfer the person to another sheet (by id), as a steward: the person as stored on that sheet after. */
   transfer(sheetId: string, personId: string, user: string, toSheetId: string): Promise<Person> {
     return firstValueFrom(

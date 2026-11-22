@@ -877,6 +877,15 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
                 >
                   Transfer
                 </button>
+                <button
+                  type="button"
+                  data-testid="person-transfer-undo"
+                  [attr.aria-label]="'Undo the transfer that brought ' + p.name + ' here'"
+                  [disabled]="transferBusy() === p.id"
+                  (click)="transferUndo(p)"
+                >
+                  Undo transfer
+                </button>
                 <label [for]="'person-alias-input-' + p.id">Alias</label>
                 <input
                   [id]="'person-alias-input-' + p.id"
@@ -2032,6 +2041,40 @@ export class People {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.rowError.set({ id: p.id, message: msg ?? 'The person could not be transferred.' });
+    } finally {
+      this.transferBusy.set(null);
+    }
+  }
+
+  /** Undo the transfer that brought the person here: they go back to the sheet they came from; this sheet is re-read. */
+  protected async transferUndo(p: Person): Promise<void> {
+    if (this.transferBusy() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.transferBusy.set(p.id);
+    try {
+      await this.service.transferUndo(sheet.id, p.id, user);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.transferInputs.update((m) => {
+        const next = new Map(m);
+        next.delete(p.id);
+        return next;
+      });
+      this.selectedPeople.update((set) => {
+        const next = new Set(set);
+        next.delete(p.id);
+        return next;
+      });
+      await Promise.all([this.reload(sheet.id), this.pools.reload(sheet.id).catch(() => undefined)]);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: p.id, message: msg ?? 'The transfer could not be undone.' });
     } finally {
       this.transferBusy.set(null);
     }
