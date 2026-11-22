@@ -25,13 +25,26 @@ import java.util.List;
  *  {@code lines} are its lines, in the order added: one "<label> <qty> x <unit>" each; with lines its amount is their total.
  *  {@code roundDate} is the date that decides how its figures round: the date of the claim a correction corrects, else its own.
  *  {@code waived} whether a steward waived its late charge: it bears none from then on.
- *  {@code photoProofs} how many of its proofs are photos; the rest of its proofs are receipts. */
+ *  {@code photoProofs} how many of its proofs are photos; the rest of its proofs are receipts.
+ *  {@code held} whether it is held: an open claim held (and not bound by a statement) counts in no live total. */
 public record Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note, ClaimStatus status,
         String number, BigDecimal settledDue, String openedBy, boolean stated, BigDecimal statedDue, String corrects,
         LocalDate roundDate, long listed, LocalDate dueBy,
         List<String> log, LocalDate deferredUntil, boolean deferred, int proofs, String splitFrom,
         String lockedBy, boolean lateEntry, LocalDate remindedOn, String ref, String tags, String voidReason,
-        List<String> comments, Integer settleBatch, List<String> lines, boolean waived, int photoProofs) {
+        List<String> comments, Integer settleBatch, List<String> lines, boolean waived, int photoProofs, boolean held) {
+
+    /** A claim that is not held. */
+    public Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note, ClaimStatus status,
+            String number, BigDecimal settledDue, String openedBy, boolean stated, BigDecimal statedDue, String corrects,
+            LocalDate roundDate, long listed, LocalDate dueBy,
+            List<String> log, LocalDate deferredUntil, boolean deferred, int proofs, String splitFrom,
+            String lockedBy, boolean lateEntry, LocalDate remindedOn, String ref, String tags, String voidReason,
+            List<String> comments, Integer settleBatch, List<String> lines, boolean waived, int photoProofs) {
+        this(id, sheetId, personId, amount, date, note, status, number, settledDue, openedBy, stated, statedDue, corrects,
+                roundDate, listed, dueBy, log, deferredUntil, deferred, proofs, splitFrom, lockedBy, lateEntry,
+                remindedOn, ref, tags, voidReason, comments, settleBatch, lines, waived, photoProofs, false);
+    }
 
     /** A claim with no photo proofs. */
     public Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note, ClaimStatus status,

@@ -111,6 +111,7 @@ import { TemplatesService } from '../../core/templates.service';
           <span class="claim-deferred">deferred <span data-testid="claim-deferred">{{ deferred(c) ? 'yes' : 'no' }}</span></span>
           <span class="claim-deferred-until">until <span data-testid="claim-deferred-until">{{ c.deferredUntil }}</span></span>
           <span class="claim-waived">waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span></span>
+          <span class="claim-held">held <span data-testid="claim-held">{{ c.held ? 'yes' : 'no' }}</span></span>
           <span class="claim-reminded">reminded <span data-testid="claim-reminded">{{ c.remindedOn ?? '' }}</span></span>
           <span class="claim-proofs">proofs <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span></span>
           <span class="claim-proofs-receipt">receipts <span data-testid="claim-proofs-receipt">{{ c.proofsReceipt ?? 0 }}</span></span>
@@ -246,6 +247,16 @@ import { TemplatesService } from '../../core/templates.service';
             (click)="waive(c)"
           >
             Waive late charge
+          </button>
+          <button
+            type="button"
+            data-testid="claim-hold"
+            [attr.aria-label]="(c.held ? 'Release' : 'Hold') + ' claim of ' + c.amount + ' on ' + c.date"
+            [attr.aria-pressed]="!!c.held"
+            [disabled]="busyId() === c.id"
+            (click)="hold(c)"
+          >
+            {{ c.held ? 'Release' : 'Hold' }}
           </button>
           <label class="claim-defer-date">
             Defer until
@@ -639,6 +650,27 @@ export class PersonClaims {
       if (this.timelineSeq[c.id] === seq) {
         this.rowError.set({ id: c.id, message: 'The timeline could not be read.' });
       }
+    }
+  }
+
+  /** Hold an OPEN or PENDING claim, or release it when held; the store refuses any other status. */
+  protected async hold(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.busyId.set(c.id);
+    try {
+      this.saved.emit(await this.service.hold(sheet.id, c.id, user));
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be held or released.' });
+    } finally {
+      this.busyId.set(null);
     }
   }
 

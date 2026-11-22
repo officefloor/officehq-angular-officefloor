@@ -48,6 +48,8 @@ export interface Claim {
   remindedOn?: string;
   /** A steward waived the claim's late charge: it bears none from then on. */
   waived?: boolean;
+  /** The claim is held: while open and not bound by a statement it counts in no live total. */
+  held?: boolean;
   /** The claim's external reference (trimmed); '' when it has none. */
   ref?: string;
   /** The claim's tags, sorted, comma and space separated ("a, b"); '' when it has none. */
@@ -108,10 +110,10 @@ export function counts(c: Claim): boolean {
 
 /**
  * Whether the claim counts in live totals: it counts, is not deferred as of the sheet's `today`, and is not an open (OPEN or PENDING) claim,
- * unbound by a statement, dated within one of its person's holds (`heldOn`).
+ * unbound by a statement, held itself or dated within one of its person's holds (`heldOn`).
  */
 export function countsLive(c: Claim, heldOn: (date: string) => boolean, today: string): boolean {
-  return counts(c) && !isDeferred(c, today) && !(isOpen(c) && !isBound(c) && heldOn(c.date));
+  return counts(c) && !isDeferred(c, today) && !(isOpen(c) && !isBound(c) && (!!c.held || heldOn(c.date)));
 }
 
 /**
@@ -140,7 +142,7 @@ export function countsAsOf(c: Claim, end: string, heldOn: (date: string) => bool
   if (!open && status !== 'SETTLED') return false;
   if (isDeferred(c, today)) return false;
   // A hold leaves out a claim that is still open (OPEN or PENDING) now, unbound; one since voided or settled is not held back.
-  return !(isOpen(c) && !isBound(c) && heldOn(c.date));
+  return !(isOpen(c) && !isBound(c) && (!!c.held || heldOn(c.date)));
 }
 
 /** Whether the claim keeps the figure fixed when it was settled: SETTLED, or a settled claim since voided. */
@@ -359,6 +361,13 @@ export class ClaimsService {
   waive(sheetId: string, claimId: string, user: string): Promise<Claim> {
     return firstValueFrom(
       this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/waive`, { user }),
+    );
+  }
+
+  /** Hold an OPEN or PENDING claim, or release it when held; the store refuses any other status. */
+  hold(sheetId: string, claimId: string, user: string): Promise<Claim> {
+    return firstValueFrom(
+      this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/hold`, { user }),
     );
   }
 

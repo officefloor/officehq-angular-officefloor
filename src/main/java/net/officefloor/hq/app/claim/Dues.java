@@ -21,10 +21,10 @@ public final class Dues {
 
     /**
      * Whether the claim counts in live totals: it counts, is not deferred now, and is not an open (OPEN or PENDING) claim,
-     * unbound by a statement, dated within one of its person's holds ({@code heldOn}).
+     * unbound by a statement, held itself or dated within one of its person's holds ({@code heldOn}).
      */
     public static boolean countsLive(Claim c, Predicate<LocalDate> heldOn) {
-        return counts(c) && !c.deferred() && !(c.status().isOpen() && !bound(c) && heldOn.test(c.date()));
+        return counts(c) && !c.deferred() && !(c.status().isOpen() && !bound(c) && (c.held() || heldOn.test(c.date())));
     }
 
     private static final java.util.regex.Pattern LOG_LINE = java.util.regex.Pattern
@@ -54,7 +54,7 @@ public final class Dues {
         if (status == null || !(status.isOpen() || status == ClaimStatus.SETTLED) || c.deferred()) {
             return false;
         }
-        return !(c.status().isOpen() && !bound(c) && heldOn.test(c.date()));
+        return !(c.status().isOpen() && !bound(c) && (c.held() || heldOn.test(c.date())));
     }
 
     /** Whether the claim keeps the figure fixed when it was settled: SETTLED, or a settled claim since voided. */
