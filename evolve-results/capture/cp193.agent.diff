@@ -1,0 +1,73 @@
+diff --git a/src/main/frontend/src/app/core/people.service.ts b/src/main/frontend/src/app/core/people.service.ts
+index a566fed..7c1fa07 100644
+--- a/src/main/frontend/src/app/core/people.service.ts
++++ b/src/main/frontend/src/app/core/people.service.ts
+@@ -82,7 +82,7 @@ export interface Person {
+   pastRetirements: RetirementSpan[];
+   /** One line per SNAPSHOT written for the person, oldest first: "<the day being left> <due-total>". */
+   snapshots: string[];
+-  /** One line per statement still standing, oldest first by date, as "<statement date> <due-total>". */
++  /** One line per statement still standing, in the order taken, as "<statement date> <due-total>". */
+   statementLines: string[];
+   /** The reason of the flag in force on the sheet's today ("" when none). */
+   flag: string;
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 7eba878..d9e11f2 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -380,6 +380,12 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+       <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong></p>
+       <p>Overdue in total: <strong data-testid="rollup-overdue-total">{{ overdueTotals().total }}</strong></p>
+       <p>Cut in total: <strong data-testid="rollup-cut-total">{{ formatCents(cutTotal()) }}</strong></p>
++      <p>
++        Open due by age:
++        0 to 30 days <strong data-testid="rollup-aged-0-30">{{ formatCents(agedTotals()[0]) }}</strong>
++        · 31 to 60 days <strong data-testid="rollup-aged-31-60">{{ formatCents(agedTotals()[1]) }}</strong>
++        · 61 or more days <strong data-testid="rollup-aged-61">{{ formatCents(agedTotals()[2]) }}</strong>
++      </p>
+       @if (tagDue().length) {
+         <table class="tag-totals">
+           <caption>Due by tag</caption>
+@@ -1399,6 +1405,16 @@ export class People {
+     for (const [id, cents] of this.cutTotals()) if (ids.has(id)) total += cents;
+     return total;
+   });
++  /** The sheet's open due by age, in whole cents: everyone's age buckets added up (not trimmed). */
++  protected readonly agedTotals = computed(() => {
++    const totals: [number, number, number] = [0, 0, 0];
++    for (const b of this.aged().values()) {
++      totals[0] += b[0];
++      totals[1] += b[1];
++      totals[2] += b[2];
++    }
++    return totals;
++  });
+   /** The sheet's settled-total and open-total: everyone's figure added up (not trimmed). */
+   protected readonly settledOpenTotals = computed(() => {
+     let settled = 0;
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 47189b1..ce879d6 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -14,7 +14,7 @@ import java.util.List;
+ /** {@code retiredFrom}: null when not retired; a person with one set counts as retired at once. */
+ /** {@code pastRetirements}: their retirements ended by unretiring them, oldest first. */
+ /** {@code snapshots}: one line per SNAPSHOT written for them, oldest first, as "<the day being left> <due-total>". */
+-/** {@code statementLines}: one line per statement still standing (merged and transferred ones too), oldest first by date, as "<statement date> <due-total>". */
++/** {@code statementLines}: one line per statement still standing (merged and transferred ones too), in the order taken, as "<statement date> <due-total>". */
+ public record Person(long id, String sheetId, String name, String grade, long version, int statementCount,
+         BigDecimal statedTotal, LocalDate statementDate, LocalDate retiredFrom, List<HoldSpan> holds, List<Long> patronIds,
+         List<GradeFrom> grades, Integer terms, String contact, List<String> aliases, String origin,
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 606289c..bd38070 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -43,7 +43,7 @@ public class PersonRepository {
+             + " (SELECT LISTAGG(CAST(ps.snapshot_day AS VARCHAR) || ' ' || COALESCE(CAST(ps.due_total AS VARCHAR), 'n/a'), ',')"
+             + " WITHIN GROUP (ORDER BY ps.id) FROM person_snapshot ps WHERE ps.person_id = person.id) AS snapshots,"
+             + " (SELECT LISTAGG(COALESCE(CAST(st.statement_date AS VARCHAR), '') || ' ' || COALESCE(CAST(st.due_total AS VARCHAR), 'n/a'), ',')"
+-            + " WITHIN GROUP (ORDER BY st.statement_date NULLS FIRST, st.seq) FROM person_statement st WHERE st.person_id = person.id) AS statement_lines,"
++            + " WITHIN GROUP (ORDER BY st.seq) FROM person_statement st WHERE st.person_id = person.id) AS statement_lines,"
+             + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') WITHIN GROUP (ORDER BY pp.named, pp.patron_id)"
+             + " FROM person_patron pp WHERE pp.person_id = person.id) AS patron_ids,"
+             + " (SELECT CASE WHEN person.flag_until IS NOT NULL AND s.today <= person.flag_until THEN person.flag_reason END"
