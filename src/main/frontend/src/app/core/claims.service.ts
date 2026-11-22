@@ -64,13 +64,14 @@ export function formatCents(cents: number): string {
 /**
  * A claim's due figure in whole cents: the figure fixed when it was settled, otherwise the figure
  * the person's last statement bound it to, otherwise at the rate of the person's grade (`rates`)
- * in force on the claim's date; null (n/a) when none is.
+ * in force on the claim's date, at least the sheet's floor (`floorCents`); null (n/a) when none is.
+ * A fixed figure (settled or statement-bound) is not floored again.
  */
-export function claimDueCents(c: Claim, rates: readonly Rate[]): number | null {
+export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: number): number | null {
   if (c.status === 'SETTLED' && c.settledDue) return toCents(c.settledDue);
   if (c.stated) return c.statedDue ? toCents(c.statedDue) : null;
   const rate = rateOn(rates, c.date);
-  return rate === null ? null : dueCents(toCents(c.amount), rate);
+  return rate === null ? null : Math.max(dueCents(toCents(c.amount), rate), floorCents);
 }
 
 /** Whether the claim keeps a figure that does not follow the rates: fixed when settled, or bound by a statement. */

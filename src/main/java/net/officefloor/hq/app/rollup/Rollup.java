@@ -17,6 +17,7 @@ import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rate.Rate;
 import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import org.springframework.stereotype.Service;
@@ -51,10 +52,12 @@ public class Rollup {
     private final ClaimRepository claims;
     private final RateRepository rates;
     private final SheetRepository sheets;
+    private final SettingsRepository settings;
     private final Audit audit;
 
     public Rollup(PersonRepository people, ClaimRepository claims, RateRepository rates, SheetRepository sheets,
-            Audit audit) {
+            SettingsRepository settings, Audit audit) {
+        this.settings = settings;
         this.people = people;
         this.claims = claims;
         this.rates = rates;
@@ -67,6 +70,7 @@ public class Rollup {
         LocalDate today = sheets.find(sheetId).map(Sheet::today).orElse(null);
         List<Rate> sheetRates = rates.list(sheetId);
         List<Claim> sheetClaims = claims.list(sheetId);
+        BigDecimal floor = settings.floor(sheetId);
         Map<Long, Figures> out = new LinkedHashMap<>();
         for (Person p : people.list(sheetId)) {
             List<Claim> theirs = new ArrayList<>();
@@ -81,7 +85,7 @@ public class Rollup {
                     claimed = claimed.add(c.amount());
                 }
             }
-            BigDecimal due = Dues.total(theirs, p.held(), today, date -> rateOn(sheetRates, p.grade(), date));
+            BigDecimal due = Dues.total(theirs, p.held(), today, date -> rateOn(sheetRates, p.grade(), date), floor);
             out.put(p.id(), new Figures(p.name(), claimed.setScale(2), due));
         }
         return new Snapshot(out);

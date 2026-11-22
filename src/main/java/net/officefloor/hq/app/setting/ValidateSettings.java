@@ -21,13 +21,23 @@ public class ValidateSettings {
         if (request == null || request.user() == null || request.user().isBlank()) {
             throw new InvalidSettingException("Sign in first");
         }
-        String limit = request.clerkLimit() == null ? "" : request.clerkLimit().trim();
-        if (!limit.isEmpty()) {
+        String limit = request.clerkLimit() == null ? null : request.clerkLimit().trim();
+        if (limit != null && !limit.isEmpty()) {
             if (!LIMIT.matcher(limit).matches()) {
                 throw new InvalidSettingException("The clerk limit must be a number, 0.00 or more, with at most two decimals");
             }
             limit = new BigDecimal(limit).setScale(2).toPlainString();
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit));
+        String floor = request.floor() == null ? null : request.floor().trim();
+        if (floor != null) {
+            if (!LIMIT.matcher(floor).matches()) {
+                throw new InvalidSettingException("The floor must be a number, 0.00 or more, with at most two decimals");
+            }
+            floor = new BigDecimal(floor).setScale(2).toPlainString();
+        }
+        if (limit == null && floor == null) {
+            throw new InvalidSettingException("Change a setting first");
+        }
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor));
     }
 }

@@ -1,11 +1,16 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 export interface Settings {
   /** The most a clerk may settle (two decimals); '' for no limit. */
   clerkLimit: string;
+  /** The least a claim's live due can be (two decimals). */
+  floor: string;
 }
+
+/** The floor a sheet starts with. */
+export const DEFAULT_FLOOR = '1.00';
 
 export type RoleName = 'clerk' | 'steward';
 
@@ -26,6 +31,8 @@ export class SettingsService {
 
   readonly settings = signal<Settings | null>(null);
   /** The roles assigned on the loaded sheet, by user name; any other name is a clerk. */
+  /** The floor in force on the loaded sheet. */
+  readonly floor = computed(() => this.settings()?.floor ?? DEFAULT_FLOOR);
   readonly roles = signal<RoleAssignment[]>([]);
 
   private base(sheetId: string): string {
@@ -46,9 +53,10 @@ export class SettingsService {
     this.roles.set(roles);
   }
 
-  async save(sheetId: string, user: string, clerkLimit: string): Promise<Settings> {
+  /** Save the settings given; one left out (undefined) is not changed. */
+  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string }): Promise<Settings> {
     const saved = await firstValueFrom(
-      this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, clerkLimit }),
+      this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
     );
     this.settings.set(saved);
     return saved;

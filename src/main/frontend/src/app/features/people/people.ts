@@ -8,6 +8,7 @@ import { RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 import { Periods } from '../periods/periods';
 import { PeriodsService, periodOf } from '../../core/periods.service';
+import { SettingsService } from '../../core/settings.service';
 
 // The people on the loaded sheet: a form to add a person or edit one, and the list in the order
 // they were added, each with their claims and what they have claimed. Re-reads the list from the store whenever the sheet is (re)loaded.
@@ -183,6 +184,7 @@ export class People {
   private readonly claimsService = inject(ClaimsService);
   protected readonly rates = inject(RatesService);
   private readonly periods = inject(PeriodsService);
+  private readonly settings = inject(SettingsService);
   private loadSeq = 0;
 
   protected readonly grades = GRADES;
@@ -237,6 +239,7 @@ export class People {
    */
   private readonly dueCentsByPerson = computed(() => {
     const rates = this.rates.byGrade();
+    const floor = toCents(this.settings.floor());
     const today = this.sheets.current()?.today ?? '';
     const claims = this.claimsByPerson();
     const by = new Map<string, number>();
@@ -245,7 +248,7 @@ export class People {
       const counted = (claims.get(p.id) ?? []).filter((c) => countsLive(c, p.held));
       if (rateOn(gradeRates, today) === null && !counted.some(hasFrozenDue)) continue;
       let total = 0;
-      for (const c of counted) total += claimDueCents(c, gradeRates) ?? 0;
+      for (const c of counted) total += claimDueCents(c, gradeRates, floor) ?? 0;
       by.set(p.id, total);
     }
     return by;
@@ -269,6 +272,7 @@ export class People {
   protected readonly periodDue = computed(() => {
     const periods = this.periods.periods();
     const rates = this.rates.byGrade();
+    const floor = toCents(this.settings.floor());
     const gradeOf = new Map(this.people().map((p) => [p.id, p.grade]));
     const held = this.heldIds();
     const cents = new Map<string, number>(periods.map((p) => [p.name, 0]));
@@ -278,7 +282,7 @@ export class People {
       if (grade === undefined) continue;
       const period = periodOf(periods, c.date);
       if (!period) continue;
-      cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, rates.get(grade) ?? []) ?? 0));
+      cents.set(period.name, (cents.get(period.name) ?? 0) + (claimDueCents(c, rates.get(grade) ?? [], floor) ?? 0));
     }
     const out = new Map<string, string>();
     for (const [name, total] of cents) out.set(name, formatCents(total));

@@ -1,13 +1,26 @@
 package net.officefloor.hq.app.setting;
 
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.plugin.variable.Val;
 
-/** Store the settings and record each one saved. */
+/** Store the settings and record each one saved, then whatever figures the floor moved. */
 public class ApplySettings {
-    public void apply(@Val SettingsChange change, SettingsRepository repository, Audit audit) {
-        repository.set(change.sheetId(), SettingsRepository.CLERK_LIMIT, change.clerkLimit());
+    public void apply(@Val SettingsChange change, SettingsRepository repository, Audit audit, Rollup rollup) {
+        Rollup.Snapshot before = rollup.snapshot(change.sheetId());
+        if (change.clerkLimit() != null) {
+            repository.set(change.sheetId(), SettingsRepository.CLERK_LIMIT, change.clerkLimit());
+            record(audit, change, SettingsRepository.CLERK_LIMIT, change.clerkLimit());
+        }
+        if (change.floor() != null) {
+            repository.set(change.sheetId(), SettingsRepository.FLOOR, change.floor());
+            record(audit, change, SettingsRepository.FLOOR, change.floor());
+        }
+        rollup.record(change.sheetId(), change.user(), before);
+    }
+
+    private static void record(Audit audit, SettingsChange change, String key, String value) {
         audit.record("SETTING_CHANGED sheet=" + change.sheetId() + " by=" + change.user()
-                + " key=" + SettingsRepository.CLERK_LIMIT + " value=" + change.clerkLimit());
+                + " key=" + key + " value=" + value);
     }
 }

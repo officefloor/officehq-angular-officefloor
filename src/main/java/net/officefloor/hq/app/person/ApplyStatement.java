@@ -9,6 +9,7 @@ import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.claim.Dues;
 import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
@@ -21,7 +22,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class ApplyStatement {
     public void apply(@PathVariable("personId") String personId, @Val StatementChange change,
             PersonRepository people, ClaimRepository claims, RateRepository rates, SheetRepository sheets,
-            Audit audit, Rollup rollup, Out<Person> personOut) throws PersonNotFoundException {
+            SettingsRepository settings, Audit audit, Rollup rollup, Out<Person> personOut) throws PersonNotFoundException {
         long id;
         try {
             id = Long.parseLong(personId.trim());
@@ -30,15 +31,16 @@ public class ApplyStatement {
         }
         Person person = people.find(change.sheetId(), id).orElseThrow(() -> new PersonNotFoundException(personId));
         LocalDate today = sheets.find(change.sheetId()).orElseThrow().today();
+        BigDecimal floor = settings.floor(change.sheetId());
         List<Claim> theirs = claims.listForPerson(change.sheetId(), id);
         BigDecimal total = Dues.total(theirs, today,
-                date -> rates.findOn(change.sheetId(), person.grade(), date).orElse(null));
+                date -> rates.findOn(change.sheetId(), person.grade(), date).orElse(null), floor);
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
         int counted = 0;
         for (Claim c : theirs) {
             if (Dues.counts(c)) {
                 claims.bind(change.sheetId(), c.id(),
-                        Dues.figure(c, rates.findOn(change.sheetId(), person.grade(), c.date()).orElse(null)));
+                        Dues.figure(c, rates.findOn(change.sheetId(), person.grade(), c.date()).orElse(null), floor));
                 counted++;
             } else if (c.stated()) {
                 claims.unbind(change.sheetId(), c.id());

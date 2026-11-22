@@ -13,6 +13,9 @@ import org.springframework.stereotype.Repository;
 public class SettingsRepository {
 
     public static final String CLERK_LIMIT = "clerk-limit";
+    public static final String FLOOR = "floor";
+    /** The floor a sheet starts with. */
+    public static final String DEFAULT_FLOOR = "1.00";
 
     private final JdbcTemplate jdbc;
 
@@ -38,6 +41,11 @@ public class SettingsRepository {
     /** The clerk limit (empty: no limit). */
     public Optional<BigDecimal> clerkLimit(String sheetId) {
         return get(sheetId, CLERK_LIMIT).map(BigDecimal::new);
+    }
+
+    /** The floor: the least a claim's live due can be (1.00 until changed). */
+    public BigDecimal floor(String sheetId) {
+        return new BigDecimal(get(sheetId, FLOOR).orElse(DEFAULT_FLOOR));
     }
 
     /** Every setting on the sheet, by key; one not set is absent. */

@@ -1,4 +1,4 @@
-# PUT /api/sheets/{sheetId}/settings — change the sheet's settings (clerk-limit: two decimals, blank for no limit).
+# PUT /api/sheets/{sheetId}/settings — change the sheet's settings (clerk-limit: two decimals, blank for no limit; floor: two decimals). A setting left out is unchanged.
 validate:
   class: net.officefloor.hq.app.setting.ValidateSettings
   next: apply

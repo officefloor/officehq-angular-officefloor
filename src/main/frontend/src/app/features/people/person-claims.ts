@@ -2,10 +2,11 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, claimDueCents, formatCents } from '../../core/claims.service';
+import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, claimDueCents, formatCents, toCents } from '../../core/claims.service';
 import { Rate } from '../../core/rates.service';
 import { Person } from '../../core/people.service';
 import { PeriodsService, periodOf } from '../../core/periods.service';
+import { SettingsService } from '../../core/settings.service';
 
 // One person's claims: a form to add a claim (or edit one, chosen with its edit button) and the
 // claims listed newest first.
@@ -91,6 +92,7 @@ export class PersonClaims {
   private readonly sheets = inject(SheetService);
   private readonly service = inject(ClaimsService);
   private readonly periods = inject(PeriodsService);
+  private readonly settings = inject(SettingsService);
 
   readonly person = input.required<Person>();
   /** This person's claims, newest first. */
@@ -128,7 +130,7 @@ export class PersonClaims {
   }
 
   protected due(c: Claim): string {
-    const cents = claimDueCents(c, this.rates());
+    const cents = claimDueCents(c, this.rates(), toCents(this.settings.floor()));
     return cents === null ? 'n/a' : formatCents(cents);
   }
 
