@@ -381,7 +381,7 @@ export class ClaimsService {
     );
   }
 
-  /** Settle the selected claims in list order by the single-settle rules; a claim sent to PENDING counts as settled. */
+  /** Settle the selected claims all or nothing, in list order by the single-settle rules; a claim sent to PENDING counts as settled. */
   bulkSettle(
     sheetId: string,
     user: string,

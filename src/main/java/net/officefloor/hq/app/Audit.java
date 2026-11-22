@@ -41,8 +41,42 @@ public class Audit {
      * Append one audit record. Tests assert the exact line(s) in the file. A record of a change made by a user acting
      * as a steward through a delegation (the sheet's today inside it) ends with {@code for=<the delegating steward>}.
      */
-    public synchronized void record(String entry) {
+    public void record(String entry) {
         entry = entry + forDelegator(entry);
+        java.util.List<String> held = buffer.get();
+        if (held != null) {
+            held.add(entry);
+            return;
+        }
+        append(entry);
+    }
+
+    /** Lines recorded on this thread while a change that may yet be undone is held back (null: none). */
+    private final ThreadLocal<java.util.List<String>> buffer = new ThreadLocal<>();
+
+    /**
+     * Hold back the records this thread makes until {@link #release} writes them or {@link #discard} drops them —
+     * for a change that is undone as a whole when any part of it is refused.
+     */
+    public void hold() {
+        buffer.set(new java.util.ArrayList<>());
+    }
+
+    /** Write the held-back records, in the order they were made, and stop holding. */
+    public void release() {
+        java.util.List<String> held = buffer.get();
+        buffer.remove();
+        if (held != null) {
+            held.forEach(this::append);
+        }
+    }
+
+    /** Drop the held-back records and stop holding. */
+    public void discard() {
+        buffer.remove();
+    }
+
+    private synchronized void append(String entry) {
         try {
             Path parent = file.toAbsolutePath().getParent();
             if (parent != null) {
