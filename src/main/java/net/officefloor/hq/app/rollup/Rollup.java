@@ -138,6 +138,14 @@ public class Rollup {
         }
     }
 
+    /** Write one SNAPSHOT line per person, in list order, with their due-total as it stands in {@code figures}. */
+    public void recordSnapshot(String sheetId, String user, Snapshot figures) {
+        String prefix = " sheet=" + sheetId + " by=" + user;
+        for (Figures f : figures.people().values()) {
+            audit.record("SNAPSHOT" + prefix + " name=" + f.name() + " due-total=" + format(f.due()));
+        }
+    }
+
     private static boolean same(BigDecimal a, BigDecimal b) {
         return a == null ? b == null : b != null && a.compareTo(b) == 0;
     }
