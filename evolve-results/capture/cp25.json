@@ -1,0 +1,64 @@
+{
+  "checkpoint": 25,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp25_due-by-and-overdue",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has terms: a number of days (settings, SETTING_CHANGED key=terms value=<days>), 14\nunless changed. A claim's due-by is its date plus the terms in force. A claim is overdue when it\nis OPEN and its due-by is before the sheet's today. Show due-by and overdue yes/no on each claim,\nand per person and for the sheet an overdue count and overdue-total (the due of the overdue\nclaims that count).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has terms: a number of days (settings, SETTING_CHANGED key=terms value=<days>), 14\nunless changed. A claim's due-by is its date plus the terms in force. A claim is overdue when it\nis OPEN and its due-by is before the sheet's today. Show due-by and overdue yes/no on each claim,\nand per person and for the sheet an overdue count and overdue-total (the due of the overdue\nclaims that count).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9a2fc125eb444cbd1ca5b1554f9b5de653a13c55",
+  "reset_sha": "",
+  "preagent_sha": "640a6cf4c0ff9c71c1ee723cf6456794f8d150d3",
+  "prev_sha": "640a6cf4c0ff9c71c1ee723cf6456794f8d150d3",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0170838,
+    "input_tokens": 28,
+    "output_tokens": 9063,
+    "cache_read_tokens": 788279,
+    "cache_creation_tokens": 84757,
+    "num_turns": 15,
+    "duration_ms": 165992,
+    "duration_api_ms": 78804,
+    "model": "claude-opus-5-5",
+    "session_id": "e3ddd64a-46f8-4fbc-aeb3-2a161440797e",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a terms setting, and each claim shows its due-by date and whether it's overdue. Each person and the sheet as a whole show an overdue count and overdue total. `bin/e2e` passes all 4 tests in the spec.\n\n**Terms setting (server)**\n- Terms are stored like the other settings, under the key `terms`, so there was no database migration. A sheet uses 14 until terms are changed.\n- The value must be a whole number of days from 0 to 3650. The upper limit is my choice; the request didn't give one. Anything else is refused with the settings error.\n- Saving writes `SETTING_CHANGED \u2026 key=terms value=<days>`.\n- Changing terms writes no ROLLUP or TOTALS lines, because terms don't change claimed or due amounts.\n- The changes are in `SettingsRepository`, `SettingsRequest`, `SettingsChange`, `SettingsResponse`, `ValidateSettings` and `ApplySettings`.\n\n**Settings form**\n- There is a new terms field (`setting-terms`) and a line showing the terms in force (`setting-terms-current`).\n- As before, a save sends only the fields you edited.\n\n**On each claim** (`person-claims.ts`)\n- `claim-due-by` is the claim's date plus the terms in force.\n- `claim-overdue` shows \"yes\" when the claim is OPEN and its due-by is before the sheet's today, otherwise \"no\".\n\n**Overdue counts and totals** (`people.ts`)\n- Each person's row shows `person-overdue-count` and `person-overdue-total`.\n- The sheet shows `rollup-overdue-count` and `rollup-overdue-total`.\n- An overdue claim is included only where it also counts toward the due total. So the OPEN claims of someone on hold are left out, and retired people are included.\n- A claim with no due amount (n/a) adds to the count but adds nothing to the total.\n\nDue-by and overdue are worked out in the browser, the same way the existing due amounts and totals are.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0170838,
+        "num_turns": 15,
+        "duration_ms": 165992,
+        "duration_api_ms": 78804,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp25.agent.jsonl",
+  "agent_diff_file": "cp25.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
