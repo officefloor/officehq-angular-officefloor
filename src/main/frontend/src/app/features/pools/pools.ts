@@ -12,7 +12,7 @@ function messageOf(e: unknown): string | null {
   return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
 }
 
-/** A pool as shown: each member's share, the total (a retired member counts 0.00) and whether it is 100.00. */
+/** A pool as shown: each member's share, the total (a retired member's share counts as given) and whether it is 100.00. */
 export interface PoolView {
   pool: Pool;
   total: string;
@@ -37,7 +37,7 @@ function cutCents(potCents: number, shareHundredths: number, divisor: number): b
 
 /**
  * The pot cut among the members with a cut in a balanced pool: a retired member, or a person on a hold in force on
- * the sheet's today, cuts 0.00; each other member the pot times their share / the shares of the members with a cut,
+ * the sheet's today, is left out and cuts 0.00 (their share spread over the others in proportion to their shares); each other member the pot times their share / the shares of the members with a cut,
  * half to even; what is left over (the pot less the cuts) goes to the largest share, the earliest added on a tie, so
  * the cuts total the pot (all 0.00 when no member has a cut).
  */
@@ -64,7 +64,8 @@ function cuts(members: readonly PoolMember[], hasNoCut: (m: PoolMember) => boole
 
 /**
  * Each pool with its total: a member whose dates do not include today is left out (no share, no cut); a member
- * retired now (as the people list says, else as the store read it) counts 0.00; a pool member is never retired. Cuts flow down: a pool that is a member of none shares out the sheet's pot, and a
+ * retired now (as the people list says, else as the store read it) counts its share in the total but has no cut, its
+ * share spread over the others; a pool whose every member is retired shows no cuts; a pool member is never retired. Cuts flow down: a pool that is a member of none shares out the sheet's pot, and a
  * member pool shares out its cut in the pool above (none when that pool has no cuts).
  */
 export function poolViews(
@@ -86,7 +87,7 @@ export function poolViews(
   const totals = new Map<string, number>();
   for (const p of current) {
     let cents = 0;
-    for (const m of p.members) if (!isRetired(m)) cents += toCents(m.share);
+    for (const m of p.members) cents += toCents(m.share);
     totals.set(p.name, cents);
   }
   const cutsOf = new Map<string, Map<string, bigint> | null>();
@@ -104,7 +105,8 @@ export function poolViews(
       const c = cutsFor(above)?.get(`pool-${name}`);
       pot = c === undefined ? null : Number(c);
     }
-    const result = pot !== null && totals.get(name) === 10000 ? cuts(pool.members, hasNoCut, pot) : null;
+    const allRetired = pool.members.length > 0 && pool.members.every(isRetired);
+    const result = pot !== null && totals.get(name) === 10000 && !allRetired ? cuts(pool.members, hasNoCut, pot) : null;
     visiting.delete(name);
     cutsOf.set(name, result);
     return result;

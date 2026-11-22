@@ -6,7 +6,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * A pool as the screen shows it: its members' shares, the total share (a retired member's share counts as 0.00) and
+ * A pool as the screen shows it: its members' shares, the total share (a retired member's share counts as given) and
  * whether it is balanced (the total exactly 100.00). Percents carry two decimals.
  */
 public record PoolResponse(String name, List<MemberResponse> members, String totalShare, boolean balanced) {
@@ -26,7 +26,7 @@ public record PoolResponse(String name, List<MemberResponse> members, String tot
     public static PoolResponse from(Pool p, LocalDate today) {
         BigDecimal total = BigDecimal.ZERO;
         for (Pool.Member m : p.members()) {
-            if (!m.retired() && m.activeOn(today)) {
+            if (m.activeOn(today)) {
                 total = total.add(m.share());
             }
         }
