@@ -81,6 +81,10 @@ public class ApplySettings {
             repository.set(change.sheetId(), SettingsRepository.GRACE_DAYS, change.graceDays());
             record(audit, change, SettingsRepository.GRACE_DAYS, change.graceDays(), null);
         }
+        if (change.escalateAfter() != null) {
+            repository.set(change.sheetId(), SettingsRepository.ESCALATE_AFTER, change.escalateAfter());
+            record(audit, change, SettingsRepository.ESCALATE_AFTER, change.escalateAfter(), null);
+        }
         if (change.pot() != null) {
             repository.set(change.sheetId(), SettingsRepository.POT, change.pot());
             record(audit, change, SettingsRepository.POT, change.pot(), null);

@@ -365,6 +365,12 @@ public class ClaimRepository {
                 today, sheetId, id, ClaimStatus.OPEN.name(), ClaimStatus.PENDING.name(), today) == 1;
     }
 
+    /** Mark the claim escalated; false when it already was (a claim escalates once, ever). */
+    public boolean escalate(String sheetId, long id) {
+        return jdbc.update("UPDATE claim SET escalated = TRUE WHERE sheet_id = ? AND id = ? AND escalated = FALSE",
+                sheetId, id) == 1;
+    }
+
     /** Raise the claim's proofs count by one while it is DRAFT, OPEN or PENDING; false when it is not (nothing changes). */
     public boolean addProof(String sheetId, long id) {
         return jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE sheet_id = ? AND id = ? AND status IN (?, ?, ?)",

@@ -194,6 +194,16 @@ function messageOf(e: unknown): string | null {
           (keydown.delete)="graceDaysEdited = true; settingsError.set(null)"
           (keydown.backspace)="graceDaysEdited = true; settingsError.set(null)"
         />
+        <label for="setting-escalate-after">Escalate after (whole days since a claim's previous reminder before reminding it escalates it; blank: off)</label>
+        <input
+          id="setting-escalate-after"
+          data-testid="setting-escalate-after"
+          inputmode="numeric"
+          [value]="escalateAfter()"
+          (input)="escalateAfter.set(value($event)); escalateAfterEdited = true; settingsError.set(null)"
+          (keydown.delete)="escalateAfterEdited = true; settingsError.set(null)"
+          (keydown.backspace)="escalateAfterEdited = true; settingsError.set(null)"
+        />
         <label for="setting-pot">Pot (shared out among the members of each balanced pool that is in no other pool; blank: none)</label>
         <input
           id="setting-pot"
@@ -398,6 +408,10 @@ function messageOf(e: unknown): string | null {
         <strong data-testid="setting-grace-days-current">{{ service.settings()?.graceDays ?? '' }}</strong>
       </p>
       <p>
+        Escalate after (blank: off):
+        <strong data-testid="setting-escalate-after-current">{{ service.settings()?.escalateAfter ?? '' }}</strong>
+      </p>
+      <p>
         Pot (blank: none):
         <strong data-testid="setting-pot-current">{{ service.settings()?.pot ?? '' }}</strong>
       </p>
@@ -533,6 +547,7 @@ export class Settings {
   protected readonly entryDate = signal('');
   protected readonly cap = signal('');
   protected readonly graceDays = signal('');
+  protected readonly escalateAfter = signal('');
   protected readonly pot = signal('');
   protected readonly alertThreshold = signal('');
   protected readonly parent = signal('');
@@ -556,6 +571,7 @@ export class Settings {
   protected entryDateEdited = false;
   protected capEdited = false;
   protected graceDaysEdited = false;
+  protected escalateAfterEdited = false;
   protected potEdited = false;
   protected alertThresholdEdited = false;
   protected parentEdited = false;
@@ -608,6 +624,8 @@ export class Settings {
             this.capEdited = false;
             this.graceDays.set(this.service.settings()?.graceDays ?? '');
             this.graceDaysEdited = false;
+            this.escalateAfter.set(this.service.settings()?.escalateAfter ?? '');
+            this.escalateAfterEdited = false;
             this.pot.set(this.service.settings()?.pot ?? '');
             this.potEdited = false;
             this.alertThreshold.set(this.service.settings()?.alertThreshold ?? '');
@@ -685,7 +703,7 @@ export class Settings {
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
-      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
+      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.escalateAfterEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
       && this.gradeGraceEdited.size === 0
       && this.gradeProofEdited.size === 0
       && this.permsEdited.size === 0;
@@ -697,6 +715,7 @@ export class Settings {
     const entryDate = this.entryDate().trim();
     const cap = this.cap().trim();
     const graceDays = this.graceDays().trim();
+    const escalateAfter = this.escalateAfter().trim();
     const pot = this.pot().trim();
     const alertThreshold = this.alertThreshold().trim();
     const proofThreshold = this.proofThreshold().trim();
@@ -760,6 +779,7 @@ export class Settings {
       noteThreshold: all || this.noteThresholdEdited ? noteThreshold : undefined,
       rounding: this.roundingEdited ? this.rounding().trim() : undefined,
       reviewThreshold: this.reviewThresholdEdited ? reviewThreshold : undefined,
+      escalateAfter: this.escalateAfterEdited ? escalateAfter : undefined,
     };
     if (changes.rounding && changes.rounding !== 'half-up' && changes.rounding !== 'half-even') {
       this.settingsError.set('The rounding mode must be half-up or half-even, or blank for none.');
@@ -796,6 +816,10 @@ export class Settings {
     }
     if (changes.graceDays && (!TERMS_PATTERN.test(graceDays) || Number(graceDays) > 3650)) {
       this.settingsError.set('The grace days must be a whole number of days, 0 to 3650, or blank for off.');
+      return;
+    }
+    if (changes.escalateAfter && (!TERMS_PATTERN.test(escalateAfter) || Number(escalateAfter) > 3650)) {
+      this.settingsError.set('Escalate after must be a whole number of days, 0 to 3650, or blank for off.');
       return;
     }
     if (changes.floor !== undefined && !LIMIT_PATTERN.test(floor)) {
@@ -871,6 +895,8 @@ export class Settings {
       this.capEdited = false;
       this.graceDays.set(saved.graceDays);
       this.graceDaysEdited = false;
+      this.escalateAfter.set(saved.escalateAfter);
+      this.escalateAfterEdited = false;
       this.pot.set(saved.pot);
       this.potEdited = false;
       this.alertThreshold.set(saved.alertThreshold);

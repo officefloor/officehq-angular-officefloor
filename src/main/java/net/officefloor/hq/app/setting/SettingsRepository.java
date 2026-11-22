@@ -58,6 +58,9 @@ public class SettingsRepository {
     /** The whole days after a period's to-date before a change of today closes it; blank: off (undated). */
     public static final String GRACE_DAYS = "grace-days";
 
+    /** The whole days since a claim's previous reminder at which reminding it escalates it; blank: off (undated). */
+    public static final String ESCALATE_AFTER = "escalate-after";
+
     /** The pot shared out among a balanced pool's members (two decimals); blank: none (undated). */
     public static final String POT = "pot";
 
@@ -346,6 +349,11 @@ public class SettingsRepository {
     /** The date a new claim takes when none is given: the entry date while set, else {@code today}. */
     public LocalDate newClaimDate(String sheetId, LocalDate today) {
         return entryDate(sheetId).orElse(today);
+    }
+
+    /** The escalation gap in days as set (empty: blank, so no escalation). */
+    public Optional<Integer> escalateAfter(String sheetId) {
+        return get(sheetId, ESCALATE_AFTER).filter(v -> v.matches("\\d+")).map(Integer::parseInt);
     }
 
     /** The grace days as set (empty: blank, so no auto close). */

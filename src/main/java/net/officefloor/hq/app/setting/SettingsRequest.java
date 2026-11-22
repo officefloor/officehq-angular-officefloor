@@ -11,10 +11,11 @@ package net.officefloor.hq.app.setting;
  * The parent sheet (a sheet id; blank: none).
  * The fiscal year start month (1 to 12).
  * The alert threshold (two decimals; blank: off).
+ * The escalation gap (whole days; blank: off; undated).
  * The from-date of each dated setting saved, by key (yyyy-mm-dd; blank or left out: the sheet's today).
  */
 public record SettingsRequest(String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
         java.util.Map<String, String> gradeTerms, String cap, java.util.Map<String, String> from, String proofThreshold,
         java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
-        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold) {
+        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter) {
 }
