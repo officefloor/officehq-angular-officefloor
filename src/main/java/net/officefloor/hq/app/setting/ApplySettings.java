@@ -28,6 +28,10 @@ public class ApplySettings {
             repository.set(change.sheetId(), SettingsRepository.POLICY_DATE, change.policyDate());
             record(audit, change, SettingsRepository.POLICY_DATE, change.policyDate());
         }
+        if (change.periodNumberingFrom() != null) {
+            repository.set(change.sheetId(), SettingsRepository.PERIOD_NUMBERING_FROM, change.periodNumberingFrom());
+            record(audit, change, SettingsRepository.PERIOD_NUMBERING_FROM, change.periodNumberingFrom());
+        }
         rollup.record(change.sheetId(), change.user(), before);
     }
 

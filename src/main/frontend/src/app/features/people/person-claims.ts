@@ -238,7 +238,7 @@ export class PersonClaims {
         this.error.set('A negative amount is a correction: name the number of the settled claim it corrects.');
         return;
       }
-      if (!/^\d+$/.test(corrects)) {
+      if (!/^\S+$/.test(corrects)) {
         this.error.set('The claim it corrects must be a claim number.');
         return;
       }

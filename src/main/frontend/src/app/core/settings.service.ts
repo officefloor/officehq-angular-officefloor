@@ -13,6 +13,8 @@ export interface Settings {
   latePct: string;
   /** The date from which claims round half to even (before it half up), yyyy-mm-dd; '' for the sheet's today. */
   policyDate: string;
+  /** The date from which (the sheet's today on or after it) an opened claim is numbered within its period, yyyy-mm-dd; '' for off. */
+  periodNumberingFrom: string;
 }
 
 /** The floor a sheet starts with. */
@@ -80,7 +82,7 @@ export class SettingsService {
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string }): Promise<Settings> {
+  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string }): Promise<Settings> {
     const saved = await firstValueFrom(
       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
     );

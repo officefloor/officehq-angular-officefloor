@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.claim;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Locale;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.period.PeriodRepository;
@@ -60,7 +61,14 @@ public final class ClaimTransition {
                     + action.name().toLowerCase(Locale.ROOT) + (action == ClaimStatus.Action.SETTLE ? "d" : "ed"));
         }
         if (action == ClaimStatus.Action.OPEN) {
-            claims.assignNextNumber(change.sheetId(), id);
+            LocalDate today = sheets.find(change.sheetId()).orElseThrow().today();
+            LocalDate from = settings.periodNumberingFrom(change.sheetId()).orElse(null);
+            if (from != null && !today.isBefore(from)) {
+                claims.assignNextPeriodNumber(change.sheetId(), id,
+                        periods.on(change.sheetId(), before.date()).map(p -> p.name()).orElse(null));
+            } else {
+                claims.assignNextNumber(change.sheetId(), id);
+            }
             claims.setOpenedBy(change.sheetId(), id, change.user());
         } else if (action == ClaimStatus.Action.SETTLE) {
             // The due is fixed at settling (rounded half to even, like the live figure): amount times the rate in force for the person's grade on the claim's date (none when no rate applies), or its statement-bound figure.

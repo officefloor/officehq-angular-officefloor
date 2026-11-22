@@ -9,11 +9,11 @@ public record ClaimResponse(String id, String personId, String amount, String da
     public static ClaimResponse from(Claim c) {
         return new ClaimResponse(Long.toString(c.id()), Long.toString(c.personId()),
                 c.amount().toPlainString(), c.date().toString(), c.note(), c.status().name(),
-                c.number() == null ? "" : Long.toString(c.number()),
+                c.number() == null ? "" : c.number(),
                 c.settledDue() == null ? "" : c.settledDue().setScale(2).toPlainString(),
                 c.openedBy() == null ? "" : c.openedBy(), c.stated(),
                 c.statedDue() == null ? "" : c.statedDue().setScale(2).toPlainString(),
-                c.corrects() == null ? "" : Long.toString(c.corrects()),
+                c.corrects() == null ? "" : c.corrects(),
                 (c.roundDate() == null ? c.date() : c.roundDate()).toString());
     }
 }

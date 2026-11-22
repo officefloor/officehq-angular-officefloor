@@ -53,6 +53,12 @@ public class PeriodRepository {
         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)", sheetId, name, from, to);
     }
 
+    /** The period on the sheet whose dates contain {@code date}, if any (open or closed). */
+    public Optional<Period> on(String sheetId, LocalDate date) {
+        return jdbc.query(COLUMNS + "WHERE sheet_id = ? AND from_date <= ? AND to_date >= ?",
+                PeriodRepository::map, sheetId, date, date).stream().findFirst();
+    }
+
     /** The closed period on the sheet whose dates contain {@code date}, if any. */
     public Optional<Period> closedOn(String sheetId, LocalDate date) {
         return jdbc.query(COLUMNS + "WHERE sheet_id = ? AND closed = TRUE AND from_date <= ? AND to_date >= ?",

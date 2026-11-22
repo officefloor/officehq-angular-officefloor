@@ -30,8 +30,8 @@ public class ClaimRepository {
         return new Claim(rs.getLong("id"), rs.getString("sheet_id"), rs.getLong("person_id"),
                 rs.getBigDecimal("amount").setScale(2), rs.getObject("claim_date", LocalDate.class),
                 rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")),
-                rs.getObject("claim_number", Long.class), rs.getBigDecimal("settled_due"), rs.getString("opened_by"),
-                rs.getBoolean("stated"), rs.getBigDecimal("stated_due"), rs.getObject("corrects", Long.class),
+                rs.getString("claim_number"), rs.getBigDecimal("settled_due"), rs.getString("opened_by"),
+                rs.getBoolean("stated"), rs.getBigDecimal("stated_due"), rs.getString("corrects"),
                 rs.getObject("round_date", LocalDate.class));
     }
 
@@ -51,7 +51,7 @@ public class ClaimRepository {
     }
 
     /** Add a draft claim; {@code corrects} is the number of the claim a correction corrects, else null. */
-    public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, Long corrects) {
+    public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
@@ -69,7 +69,7 @@ public class ClaimRepository {
     }
 
     /** Change a draft claim's amount, date and note; false when there is no such draft on the sheet. */
-    public boolean update(String sheetId, long id, BigDecimal amount, LocalDate date, String note, Long corrects) {
+    public boolean update(String sheetId, long id, BigDecimal amount, LocalDate date, String note, String corrects) {
         return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE sheet_id = ? AND id = ? AND status = ?",
                 amount, date, note, corrects, sheetId, id, ClaimStatus.DRAFT.name()) == 1;
     }
@@ -85,7 +85,23 @@ public class ClaimRepository {
     public void assignNextNumber(String sheetId, long id) {
         Long next = jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE ("
                 + "UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Long.class, sheetId);
-        jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?", next, sheetId, id);
+        jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?", Long.toString(next), sheetId, id);
+    }
+
+    /**
+     * Give the claim the next number in its period's own sequence: {@code <period>-<n>}, or {@code X-<n>}
+     * when {@code period} is null (a claim in no period). Called with the sheet's row held, so two claims never share one.
+     */
+    public void assignNextPeriodNumber(String sheetId, long id, String period) {
+        String key = period == null ? "X" : "P:" + period;
+        if (jdbc.update("UPDATE claim_sequence SET last_number = last_number + 1 WHERE sheet_id = ? AND seq_key = ?",
+                sheetId, key) == 0) {
+            jdbc.update("INSERT INTO claim_sequence (sheet_id, seq_key, last_number) VALUES (?, ?, 1)", sheetId, key);
+        }
+        Long next = jdbc.queryForObject("SELECT last_number FROM claim_sequence WHERE sheet_id = ? AND seq_key = ?",
+                Long.class, sheetId, key);
+        jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?",
+                (period == null ? "X" : period) + "-" + next, sheetId, id);
     }
 
     /** Record who opened the claim. */
@@ -99,7 +115,7 @@ public class ClaimRepository {
     }
 
     /** The person's claim with the given number on the sheet, if any. */
-    public Optional<Claim> findByNumber(String sheetId, long personId, long number) {
+    public Optional<Claim> findByNumber(String sheetId, long personId, String number) {
         return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_number = ?",
                 ClaimRepository::map, sheetId, personId, number).stream().findFirst();
     }

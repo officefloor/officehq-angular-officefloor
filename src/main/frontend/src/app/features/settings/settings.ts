@@ -8,7 +8,7 @@ function messageOf(e: unknown): string | null {
   return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
 }
 
-// The loaded sheet's settings (the clerk limit, the floor, the terms, the late percent and the policy date) and the roles assigned to user names on it.
+// The loaded sheet's settings (the clerk limit, the floor, the terms, the late percent, the policy date and the period numbering from-date) and the roles assigned to user names on it.
 // Re-reads both from the store whenever the sheet is (re)loaded.
 @Component({
   selector: 'app-settings',
@@ -66,6 +66,16 @@ function messageOf(e: unknown): string | null {
           (keydown.delete)="policyDateEdited = true; settingsError.set(null)"
           (keydown.backspace)="policyDateEdited = true; settingsError.set(null)"
         />
+        <label for="setting-period-numbering-from">Period numbering from (yyyy-mm-dd; from the sheet's today on or after it, a claim opened is numbered within its period; blank: off)</label>
+        <input
+          id="setting-period-numbering-from"
+          data-testid="setting-period-numbering-from"
+          placeholder="yyyy-mm-dd"
+          [value]="periodNumberingFrom()"
+          (input)="periodNumberingFrom.set(value($event)); periodNumberingFromEdited = true; settingsError.set(null)"
+          (keydown.delete)="periodNumberingFromEdited = true; settingsError.set(null)"
+          (keydown.backspace)="periodNumberingFromEdited = true; settingsError.set(null)"
+        />
         <button type="submit" data-testid="settings-save">Save settings</button>
       </form>
       @if (settingsError(); as err) {
@@ -91,6 +101,10 @@ function messageOf(e: unknown): string | null {
       <p>
         Policy date set (blank: the sheet's today):
         <strong data-testid="setting-policy-date-current">{{ service.settings()?.policyDate ?? '' }}</strong>
+      </p>
+      <p>
+        Period numbering from (blank: off):
+        <strong data-testid="setting-period-numbering-from-current">{{ service.settings()?.periodNumberingFrom ?? '' }}</strong>
       </p>
 
       <h3 id="roles-heading">Roles</h3>
@@ -152,6 +166,7 @@ export class Settings {
   protected readonly terms = signal('');
   protected readonly latePct = signal('');
   protected readonly policyDate = signal('');
+  protected readonly periodNumberingFrom = signal('');
   /**
    * Whether each setting's field was edited since the last save: a save sends only those. Clearing a
    * field (Delete or Backspace) counts as editing it even when it was already blank.
@@ -161,6 +176,7 @@ export class Settings {
   protected termsEdited = false;
   protected latePctEdited = false;
   protected policyDateEdited = false;
+  protected periodNumberingFromEdited = false;
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -188,7 +204,9 @@ export class Settings {
             this.floorEdited = false;
             this.termsEdited = false;
             this.latePctEdited = false;
+            this.periodNumberingFrom.set(this.service.settings()?.periodNumberingFrom ?? '');
             this.policyDateEdited = false;
+            this.periodNumberingFromEdited = false;
           })
           .catch(() => this.listError.set('The settings could not be loaded.'));
       }
@@ -215,17 +233,20 @@ export class Settings {
       return;
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
-    const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited;
+    const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
+      && !this.periodNumberingFromEdited;
     const floor = this.floor().trim();
     const terms = this.terms().trim();
     const latePct = this.latePct().trim();
     const policyDate = this.policyDate().trim();
+    const periodNumberingFrom = this.periodNumberingFrom().trim();
     const changes = {
       clerkLimit: all || this.clerkLimitEdited ? limit : undefined,
       floor: all || this.floorEdited ? floor : undefined,
       terms: all || this.termsEdited ? terms : undefined,
       latePct: all || this.latePctEdited ? latePct : undefined,
       policyDate: all || this.policyDateEdited ? policyDate : undefined,
+      periodNumberingFrom: all || this.periodNumberingFromEdited ? periodNumberingFrom : undefined,
     };
     if (changes.floor !== undefined && !LIMIT_PATTERN.test(floor)) {
       this.settingsError.set('The floor must be a number, 0.00 or more, with at most two decimals.');
@@ -243,6 +264,10 @@ export class Settings {
       this.settingsError.set("The policy date must be a date (yyyy-mm-dd), or blank for the sheet's today.");
       return;
     }
+    if (changes.periodNumberingFrom && !DATE_PATTERN.test(periodNumberingFrom)) {
+      this.settingsError.set('The period numbering from-date must be a date (yyyy-mm-dd), or blank for off.');
+      return;
+    }
     this.saving = true;
     try {
       const saved = await this.service.save(sheet.id, user, changes);
@@ -255,7 +280,9 @@ export class Settings {
       this.floorEdited = false;
       this.termsEdited = false;
       this.latePctEdited = false;
+      this.periodNumberingFrom.set(saved.periodNumberingFrom);
       this.policyDateEdited = false;
+      this.periodNumberingFromEdited = false;
     } catch (e) {
       this.settingsError.set(messageOf(e) ?? 'The settings could not be saved.');
     } finally {

@@ -10,7 +10,7 @@ import net.officefloor.hq.app.sheet.SheetRepository;
 public final class ClaimRules {
     /** An optional minus (a correction), at most two decimals (and at most 12 whole digits, as stored). */
     private static final Pattern AMOUNT = Pattern.compile("^-?(\\d{1,12}(\\.\\d{0,2})?|\\.\\d{1,2})$");
-    private static final Pattern CORRECTS = Pattern.compile("^\\d{1,15}$");
+    private static final Pattern CORRECTS = Pattern.compile("^\\S{1,250}$");
     private static final Pattern DATE = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
 
     private ClaimRules() {
@@ -49,7 +49,7 @@ public final class ClaimRules {
             throw new InvalidClaimException("A note is at most 1000 characters");
         }
         BigDecimal value = new BigDecimal(amount).setScale(2);
-        Long corrects = null;
+        String corrects = null;
         if (value.signum() < 0) {
             String raw = request.corrects() == null ? "" : request.corrects().trim();
             if (raw.isEmpty()) {
@@ -58,7 +58,7 @@ public final class ClaimRules {
             if (!CORRECTS.matcher(raw).matches()) {
                 throw new InvalidClaimException("The claim it corrects must be a claim number");
             }
-            corrects = Long.parseLong(raw);
+            corrects = raw;
         }
         return new ClaimChange(id, request.user().trim(), value, date, note, corrects);
     }

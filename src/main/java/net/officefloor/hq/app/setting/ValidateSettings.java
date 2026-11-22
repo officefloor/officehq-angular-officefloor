@@ -72,9 +72,20 @@ public class ValidateSettings {
                 throw new InvalidSettingException("The policy date must be a date (yyyy-mm-dd), or blank for the sheet's today");
             }
         }
-        if (limit == null && floor == null && terms == null && latePct == null && policyDate == null) {
+        String numberingFrom = request.periodNumberingFrom() == null ? null : request.periodNumberingFrom().trim();
+        if (numberingFrom != null && !numberingFrom.isEmpty()) {
+            if (!DATE.matcher(numberingFrom).matches()) {
+                throw new InvalidSettingException("The period numbering from-date must be a date (yyyy-mm-dd), or blank for off");
+            }
+            try {
+                numberingFrom = LocalDate.parse(numberingFrom).toString();
+            } catch (DateTimeParseException e) {
+                throw new InvalidSettingException("The period numbering from-date must be a date (yyyy-mm-dd), or blank for off");
+            }
+        }
+        if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom));
     }
 }

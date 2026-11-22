@@ -29,6 +29,9 @@ public class SettingsRepository {
     /** The date from which claims round half to even (before it, half up); blank: the sheet's today. */
     public static final String POLICY_DATE = "policy-date";
 
+    /** The date from which (the sheet's today on or after it) an opened claim is numbered within its period; blank: off. */
+    public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
+
     private final JdbcTemplate jdbc;
 
     public SettingsRepository(JdbcTemplate jdbc) {
@@ -73,6 +76,11 @@ public class SettingsRepository {
     /** The policy date as set (empty: blank, so the sheet's today). */
     public Optional<LocalDate> policyDate(String sheetId) {
         return get(sheetId, POLICY_DATE).map(LocalDate::parse);
+    }
+
+    /** The period numbering from-date as set (empty: blank, so off). */
+    public Optional<LocalDate> periodNumberingFrom(String sheetId) {
+        return get(sheetId, PERIOD_NUMBERING_FROM).map(LocalDate::parse);
     }
 
     /** What makes the late charge on the sheet as of {@code today}. */
