@@ -1,0 +1,37 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index c6860a8..01a505b 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -36,6 +36,10 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+         · Due-total: <strong data-testid="header-due-total">{{ dueTotal() }}</strong>
+         · Overdue-total: <strong data-testid="header-overdue-total">{{ overdueTotals().total }}</strong>
+       </p>
++      <p aria-label="Your own figures">
++        Mine — Due-total: <strong data-testid="my-due-total">{{ myFigures()?.due ?? '' }}</strong>
++        · Overdue-total: <strong data-testid="my-overdue-total">{{ myFigures()?.overdue ?? '' }}</strong>
++      </p>
+       <p aria-label="Consolidated over this sheet and the sheets below it">
+         Consolidated — People: <strong data-testid="consolidated-people-count">{{ consolidated().people }}</strong>
+         · Due-total: <strong data-testid="consolidated-due-total">{{ consolidated().dueTotal }}</strong>
+@@ -1068,6 +1072,21 @@ export class People {
+     }
+     return { settled: formatCents(settled), open: formatCents(open) };
+   });
++  /**
++   * The signed-in user's own figures: the due-total and overdue-total of the person whose name or alias is the
++   * user's name (as names are compared: trimmed, case-insensitive); null when there is no such person.
++   */
++  protected readonly myFigures = computed(() => {
++    const key = (n: string) => n.trim().toLowerCase();
++    const user = key(this.session.user() ?? '');
++    if (!user) return null;
++    const me = this.people().find((p) => key(p.name) === user || (p.aliases ?? []).some((a) => key(a) === user));
++    if (!me) return null;
++    return {
++      due: this.due().get(me.id) ?? 'n/a',
++      overdue: formatCents(this.overdue().get(me.id)?.cents ?? 0),
++    };
++  });
+   /** The sheet's overdue count (everyone's added up) and overdue-total (trimmed, see {@link trimmedSum}). */
+   protected readonly overdueTotals = computed(() => {
+     let count = 0;
