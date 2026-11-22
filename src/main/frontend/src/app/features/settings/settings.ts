@@ -3,6 +3,7 @@ import { Component, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { Delegations } from './delegations';
+import { Holidays } from './holidays';
 import { DATE_PATTERN, LIMIT_PATTERN, PERM_ACTIONS, PERM_DEFAULTS, PERM_PATTERN, SettingsService, TERMS_PATTERN, TERM_GRADES } from '../../core/settings.service';
 
 function messageOf(e: unknown): string | null {
@@ -14,7 +15,7 @@ function messageOf(e: unknown): string | null {
 // Re-reads both from the store whenever the sheet is (re)loaded.
 @Component({
   selector: 'app-settings',
-  imports: [Delegations],
+  imports: [Delegations, Holidays],
   template: `
     <section aria-labelledby="settings-heading">
       <h2 id="settings-heading">Settings</h2>
@@ -336,6 +337,7 @@ function messageOf(e: unknown): string | null {
         </tbody>
       </table>
       <app-delegations />
+      <app-holidays />
     </section>
   `,
 })

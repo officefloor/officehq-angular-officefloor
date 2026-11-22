@@ -192,9 +192,25 @@ public class SettingsRepository {
                 .orElseGet(() -> terms(sheetId, date));
     }
 
-    /** A claim's due-by as fixed when it is created: its date plus the person's own terms when they have them, else the terms of their grade on that date. */
+    /** A claim's due-by as fixed when it is created: its date plus the person's own terms when they have them, else the terms of their grade on that date; moved to the next day that is not one of the sheet's holidays now. */
     public LocalDate dueBy(String sheetId, String grade, Integer personTerms, LocalDate date) {
-        return date.plusDays(personTerms != null ? personTerms : termsFor(sheetId, grade, date));
+        LocalDate due = date.plusDays(personTerms != null ? personTerms : termsFor(sheetId, grade, date));
+        java.util.Set<LocalDate> off = holidays(sheetId);
+        while (off.contains(due)) {
+            due = due.plusDays(1);
+        }
+        return due;
+    }
+
+    /** The sheet's holidays, by date. */
+    public java.util.SortedSet<LocalDate> holidays(String sheetId) {
+        return new java.util.TreeSet<>(jdbc.query("SELECT holiday_date FROM sheet_holiday WHERE sheet_id = ?",
+                (rs, n) -> rs.getObject(1, LocalDate.class), sheetId));
+    }
+
+    /** Add a date to the sheet's holidays. */
+    public void addHoliday(String sheetId, LocalDate date) {
+        jdbc.update("INSERT INTO sheet_holiday (sheet_id, holiday_date) VALUES (?, ?)", sheetId, date);
     }
 
     /** The late percent by date: charged on an overdue claim for each full 30-day boundary falling on that date (0.00 before any from-date). */

@@ -115,6 +115,8 @@ export class SettingsService {
   readonly roles = signal<RoleAssignment[]>([]);
   /** The delegations of the steward role made on the loaded sheet, in the order made. */
   readonly delegations = signal<Delegation[]>([]);
+  /** The holidays (yyyy-mm-dd) on the loaded sheet, by date. */
+  readonly holidays = signal<string[]>([]);
   /** The terms (days) in force on the loaded sheet. */
   readonly terms = computed(() => Number(this.settings()?.terms ?? DEFAULT_TERMS));
 
@@ -149,15 +151,18 @@ export class SettingsService {
     this.settings.set(null);
     this.roles.set([]);
     this.delegations.set([]);
-    const [settings, roles, delegations] = await Promise.all([
+    this.holidays.set([]);
+    const [settings, roles, delegations, holidays] = await Promise.all([
       firstValueFrom(this.http.get<Settings>(`${this.base(sheetId)}/settings`)),
       firstValueFrom(this.http.get<RoleAssignment[]>(`${this.base(sheetId)}/roles`)),
       firstValueFrom(this.http.get<Delegation[]>(`${this.base(sheetId)}/delegations`)),
+      firstValueFrom(this.http.get<string[]>(`${this.base(sheetId)}/holidays`)),
     ]);
     if (seq !== this.loadSeq) return;
     this.settings.set(settings);
     this.roles.set(roles);
     this.delegations.set(delegations);
+    this.holidays.set(holidays);
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
@@ -185,6 +190,15 @@ export class SettingsService {
       this.http.post<Delegation[]>(`${this.base(sheetId)}/delegations`, { user, name, from, to }),
     );
     this.delegations.set(list);
+    return list;
+  }
+
+  /** Add a date to the sheet's holidays; the store refuses a date already on the list. */
+  async addHoliday(sheetId: string, user: string, date: string): Promise<string[]> {
+    const list = await firstValueFrom(
+      this.http.post<string[]>(`${this.base(sheetId)}/holidays`, { user, date }),
+    );
+    this.holidays.set(list);
     return list;
   }
 }
