@@ -1,0 +1,341 @@
+diff --git a/src/main/frontend/src/app/core/people.service.ts b/src/main/frontend/src/app/core/people.service.ts
+index 040c2b8..266952b 100644
+--- a/src/main/frontend/src/app/core/people.service.ts
++++ b/src/main/frontend/src/app/core/people.service.ts
+@@ -183,4 +183,11 @@ export class PeopleService {
+       this.http.put<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}`, { user, ...f, version }),
+     );
+   }
++
++  /** Give the selected people a grade from a date (blank: the sheet's today), in list order: how many changed. */
++  bulkGrade(sheetId: string, user: string, personIds: string[], grade: Grade, gradeFrom: string): Promise<{ changed: number }> {
++    return firstValueFrom(
++      this.http.post<{ changed: number }>(`${this.url(sheetId)}/bulk-grade`, { user, personIds, grade, gradeFrom }),
++    );
++  }
+ }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 187541f..966704f 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -164,6 +164,34 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+           <span role="alert" data-testid="bulk-settle-error">{{ err }}</span>
+         }
+       </p>
++      <form (submit)="bulkGrade($event)" aria-label="Grade selected people">
++        <label for="bulk-grade">Grade for selected people</label>
++        <select
++          id="bulk-grade"
++          data-testid="bulk-grade"
++          [value]="bulkGradeValue()"
++          (change)="bulkGradeValue.set(asGrade($event)); bulkGradeError.set(null)"
++        >
++          @for (g of grades; track g) {
++            <option [value]="g" [selected]="g === bulkGradeValue()">{{ g }}</option>
++          }
++        </select>
++        <label for="bulk-grade-from">From</label>
++        <input
++          id="bulk-grade-from"
++          type="date"
++          data-testid="bulk-grade-from"
++          [value]="bulkGradeFrom()"
++          (input)="bulkGradeFrom.set(value($event)); bulkGradeError.set(null)"
++        />
++        <button type="submit" data-testid="bulk-grade-apply" [disabled]="bulkGradeBusy()">Grade selected people</button>
++        @if (bulkGraded() !== null) {
++          <span role="status">Changed <strong data-testid="bulk-graded">{{ bulkGraded() }}</strong></span>
++        }
++        @if (bulkGradeError(); as err) {
++          <span role="alert" data-testid="person-error">{{ err }}</span>
++        }
++      </form>
+       <p>Claimed in total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
+       <p>Due in total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
+       <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong></p>
+@@ -218,6 +246,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+       <table data-testid="people-list">
+         <thead>
+           <tr>
++            <th scope="col"><span class="visually-hidden">Select</span></th>
+             <th scope="col">Name</th>
+             <th scope="col">Grade</th>
+             <th scope="col">Terms</th>
+@@ -246,6 +275,15 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+         <tbody>
+           @for (p of shownPeople(); track p.id) {
+             <tr [attr.data-testid]="'person-row-' + p.id">
++              <td>
++                <input
++                  type="checkbox"
++                  data-testid="person-select"
++                  [attr.aria-label]="'Select ' + p.name"
++                  [checked]="selectedPeople().has(p.id)"
++                  (change)="togglePerson(p.id, checked($event))"
++                />
++              </td>
+               <td data-testid="person-name">{{ p.name }}</td>
+               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
+               <td data-testid="person-terms">{{ p.terms }}</td>
+@@ -814,8 +852,17 @@ export class People {
+       this.bulkOpenError.set(null);
+       this.bulkSettleResult.set(null);
+       this.bulkSettleError.set(null);
++      this.selectedPeople.set(new Set());
++      this.bulkGradeValue.set('A');
++      this.bulkGradeFrom.set('');
++      this.bulkGraded.set(null);
++      this.bulkGradeError.set(null);
+       if (sheet) void this.reload(sheet.id);
+     });
++    // a row's error replaces a bulk grade's: one person error shows at a time
++    effect(() => {
++      if (this.rowError() !== null) this.bulkGradeError.set(null);
++    });
+   }
+ 
+   protected value(event: Event): string {
+@@ -1072,6 +1119,60 @@ export class People {
+     }
+   }
+ 
++  /** The ids of the people ticked for a bulk grade. */
++  protected readonly selectedPeople = signal<ReadonlySet<string>>(new Set());
++  protected readonly bulkGradeValue = signal<Grade>('A');
++  /** The date the bulk grade is in force from; blank: the sheet's today. */
++  protected readonly bulkGradeFrom = signal('');
++  protected readonly bulkGradeBusy = signal(false);
++  /** How many people the last bulk grade changed; null while one runs or before one. */
++  protected readonly bulkGraded = signal<number | null>(null);
++  protected readonly bulkGradeError = signal<string | null>(null);
++
++  protected togglePerson(id: string, checked: boolean): void {
++    this.selectedPeople.update((s) => {
++      const next = new Set(s);
++      if (checked) next.add(id);
++      else next.delete(id);
++      return next;
++    });
++    this.bulkGradeError.set(null);
++  }
++
++  /** Give every selected person the grade from the from-date (in list order), then show the people as stored. */
++  protected async bulkGrade(event: Event): Promise<void> {
++    event.preventDefault();
++    if (this.bulkGradeBusy()) return;
++    this.bulkGraded.set(null);
++    this.bulkGradeError.set(null);
++    this.rowError.set(null);
++    const sheet = this.sheets.current();
++    const user = this.session.user();
++    if (!sheet || !user) {
++      this.bulkGradeError.set('Load a sheet first.');
++      return;
++    }
++    const ids = this.people().filter((p) => this.selectedPeople().has(p.id)).map((p) => p.id);
++    if (ids.length === 0) {
++      this.bulkGradeError.set('Select the people to grade first.');
++      return;
++    }
++    this.bulkGradeBusy.set(true);
++    try {
++      const result = await this.service.bulkGrade(sheet.id, user, ids, this.bulkGradeValue(), this.bulkGradeFrom().trim());
++      if (this.sheets.current()?.id !== sheet.id) return;
++      this.selectedPeople.set(new Set());
++      this.bulkGradeFrom.set('');
++      await this.reload(sheet.id);
++      this.bulkGraded.set(result.changed);
++    } catch (e) {
++      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
++      this.bulkGradeError.set(msg ?? 'The people could not be graded.');
++    } finally {
++      this.bulkGradeBusy.set(false);
++    }
++  }
++
+   protected claimSaved(claim: Claim): void {
+     this.claims.update((list) =>
+       list.some((c) => c.id === claim.id)
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyBulkGrade.java b/src/main/java/net/officefloor/hq/app/person/ApplyBulkGrade.java
+new file mode 100644
+index 0000000..64e065b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyBulkGrade.java
+@@ -0,0 +1,34 @@
++package net.officefloor.hq.app.person;
++
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * Give each selected person, in list order, the grade from the from-date exactly as the person form
++ * would (keeping their name and terms), each with its PERSON_EDITED and rollup lines. A selected
++ * person not on the sheet refuses the whole change before anything is written.
++ */
++public class ApplyBulkGrade {
++    public void apply(@Val BulkGradeChange change, PersonRepository repository, SheetRepository sheets, Audit audit,
++            Rollup rollup, Out<BulkGradeResponse> out) throws PersonNotFoundException, PersonConflictException {
++        List<Person> selected = repository.list(change.sheetId()).stream()
++                .filter(p -> change.personIds().contains(p.id())).toList();
++        if (selected.size() != change.personIds().size()) {
++            throw new PersonNotFoundException(change.personIds().stream()
++                    .filter(id -> selected.stream().noneMatch(p -> p.id() == id)).findFirst().orElseThrow().toString());
++        }
++        int changed = 0;
++        for (Person p : selected) {
++            Person current = repository.find(change.sheetId(), p.id()).orElseThrow();
++            PersonChange edit = new PersonChange(change.sheetId(), change.user(), current.name(), change.grade(),
++                    change.gradeFrom(), null, current.terms());
++            ApplyPerson.edit(edit, p.id(), current, repository, sheets, audit, rollup);
++            changed++;
++        }
++        out.set(new BulkGradeResponse(changed));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index 6422416..60ca8ab 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -30,6 +30,15 @@ public class ApplyPerson {
+         if (repository.nameTaken(change.sheetId(), change.name(), id)) {
+             throw new InvalidPersonException("The name " + change.name() + " is already on this sheet");
+         }
++        personOut.set(edit(change, id, current, repository, sheets, audit, rollup));
++    }
++
++    /**
++     * Save the change to the person read as {@code current}, as the person form does: the name, the
++     * grade from its from-date, the terms; then its PERSON_EDITED and rollup lines. The person as saved.
++     */
++    static Person edit(PersonChange change, long id, Person current, PersonRepository repository, SheetRepository sheets,
++            Audit audit, Rollup rollup) throws PersonConflictException {
+         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
+         if (!repository.update(change.sheetId(), id, change.name(), change.version())) {
+             throw new PersonConflictException();      // saved by someone else since it was read above
+@@ -48,6 +57,6 @@ public class ApplyPerson {
+                 + " name=" + person.name() + " grade=" + person.grade()
+                 + (termsChanged ? " terms=" + (person.terms() == null ? "" : person.terms()) : ""));
+         rollup.record(change.sheetId(), change.user(), before);
+-        personOut.set(person);
++        return person;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/BulkGradeChange.java b/src/main/java/net/officefloor/hq/app/person/BulkGradeChange.java
+new file mode 100644
+index 0000000..e3c5f3a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/BulkGradeChange.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.person;
++
++import java.time.LocalDate;
++import java.util.Set;
++
++/** A validated bulk grade: the selected people's ids, the grade, and its from-date (null: the sheet's today). */
++public record BulkGradeChange(String sheetId, String user, Set<Long> personIds, String grade, LocalDate gradeFrom) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/BulkGradeRequest.java b/src/main/java/net/officefloor/hq/app/person/BulkGradeRequest.java
+new file mode 100644
+index 0000000..8e3840d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/BulkGradeRequest.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.person;
++
++import java.util.List;
++
++/** Request body to give several people a grade together: who is acting, the ids of the selected
++ * people, the grade, and the date it is in force from (blank: the sheet's today). */
++public record BulkGradeRequest(String user, List<String> personIds, String grade, String gradeFrom) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/BulkGradeResponse.java b/src/main/java/net/officefloor/hq/app/person/BulkGradeResponse.java
+new file mode 100644
+index 0000000..a6cae97
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/BulkGradeResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** How many people a bulk grade changed. */
++public record BulkGradeResponse(int changed) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithBulkGrade.java b/src/main/java/net/officefloor/hq/app/person/RespondWithBulkGrade.java
+new file mode 100644
+index 0000000..e55b280
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithBulkGrade.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++public class RespondWithBulkGrade {
++    public void respond(@Val BulkGradeResponse result, ObjectResponse<BulkGradeResponse> response) {
++        response.send(result);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateBulkGrade.java b/src/main/java/net/officefloor/hq/app/person/ValidateBulkGrade.java
+new file mode 100644
+index 0000000..12379a7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateBulkGrade.java
+@@ -0,0 +1,37 @@
++package net.officefloor.hq.app.person;
++
++import java.util.LinkedHashSet;
++import java.util.Set;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Bind and validate a bulk grade by the person form's rules: a grade, a from-date blank or a date, and people selected. */
++public class ValidateBulkGrade {
++    public void validate(@PathVariable("sheetId") String sheetId, @RequestBody BulkGradeRequest request,
++            SettingsRepository settings, SheetRepository sheets, Out<BulkGradeChange> out) throws InvalidPersonException {
++        if (settings.isViewer(sheetId, request == null ? null : request.user())) {
++            throw new InvalidPersonException(SettingsRepository.VIEWER_REFUSED);
++        }
++        if (settings.isArchived(sheetId)) {
++            throw new InvalidPersonException(SettingsRepository.ARCHIVED_REFUSED);
++        }
++        // the person form's rules, with a stand-in name (a bulk grade keeps each person's name)
++        PersonChange rules = PersonRules.check(sheetId, request == null ? null
++                : new PersonRequest(request.user(), "-", request.grade(), request.gradeFrom(), null, null), sheets);
++        Set<Long> ids = new LinkedHashSet<>();
++        for (String raw : request.personIds() == null ? java.util.List.<String>of() : request.personIds()) {
++            try {
++                ids.add(Long.parseLong(raw == null ? "" : raw.trim()));
++            } catch (NumberFormatException e) {
++                throw new InvalidPersonException("No such person: " + raw);
++            }
++        }
++        if (ids.isEmpty()) {
++            throw new InvalidPersonException("Select the people to grade first");
++        }
++        out.set(new BulkGradeChange(rules.sheetId(), rules.user(), ids, rules.grade(), rules.gradeFrom()));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/bulk-grade.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/bulk-grade.POST.yml
+new file mode 100644
+index 0000000..b2448bc
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/bulk-grade.POST.yml
+@@ -0,0 +1,11 @@
++# POST /api/sheets/{sheetId}/people/bulk-grade — give the selected people a grade from a date, in list order; report how many changed.
++validate:
++  class: net.officefloor.hq.app.person.ValidateBulkGrade
++  next: apply
++apply:
++  class: net.officefloor.hq.app.person.ApplyBulkGrade
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.person.RespondWithBulkGrade
++  govern: [ transaction ]

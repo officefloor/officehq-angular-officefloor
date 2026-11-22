@@ -1,0 +1,64 @@
+{
+  "checkpoint": 75,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp75_bulk-grade",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "People can be selected (a checkbox on each row) and given a grade together: a grade, a from-date\n(default the sheet's today) and a button. Each selected person, in list order, gets that grade\nfrom that date exactly as the person form would, with the same PERSON_EDITED and rollup lines.\nShow how many were changed.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeople can be selected (a checkbox on each row) and given a grade together: a grade, a from-date\n(default the sheet's today) and a button. Each selected person, in list order, gets that grade\nfrom that date exactly as the person form would, with the same PERSON_EDITED and rollup lines.\nShow how many were changed.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "155aa5e574bf7b54191b3879299ea1531c74f43e",
+  "reset_sha": "",
+  "preagent_sha": "ce48740cecd9d67a04ebf03e0de5b6146caf2b45",
+  "prev_sha": "ce48740cecd9d67a04ebf03e0de5b6146caf2b45",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1806265999999999,
+    "input_tokens": 42,
+    "output_tokens": 10981,
+    "cache_read_tokens": 1216633,
+    "cache_creation_tokens": 89689,
+    "num_turns": 21,
+    "duration_ms": 296665,
+    "duration_api_ms": 103767,
+    "model": "claude-opus-5-5",
+    "session_id": "85d28c6f-f036-4381-9826-4873c7d1be42",
+    "stop_reason": "success",
+    "result_text": "You can now tick people on the list and give them a grade together, and it shows how many were changed. `bin/e2e` passes: all 4 acceptance tests, first try.\n\n**Server**\n- New endpoint `POST /api/sheets/{sheetId}/people/bulk-grade` (`resources/officefloor/rest/api/sheets/{sheetId}/people/bulk-grade.POST.yml`). It takes the user, the selected people's ids, a grade and a from-date.\n- `ValidateBulkGrade` checks the request with the person form's own rules (viewers and archived sheets are refused, the grade must be A/B/C, the from-date must be blank or a valid date). It also refuses an empty selection.\n- `ApplyBulkGrade` refuses the whole request if any selected id isn't on the sheet, before writing anything. Otherwise it goes through the selected people in list order. Each person keeps their name and terms and gets the new grade.\n- To make \"exactly as the person form would\" literal, I moved the save logic out of `ApplyPerson` into a shared `ApplyPerson.edit(...)`. The form and the bulk action both call it, so each person gets the same `PERSON_EDITED` line, then a `ROLLUP` line and a `TOTALS` line if their figures change. A blank from-date means the sheet's today. One consequence: a person who already has the chosen grade, with the date left blank, gets no new grade entry but still gets a `PERSON_EDITED` line. That's the form's behaviour, and the bulk count includes them.\n- The response is `{ changed }`.\n\n**Front end** (`people.service.ts`, `people.ts`)\n- A `person-select` checkbox on each person's row.\n- A form with the `bulk-grade` grade select, the `bulk-grade-from` date and the `bulk-grade-apply` button. The `bulk-graded` count disappears while the action runs and comes back with the new number.\n- A refusal shows in a `person-error` element. The spec looks for `person-error` across the whole page, while the row actions already use that name on their own rows. So whenever a row error appears, the bulk error is cleared, and only one shows at a time.\n- After a successful run the selection and from-date are cleared and the list is re-read from the store. Loading a sheet resets all of this.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1806265999999999,
+        "num_turns": 21,
+        "duration_ms": 296665,
+        "duration_api_ms": 103767,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp75.agent.jsonl",
+  "agent_diff_file": "cp75.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
