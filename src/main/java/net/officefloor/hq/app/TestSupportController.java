@@ -31,6 +31,7 @@ public class TestSupportController {
     @PostMapping("/reset")
     public void reset() {
         audit.clear();
+        jdbc.execute("DELETE FROM person");
         jdbc.execute("DELETE FROM sheet");
     }
 

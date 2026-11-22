@@ -1,0 +1,56 @@
+package net.officefloor.hq.app.person;
+
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.stereotype.Repository;
+
+/** Data access for the people on a sheet. */
+@Repository
+public class PersonRepository {
+
+    private final JdbcTemplate jdbc;
+
+    public PersonRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    private static Person map(ResultSet rs, int n) throws SQLException {
+        return new Person(rs.getLong("id"), rs.getString("sheet_id"), rs.getString("name"), rs.getString("grade"));
+    }
+
+    /** Everyone on the sheet, in the order they were added. */
+    public List<Person> list(String sheetId) {
+        return jdbc.query("SELECT id, sheet_id, name, grade FROM person WHERE sheet_id = ? ORDER BY id",
+                PersonRepository::map, sheetId);
+    }
+
+    public Optional<Person> find(String sheetId, long id) {
+        return jdbc.query("SELECT id, sheet_id, name, grade FROM person WHERE sheet_id = ? AND id = ?",
+                PersonRepository::map, sheetId, id).stream().findFirst();
+    }
+
+    public Person insert(String sheetId, String name, String grade) {
+        GeneratedKeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)", new String[] { "ID" });
+            ps.setString(1, sheetId);
+            ps.setString(2, name);
+            ps.setString(3, grade);
+            return ps;
+        }, keys);
+        long id = keys.getKey().longValue();
+        return new Person(id, sheetId, name, grade);
+    }
+
+    /** Change a person's name and grade; false when there is no such person on the sheet. */
+    public boolean update(String sheetId, long id, String name, String grade) {
+        return jdbc.update("UPDATE person SET name = ?, grade = ? WHERE sheet_id = ? AND id = ?",
+                name, grade, sheetId, id) == 1;
+    }
+}

@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/people — add a person to the sheet.
+validate:
+  class: net.officefloor.hq.app.person.ValidatePerson
+  next: build
+build:
+  class: net.officefloor.hq.app.person.BuildPerson
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPersonCreated
+  govern: [ transaction ]
