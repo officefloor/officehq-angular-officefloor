@@ -102,7 +102,9 @@ public class Rollup {
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
             for (Claim c : theirs) {
                 if (Dues.countsLive(c, leftOut)) {
-                    claimed = claimed.add(c.amount());
+                    if (c.corrects() == null) {
+                        claimed = claimed.add(c.amount()); // a correction is left out of claimed
+                    }
                     if (Dues.overdue(c, late)) {
                         BigDecimal d = Dues.due(c, rateOn(sheetRates, p.gradeOn(c.date()), c.date()), floor, late);
                         if (d != null) {

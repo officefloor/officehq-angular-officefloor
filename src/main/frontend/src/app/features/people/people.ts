@@ -4,7 +4,7 @@ import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { DescendantFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive } from '../../core/people.service';
 import { AsOf } from '../../core/as-of';
-import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isOpen, isOverdue, tagsOf, toCents } from '../../core/claims.service';
+import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, tagsOf, toCents } from '../../core/claims.service';
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 import { PersonPlans } from '../plans/person-plans';
@@ -892,7 +892,8 @@ export class People {
   private readonly claimedCents = computed(() => {
     const by = new Map<string, number>();
     const today = this.sheets.current()?.today ?? '';
-    for (const c of this.claims()) if (countsLive(c, (d) => this.leftOutLive(c.personId, d, today), today)) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
+    // Claimed leaves out corrections: only the amounts of claims that count and correct no other.
+    for (const c of this.claims()) if (!isCorrection(c) && countsLive(c, (d) => this.leftOutLive(c.personId, d, today), today)) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
     return by;
   });
   /** Each person's claimed, with two decimals. */

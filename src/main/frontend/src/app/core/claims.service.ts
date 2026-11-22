@@ -84,7 +84,7 @@ export function isOpen(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'PENDING';
 }
 
-/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total. */
+/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; claimed also leaves out corrections. */
 export function counts(c: Claim): boolean {
   return isOpen(c) || c.status === 'SETTLED';
 }
