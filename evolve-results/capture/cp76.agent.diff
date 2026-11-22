@@ -1,0 +1,51 @@
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index 53c69d6..ebf9d19 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -26,7 +26,7 @@ import org.springframework.stereotype.Service;
+ public class Audit {
+ 
+     /** The records that only report figures: they never name who a delegated steward acts for. */
+-    private static final Set<String> FIGURES_ONLY = Set.of("ROLLUP", "TOTALS", "ALERT");
++    private static final Set<String> FIGURES_ONLY = Set.of("ROLLUP", "TOTALS", "ALERT", "SNAPSHOT");
+ 
+     private final Path file;
+     private final ObjectProvider<SettingsRepository> settings;
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index 06c59a2..fe830f4 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -138,6 +138,14 @@ public class Rollup {
+         }
+     }
+ 
++    /** Write one SNAPSHOT line per person, in list order, with their due-total as it stands in {@code figures}. */
++    public void recordSnapshot(String sheetId, String user, Snapshot figures) {
++        String prefix = " sheet=" + sheetId + " by=" + user;
++        for (Figures f : figures.people().values()) {
++            audit.record("SNAPSHOT" + prefix + " name=" + f.name() + " due-total=" + format(f.due()));
++        }
++    }
++
+     private static boolean same(BigDecimal a, BigDecimal b) {
+         return a == null ? b == null : b != null && a.compareTo(b) == 0;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+index f7682a2..067e59c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+@@ -7,12 +7,13 @@ import net.officefloor.hq.app.rollup.Rollup;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Store the sheet's new today, release every claim editor's lock, close the periods past their grace days, and publish the sheet as it now is. */
++/** Write each person's due-total on the day being left (SNAPSHOT), store the sheet's new today, release every claim editor's lock, close the periods past their grace days, and publish the sheet as it now is. */
+ public class ApplySheetToday {
+     public void apply(@Val SheetToday change, SheetRepository repository, Rollup rollup, PeriodCloser closer, ClaimRepository claims,
+             SheetHistory history, Out<Sheet> sheetOut) {
+         history.capture(change.sheetId()); // every change so far was made under the today that is ending
+         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
++        rollup.recordSnapshot(change.sheetId(), change.user(), before); // each person's due-total on the day being left
+         repository.setToday(change.sheetId(), change.today());
+         claims.unlockAll(change.sheetId()); // a today change releases every claim editor's lock
+         closer.autoClose(change.sheetId(), change.user(), change.today());
