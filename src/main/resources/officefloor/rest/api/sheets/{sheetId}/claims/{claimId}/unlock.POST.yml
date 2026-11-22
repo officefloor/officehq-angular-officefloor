@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/unlock — close a claim's editor, releasing its lock.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaimLock
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyClaimUnlock
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]

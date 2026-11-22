@@ -46,7 +46,7 @@ public class ApplyClaimResettle {
         Claim asOpen = new Claim(before.id(), before.sheetId(), before.personId(), before.amount(), before.date(),
                 before.note(), ClaimStatus.OPEN, before.number(), null, before.openedBy(), false, null,
                 before.corrects(), before.roundDate(), before.listed(), before.dueBy(), before.log(), null, false, before.proofs(),
-                before.splitFrom());
+                before.splitFrom(), before.lockedBy());
         Person person = people.find(sheetId, before.personId()).orElseThrow();
         BigDecimal due = Dues.due(asOpen, rates.findOn(sheetId, person.gradeOn(before.date()), before.date()).orElse(null),
                 settings.floor(sheetId), late);

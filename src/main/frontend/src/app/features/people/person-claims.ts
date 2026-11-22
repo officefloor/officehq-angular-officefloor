@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, claimDueCents, formatCents, isDeferred, isOverdue, toCents } from '../../core/claims.service';
@@ -20,7 +20,7 @@ import { SettingsService } from '../../core/settings.service';
         data-testid="claim-form-amount"
         inputmode="decimal"
         [value]="amount()"
-        (input)="amount.set(value($event)); error.set(null)"
+        (input)="amount.set(value($event)); typed()"
       />
       <label [for]="fid('date')">Date</label>
       <input
@@ -28,14 +28,14 @@ import { SettingsService } from '../../core/settings.service';
         type="date"
         data-testid="claim-form-date"
         [value]="date()"
-        (input)="date.set(value($event)); error.set(null)"
+        (input)="date.set(value($event)); typed()"
       />
       <label [for]="fid('note')">Note</label>
       <input
         [id]="fid('note')"
         data-testid="claim-form-note"
         [value]="note()"
-        (input)="note.set(value($event)); error.set(null)"
+        (input)="note.set(value($event)); typed()"
       />
       <label [for]="fid('corrects')">Corrects claim no.</label>
       <input
@@ -43,7 +43,7 @@ import { SettingsService } from '../../core/settings.service';
         data-testid="claim-form-corrects"
         inputmode="numeric"
         [value]="corrects()"
-        (input)="corrects.set(value($event)); error.set(null)"
+        (input)="corrects.set(value($event)); typed()"
       />
       <button type="submit" data-testid="claim-form-submit">
         {{ editingId() ? 'Save claim' : 'Add claim' }}
@@ -200,7 +200,7 @@ import { SettingsService } from '../../core/settings.service';
             <span role="alert" data-testid="claim-error">{{ rowError()?.message }}</span>
           }
           @if (editingId() === c.id) {
-            <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+            <button type="button" data-testid="claim-cancel" (click)="cancel()">Cancel</button>
           } @else {
             <button
               type="button"
@@ -251,6 +251,12 @@ export class PersonClaims {
   protected readonly busyId = signal<string | null>(null);
   /** A submit is waiting for the store: a second one is ignored, so one record is stored. */
   private submitting = false;
+  /** The lock the open editor asked the store for, while the store has not answered: resolves true when taken. */
+  private locking: Promise<boolean> | null = null;
+  /** Whether the form was typed in since the editor opened: the claim's values, once the lock is taken, do not overwrite it. */
+  private touched = false;
+  /** Whether the editor this user left open (the claim's lock is theirs) was reopened when the claims first showed. */
+  private restored = false;
   protected readonly actions: { action: ClaimAction; label: string }[] = [
     { action: 'open', label: 'Open' },
     { action: 'settle', label: 'Settle' },
@@ -271,6 +277,27 @@ export class PersonClaims {
   /** The reason typed for rejecting each claim, by claim id. */
   protected readonly reasons = signal<Record<string, string>>({});
   private readonly idPrefix = computed(() => `claim-${this.person().id}-`);
+
+  constructor() {
+    // A sheet re-read while this user's editor held a claim's lock: the editor is open again on that claim.
+    effect(() => {
+      const list = this.claims();
+      const me = this.session.user();
+      if (this.restored || list.length === 0 || !me) return;
+      this.restored = true;
+      const mine = list.find((c) => c.lockedBy === me && c.status === 'DRAFT');
+      if (mine) untracked(() => {
+        if (this.editingId() === null) this.fill(mine);
+      });
+    });
+    // A change of the sheet's today releases every lock in the store: the open editor closes.
+    let today: string | undefined;
+    effect(() => {
+      const now = this.sheets.current()?.today ?? '';
+      if (today !== undefined && now !== today) untracked(() => this.reset());
+      today = now;
+    });
+  }
 
   /**
    * What is due on a claim: the figure fixed when it was settled, otherwise the figure the person's
@@ -473,8 +500,17 @@ export class PersonClaims {
     return (event.target as HTMLInputElement).value;
   }
 
+  /** The form was typed in: its error goes, and the claim's values no longer fill it. */
+  protected typed(): void {
+    this.touched = true;
+    this.error.set(null);
+  }
+
+  /** Close the editor and put the form back to adding (the store's lock is left as it is). */
   protected reset(): void {
     this.editingId.set(null);
+    this.locking = null;
+    this.touched = false;
     this.amount.set('');
     this.date.set('');
     this.note.set('');
@@ -482,13 +518,26 @@ export class PersonClaims {
     this.error.set(null);
   }
 
-  protected edit(c: Claim): void {
-    if (c.status !== 'DRAFT') {
-      // Only a draft can be edited; to change an open claim, void it and add a new one.
-      this.rowError.set({ id: c.id, message: `A ${c.status} claim cannot be edited; void it and add a new one.` });
-      return;
-    }
+  /** The cancel button: close the editor without saving and release the claim's lock for other users. */
+  protected cancel(): void {
+    const id = this.editingId();
+    this.rowError.set(null);
+    this.reset();
+    if (id) this.release(id);
+  }
+
+  /** Release this user's lock on a claim in the store; the row shows it unlocked. */
+  private release(id: string): void {
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) return;
+    this.service.unlock(sheet.id, id, user).then((claim) => this.saved.emit(claim), () => undefined);
+  }
+
+  /** Open the editor on a claim with its values. */
+  private fill(c: Claim): void {
     this.editingId.set(c.id);
+    this.touched = false;
     this.amount.set(c.amount);
     this.date.set(c.date);
     this.note.set(c.note);
@@ -496,10 +545,73 @@ export class PersonClaims {
     this.error.set(null);
   }
 
+  /**
+   * The edit button: open the claim's editor, locking the claim for other users. Refused (no editor, no lock) for a claim
+   * that cannot be edited, one another user's editor holds, a viewer or an archived sheet.
+   */
+  protected edit(c: Claim): void {
+    if (c.status !== 'DRAFT') {
+      // Only a draft can be edited; to change an open claim, void it and add a new one.
+      this.rowError.set({ id: c.id, message: `A ${c.status} claim cannot be edited; void it and add a new one.` });
+      return;
+    }
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    // Refused at once where the screen already knows the store would refuse it; the store decides the rest.
+    const known = this.knownRefusal(c, user, sheet.archived);
+    if (known) {
+      this.rowError.set({ id: c.id, message: known });
+      return;
+    }
+    const previous = this.editingId();
+    if (previous && previous !== c.id) this.release(previous);
+    this.reset();
+    // The editor is the claim's while the store is asked for the lock; a save waits for the answer.
+    this.editingId.set(c.id);
+    const locking: Promise<boolean> = this.service.lock(sheet.id, c.id, user).then(
+      (claim) => {
+        this.saved.emit(claim);
+        if (this.locking === locking && !this.touched) this.fill(claim);
+        if (this.locking === locking) this.locking = null;
+        return true;
+      },
+      (e) => {
+        if (this.locking !== locking) return false;
+        const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+        this.reset();
+        this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be edited.' });
+        return false;
+      },
+    );
+    this.locking = locking;
+  }
+
+  /** Why the store would refuse to open the claim's editor, as far as the loaded sheet shows; null when it would not. */
+  private knownRefusal(c: Claim, user: string, archived: boolean): string | null {
+    if (this.settings.roles().some((r) => r.name === user && r.role === 'viewer')) {
+      return 'A viewer can change nothing on this sheet.';
+    }
+    if (archived) return 'This sheet is archived: nothing on it can be changed.';
+    const period = periodOf(this.periods.periods(), c.date);
+    if (period?.closed) return `The claim's date ${c.date} is in the closed period ${period.name}.`;
+    if (c.lockedBy && c.lockedBy !== user) return `The claim is being edited by ${c.lockedBy}.`;
+    return null;
+  }
+
   protected async submit(event: Event): Promise<void> {
     event.preventDefault();
     if (this.submitting) return;
     this.error.set(null);
+    if (this.locking) {
+      // the editor's lock is not answered yet: a refused lock closes the editor and saves nothing
+      this.submitting = true;
+      const taken = await this.locking.finally(() => (this.submitting = false));
+      if (!taken) return;
+    }
     const sheet = this.sheets.current();
     const user = this.session.user();
     if (!sheet || !user) {

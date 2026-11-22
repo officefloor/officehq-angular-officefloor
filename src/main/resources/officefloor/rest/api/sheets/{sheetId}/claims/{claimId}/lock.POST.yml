@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/lock — open a claim's editor, locking the claim for other users.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaimLock
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyClaimLock
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]

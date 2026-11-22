@@ -36,6 +36,8 @@ export interface Claim {
   proofs: number;
   /** The number of the claim this claim was split from; '' when it was not split off another. */
   splitFrom: string;
+  /** The user whose open editor locks the claim for everyone else; '' when no one is editing it. */
+  lockedBy: string;
 }
 
 /** Whether the claim is deferred now: OPEN and the sheet's today has not reached its deferred-until date. */
@@ -254,6 +256,20 @@ export class ClaimsService {
   redate(sheetId: string, claimId: string, user: string, date: string): Promise<Claim> {
     return firstValueFrom(
       this.http.put<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/date`, { user, date }),
+    );
+  }
+
+  /** Open a claim's editor: lock it for other users; refused for a claim that cannot be edited or another user holds. */
+  lock(sheetId: string, claimId: string, user: string): Promise<Claim> {
+    return firstValueFrom(
+      this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/lock`, { user }),
+    );
+  }
+
+  /** Close a claim's editor without saving, releasing the user's lock on it. */
+  unlock(sheetId: string, claimId: string, user: string): Promise<Claim> {
+    return firstValueFrom(
+      this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/unlock`, { user }),
     );
   }
 

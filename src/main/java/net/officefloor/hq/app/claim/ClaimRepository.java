@@ -23,7 +23,7 @@ public class ClaimRepository {
             + " || COALESCE(CAST(l.due AS VARCHAR), 'n/a'), CHAR(10)) WITHIN GROUP (ORDER BY l.id)"
             + " FROM claim_log l WHERE l.claim_id = claim.id) AS status_log, deferred_until, "
             + "CASE WHEN claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL AND claim.deferred_until >"
-            + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now, proofs, split_from";
+            + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now, proofs, split_from, locked_by";
 
     private final JdbcTemplate jdbc;
 
@@ -40,7 +40,7 @@ public class ClaimRepository {
                 rs.getObject("round_date", LocalDate.class), rs.getLong("listed"),
                 rs.getObject("due_by", LocalDate.class), lines(rs.getString("status_log")),
                 rs.getObject("deferred_until", LocalDate.class), rs.getBoolean("deferred_now"), rs.getInt("proofs"),
-                rs.getString("split_from"));
+                rs.getString("split_from"), rs.getString("locked_by"));
     }
 
     private static List<String> lines(String log) {
@@ -207,4 +207,22 @@ public class ClaimRepository {
         jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND id = ?", sheetId, id);
     }
 
+    /**
+     * Lock the claim's editor for {@code user}: false when another user holds the lock (nothing changes).
+     * Taking a lock the user already holds succeeds.
+     */
+    public boolean lock(String sheetId, long id, String user) {
+        return jdbc.update("UPDATE claim SET locked_by = ? WHERE sheet_id = ? AND id = ? AND (locked_by IS NULL OR locked_by = ?)",
+                user, sheetId, id, user) == 1;
+    }
+
+    /** Release the claim's editor lock when {@code user} holds it. */
+    public void unlock(String sheetId, long id, String user) {
+        jdbc.update("UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND id = ? AND locked_by = ?", sheetId, id, user);
+    }
+
+    /** Release every editor lock on the sheet (its today changed). */
+    public void unlockAll(String sheetId) {
+        jdbc.update("UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND locked_by IS NOT NULL", sheetId);
+    }
 }

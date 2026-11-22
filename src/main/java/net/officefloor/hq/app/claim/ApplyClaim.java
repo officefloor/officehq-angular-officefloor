@@ -10,7 +10,8 @@ import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
-/** Change a draft claim's amount, date and note; a blank date takes the sheet's today. */
+/** Change a draft claim's amount, date and note; a blank date takes the sheet's today. Refused while another
+ *  user's editor locks the claim; a save releases the saver's lock. */
 public class ApplyClaim {
     public void apply(@PathVariable("claimId") String claimId, @Val ClaimChange change,
             SheetRepository sheets, ClaimRepository claims, PersonRepository people, PeriodRepository periods, Audit audit, Rollup rollup,
@@ -27,6 +28,9 @@ public class ApplyClaim {
         if (current.status() != ClaimStatus.DRAFT) {
             throw new InvalidClaimException("A " + current.status() + " claim cannot be edited; void it and add a new one");
         }
+        if (current.lockedBy() != null && !current.lockedBy().equals(change.user())) {
+            throw new InvalidClaimException("The claim is being edited by " + current.lockedBy());
+        }
         Corrections.refuse(claims, change.sheetId(), current.personId(), change);
         Retirement.refuse(people.find(change.sheetId(), current.personId()).orElseThrow(), date);
         ClosedPeriods.refuse(periods, change.sheetId(), current.date());
@@ -35,6 +39,7 @@ public class ApplyClaim {
         if (!claims.update(change.sheetId(), id, change.amount(), date, change.note(), change.corrects())) {
             throw new InvalidClaimException("Only a DRAFT claim can be edited; void it and add a new one");
         }
+        claims.unlock(change.sheetId(), id, change.user());
         Claim claim = claims.find(change.sheetId(), id).orElseThrow();
         audit.record(ClaimAudit.line("CLAIM_EDITED", change.user(),
                 people.find(change.sheetId(), claim.personId()).orElseThrow(), claim));
