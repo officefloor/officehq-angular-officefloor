@@ -8,8 +8,9 @@ import net.officefloor.hq.app.sheet.SheetRepository;
 
 /** The rules a claim's add or change must meet: a sheet that exists, someone signed in, an amount, a date, a note. */
 public final class ClaimRules {
-    /** 0.00 or more, at most two decimals (and at most 12 whole digits, as stored). */
-    private static final Pattern AMOUNT = Pattern.compile("^(\\d{1,12}(\\.\\d{0,2})?|\\.\\d{1,2})$");
+    /** An optional minus (a correction), at most two decimals (and at most 12 whole digits, as stored). */
+    private static final Pattern AMOUNT = Pattern.compile("^-?(\\d{1,12}(\\.\\d{0,2})?|\\.\\d{1,2})$");
+    private static final Pattern CORRECTS = Pattern.compile("^\\d{1,15}$");
     private static final Pattern DATE = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
 
     private ClaimRules() {
@@ -29,7 +30,7 @@ public final class ClaimRules {
             throw new InvalidClaimException("An amount is required");
         }
         if (!AMOUNT.matcher(amount).matches()) {
-            throw new InvalidClaimException("The amount must be a number, 0.00 or more, with at most two decimals");
+            throw new InvalidClaimException("The amount must be a number with at most two decimals");
         }
         LocalDate date = null;
         String rawDate = request.date() == null ? "" : request.date().trim();
@@ -47,6 +48,18 @@ public final class ClaimRules {
         if (note.length() > 1000) {
             throw new InvalidClaimException("A note is at most 1000 characters");
         }
-        return new ClaimChange(id, request.user().trim(), new BigDecimal(amount).setScale(2), date, note);
+        BigDecimal value = new BigDecimal(amount).setScale(2);
+        Long corrects = null;
+        if (value.signum() < 0) {
+            String raw = request.corrects() == null ? "" : request.corrects().trim();
+            if (raw.isEmpty()) {
+                throw new InvalidClaimException("A negative amount is a correction: name the number of the settled claim it corrects");
+            }
+            if (!CORRECTS.matcher(raw).matches()) {
+                throw new InvalidClaimException("The claim it corrects must be a claim number");
+            }
+            corrects = Long.parseLong(raw);
+        }
+        return new ClaimChange(id, request.user().trim(), value, date, note, corrects);
     }
 }

@@ -5,7 +5,8 @@ import java.time.LocalDate;
 
 /** A claim as stored: made by a person on a sheet. {@code settledDue} is the due fixed when settled, else null.
  *  {@code openedBy} is the user who opened it, else null. {@code stated} when its person's last statement bound it
- *  to {@code statedDue} (null: n/a). */
+ *  to {@code statedDue} (null: n/a).
+ *  {@code corrects} is the number of the SETTLED claim a correction (a negative amount) corrects, else null. */
 public record Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note, ClaimStatus status,
-        Long number, BigDecimal settledDue, String openedBy, boolean stated, BigDecimal statedDue) {
+        Long number, BigDecimal settledDue, String openedBy, boolean stated, BigDecimal statedDue, Long corrects) {
 }

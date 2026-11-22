@@ -27,11 +27,12 @@ public class ApplyClaim {
         if (current.status() != ClaimStatus.DRAFT) {
             throw new InvalidClaimException("A " + current.status() + " claim cannot be edited; void it and add a new one");
         }
+        Corrections.refuse(claims, change.sheetId(), current.personId(), change);
         Retirement.refuse(people.find(change.sheetId(), current.personId()).orElseThrow(), date);
         ClosedPeriods.refuse(periods, change.sheetId(), current.date());
         ClosedPeriods.refuse(periods, change.sheetId(), date);
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
-        if (!claims.update(change.sheetId(), id, change.amount(), date, change.note())) {
+        if (!claims.update(change.sheetId(), id, change.amount(), date, change.note(), change.corrects())) {
             throw new InvalidClaimException("Only a DRAFT claim can be edited; void it and add a new one");
         }
         Claim claim = claims.find(change.sheetId(), id).orElseThrow();

@@ -20,7 +20,7 @@ public class ValidateQuickClaim {
         } catch (InvalidPersonException e) {
             throw new InvalidClaimException(e.getMessage());
         }
-        ClaimChange claim = ClaimRules.check(sheetId, new ClaimRequest(r.user(), r.amount(), "", ""), sheets);
+        ClaimChange claim = ClaimRules.check(sheetId, new ClaimRequest(r.user(), r.amount(), "", "", ""), sheets);
         out.set(new QuickClaimChange(person.name(), claim));
     }
 }

@@ -24,6 +24,11 @@ public final class Dues {
         return counts(c) && !(held && c.status() == ClaimStatus.OPEN);
     }
 
+    /** Whether the claim is a correction (a negative amount naming the settled claim it corrects): no floor, no late charge. */
+    public static boolean isCorrection(Claim c) {
+        return c.corrects() != null;
+    }
+
     /** Whether the claim keeps a figure that does not follow the rates: fixed at settling, or bound by a statement. */
     public static boolean hasFixedFigure(Claim c) {
         return (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) || (c.stated() && c.statedDue() != null);
@@ -46,6 +51,9 @@ public final class Dues {
             return null;
         }
         BigDecimal live = c.amount().multiply(rateOnDate.pct()).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+        if (isCorrection(c)) {
+            return live; // a correction has no floor
+        }
         return floor != null && live.compareTo(floor) < 0 ? floor.setScale(2) : live;
     }
 
@@ -69,7 +77,7 @@ public final class Dues {
      * overdue, rounded half to even; zero when it is not overdue (or the figure is n/a).
      */
     public static BigDecimal lateCharge(Claim c, BigDecimal figure, Late late) {
-        if (figure == null || !overdue(c, late) || late.pct() == null || late.pct().signum() == 0) {
+        if (figure == null || isCorrection(c) || !overdue(c, late) || late.pct() == null || late.pct().signum() == 0) {
             return BigDecimal.ZERO.setScale(2);
         }
         long days = ChronoUnit.DAYS.between(c.date().plusDays(late.terms()), late.today());

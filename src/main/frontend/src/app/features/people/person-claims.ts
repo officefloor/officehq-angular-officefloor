@@ -37,6 +37,14 @@ import { SettingsService } from '../../core/settings.service';
         [value]="note()"
         (input)="note.set(value($event)); error.set(null)"
       />
+      <label [for]="fid('corrects')">Corrects claim no.</label>
+      <input
+        [id]="fid('corrects')"
+        data-testid="claim-form-corrects"
+        inputmode="numeric"
+        [value]="corrects()"
+        (input)="corrects.set(value($event)); error.set(null)"
+      />
       <button type="submit" data-testid="claim-form-submit">
         {{ editingId() ? 'Save claim' : 'Add claim' }}
       </button>
@@ -54,6 +62,7 @@ import { SettingsService } from '../../core/settings.service';
           <span class="claim-due-by">due by <span data-testid="claim-due-by">{{ dueByOf(c) }}</span></span>
           <span class="claim-overdue">overdue <span data-testid="claim-overdue">{{ overdue(c) ? 'yes' : 'no' }}</span></span>
           <span class="claim-period">period <span data-testid="claim-period">{{ periodName(c) }}</span></span>
+          <span class="claim-corrects">corrects <span data-testid="claim-corrects">{{ c.corrects }}</span></span>
           <span data-testid="claim-note">{{ c.note }}</span>
           <span class="claim-status">status <span data-testid="claim-status">{{ c.status }}</span></span>
           <span class="claim-stated">stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span></span>
@@ -107,6 +116,8 @@ export class PersonClaims {
   protected readonly amount = signal('');
   protected readonly date = signal('');
   protected readonly note = signal('');
+  /** The number of the settled claim a negative amount corrects. */
+  protected readonly corrects = signal('');
   protected readonly editingId = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
   /** The error of the last action taken on a claim's row, shown on that row. */
@@ -163,6 +174,7 @@ export class PersonClaims {
     this.amount.set('');
     this.date.set('');
     this.note.set('');
+    this.corrects.set('');
     this.error.set(null);
   }
 
@@ -176,6 +188,7 @@ export class PersonClaims {
     this.amount.set(c.amount);
     this.date.set(c.date);
     this.note.set(c.note);
+    this.corrects.set(c.corrects);
     this.error.set(null);
   }
 
@@ -195,7 +208,7 @@ export class PersonClaims {
       return;
     }
     if (!AMOUNT_PATTERN.test(amount)) {
-      this.error.set('The amount must be a number, 0.00 or more, with at most two decimals.');
+      this.error.set('The amount must be a number with at most two decimals.');
       return;
     }
     const date = this.date().trim();
@@ -203,7 +216,18 @@ export class PersonClaims {
       this.error.set('Pick a date, or leave it blank for today.');
       return;
     }
-    const fields = { amount, date, note: this.note().trim() };
+    const corrects = this.corrects().trim();
+    if (toCents(amount) < 0) {
+      if (!corrects) {
+        this.error.set('A negative amount is a correction: name the number of the settled claim it corrects.');
+        return;
+      }
+      if (!/^\d+$/.test(corrects)) {
+        this.error.set('The claim it corrects must be a claim number.');
+        return;
+      }
+    }
+    const fields = { amount, date, note: this.note().trim(), corrects };
     const id = this.editingId();
     this.submitting = true;
     try {

@@ -16,7 +16,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects";
 
     private final JdbcTemplate jdbc;
 
@@ -29,7 +29,7 @@ public class ClaimRepository {
                 rs.getBigDecimal("amount").setScale(2), rs.getObject("claim_date", LocalDate.class),
                 rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")),
                 rs.getObject("claim_number", Long.class), rs.getBigDecimal("settled_due"), rs.getString("opened_by"),
-                rs.getBoolean("stated"), rs.getBigDecimal("stated_due"));
+                rs.getBoolean("stated"), rs.getBigDecimal("stated_due"), rs.getObject("corrects", Long.class));
     }
 
     /** Every claim on the sheet, newest first. */
@@ -44,25 +44,31 @@ public class ClaimRepository {
     }
 
     public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note) {
+        return insert(sheetId, personId, amount, date, note, null);
+    }
+
+    /** Add a draft claim; {@code corrects} is the number of the claim a correction corrects, else null. */
+    public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, Long corrects) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
             ps.setBigDecimal(3, amount);
             ps.setObject(4, date);
             ps.setString(5, note);
+            ps.setObject(6, corrects);
             return ps;
         }, keys);
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null, corrects);
     }
 
     /** Change a draft claim's amount, date and note; false when there is no such draft on the sheet. */
-    public boolean update(String sheetId, long id, BigDecimal amount, LocalDate date, String note) {
-        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE sheet_id = ? AND id = ? AND status = ?",
-                amount, date, note, sheetId, id, ClaimStatus.DRAFT.name()) == 1;
+    public boolean update(String sheetId, long id, BigDecimal amount, LocalDate date, String note, Long corrects) {
+        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE sheet_id = ? AND id = ? AND status = ?",
+                amount, date, note, corrects, sheetId, id, ClaimStatus.DRAFT.name()) == 1;
     }
 
     /** Set a claim's status only while it is one of {@code from}; false when it is not (nothing changes). */
@@ -87,6 +93,12 @@ public class ClaimRepository {
     /** Fix the claim's due as it was when settled. */
     public void setSettledDue(String sheetId, long id, BigDecimal due) {
         jdbc.update("UPDATE claim SET settled_due = ? WHERE sheet_id = ? AND id = ?", due, sheetId, id);
+    }
+
+    /** The person's claim with the given number on the sheet, if any. */
+    public Optional<Claim> findByNumber(String sheetId, long personId, long number) {
+        return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? AND claim_number = ?",
+                ClaimRepository::map, sheetId, personId, number).stream().findFirst();
     }
 
     /** Every claim of the person on the sheet, newest first. */

@@ -22,6 +22,8 @@ export interface Claim {
   stated: boolean;
   /** The figure a statement bound the claim to (two decimals); '' when not bound, or bound at n/a. */
   statedDue: string;
+  /** The number of the SETTLED claim this correction (a negative amount) corrects; '' when not a correction. */
+  corrects: string;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
@@ -43,22 +45,33 @@ export interface ClaimFields {
   /** Blank takes the sheet's today. */
   date: string;
   note: string;
+  /** The number of the settled claim a negative amount corrects; ignored for any other amount. */
+  corrects: string;
 }
 
-/** An amount 0.00 or more with at most two decimals. */
-export const AMOUNT_PATTERN = /^(\d{1,12}(\.\d{0,2})?|\.\d{1,2})$/;
+/** An amount with at most two decimals; a negative one is a correction. */
+export const AMOUNT_PATTERN = /^-?(\d{1,12}(\.\d{0,2})?|\.\d{1,2})$/;
+
+/** Whether the claim is a correction: no floor and no late charge on its due. */
+export function isCorrection(c: Claim): boolean {
+  return !!c.corrects;
+}
 
 /** An amount ("12.3") in whole cents, so sums are exact. */
 export function toCents(amount: string): number {
-  const [whole, frac = ''] = amount.trim().split('.');
-  return Number(whole || '0') * 100 + Number((frac + '00').slice(0, 2));
+  const t = amount.trim();
+  const negative = t.startsWith('-');
+  const [whole, frac = ''] = (negative ? t.slice(1) : t).split('.');
+  const cents = Number(whole || '0') * 100 + Number((frac + '00').slice(0, 2));
+  return negative ? -cents : cents;
 }
 
 /** Whole cents shown with two decimals. */
 export function formatCents(cents: number): string {
-  const whole = Math.floor(cents / 100);
-  const frac = String(cents % 100).padStart(2, '0');
-  return `${whole}.${frac}`;
+  const abs = Math.abs(cents);
+  const whole = Math.floor(abs / 100);
+  const frac = String(abs % 100).padStart(2, '0');
+  return `${cents < 0 ? '-' : ''}${whole}.${frac}`;
 }
 
 /** What makes the late charge: the terms (days), the sheet's today (yyyy-mm-dd) and the late percent. */
@@ -83,7 +96,8 @@ export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: numb
     figure = c.statedDue ? toCents(c.statedDue) : null;
   } else {
     const rate = rateOn(rates, c.date);
-    figure = rate === null ? null : Math.max(dueCents(toCents(c.amount), rate), floorCents);
+    const live = rate === null ? null : dueCents(toCents(c.amount), rate);
+    figure = live === null ? null : isCorrection(c) ? live : Math.max(live, floorCents);
   }
   return figure === null ? null : figure + lateCents(c, figure, late);
 }
@@ -93,7 +107,7 @@ export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: numb
  * 30 days it is overdue, a half rounding to the even cent; 0 when it is not overdue.
  */
 export function lateCents(c: Claim, figureCents: number, late: Late): number {
-  if (!late.pct || !isOverdue(c, late.terms, late.today)) return 0;
+  if (!late.pct || isCorrection(c) || !isOverdue(c, late.terms, late.today)) return 0;
   const days = Math.round((Date.parse(late.today) - Date.parse(dueBy(c, late.terms))) / 86_400_000);
   const periods = Math.floor(days / 30);
   return periods > 0 ? dueCents(figureCents * periods, late.pct) : 0;

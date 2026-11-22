@@ -27,10 +27,11 @@ public class BuildClaim {
                 .orElseThrow(() -> new PersonNotFoundException(personId));
         LocalDate date = change.date() != null ? change.date()
                 : sheets.find(change.sheetId()).orElseThrow().today();
+        Corrections.refuse(claims, change.sheetId(), id, change);
         Retirement.refuse(person, date);
         ClosedPeriods.refuse(periods, change.sheetId(), date);
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
-        Claim claim = claims.insert(change.sheetId(), id, change.amount(), date, change.note());
+        Claim claim = claims.insert(change.sheetId(), id, change.amount(), date, change.note(), change.corrects());
         audit.record(ClaimAudit.line("CLAIM_ADDED", change.user(), person, claim));
         rollup.record(change.sheetId(), change.user(), before);
         claimOut.set(claim);
