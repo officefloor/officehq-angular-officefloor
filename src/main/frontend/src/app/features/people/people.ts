@@ -125,6 +125,20 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
           <span role="alert" data-testid="bulk-open-error">{{ err }}</span>
         }
       </p>
+      <p>
+        <button type="button" data-testid="bulk-settle" [disabled]="bulkSettleBusy()" (click)="bulkSettle()">
+          Settle selected claims
+        </button>
+        @if (bulkSettleResult(); as r) {
+          <span role="status">
+            Settled <strong data-testid="bulk-settled">{{ r.settled }}</strong>,
+            refused <strong data-testid="bulk-settle-refused">{{ r.refused }}</strong>
+          </span>
+        }
+        @if (bulkSettleError(); as err) {
+          <span role="alert" data-testid="bulk-settle-error">{{ err }}</span>
+        }
+      </p>
       <p>Claimed in total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due in total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong></p>
@@ -641,6 +655,8 @@ export class People {
       this.selectedClaims.set(new Set());
       this.bulkOpenResult.set(null);
       this.bulkOpenError.set(null);
+      this.bulkSettleResult.set(null);
+      this.bulkSettleError.set(null);
       if (sheet) void this.reload(sheet.id);
     });
   }
@@ -787,6 +803,9 @@ export class People {
   protected readonly bulkOpenBusy = signal(false);
   protected readonly bulkOpenResult = signal<{ opened: number; refused: number } | null>(null);
   protected readonly bulkOpenError = signal<string | null>(null);
+  protected readonly bulkSettleBusy = signal(false);
+  protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
+  protected readonly bulkSettleError = signal<string | null>(null);
 
   protected toggleClaim(id: string, checked: boolean): void {
     this.selectedClaims.update((s) => {
@@ -825,6 +844,37 @@ export class People {
       this.bulkOpenError.set(msg ?? 'The claims could not be opened.');
     } finally {
       this.bulkOpenBusy.set(false);
+    }
+  }
+
+  /** Settle every selected claim that can be settled (in list order), then show the claims as stored. */
+  protected async bulkSettle(): Promise<void> {
+    if (this.bulkSettleBusy()) return;
+    this.bulkSettleResult.set(null);
+    this.bulkSettleError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.bulkSettleError.set('Load a sheet first.');
+      return;
+    }
+    const ids = [...this.selectedClaims()];
+    if (ids.length === 0) {
+      this.bulkSettleError.set('Select the claims to settle first.');
+      return;
+    }
+    this.bulkSettleBusy.set(true);
+    try {
+      const result = await this.claimsService.bulkSettle(sheet.id, user, ids);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.selectedClaims.set(new Set());
+      await this.reload(sheet.id);
+      this.bulkSettleResult.set(result);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.bulkSettleError.set(msg ?? 'The claims could not be settled.');
+    } finally {
+      this.bulkSettleBusy.set(false);
     }
   }
 

@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/claims/bulk-settle — settle the selected claims in list order; report settled and refused.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateBulkOpen
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyBulkSettle
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithBulkSettle
+  govern: [ transaction ]

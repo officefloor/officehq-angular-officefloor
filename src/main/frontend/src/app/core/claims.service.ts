@@ -198,4 +198,11 @@ export class ClaimsService {
       this.http.post<{ opened: number; refused: number }>(`${this.base(sheetId)}/claims/bulk-open`, { user, claimIds }),
     );
   }
+
+  /** Settle the selected claims in list order by the single-settle rules; a claim sent to PENDING counts as settled. */
+  bulkSettle(sheetId: string, user: string, claimIds: string[]): Promise<{ settled: number; refused: number }> {
+    return firstValueFrom(
+      this.http.post<{ settled: number; refused: number }>(`${this.base(sheetId)}/claims/bulk-settle`, { user, claimIds }),
+    );
+  }
 }
