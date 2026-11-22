@@ -56,6 +56,15 @@ export class PeriodsService {
     this.periods.update((list) => list.map((p) => (p.name === saved.name ? saved : p)));
     return saved;
   }
+
+  /** Reopen a closed period (steward only): its due-total is live again; refused by the store otherwise. */
+  async reopen(sheetId: string, user: string, name: string): Promise<Period> {
+    const saved = await firstValueFrom(
+      this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/reopen`, { user }),
+    );
+    this.periods.update((list) => list.map((p) => (p.name === saved.name ? saved : p)));
+    return saved;
+  }
 }
 
 function byFrom(a: Period, b: Period): number {

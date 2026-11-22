@@ -77,6 +77,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
                     Close
                   </button>
                 }
+                <button
+                  type="button"
+                  data-testid="period-reopen"
+                  [attr.aria-label]="'Reopen period ' + p.name"
+                  (click)="reopen(p.name)"
+                >
+                  Reopen
+                </button>
                 @if (rowError()?.name === p.name) {
                   <span role="alert" data-testid="period-error">{{ rowError()?.message }}</span>
                 }
@@ -135,6 +143,27 @@ export class Periods {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.rowError.set({ name, message: msg ?? 'The period could not be closed.' });
+    } finally {
+      this.closing = false;
+    }
+  }
+
+  /** Reopen a closed period (steward only): its due-total is live again. */
+  protected async reopen(name: string): Promise<void> {
+    if (this.closing) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ name, message: 'Load a sheet first.' });
+      return;
+    }
+    this.closing = true;
+    try {
+      await this.periods.reopen(sheet.id, user, name);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ name, message: msg ?? 'The period could not be reopened.' });
     } finally {
       this.closing = false;
     }
