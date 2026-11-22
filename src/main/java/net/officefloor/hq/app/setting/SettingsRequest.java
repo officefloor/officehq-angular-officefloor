@@ -16,5 +16,5 @@ package net.officefloor.hq.app.setting;
 public record SettingsRequest(String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
         java.util.Map<String, String> gradeTerms, String cap, java.util.Map<String, String> from, String proofThreshold,
         java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
-        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding) {
+        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold) {
 }

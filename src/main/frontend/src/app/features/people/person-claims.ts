@@ -409,6 +409,7 @@ export class PersonClaims {
     { action: 'reject', label: 'Reject' },
     { action: 'delete', label: 'Delete' },
     { action: 'restore', label: 'Restore' },
+    { action: 'review', label: 'Review' },
   ];
   /** The person (id) chosen to move each claim to, by claim id. */
   protected readonly reassignTo = signal<Record<string, string>>({});

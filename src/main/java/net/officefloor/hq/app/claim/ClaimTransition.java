@@ -156,7 +156,24 @@ public final class ClaimTransition {
                 }
             }
         }
-        if (action == ClaimStatus.Action.OPEN && action.from().contains(before.status())) {
+        if (action == ClaimStatus.Action.REVIEW && before.status() == ClaimStatus.REVIEW
+                && settings.roleOf(change.sheetId(), change.user()) != Role.STEWARD) {
+            throw new InvalidClaimException("Only a steward can review a claim");
+        }
+        if (action == ClaimStatus.Action.OPEN && before.status() == ClaimStatus.DRAFT) {
+            // A claim whose due is above the review threshold in force on its date goes to REVIEW instead of OPEN.
+            BigDecimal threshold = settings.reviewThreshold(change.sheetId(), before.date()).orElse(null);
+            if (threshold != null) {
+                Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
+                BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null),
+                        settings.floor(change.sheetId()), late);
+                if (due != null && due.compareTo(threshold) > 0) {
+                    to = ClaimStatus.REVIEW;
+                    event = "CLAIM_REVIEW";
+                }
+            }
+        }
+        if ((action == ClaimStatus.Action.OPEN || action == ClaimStatus.Action.REVIEW) && action.from().contains(before.status())) {
             // A period with a cap lets a person have at most that many OPEN or PENDING claims in it.
             var period = periods.on(change.sheetId(), before.periodDate()).orElse(null);
             if (period != null && period.cap() != null
@@ -174,8 +191,16 @@ public final class ClaimTransition {
             // settled one at a time: no batch (a bulk settle records its batch after this)
             claims.setSettleBatch(change.sheetId(), id, null);
         }
-        if (action == ClaimStatus.Action.OPEN) {
+        if (action == ClaimStatus.Action.REVIEW) {
+            // Reviewed: recorded, then opened (numbered now); who opened it stays the user who sent it to review.
+            Claim reviewed = claims.find(change.sheetId(), id).orElseThrow();
+            audit.record(ClaimAudit.line(event, change.user(), people.find(change.sheetId(), reviewed.personId()).orElseThrow(), reviewed));
+            event = ClaimStatus.Action.OPEN.event();
             assignNumber(change.sheetId(), id, before.periodDate(), claims, periods, settings, sheets);
+        } else if (action == ClaimStatus.Action.OPEN) {
+            if (to == ClaimStatus.OPEN) {
+                assignNumber(change.sheetId(), id, before.periodDate(), claims, periods, settings, sheets);
+            }
             claims.setOpenedBy(change.sheetId(), id, change.user());
         } else if (settled) {
             // The due is fixed at settling (rounded half to even, like the live figure): amount times the rate in force for the person's grade on the claim's date (none when no rate applies), or its statement-bound figure.
@@ -232,6 +257,7 @@ public final class ClaimTransition {
             case REJECT -> "rejected";
             case DELETE -> "deleted";
             case RESTORE -> "restored";
+            case REVIEW -> "reviewed";
         };
     }
 }

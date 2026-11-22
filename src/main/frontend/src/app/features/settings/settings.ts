@@ -287,6 +287,24 @@ function messageOf(e: unknown): string | null {
           [value]="fromOf('note-threshold')"
           (input)="setFrom('note-threshold', value($event)); noteThresholdEdited = true"
         />
+        <label for="setting-review-threshold">Review threshold (a claim due above it goes to REVIEW when opened, until a steward reviews it; blank: none)</label>
+        <input
+          id="setting-review-threshold"
+          data-testid="setting-review-threshold"
+          inputmode="decimal"
+          [value]="reviewThreshold()"
+          (input)="reviewThreshold.set(value($event)); reviewThresholdEdited = true; settingsError.set(null)"
+          (keydown.delete)="reviewThresholdEdited = true; settingsError.set(null)"
+          (keydown.backspace)="reviewThresholdEdited = true; settingsError.set(null)"
+        />
+        <label for="setting-review-threshold-from">Review threshold from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-review-threshold-from"
+          data-testid="setting-review-threshold-from"
+          placeholder="yyyy-mm-dd"
+          [value]="fromOf('review-threshold')"
+          (input)="setFrom('review-threshold', value($event)); reviewThresholdEdited = true"
+        />
         <label for="setting-rounding">Rounding mode (half-up or half-even; a claim dated while one is in force rounds by it; blank: none, the policy date decides)</label>
         <input
           id="setting-rounding"
@@ -414,6 +432,10 @@ function messageOf(e: unknown): string | null {
         <strong data-testid="setting-note-threshold-current">{{ service.settings()?.noteThreshold ?? '' }}</strong>
       </p>
       <p>
+        Review threshold in force (blank: none):
+        <strong data-testid="setting-review-threshold-current">{{ service.settings()?.reviewThreshold ?? '' }}</strong>
+      </p>
+      <p>
         Rounding mode in force (blank: none, the policy date decides):
         <strong data-testid="setting-rounding-current">{{ service.settings()?.rounding ?? '' }}</strong>
       </p>
@@ -517,6 +539,7 @@ export class Settings {
   protected readonly fiscalStartMonth = signal('');
   protected readonly proofThreshold = signal('');
   protected readonly noteThreshold = signal('');
+  protected readonly reviewThreshold = signal('');
   protected readonly rounding = signal('');
   /** The from-date typed for each dated setting, by key ('' or absent: the sheet's today). */
   protected readonly from = signal<Record<string, string>>({});
@@ -539,6 +562,7 @@ export class Settings {
   protected fiscalStartMonthEdited = false;
   protected proofThresholdEdited = false;
   protected noteThresholdEdited = false;
+  protected reviewThresholdEdited = false;
   protected roundingEdited = false;
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
@@ -596,6 +620,8 @@ export class Settings {
             this.proofThresholdEdited = false;
             this.noteThreshold.set(this.service.settings()?.noteThreshold ?? '');
             this.noteThresholdEdited = false;
+            this.reviewThreshold.set(this.service.settings()?.reviewThreshold ?? '');
+            this.reviewThresholdEdited = false;
             this.rounding.set(this.service.settings()?.rounding ?? '');
             this.roundingEdited = false;
             this.from.set({});
@@ -659,7 +685,7 @@ export class Settings {
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
-      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
+      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
       && this.gradeGraceEdited.size === 0
       && this.gradeProofEdited.size === 0
       && this.permsEdited.size === 0;
@@ -675,6 +701,7 @@ export class Settings {
     const alertThreshold = this.alertThreshold().trim();
     const proofThreshold = this.proofThreshold().trim();
     const noteThreshold = this.noteThreshold().trim();
+    const reviewThreshold = this.reviewThreshold().trim();
     // A grade's own terms are saved only when edited (blank: the grade uses the sheet's terms again).
     const gradeTerms: Record<string, string> = {};
     for (const g of this.gradeTermsEdited) gradeTerms[g] = (this.gradeTerms()[g] ?? '').trim();
@@ -732,6 +759,7 @@ export class Settings {
       proofThreshold: all || this.proofThresholdEdited ? proofThreshold : undefined,
       noteThreshold: all || this.noteThresholdEdited ? noteThreshold : undefined,
       rounding: this.roundingEdited ? this.rounding().trim() : undefined,
+      reviewThreshold: this.reviewThresholdEdited ? reviewThreshold : undefined,
     };
     if (changes.rounding && changes.rounding !== 'half-up' && changes.rounding !== 'half-even') {
       this.settingsError.set('The rounding mode must be half-up or half-even, or blank for none.');
@@ -747,6 +775,10 @@ export class Settings {
     }
     if (changes.noteThreshold && !LIMIT_PATTERN.test(noteThreshold)) {
       this.settingsError.set('The note threshold must be a number, 0.00 or more, with at most two decimals, or blank for none.');
+      return;
+    }
+    if (changes.reviewThreshold && !LIMIT_PATTERN.test(reviewThreshold)) {
+      this.settingsError.set('The review threshold must be a number, 0.00 or more, with at most two decimals, or blank for none.');
       return;
     }
     if (changes.fiscalStartMonth !== undefined
@@ -796,6 +828,7 @@ export class Settings {
       ['clerk-limit', changes.clerkLimit], ['floor', changes.floor], ['terms', changes.terms],
       ['late-pct', changes.latePct], ['cap', changes.cap], ['proof-threshold', changes.proofThreshold],
       ['note-threshold', changes.noteThreshold], ['rounding', changes.rounding],
+      ['review-threshold', changes.reviewThreshold],
       ...Object.keys(gradeTerms).map((g): [string, string] => ['terms-' + g, gradeTerms[g]]),
       ...Object.keys(gradeGrace).map((g): [string, string] => ['grace-' + g, gradeGrace[g]]),
       ...Object.keys(gradeProof).map((g): [string, string] => ['proof-threshold-' + g, gradeProof[g]]),
@@ -853,6 +886,8 @@ export class Settings {
       this.proofThresholdEdited = false;
       this.noteThreshold.set(saved.noteThreshold);
       this.noteThresholdEdited = false;
+      this.reviewThreshold.set(saved.reviewThreshold);
+      this.reviewThresholdEdited = false;
       this.rounding.set(saved.rounding);
       this.roundingEdited = false;
       this.from.set({});

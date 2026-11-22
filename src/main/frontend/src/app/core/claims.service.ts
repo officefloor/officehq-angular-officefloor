@@ -75,9 +75,11 @@ export function isDeferred(c: Claim, today: string): boolean {
  * DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT, OPEN or PENDING -> VOID; a steward may void a SETTLED claim within 7 days of settling it. A clerk settling
  * above the clerk limit sends an OPEN claim to PENDING; a steward approves it (SETTLED) or rejects it (OPEN).
  * A DRAFT claim may be deleted (DELETED, counted nowhere) and restored to DRAFT on the sheet-today it was deleted.
+ * Opening a claim whose due is above the review threshold in force on its date sends it to REVIEW (counted nowhere, unnumbered);
+ * a steward's review opens it (numbered then). A REVIEW claim may be voided.
  */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'delete' | 'restore';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'delete' | 'restore' | 'review';
 
 /** Whether the claim is open: OPEN, or PENDING a steward's approval. */
 export function isOpen(c: Claim): boolean {

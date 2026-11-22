@@ -21,7 +21,7 @@ function csvField(value: string): string {
 }
 
 /** The claim statuses the summary counts, in order. */
-const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
 
 // The people on the loaded sheet: a form to add a person or edit one, and the list in the order
 // they were added, each with their claims and what they have claimed. Re-reads the list from the store whenever the sheet is (re)loaded.

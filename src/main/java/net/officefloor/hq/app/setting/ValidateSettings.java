@@ -123,6 +123,13 @@ public class ValidateSettings {
             }
             noteThreshold = new BigDecimal(noteThreshold).setScale(2).toPlainString();
         }
+        String reviewThreshold = request.reviewThreshold() == null ? null : request.reviewThreshold().trim();
+        if (reviewThreshold != null && !reviewThreshold.isEmpty()) {
+            if (!LIMIT.matcher(reviewThreshold).matches()) {
+                throw new InvalidSettingException("The review threshold must be a number, 0.00 or more, with at most two decimals, or blank for none");
+            }
+            reviewThreshold = new BigDecimal(reviewThreshold).setScale(2).toPlainString();
+        }
         String rounding = request.rounding() == null ? null : request.rounding().trim();
         if (rounding != null && !rounding.isEmpty() && !SettingsRepository.ROUNDING_MODES.contains(rounding)) {
             throw new InvalidSettingException("The rounding mode must be half-up or half-even, or blank for none");
@@ -269,9 +276,9 @@ public class ValidateSettings {
         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
                 && gradeTerms.isEmpty() && gradeGrace.isEmpty() && gradeProof.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
                 && graceDays == null && noteThreshold == null && entryDate == null && pot == null && parent == null && fiscalStartMonth == null
-                && alertThreshold == null && rounding == null) {
+                && alertThreshold == null && rounding == null && reviewThreshold == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold));
     }
 }

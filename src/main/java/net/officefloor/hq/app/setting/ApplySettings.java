@@ -71,6 +71,9 @@ public class ApplySettings {
         if (change.noteThreshold() != null) {
             dated(change, repository, audit, today, SettingsRepository.NOTE_THRESHOLD, change.noteThreshold());
         }
+        if (change.reviewThreshold() != null) {
+            dated(change, repository, audit, today, SettingsRepository.REVIEW_THRESHOLD, change.reviewThreshold());
+        }
         if (change.rounding() != null) {
             dated(change, repository, audit, today, SettingsRepository.ROUNDING, change.rounding());
         }

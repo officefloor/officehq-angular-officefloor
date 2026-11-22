@@ -79,6 +79,9 @@ public class SettingsRepository {
     /** The due above which a claim of a date cannot be opened with an empty note (two decimals); blank: none. */
     public static final String NOTE_THRESHOLD = "note-threshold";
 
+    /** The due above which a claim of a date goes to REVIEW when opened, instead of OPEN (two decimals); blank: none. */
+    public static final String REVIEW_THRESHOLD = "review-threshold";
+
     /** How a claim of a date rounds its live figures: half-up or half-even (dated; blank: none, the policy date decides). */
     public static final String ROUNDING = "rounding";
 
@@ -142,7 +145,7 @@ public class SettingsRepository {
     /** The settings that carry a figure: each is dated, kept as values from from-dates. */
     public static final List<String> DATED = List.of(CLERK_LIMIT, FLOOR, TERMS, termsKey("A"), termsKey("B"),
             termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, graceKey("A"), graceKey("B"), graceKey("C"),
-            proofKey("A"), proofKey("B"), proofKey("C"), ROUNDING);
+            proofKey("A"), proofKey("B"), proofKey("C"), ROUNDING, REVIEW_THRESHOLD);
 
     /** Whether the key is a dated setting. */
     public static boolean isDated(String key) {
@@ -238,6 +241,11 @@ public class SettingsRepository {
     /** The note threshold in force on a date (empty: none). */
     public Optional<BigDecimal> noteThreshold(String sheetId, LocalDate date) {
         return on(history(sheetId, NOTE_THRESHOLD), date).map(BigDecimal::new);
+    }
+
+    /** The review threshold in force on a date (empty: none). */
+    public Optional<BigDecimal> reviewThreshold(String sheetId, LocalDate date) {
+        return on(history(sheetId, REVIEW_THRESHOLD), date).map(BigDecimal::new);
     }
 
     /** The floor by date: the least a live due can be for a claim of that date (1.00 before any from-date). */
