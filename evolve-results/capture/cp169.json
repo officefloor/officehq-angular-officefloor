@@ -1,0 +1,64 @@
+{
+  "checkpoint": 169,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp169_person-terms-dated",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person's own terms can be dated: the person form gains a terms from-date. A save with terms and\na from-date records those terms from that date, keeping the ones already recorded (a save for a\nfrom-date already recorded replaces it); a save with terms and no from-date records them, or clears\nthem when blank, from the beginning of time, as before. A claim's due-by uses the person's terms in\nforce on the claim's date (the latest from-date on or before it; none in force means the grade's or\nthe sheet's terms); the row shows the terms in force on the sheet's today.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person's own terms can be dated: the person form gains a terms from-date. A save with terms and\na from-date records those terms from that date, keeping the ones already recorded (a save for a\nfrom-date already recorded replaces it); a save with terms and no from-date records them, or clears\nthem when blank, from the beginning of time, as before. A claim's due-by uses the person's terms in\nforce on the claim's date (the latest from-date on or before it; none in force means the grade's or\nthe sheet's terms); the row shows the terms in force on the sheet's today.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "68f5336d1f1a41408a99ed73a624dbd2098e9dcd",
+  "reset_sha": "",
+  "preagent_sha": "cfc46f55e733c540b6cd18bfb727f071e1d4db49",
+  "prev_sha": "cfc46f55e733c540b6cd18bfb727f071e1d4db49",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.3302148,
+    "input_tokens": 54,
+    "output_tokens": 15375,
+    "cache_read_tokens": 1800454,
+    "cache_creation_tokens": 82801,
+    "num_turns": 28,
+    "duration_ms": 401412,
+    "duration_api_ms": 143975,
+    "model": "claude-opus-5-5",
+    "session_id": "5129ce67-9fc3-401d-a3af-204a6a7cb2d6",
+    "stop_reason": "success",
+    "result_text": "People can now have dated terms. The person form has a new **Terms from** date field, and a claim's due-by uses the terms in force on the claim's date. `bin/e2e` passes all 4 tests in the spec.\n\n**How a save behaves now:**\n- **Terms with a from-date:** the terms are recorded from that date, and earlier ones are kept. Saving again for the same date replaces that entry. Saving blank terms with a from-date means \"no terms of their own from that date\", so the grade's or the sheet's terms apply.\n- **Terms with no from-date:** these set the terms that apply from the beginning of time, or clear them if blank, as before.\n- **No from-date and terms unchanged:** if the terms match what the row shows, nothing is recorded. The editor fills in the terms in force today, so this stops a plain name or grade edit from overwriting the beginning-of-time terms. Grades already work this way.\n- **Due-by:** it uses the person's terms with the latest from-date on or before the claim's date. If none are in force, the grade's or the sheet's terms apply.\n- **Row and audit:** the row's terms show what's in force on the sheet's today. `PERSON_EDITED` writes the same value, which is what the test expects.\n\n**What changed:**\n- **Stored data:** a new migration, `V79__person_terms.sql`, adds a `person_terms` table (person, from-date, terms). The existing `person.terms` column still holds the beginning-of-time terms.\n- **Server:**\n  - `Person` gains the terms history and a `termsOn(date)` lookup, and `PersonRepository` reads both and has a `recordTerms` method.\n  - The request and validation accept the new `termsFrom` field (it must be `yyyy-mm-dd`).\n  - `ApplyPerson` and `BuildPerson` apply the save rules above.\n  - Every place that fixes a claim's due-by now uses `termsOn(date)`: new, quick-add, pasted, split and plan-generated claims.\n  - Cloning a sheet copies the dated terms too.\n- **Front end:** the form has a `person-form-terms-from` date input, which is sent with each save and cleared when the editor opens or resets.\n\n**Two things the test doesn't cover:**\n- **Importing people:** an imported line's terms are a save with no from-date. If they differ from today's terms, they replace the beginning-of-time terms, and any dated entries still take precedence after their dates.\n- **Sheet history view:** it still shows a person's base terms column, not their dated history.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.3302148,
+        "num_turns": 28,
+        "duration_ms": 401412,
+        "duration_api_ms": 143975,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp169.agent.jsonl",
+  "agent_diff_file": "cp169.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
