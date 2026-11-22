@@ -105,6 +105,10 @@ public class ApplySettings {
             repository.set(change.sheetId(), SettingsRepository.SCORE_HIGH, change.scoreHigh());
             record(audit, change, SettingsRepository.SCORE_HIGH, change.scoreHigh(), null);
         }
+        if (change.scoreLog() != null) {
+            repository.set(change.sheetId(), SettingsRepository.SCORE_LOG, change.scoreLog());
+            record(audit, change, SettingsRepository.SCORE_LOG, change.scoreLog(), null);
+        }
         if (change.proofKinds() != null) {
             repository.set(change.sheetId(), SettingsRepository.PROOF_KINDS, change.proofKinds());
             record(audit, change, SettingsRepository.PROOF_KINDS, change.proofKinds(), null);

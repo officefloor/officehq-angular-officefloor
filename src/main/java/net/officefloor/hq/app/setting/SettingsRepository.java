@@ -75,6 +75,9 @@ public class SettingsRepository {
     /** The score at or above which a person is in the HIGH band (whole number); blank: none (undated). */
     public static final String SCORE_HIGH = "score-high";
 
+    /** While "on", a change of today writes each person's score on the day being left (SCORE); blank: off (undated). */
+    public static final String SCORE_LOG = "score-log";
+
     /** The pot shared out among a balanced pool's members (two decimals); blank: none (undated). */
     public static final String POT = "pot";
 
@@ -83,6 +86,11 @@ public class SettingsRepository {
 
     /** The sheet whose rates fill the dates this sheet has no rate in force for (a sheet id); blank: none (undated). */
     public static final String PARENT = net.officefloor.hq.app.rate.RateRepository.PARENT_KEY;
+
+    /** Whether the score log switch is on. */
+    public boolean scoreLog(String sheetId) {
+        return get(sheetId, SCORE_LOG).map("on"::equals).orElse(false);
+    }
 
     /** The month (1 to 12) a fiscal year starts in; blank: 1 (undated). */
     public static final String FISCAL_START_MONTH = "fiscal-start-month";

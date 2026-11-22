@@ -17,6 +17,7 @@ package net.officefloor.hq.app.setting;
  * the default grade (one of the grades, "" for blank: A; null when not changed);
  * the grade clerk limits changed, by grade (two decimals, "" for none: the sheet's limit; empty when none changed);
  * the score thresholds, mid and high, as whole numbers ("" for none; null when not changed);
+ * the score log switch ("on", "" for off; null when not changed);
  * the from-date given for each dated setting, by key (one not given is from the sheet's today).
  */
 public record SettingsChange(String sheetId, String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
@@ -24,5 +25,5 @@ public record SettingsChange(String sheetId, String user, String clerkLimit, Str
         java.util.Map<String, java.time.LocalDate> from, String proofThreshold,
         java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-        java.util.Map<String, String> gradeClerk, String scoreMid, String scoreHigh) {
+        java.util.Map<String, String> gradeClerk, String scoreMid, String scoreHigh, String scoreLog) {
 }

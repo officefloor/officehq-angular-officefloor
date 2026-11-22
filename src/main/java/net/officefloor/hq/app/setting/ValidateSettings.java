@@ -160,6 +160,10 @@ public class ValidateSettings {
         }
         String scoreMid = score(request.scoreMid(), "mid");
         String scoreHigh = score(request.scoreHigh(), "high");
+        String scoreLog = request.scoreLog() == null ? null : request.scoreLog().trim().toLowerCase(java.util.Locale.ROOT);
+        if (scoreLog != null && !scoreLog.isEmpty() && !scoreLog.equals("on")) {
+            throw new InvalidSettingException("The score log must be on, or blank for off");
+        }
         String proofKinds = request.proofKinds() == null ? null : request.proofKinds().trim();
         if (proofKinds != null && !proofKinds.isEmpty()) {
             java.util.LinkedHashSet<String> kinds = new java.util.LinkedHashSet<>();
@@ -332,10 +336,10 @@ public class ValidateSettings {
                 && gradeTerms.isEmpty() && gradeGrace.isEmpty() && gradeProof.isEmpty() && gradeClerk.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
                 && graceDays == null && noteThreshold == null && entryDate == null && pot == null && parent == null && fiscalStartMonth == null
                 && alertThreshold == null && rounding == null && reviewThreshold == null && escalateAfter == null && reviewSla == null && proofKinds == null && defaultGrade == null
-                && scoreMid == null && scoreHigh == null) {
+                && scoreMid == null && scoreHigh == null && scoreLog == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerk, scoreMid, scoreHigh));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerk, scoreMid, scoreHigh, scoreLog));
     }
 
     /** A score threshold: null when not changed, "" for none, else a whole number. */

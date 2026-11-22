@@ -253,6 +253,55 @@ public class Rollup {
         }
     }
 
+    /**
+     * Each person's score as the store holds it now, people in list order: the due of their SETTLED claims that count,
+     * divided by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even to a whole number
+     * (as the screen shows it).
+     */
+    public Map<Long, Map.Entry<String, java.math.BigInteger>> scores(String sheetId) {
+        LocalDate today = sheets.find(sheetId).map(Sheet::today).orElse(null);
+        RateRepository.RateBook book = rates.book(sheetId);
+        List<Claim> sheetClaims = claims.list(sheetId);
+        var floor = settings.floor(sheetId);
+        Dues.Late late = settings.late(sheetId, today);
+        Map<Long, Map.Entry<String, java.math.BigInteger>> out = new LinkedHashMap<>();
+        for (Person p : people.list(sheetId)) {
+            var leftOut = p.leftOutLive(today);
+            BigDecimal settled = BigDecimal.ZERO;
+            int overdueCount = 0;
+            for (Claim c : sheetClaims) {
+                if (c.personId() != p.id() || !Dues.countsLive(c, leftOut)) {
+                    continue;
+                }
+                if (c.status() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED) {
+                    BigDecimal d = Dues.due(c, rateOn(book.rates(c.id()), p.gradeOn(c.date()), c.date()), floor, late);
+                    if (d != null) {
+                        settled = settled.add(d);
+                    }
+                }
+                if (Dues.overdue(c, late)) {
+                    overdueCount++;
+                }
+            }
+            BigDecimal score = settled.divide(BigDecimal.valueOf(100))
+                    .subtract(BigDecimal.valueOf(5L * overdueCount))
+                    .setScale(0, java.math.RoundingMode.HALF_EVEN);
+            out.put(p.id(), Map.entry(p.name(), score.toBigIntegerExact()));
+        }
+        return out;
+    }
+
+    /** While the sheet's score log is on, write one SCORE line per person, in list order, with their score as it stands now. */
+    public void recordScores(String sheetId, String user) {
+        if (!settings.scoreLog(sheetId)) {
+            return;
+        }
+        String prefix = " sheet=" + sheetId + " by=" + user;
+        for (Map.Entry<String, java.math.BigInteger> s : scores(sheetId).values()) {
+            audit.record("SCORE" + prefix + " name=" + s.getKey() + " score=" + s.getValue());
+        }
+    }
+
     private static boolean same(BigDecimal a, BigDecimal b) {
         return a == null ? b == null : b != null && a.compareTo(b) == 0;
     }
