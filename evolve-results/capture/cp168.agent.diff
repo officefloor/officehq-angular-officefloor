@@ -1,0 +1,285 @@
+diff --git a/src/main/frontend/src/app/core/crews.service.ts b/src/main/frontend/src/app/core/crews.service.ts
+index 87639e6..a2bbc2a 100644
+--- a/src/main/frontend/src/app/core/crews.service.ts
++++ b/src/main/frontend/src/app/core/crews.service.ts
+@@ -1,6 +1,7 @@
+ import { HttpClient } from '@angular/common/http';
+ import { Injectable, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
++import { PoolsService } from './pools.service';
+ 
+ /** A person of a crew: their id and name. */
+ export interface CrewPerson {
+@@ -18,6 +19,7 @@ export interface Crew {
+ @Injectable({ providedIn: 'root' })
+ export class CrewsService {
+   private readonly http = inject(HttpClient);
++  private readonly pools = inject(PoolsService);
+   private loadSeq = 0;
+ 
+   /** The loaded sheet's crews, in the order added. */
+@@ -38,11 +40,14 @@ export class CrewsService {
+   /** Add a crew with its lead. */
+   async add(sheetId: string, user: string, name: string, leadId: string): Promise<void> {
+     this.take(await firstValueFrom(this.http.post<Crew[]>(`${this.base(sheetId)}/crews`, { user, name, leadId })));
++    // A crew is also a pool: re-read the pools so it shows among them.
++    await this.pools.reload(sheetId).catch(() => undefined);
+   }
+ 
+   /** Add a person to a crew. */
+   async addMember(sheetId: string, user: string, crew: string, personId: string): Promise<void> {
+     this.take(await firstValueFrom(this.http.post<Crew[]>(`${this.base(sheetId)}/crew-members`, { user, crew, personId })));
++    await this.pools.reload(sheetId).catch(() => undefined);
+   }
+ 
+   private take(list: Crew[]): void {
+diff --git a/src/main/frontend/src/app/core/pools.service.ts b/src/main/frontend/src/app/core/pools.service.ts
+index ed0a295..adf30f0 100644
+--- a/src/main/frontend/src/app/core/pools.service.ts
++++ b/src/main/frontend/src/app/core/pools.service.ts
+@@ -30,6 +30,8 @@ export interface Pool {
+   members: PoolMember[];
+   totalShare: string;
+   balanced: boolean;
++  /** Whether this pool is a crew: its lead and members at equal shares, changed through the crew. */
++  crew?: boolean;
+ }
+ 
+ /** The key a member is shown and tracked by: the person's id, or pool-<name> for a pool member. */
+diff --git a/src/main/frontend/src/app/features/crews/crews.ts b/src/main/frontend/src/app/features/crews/crews.ts
+index 995e2dd..2324d19 100644
+--- a/src/main/frontend/src/app/features/crews/crews.ts
++++ b/src/main/frontend/src/app/features/crews/crews.ts
+@@ -6,6 +6,7 @@ import { Person } from '../../core/people.service';
+ import { formatCents, toCents } from '../../core/claims.service';
+ import { Crew, CrewsService } from '../../core/crews.service';
+ import { CrewRow } from './crew-row';
++import { PoolsService } from '../../core/pools.service';
+ 
+ function messageOf(e: unknown): string | null {
+   return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+@@ -54,6 +55,7 @@ export function crewDueTotal(crew: Crew, due: ReadonlyMap<string, string>): stri
+ export class Crews {
+   private readonly sheets = inject(SheetService);
+   protected readonly service = inject(CrewsService);
++  private readonly pools = inject(PoolsService);
+   private readonly session = inject(Session);
+ 
+   /** The sheet's people, to choose leads and members from. */
+@@ -105,6 +107,10 @@ export class Crews {
+       this.error.set(`There is already a crew ${name}.`);
+       return;
+     }
++    if (this.pools.pools().some((p) => !p.crew && p.name === name)) {
++      this.error.set(`There is already a pool ${name}.`);
++      return;
++    }
+     const leadId = this.leadId();
+     if (!leadId) {
+       this.error.set('Choose a lead.');
+diff --git a/src/main/frontend/src/app/features/pools/pool-row.ts b/src/main/frontend/src/app/features/pools/pool-row.ts
+index fa92fef..5852a8e 100644
+--- a/src/main/frontend/src/app/features/pools/pool-row.ts
++++ b/src/main/frontend/src/app/features/pools/pool-row.ts
+@@ -31,6 +31,9 @@ function messageOf(e: unknown): string | null {
+           </li>
+         }
+       </ul>
++      @if (v.pool.crew) {
++        <p>A crew: its lead and members share it equally. Change its members on the crew.</p>
++      } @else {
+       <form (submit)="add($event)" [attr.aria-label]="'Add a member to ' + v.pool.name">
+         <label [for]="id('member')">Member</label>
+         <select [id]="id('member')" data-testid="pool-member-select" [value]="personId()"
+@@ -57,6 +60,7 @@ function messageOf(e: unknown): string | null {
+           <p role="alert" data-testid="pool-error">{{ err }}</p>
+         }
+       </form>
++      }
+     </article>
+   `,
+ })
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 0c66134..7fb8a98 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -181,7 +181,8 @@ export class Pools {
+   protected readonly error = signal<string | null>(null);
+   private busy = false;
+ 
+-  protected readonly poolNames = computed(() => this.service.pools().map((p) => p.name));
++  /** The sheet's pools that can be a member of another (a crew cannot). */
++  protected readonly poolNames = computed(() => this.service.pools().filter((p) => !p.crew).map((p) => p.name));
+ 
+   /** Each pool as shown (see {@link poolViews}). */
+   protected readonly views = computed<PoolView[]>(() =>
+diff --git a/src/main/java/net/officefloor/hq/app/crew/CrewRepository.java b/src/main/java/net/officefloor/hq/app/crew/CrewRepository.java
+index 7f0b5ce..cba8e72 100644
+--- a/src/main/java/net/officefloor/hq/app/crew/CrewRepository.java
++++ b/src/main/java/net/officefloor/hq/app/crew/CrewRepository.java
+@@ -43,6 +43,12 @@ public class CrewRepository {
+         return n != null && n > 0;
+     }
+ 
++    /** Whether the sheet has a pool of the name (a crew cannot take a pool's name). */
++    public boolean poolExists(String sheetId, String name) {
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM pool WHERE sheet_id = ? AND name = ?", Integer.class, sheetId, name);
++        return n != null && n > 0;
++    }
++
+     /** The lead's person id of the sheet's crew, if the crew exists. */
+     public Optional<Long> leadOf(String sheetId, String crew) {
+         return jdbc.queryForList("SELECT lead_person_id FROM crew WHERE sheet_id = ? AND name = ?", Long.class, sheetId, crew)
+diff --git a/src/main/java/net/officefloor/hq/app/crew/ValidateCrew.java b/src/main/java/net/officefloor/hq/app/crew/ValidateCrew.java
+index 4fe1ab3..2c32e61 100644
+--- a/src/main/java/net/officefloor/hq/app/crew/ValidateCrew.java
++++ b/src/main/java/net/officefloor/hq/app/crew/ValidateCrew.java
+@@ -21,6 +21,9 @@ public class ValidateCrew {
+         if (crews.exists(id, name)) {
+             throw new InvalidCrewException("There is already a crew " + name);
+         }
++        if (crews.poolExists(id, name)) {
++            throw new InvalidCrewException("There is already a pool " + name);
++        }
+         long lead = CrewRules.person(id, request.leadId(), crews);
+         out.set(new CrewChange(id, request.user().trim(), name, lead, crews.personName(id, lead).orElse("")));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/Pool.java b/src/main/java/net/officefloor/hq/app/pool/Pool.java
+index fd717fa..d4cd3f1 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/Pool.java
++++ b/src/main/java/net/officefloor/hq/app/pool/Pool.java
+@@ -4,8 +4,15 @@ import java.math.BigDecimal;
+ import java.time.LocalDate;
+ import java.util.List;
+ 
+-/** A pool of a sheet: its name and members, in the order added. */
+-public record Pool(String name, List<Member> members) {
++/**
++ * A pool of a sheet: its name and members, in the order added. A crew is also a pool ({@code crew} set): its lead and
++ * members at equal shares, listed after the sheet's pools.
++ */
++public record Pool(String name, List<Member> members, boolean crew) {
++
++    public Pool(String name, List<Member> members) {
++        this(name, members, false);
++    }
+ 
+     /**
+      * A member: the person, their share percent, and whether they are retired (a retirement date set); or, when
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java b/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
+index 4165b6f..733198b 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
+@@ -46,8 +46,53 @@ public class PoolRepository {
+                         date(rs.getDate(5)), date(rs.getDate(6)))));
+             }
+         }, sheetId);
+-        return members.entrySet().stream().map(e -> new Pool(e.getKey(), e.getValue().stream()
+-                .sorted(Comparator.comparingInt(Placed::position)).map(Placed::member).toList())).toList();
++        List<Pool> out = new ArrayList<>(members.entrySet().stream().map(e -> new Pool(e.getKey(), e.getValue().stream()
++                .sorted(Comparator.comparingInt(Placed::position)).map(Placed::member).toList())).toList());
++        out.addAll(crews(sheetId));
++        return out;
++    }
++
++    /**
++     * The sheet's crews as pools, in the order added: the lead then the members in the order added, at equal shares
++     * (100.00 split equally, each rounded half to even to two decimals, the remainder on the lead).
++     */
++    private List<Pool> crews(String sheetId) {
++        record Who(long id, String name, boolean retired) {
++        }
++        Map<String, List<Who>> crews = new LinkedHashMap<>();
++        jdbc.query("SELECT c.name, p.id, p.name, p.retired_from FROM crew c JOIN person p ON p.id = c.lead_person_id"
++                + " WHERE c.sheet_id = ? ORDER BY c.position", rs -> {
++                    List<Who> list = new ArrayList<>();
++                    list.add(new Who(rs.getLong(2), rs.getString(3), rs.getDate(4) != null));
++                    crews.put(rs.getString(1), list);
++                }, sheetId);
++        jdbc.query("SELECT m.crew_name, p.id, p.name, p.retired_from FROM crew_member m JOIN person p ON p.id = m.person_id"
++                + " WHERE m.sheet_id = ? ORDER BY m.position", rs -> {
++                    List<Who> list = crews.get(rs.getString(1));
++                    if (list != null) {
++                        list.add(new Who(rs.getLong(2), rs.getString(3), rs.getDate(4) != null));
++                    }
++                }, sheetId);
++        List<Pool> out = new ArrayList<>();
++        BigDecimal whole = new BigDecimal("100.00");
++        for (var e : crews.entrySet()) {
++            int n = e.getValue().size();
++            BigDecimal each = whole.divide(BigDecimal.valueOf(n), 2, java.math.RoundingMode.HALF_EVEN);
++            BigDecimal lead = whole.subtract(each.multiply(BigDecimal.valueOf(n - 1)));
++            List<Pool.Member> list = new ArrayList<>();
++            for (int i = 0; i < n; i++) {
++                Who w = e.getValue().get(i);
++                list.add(new Pool.Member(w.id(), w.name(), i == 0 ? lead : each, w.retired()));
++            }
++            out.add(new Pool(e.getKey(), list, true));
++        }
++        return out;
++    }
++
++    /** Whether the sheet has a crew of the name (a crew is also a pool). */
++    public boolean crewExists(String sheetId, String name) {
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM crew WHERE sheet_id = ? AND name = ?", Integer.class, sheetId, name);
++        return n != null && n > 0;
+     }
+ 
+     private static LocalDate date(java.sql.Date d) {
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java b/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java
+index b06c7d9..a51c614 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolResponse.java
+@@ -9,7 +9,7 @@ import java.util.List;
+  * A pool as the screen shows it: its members' shares, the total share (a retired member's share counts as given) and
+  * whether it is balanced (the total exactly 100.00). Percents carry two decimals.
+  */
+-public record PoolResponse(String name, List<MemberResponse> members, String totalShare, boolean balanced) {
++public record PoolResponse(String name, List<MemberResponse> members, String totalShare, boolean balanced, boolean crew) {
+ 
+     private static final BigDecimal HUNDRED = new BigDecimal("100.00");
+ 
+@@ -34,6 +34,6 @@ public record PoolResponse(String name, List<MemberResponse> members, String tot
+         return new PoolResponse(p.name(), p.members().stream().map(m -> new MemberResponse(m.isPool() ? "" : String.valueOf(m.personId()),
+                 m.name(), m.share().setScale(2, RoundingMode.HALF_UP).toPlainString(), m.retired(), m.pool(), m.from() == null ? "" : m.from().toString(),
+                 m.to() == null ? "" : m.to().toString())).toList(),
+-                total.toPlainString(), total.compareTo(HUNDRED) == 0);
++                total.toPlainString(), total.compareTo(HUNDRED) == 0, p.crew());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/ValidatePool.java b/src/main/java/net/officefloor/hq/app/pool/ValidatePool.java
+index 7d74808..bb579b3 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/ValidatePool.java
++++ b/src/main/java/net/officefloor/hq/app/pool/ValidatePool.java
+@@ -21,6 +21,9 @@ public class ValidatePool {
+         if (pools.exists(id, name)) {
+             throw new InvalidPoolException("There is already a pool " + name);
+         }
++        if (pools.crewExists(id, name)) {
++            throw new InvalidPoolException("There is already a crew " + name);
++        }
+         out.set(new PoolChange(id, request.user().trim(), name));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/ValidatePoolMember.java b/src/main/java/net/officefloor/hq/app/pool/ValidatePoolMember.java
+index 6a25076..b0b2956 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/ValidatePoolMember.java
++++ b/src/main/java/net/officefloor/hq/app/pool/ValidatePoolMember.java
+@@ -18,11 +18,17 @@ public class ValidatePoolMember {
+             throws InvalidPoolException {
+         String id = PoolRules.sheet(sheetId, request == null ? null : request.user(), settings, sheets);
+         String pool = request.pool() == null ? "" : request.pool().trim();
++        if (!pool.isEmpty() && pools.crewExists(id, pool)) {
++            throw new InvalidPoolException(pool + " is a crew: its lead and members are its pool's members");
++        }
+         if (pool.isEmpty() || !pools.exists(id, pool)) {
+             throw new InvalidPoolException("There is no pool " + pool);
+         }
+         String memberPool = request.memberPool() == null ? "" : request.memberPool().trim();
+         if (!memberPool.isEmpty()) {
++            if (pools.crewExists(id, memberPool)) {
++                throw new InvalidPoolException(memberPool + " is a crew and cannot be a member of a pool");
++            }
+             if (!pools.exists(id, memberPool)) {
+                 throw new InvalidPoolException("There is no pool " + memberPool);
+             }
