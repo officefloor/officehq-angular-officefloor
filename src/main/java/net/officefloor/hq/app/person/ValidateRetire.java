@@ -22,6 +22,9 @@ public class ValidateRetire {
         if (settings.isViewer(sheetId, request.user())) {
             throw new InvalidPersonException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (settings.isArchived(sheetId)) {
+            throw new InvalidPersonException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         String raw = request.from() == null ? "" : request.from().trim();
         LocalDate from = null;
         if (!raw.isEmpty()) {

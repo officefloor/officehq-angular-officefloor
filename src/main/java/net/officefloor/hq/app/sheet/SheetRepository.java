@@ -17,9 +17,9 @@ public class SheetRepository {
     }
 
     public Optional<Sheet> find(String id) {
-        return jdbc.query("SELECT id, created_by, today FROM sheet WHERE id = ?",
+        return jdbc.query("SELECT id, created_by, today, archived FROM sheet WHERE id = ?",
                 (rs, n) -> new Sheet(rs.getString("id"), rs.getString("created_by"),
-                        rs.getObject("today", LocalDate.class)),
+                        rs.getObject("today", LocalDate.class), rs.getBoolean("archived")),
                 id).stream().findFirst();
     }
 
@@ -40,5 +40,10 @@ public class SheetRepository {
     /** Set the sheet's today. */
     public void setToday(String id, LocalDate today) {
         jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", today, id);
+    }
+
+    /** Archive the sheet; false when it was already archived (nothing written). */
+    public boolean archive(String id) {
+        return jdbc.update("UPDATE sheet SET archived = TRUE WHERE id = ? AND archived = FALSE", id) == 1;
     }
 }

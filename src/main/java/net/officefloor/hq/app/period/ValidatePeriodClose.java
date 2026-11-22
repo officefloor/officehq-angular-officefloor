@@ -21,6 +21,9 @@ public class ValidatePeriodClose {
         if (settings.isViewer(sheetId, request.user())) {
             throw new InvalidPeriodException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (settings.isArchived(sheetId)) {
+            throw new InvalidPeriodException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         String n = name == null ? "" : name.trim();
         if (n.isEmpty()) {
             throw new InvalidPeriodException("A period name is required");

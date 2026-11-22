@@ -20,6 +20,9 @@ public class ValidateSheetToday {
         if (settings.isViewer(sheetId, request.user())) {
             throw new InvalidSheetRequestException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (settings.isArchived(sheetId)) {
+            throw new InvalidSheetRequestException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         String text = request.today() == null ? "" : request.today().trim();
         LocalDate today;
         try {

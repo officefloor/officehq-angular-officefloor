@@ -20,6 +20,9 @@ public class ValidateStatement {
         if (settings.isViewer(sheetId, request.user())) {
             throw new InvalidPersonException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (settings.isArchived(sheetId)) {
+            throw new InvalidPersonException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         out.set(new StatementChange(id, request.user().trim()));
     }
 }

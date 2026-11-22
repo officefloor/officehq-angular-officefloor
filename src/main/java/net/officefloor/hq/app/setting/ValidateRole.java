@@ -19,6 +19,9 @@ public class ValidateRole {
         if (settings.isViewer(sheetId, request.user())) {
             throw new InvalidSettingException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (settings.isArchived(sheetId)) {
+            throw new InvalidSettingException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         String name = request.name() == null ? "" : request.name().trim();
         if (name.isEmpty()) {
             throw new InvalidSettingException("A user name is required");

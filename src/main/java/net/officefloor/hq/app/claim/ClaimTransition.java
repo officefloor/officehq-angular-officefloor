@@ -29,6 +29,9 @@ public final class ClaimTransition {
         if (settings.isViewer(change.sheetId(), change.user())) {
             throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (settings.isArchived(change.sheetId())) {
+            throw new InvalidClaimException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         long id;
         try {
             id = Long.parseLong(claimId.trim());

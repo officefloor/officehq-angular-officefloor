@@ -20,6 +20,9 @@ public class ValidatePatron {
         if (settings.isViewer(sheetId, request.user())) {
             throw new InvalidPersonException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (settings.isArchived(sheetId)) {
+            throw new InvalidPersonException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         if (request.patronId() == null || request.patronId().isBlank()) {
             throw new InvalidPersonException("Choose a patron");
         }

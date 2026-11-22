@@ -6,6 +6,8 @@ export interface Sheet {
   id: string;
   /** The sheet's own date (yyyy-mm-dd). Every date decision and default uses it, never the clock. */
   today: string;
+  /** An archived sheet stays visible, but nothing on it can be changed. */
+  archived: boolean;
 }
 
 /** The active sheet. Every load re-reads the sheet from the store. */
@@ -33,5 +35,15 @@ export class SheetService {
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/today`, { user, today }),
     );
     await this.load(sheet.id, user);
+  }
+
+  /** Archive the active sheet (a steward only), then show it as stored. */
+  async archive(user: string): Promise<void> {
+    const sheet = this.current();
+    if (!sheet) throw new Error('No sheet is loaded');
+    const archived = await firstValueFrom(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/archive`, { user }),
+    );
+    if (this.current()?.id === archived.id) this.current.set(archived);
   }
 }

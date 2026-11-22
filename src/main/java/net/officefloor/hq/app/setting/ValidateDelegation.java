@@ -23,6 +23,9 @@ public class ValidateDelegation {
             throw new InvalidSettingException("Sign in first");
         }
         String user = request.user().trim();
+        if (settings.isArchived(id)) {
+            throw new InvalidSettingException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         if (settings.assignedRoleOf(id, user) != Role.STEWARD) {
             throw new InvalidSettingException("Only a steward can delegate the steward role");
         }

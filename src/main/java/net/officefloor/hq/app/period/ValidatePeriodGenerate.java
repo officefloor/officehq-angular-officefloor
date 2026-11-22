@@ -27,6 +27,9 @@ public class ValidatePeriodGenerate {
         if (settings.isViewer(id, request.user())) {
             throw new InvalidPeriodException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (settings.isArchived(id)) {
+            throw new InvalidPeriodException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         LocalDate from = date(request.from(), "from", sheet.today());
         LocalDate to = date(request.to(), "to", sheet.today());
         if (to.isBefore(from)) {

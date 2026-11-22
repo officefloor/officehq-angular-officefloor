@@ -13,6 +13,9 @@ public class ValidatePerson {
         if (settings.isViewer(sheetId, request == null ? null : request.user())) {
             throw new InvalidPersonException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (settings.isArchived(sheetId)) {
+            throw new InvalidPersonException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         out.set(PersonRules.check(sheetId, request, sheets));
     }
 }

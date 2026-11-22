@@ -49,6 +49,9 @@ public class ValidatePasteClaims {
         if (settings.isViewer(sheetId, request == null ? null : request.user())) {
             throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (settings.isArchived(sheetId)) {
+            throw new InvalidClaimException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         out.set(new PasteClaimsChange(sheetId.trim(), r.user().trim(), List.copyOf(lines)));
     }
 }

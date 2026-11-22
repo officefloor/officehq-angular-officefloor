@@ -21,6 +21,9 @@ public class ValidateClaimStatus {
         if (settings.isViewer(sheetId, request.user())) {
             throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (settings.isArchived(sheetId)) {
+            throw new InvalidClaimException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         ClaimStatus.Action action;
         try {
             action = ClaimStatus.Action.valueOf(

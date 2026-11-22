@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
@@ -33,6 +34,10 @@ import { Settings } from '../settings/settings';
         </p>
         @if (sheets.current(); as sheet) {
           <p>Today: <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
+          <p>
+            Archived: <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong>
+            <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
+          </p>
           <form (submit)="saveToday($event)" aria-label="Sheet today">
             <label for="sheet-today-input">Change today</label>
             <input
@@ -84,6 +89,8 @@ export class Home {
   protected readonly todayError = signal<string | null>(null);
   /** A today change is waiting for the store: a second submit is ignored. */
   private savingToday = false;
+  /** An archive is waiting for the store: a second press is ignored. */
+  private archiving = false;
 
   protected value(event: Event): string {
     return (event.target as HTMLInputElement).value;
@@ -125,10 +132,31 @@ export class Home {
     this.savingToday = true;
     try {
       await this.sheets.setToday(today, user);
-    } catch {
-      this.todayError.set('Today could not be changed.');
+    } catch (e) {
+      this.todayError.set(refusal(e, 'Today could not be changed.'));
     } finally {
       this.savingToday = false;
     }
   }
+
+  protected async archive(): Promise<void> {
+    if (this.archiving) return;
+    this.todayError.set(null);
+    const user = this.session.user();
+    if (!user) return;
+    this.archiving = true;
+    try {
+      await this.sheets.archive(user);
+    } catch (e) {
+      this.todayError.set(refusal(e, 'The sheet could not be archived.'));
+    } finally {
+      this.archiving = false;
+    }
+  }
+}
+
+/** The store's reason for refusing a request, when it gave one as text; otherwise the fallback. */
+function refusal(e: unknown, fallback: string): string {
+  if (e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error.trim()) return e.error;
+  return fallback;
 }

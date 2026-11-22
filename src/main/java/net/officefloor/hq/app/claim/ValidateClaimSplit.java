@@ -24,6 +24,9 @@ public class ValidateClaimSplit {
         if (settings.isViewer(id, request.user())) {
             throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (settings.isArchived(id)) {
+            throw new InvalidClaimException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         String raw = request.amount() == null ? "" : request.amount().trim();
         if (raw.isEmpty()) {
             throw new InvalidClaimException("Type the amount to split off");

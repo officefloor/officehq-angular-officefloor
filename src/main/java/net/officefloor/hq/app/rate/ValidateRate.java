@@ -31,6 +31,9 @@ public class ValidateRate {
         if (settings.isViewer(sheetId, request.user())) {
             throw new InvalidRateException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (settings.isArchived(sheetId)) {
+            throw new InvalidRateException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         String g = grade == null ? "" : grade.trim();
         if (!GRADES.contains(g)) {
             throw new InvalidRateException("The grade must be A, B or C");

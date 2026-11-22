@@ -24,6 +24,9 @@ public class ValidateHold {
         if (settings.isViewer(sheetId, request.user())) {
             throw new InvalidPersonException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (settings.isArchived(sheetId)) {
+            throw new InvalidPersonException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         LocalDate from = date(request.from(), "The hold's from-date must be yyyy-mm-dd");
         if (from == null) {
             from = sheet.today();

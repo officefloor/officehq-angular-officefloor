@@ -34,6 +34,9 @@ public class ValidateSettings {
         if (settings.isViewer(sheetId, request.user())) {
             throw new InvalidSettingException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (settings.isArchived(sheetId)) {
+            throw new InvalidSettingException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         String limit = request.clerkLimit() == null ? null : request.clerkLimit().trim();
         if (limit != null && !limit.isEmpty()) {
             if (!LIMIT.matcher(limit).matches()) {

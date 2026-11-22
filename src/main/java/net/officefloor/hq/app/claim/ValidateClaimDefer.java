@@ -22,6 +22,9 @@ public class ValidateClaimDefer {
         if (settings.isViewer(sheetId, request.user())) {
             throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (settings.isArchived(sheetId)) {
+            throw new InvalidClaimException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         String raw = request.until() == null ? "" : request.until().trim();
         if (raw.isEmpty()) {
             throw new InvalidClaimException("Pick the date to defer the claim until");

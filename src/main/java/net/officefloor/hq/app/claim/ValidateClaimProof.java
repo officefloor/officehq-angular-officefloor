@@ -20,6 +20,9 @@ public class ValidateClaimProof {
         if (settings.isViewer(sheetId, request.user())) {
             throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (settings.isArchived(sheetId)) {
+            throw new InvalidClaimException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         out.set(new ClaimProofChange(id, request.user().trim()));
     }
 }

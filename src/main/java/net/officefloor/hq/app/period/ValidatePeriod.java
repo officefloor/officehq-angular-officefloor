@@ -26,6 +26,9 @@ public class ValidatePeriod {
         if (settings.isViewer(sheetId, request.user())) {
             throw new InvalidPeriodException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (settings.isArchived(sheetId)) {
+            throw new InvalidPeriodException(SettingsRepository.ARCHIVED_REFUSED);
+        }
         String name = request.name() == null ? "" : request.name().trim();
         if (name.isEmpty()) {
             throw new InvalidPeriodException("A name is required");

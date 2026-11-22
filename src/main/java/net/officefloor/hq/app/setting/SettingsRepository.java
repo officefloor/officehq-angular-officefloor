@@ -225,6 +225,16 @@ public class SettingsRepository {
     /** The error shown when a viewer tries to change anything. */
     public static final String VIEWER_REFUSED = "A viewer can change nothing on this sheet";
 
+    /** The error shown when anyone tries to change an archived sheet. */
+    public static final String ARCHIVED_REFUSED = "This sheet is archived: nothing on it can be changed";
+
+    /** Whether the sheet is archived: everything on it stays visible and nothing can be changed. */
+    public boolean isArchived(String sheetId) {
+        if (sheetId == null) return false;
+        return jdbc.query("SELECT archived FROM sheet WHERE id = ?", (rs, n) -> rs.getBoolean(1), sheetId.trim())
+                .stream().findFirst().orElse(false);
+    }
+
     /** Whether the user is a viewer on the sheet, who may see everything and change nothing. */
     public boolean isViewer(String sheetId, String user) {
         if (sheetId == null || user == null || user.isBlank()) return false;
