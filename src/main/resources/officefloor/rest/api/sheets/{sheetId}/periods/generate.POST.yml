@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/periods/generate — make one yyyy-mm period per calendar month from..to, leaving out taken or overlapping months.
+validate:
+  class: net.officefloor.hq.app.period.ValidatePeriodGenerate
+  next: generate
+generate:
+  class: net.officefloor.hq.app.period.GeneratePeriods
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithPeriodsGenerated
+  govern: [ transaction ]

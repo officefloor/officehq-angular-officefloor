@@ -50,6 +50,16 @@ export class PeriodsService {
     return saved;
   }
 
+  /** Generate one yyyy-mm period per calendar month from..to; months taken or overlapping are left out. How many were made. */
+  async generate(sheetId: string, user: string, from: string, to: string): Promise<number> {
+    const res = await firstValueFrom(
+      this.http.post<{ made: number; periods: Period[] }>(`${this.base(sheetId)}/generate`, { user, from, to }),
+    );
+    const names = new Set(res.periods.map((p) => p.name));
+    this.periods.update((list) => [...list.filter((p) => !names.has(p.name)), ...res.periods].sort(byFrom));
+    return res.made;
+  }
+
   /** Close a period, fixing its due-total; refused by the store when it is missing or already closed. */
   async close(sheetId: string, user: string, name: string): Promise<Period> {
     const saved = await firstValueFrom(
