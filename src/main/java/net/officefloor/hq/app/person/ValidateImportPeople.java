@@ -42,7 +42,7 @@ public class ValidateImportPeople {
             PersonChange change;
             try {
                 change = PersonRules.check(sheetId, new PersonRequest(user, f[0], f.length > 1 ? f[1] : "", "", null,
-                        f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : ""), sheets);
+                        f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "", null), sheets);
             } catch (InvalidPersonException e) {
                 throw new InvalidPersonException("Line " + number + ": " + e.getMessage());
             }

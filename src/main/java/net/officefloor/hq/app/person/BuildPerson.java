@@ -33,6 +33,10 @@ public class BuildPerson {
     static Person add(PersonChange change, PersonRepository repository, Audit audit, Rollup rollup) {
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
         Person person = repository.insert(change.sheetId(), change.name(), change.grade(), change.terms(), change.contact());
+        if (change.tags() != null && !change.tags().isEmpty()) {
+            repository.setTags(change.sheetId(), person.id(), change.tags());
+            person = person.withTags(change.tags());
+        }
         audit.record("PERSON_ADDED sheet=" + change.sheetId() + " by=" + change.user()
                 + " name=" + person.name() + " grade=" + person.grade()
                 + (person.terms() == null ? "" : " terms=" + person.terms())

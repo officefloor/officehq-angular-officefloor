@@ -7,11 +7,12 @@ import java.util.List;
 
 /** A person as the screen receives it: the grade in force on the sheet's today and every grade recorded; with their statement count, and the last statement's due-total
  * ("" when none, "n/a" when there was no figure) and date ("" when none); their own terms in days ("" when none);
- * {@code origin}: the sheet a transferred person came from ("" for anyone else). */
+ * {@code origin}: the sheet a transferred person came from ("" for anyone else);
+ * {@code tags}: their tags, sorted and comma-and-space separated ("" when none). */
 public record PersonResponse(String id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held, List<String> patronIds,
         List<String> patronShares, List<GradeFromResponse> grades, List<HoldResponse> holds, String terms, String contact, List<String> aliases, boolean clashing, String origin,
-        List<RetirementResponse> pastRetirements) {
+        List<RetirementResponse> pastRetirements, String tags) {
     /** A past retirement from a date to the day the person was unretired (yyyy-mm-dd). */
     public record RetirementResponse(String from, String to) {
     }
@@ -47,7 +48,8 @@ public record PersonResponse(String id, String name, String grade, long version,
                 p.terms() == null ? "" : p.terms().toString(),
                 p.contact() == null ? "" : p.contact(),
                 p.aliases(), clashing, p.origin() == null ? "" : p.origin(),
-                p.pastRetirements().stream().map(r -> new RetirementResponse(r.from().toString(), r.to().toString())).toList());
+                p.pastRetirements().stream().map(r -> new RetirementResponse(r.from().toString(), r.to().toString())).toList(),
+                p.tags() == null ? "" : p.tags().replace(",", ", "));
     }
 
     /**

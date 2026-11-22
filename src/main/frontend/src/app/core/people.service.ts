@@ -69,6 +69,8 @@ export interface Person {
   terms: string;
   /** The person's contact, trimmed and lower-cased; '' when they have none. */
   contact: string;
+  /** The person's tags, sorted and comma-and-space separated ("a, b"); '' when they have none. */
+  tags: string;
   /** The person's aliases, sorted as names are compared. */
   aliases: string[];
   /** Whether the person's name or an alias is used on another sheet of the sheet's tree (its ancestors and
@@ -108,6 +110,8 @@ export interface PersonFields {
   terms: string;
   /** The person's contact; blank for none. */
   contact: string;
+  /** The person's tags, comma separated; blank for none. */
+  tags: string;
 }
 
 /**

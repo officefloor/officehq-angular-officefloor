@@ -57,6 +57,25 @@ public final class PersonRules {
             throw new InvalidPersonException("A contact is at most 200 characters");
         }
         return new PersonChange(id, request.user().trim(), name, grade, from, request.version(), terms,
-                contact.isEmpty() ? null : contact);
+                contact.isEmpty() ? null : contact, tags(request.tags()));
+    }
+
+    /** The tags of a comma separated text: each trimmed and lower-cased, blanks and repeats dropped, sorted and
+     *  comma separated ("" when none; null when none were given, leaving them as they are). */
+    static String tags(String raw) throws InvalidPersonException {
+        if (raw == null) return null;
+        java.util.TreeSet<String> tags = new java.util.TreeSet<>();
+        for (String t : raw.split(",")) {
+            String tag = t.trim().toLowerCase(java.util.Locale.ROOT);
+            if (tag.length() > 250) {
+                throw new InvalidPersonException("A tag is at most 250 characters");
+            }
+            if (!tag.isEmpty()) tags.add(tag);
+        }
+        String joined = String.join(",", tags);
+        if (joined.length() > 2000) {
+            throw new InvalidPersonException("A person's tags are at most 2000 characters together");
+        }
+        return joined;
     }
 }

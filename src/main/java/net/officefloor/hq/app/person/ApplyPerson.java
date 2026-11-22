@@ -71,6 +71,12 @@ public class ApplyPerson {
         if (contactChanged) {
             repository.setContact(change.sheetId(), id, change.contact());
         }
+        if (change.tags() != null) {
+            String tags = change.tags().isEmpty() ? null : change.tags();
+            if (!java.util.Objects.equals(tags, current.tags())) {
+                repository.setTags(change.sheetId(), id, tags);
+            }
+        }
         Person person = repository.find(change.sheetId(), id).orElseThrow();
         audit.record("PERSON_EDITED sheet=" + change.sheetId() + " by=" + change.user()
                 + " name=" + person.name() + " grade=" + person.grade()

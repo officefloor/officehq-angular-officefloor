@@ -22,7 +22,7 @@ import org.springframework.stereotype.Repository;
 public class PersonRepository {
 
     private static final String SELECT =
-            "SELECT id, sheet_id, name, version, terms, contact, origin_sheet,"
+            "SELECT id, sheet_id, name, version, terms, contact, tags, origin_sheet,"
             + " (SELECT pg.grade FROM person_grade pg JOIN sheet s ON s.id = person.sheet_id"
             + " WHERE pg.person_id = person.id AND (pg.from_date IS NULL OR pg.from_date <= s.today)"
             + " ORDER BY pg.from_date DESC NULLS LAST LIMIT 1) AS today_grade,"
@@ -47,7 +47,7 @@ public class PersonRepository {
                 rs.getInt("statement_count"), rs.getBigDecimal("stated_total"), rs.getObject("statement_date", LocalDate.class),
                 rs.getObject("retired_from", LocalDate.class), holds(rs.getString("holds")), ids(rs.getString("patron_ids")),
                 grades(rs.getString("grades")), rs.getObject("terms", Integer.class), rs.getString("contact"))
-                .withOrigin(rs.getString("origin_sheet")).withPastRetirements(pastRetirements(rs.getString("past_retirements")));
+                .withOrigin(rs.getString("origin_sheet")).withPastRetirements(pastRetirements(rs.getString("past_retirements"))).withTags(rs.getString("tags"));
     }
 
     private static List<RetirementSpan> pastRetirements(String csv) {
@@ -192,6 +192,11 @@ public class PersonRepository {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND contact = ? AND id <> ?",
                 Integer.class, sheetId, contact, exceptId);
         return n != null && n > 0;
+    }
+
+    /** Set the person's tags (sorted and comma separated; null: none). */
+    public void setTags(String sheetId, long id, String tags) {
+        jdbc.update("UPDATE person SET tags = ? WHERE sheet_id = ? AND id = ?", tags, sheetId, id);
     }
 
     /** Set the person's contact (null: none). */

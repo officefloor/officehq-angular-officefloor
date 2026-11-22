@@ -94,6 +94,13 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
           [value]="contact()"
           (input)="contact.set(value($event)); error.set(null)"
         />
+        <label for="person-form-tags">Tags (comma separated)</label>
+        <input
+          id="person-form-tags"
+          data-testid="person-form-tags"
+          [value]="personTags()"
+          (input)="personTags.set(value($event)); error.set(null)"
+        />
         <button type="submit" data-testid="person-form-submit">
           {{ editingId() ? 'Save' : 'Add person' }}
         </button>
@@ -399,6 +406,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
             <th scope="col">Grade</th>
             <th scope="col">Terms</th>
             <th scope="col">Contact</th>
+            <th scope="col">Tags</th>
             <th scope="col">From sheet</th>
             <th scope="col">Active</th>
             <th scope="col">Claimed</th>
@@ -447,6 +455,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
               <td data-testid="person-terms">{{ p.terms }}</td>
               <td data-testid="person-contact">{{ p.contact }}</td>
+              <td data-testid="person-tags">{{ p.tags }}</td>
               <td data-testid="person-origin">{{ p.origin }}</td>
               <td data-testid="person-active">{{ active().has(p.id) ? 'yes' : 'no' }}</td>
               <td data-testid="person-claimed">{{ claimed().get(p.id) ?? '0.00' }}</td>
@@ -1013,7 +1022,8 @@ export class People {
   protected readonly tagsUsed = signal<readonly string[]>([]);
   /**
    * For every tag ever used on the sheet (sorted), the due of the claims that count which carry it, added up
-   * (a claim with two tags counts in both; a claim without a figure adds nothing).
+   * (a claim with two tags counts in both; a claim without a figure adds nothing). A claim counts for a tag
+   * when it or its person carries it, once; every tag a person carries is listed too.
    */
   protected readonly tagDue = computed(() => {
     const rates = this.rates.byGrade();
@@ -1024,9 +1034,11 @@ export class People {
     const by = new Map<string, number>();
     for (const t of this.tagsUsed()) by.set(t, 0);
     for (const c of this.claims()) for (const t of tagsOf(c)) if (!by.has(t)) by.set(t, 0);
+    for (const p of this.people()) for (const t of personTagsOf(p)) if (!by.has(t)) by.set(t, 0);
     for (const p of this.people()) {
+      const own = personTagsOf(p);
       for (const c of claims.get(p.id) ?? []) {
-        const tags = tagsOf(c);
+        const tags = [...new Set([...tagsOf(c), ...own])];
         if (!tags.length || !countsLive(c, (d) => leftOutLive(p, d, today), today)) continue;
         const cents = claimDueCents(c, rates.get(gradeOn(p, c.date)) ?? [], floor, late) ?? 0;
         for (const t of tags) by.set(t, (by.get(t) ?? 0) + cents);
@@ -1331,6 +1343,8 @@ export class People {
   protected readonly terms = signal('');
   /** The form's contact for the person; blank: none. */
   protected readonly contact = signal('');
+  /** The form's tags for the person, comma separated; blank: none. */
+  protected readonly personTags = signal('');
   protected readonly editingId = signal<string | null>(null);
   /** The version of the person the editor loaded. */
   private editingVersion = 0;
@@ -2081,6 +2095,7 @@ export class People {
     this.gradeFrom.set('');
     this.terms.set('');
     this.contact.set('');
+    this.personTags.set('');
     this.error.set(null);
   }
 
@@ -2106,6 +2121,7 @@ export class People {
     this.gradeFrom.set('');
     this.terms.set(p.terms ?? '');
     this.contact.set(p.contact ?? '');
+    this.personTags.set(p.tags ?? '');
     this.error.set(null);
   }
 
@@ -2128,7 +2144,7 @@ export class People {
       this.error.set('Type a name.');
       return;
     }
-    const fields = { name, grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), contact: this.contact().trim() };
+    const fields = { name, grade: this.grade(), gradeFrom: this.gradeFrom().trim(), terms: this.terms().trim(), contact: this.contact().trim(), tags: this.personTags().trim() };
     const id = this.editingId();
     this.submitting = true;
     try {
@@ -2285,6 +2301,7 @@ export class People {
         this.grade.set(this.gradeToday(current));
         this.terms.set(current.terms ?? '');
         this.contact.set(current.contact ?? '');
+        this.personTags.set(current.tags ?? '');
         this.editingVersion = current.version;
       }
     } catch {
@@ -2316,4 +2333,9 @@ function trimmedSum(figures: readonly number[]): number {
 function shiftDays(date: string, days: number): string {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/** A person's tags, as a list. */
+function personTagsOf(p: Person): string[] {
+  return (p.tags ?? '').split(',').map((t) => t.trim()).filter((t) => t);
 }
