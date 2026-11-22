@@ -362,7 +362,6 @@ export class People {
    */
   /** What makes the late charge on the loaded sheet as of its today. */
   private readonly late = computed<Late>(() => ({
-    terms: this.settings.terms(),
     today: this.sheets.current()?.today ?? '',
     pct: this.settings.latePct(),
     policy: this.settings.policyDate() || (this.sheets.current()?.today ?? ''),
@@ -431,7 +430,6 @@ export class People {
     const rates = this.rates.byGrade();
     const floor = toCents(this.settings.floor());
     const late = this.late();
-    const terms = this.settings.terms();
     const today = this.sheets.current()?.today ?? '';
     const claims = this.claimsByPerson();
     const by = new Map<string, { count: number; cents: number }>();
@@ -439,7 +437,7 @@ export class People {
       let count = 0;
       let cents = 0;
       for (const c of claims.get(p.id) ?? []) {
-        if (!countsLive(c, p.held) || !isOverdue(c, terms, today)) continue;
+        if (!countsLive(c, p.held) || !isOverdue(c, today)) continue;
         count++;
         cents += claimDueCents(c, rates.get(gradeOn(p, c.date)) ?? [], floor, late) ?? 0;
       }

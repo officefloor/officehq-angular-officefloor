@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { DATE_PATTERN, LIMIT_PATTERN, SettingsService, TERMS_PATTERN } from '../../core/settings.service';
+import { DATE_PATTERN, LIMIT_PATTERN, SettingsService, TERMS_PATTERN, TERM_GRADES } from '../../core/settings.service';
 
 function messageOf(e: unknown): string | null {
   return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
@@ -46,6 +46,18 @@ function messageOf(e: unknown): string | null {
           (keydown.delete)="termsEdited = true; settingsError.set(null)"
           (keydown.backspace)="termsEdited = true; settingsError.set(null)"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-terms-' + g">Terms of grade {{ g }} (days; blank: the sheet's terms)</label>
+          <input
+            [id]="'setting-terms-' + g"
+            [attr.data-testid]="'setting-terms-' + g"
+            inputmode="numeric"
+            [value]="gradeTerms()[g] ?? ''"
+            (input)="setGradeTerms(g, value($event))"
+            (keydown.delete)="gradeTermsEdited.add(g); settingsError.set(null)"
+            (keydown.backspace)="gradeTermsEdited.add(g); settingsError.set(null)"
+          />
+        }
         <label for="setting-late-pct">Late percent (of an overdue claim's figure, every full 30 days)</label>
         <input
           id="setting-late-pct"
@@ -93,6 +105,12 @@ function messageOf(e: unknown): string | null {
         Terms in force:
         <strong data-testid="setting-terms-current">{{ service.settings()?.terms ?? '' }}</strong>
       </p>
+      @for (g of grades; track g) {
+        <p>
+          Terms of grade {{ g }} (blank: the sheet's terms):
+          <strong [attr.data-testid]="'setting-terms-' + g + '-current'">{{ service.settings()?.gradeTerms?.[g] ?? '' }}</strong>
+        </p>
+      }
       <p>
         Late percent in force:
         <strong data-testid="setting-late-pct-current">{{ service.settings()?.latePct ?? '' }}</strong>
@@ -165,6 +183,11 @@ export class Settings {
   protected readonly floor = signal('');
   protected readonly terms = signal('');
   protected readonly latePct = signal('');
+  protected readonly grades = TERM_GRADES;
+  /** Each grade's own terms as typed, by grade. */
+  protected readonly gradeTerms = signal<Record<string, string>>({});
+  /** The grades whose own terms were edited since the last save. */
+  protected gradeTermsEdited = new Set<string>();
   protected readonly policyDate = signal('');
   protected readonly periodNumberingFrom = signal('');
   /**
@@ -198,6 +221,8 @@ export class Settings {
             this.clerkLimit.set(this.service.settings()?.clerkLimit ?? '');
             this.floor.set(this.service.settings()?.floor ?? '');
             this.terms.set(this.service.settings()?.terms ?? '');
+            this.gradeTerms.set({ ...(this.service.settings()?.gradeTerms ?? {}) });
+            this.gradeTermsEdited = new Set();
             this.latePct.set(this.service.settings()?.latePct ?? '');
             this.policyDate.set(this.service.settings()?.policyDate ?? '');
             this.clerkLimitEdited = false;
@@ -211,6 +236,12 @@ export class Settings {
           .catch(() => this.listError.set('The settings could not be loaded.'));
       }
     });
+  }
+
+  protected setGradeTerms(grade: string, days: string): void {
+    this.gradeTerms.update((m) => ({ ...m, [grade]: days }));
+    this.gradeTermsEdited.add(grade);
+    this.settingsError.set(null);
   }
 
   protected value(event: Event): string {
@@ -234,13 +265,23 @@ export class Settings {
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
-      && !this.periodNumberingFromEdited;
+      && !this.periodNumberingFromEdited && this.gradeTermsEdited.size === 0;
     const floor = this.floor().trim();
     const terms = this.terms().trim();
     const latePct = this.latePct().trim();
     const policyDate = this.policyDate().trim();
     const periodNumberingFrom = this.periodNumberingFrom().trim();
+    // A grade's own terms are saved only when edited (blank: the grade uses the sheet's terms again).
+    const gradeTerms: Record<string, string> = {};
+    for (const g of this.gradeTermsEdited) gradeTerms[g] = (this.gradeTerms()[g] ?? '').trim();
+    for (const [g, days] of Object.entries(gradeTerms)) {
+      if (days && (!TERMS_PATTERN.test(days) || Number(days) > 3650)) {
+        this.settingsError.set(`The terms of grade ${g} must be a whole number of days, 0 to 3650, or blank for the sheet's terms.`);
+        return;
+      }
+    }
     const changes = {
+      gradeTerms: Object.keys(gradeTerms).length ? gradeTerms : undefined,
       clerkLimit: all || this.clerkLimitEdited ? limit : undefined,
       floor: all || this.floorEdited ? floor : undefined,
       terms: all || this.termsEdited ? terms : undefined,
@@ -274,6 +315,8 @@ export class Settings {
       this.clerkLimit.set(saved.clerkLimit);
       this.floor.set(saved.floor);
       this.terms.set(saved.terms);
+      this.gradeTerms.set({ ...(saved.gradeTerms ?? {}) });
+      this.gradeTermsEdited = new Set();
       this.latePct.set(saved.latePct);
       this.policyDate.set(saved.policyDate);
       this.clerkLimitEdited = false;

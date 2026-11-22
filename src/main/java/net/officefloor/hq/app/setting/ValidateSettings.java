@@ -3,6 +3,8 @@ package net.officefloor.hq.app.setting;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.regex.Pattern;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Out;
@@ -83,9 +85,29 @@ public class ValidateSettings {
                 throw new InvalidSettingException("The period numbering from-date must be a date (yyyy-mm-dd), or blank for off");
             }
         }
-        if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null) {
+        Map<String, String> gradeTerms = new LinkedHashMap<>();
+        if (request.gradeTerms() != null) {
+            for (Map.Entry<String, String> e : request.gradeTerms().entrySet()) {
+                String grade = e.getKey() == null ? "" : e.getKey().trim().toUpperCase();
+                if (!SettingsRepository.GRADES.contains(grade)) {
+                    throw new InvalidSettingException("Terms can be set only for grade A, B or C");
+                }
+                if (e.getValue() == null) continue;
+                String days = e.getValue().trim();
+                if (!days.isEmpty()) {
+                    if (!TERMS.matcher(days).matches() || Integer.parseInt(days) > 3650) {
+                        throw new InvalidSettingException("The terms of grade " + grade
+                                + " must be a whole number of days, 0 to 3650, or blank for the sheet's terms");
+                    }
+                    days = Integer.toString(Integer.parseInt(days));
+                }
+                gradeTerms.put(grade, days);
+            }
+        }
+        if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
+                && gradeTerms.isEmpty()) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms));
     }
 }

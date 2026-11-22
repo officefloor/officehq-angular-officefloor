@@ -7,6 +7,7 @@ import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rollup.Rollup;
+import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
@@ -18,7 +19,7 @@ import net.officefloor.plugin.variable.Val;
  */
 public class BuildQuickClaim {
     public void build(@Val QuickClaimChange change, PersonRepository people, SheetRepository sheets,
-            ClaimRepository claims, PeriodRepository periods, Audit audit, Rollup rollup, Out<QuickClaim> out)
+            ClaimRepository claims, PeriodRepository periods, SettingsRepository settings, Audit audit, Rollup rollup, Out<QuickClaim> out)
             throws InvalidClaimException {
         ClaimChange c = change.claim();
         String sheetId = c.sheetId();
@@ -39,7 +40,8 @@ public class BuildQuickClaim {
             rollup.record(sheetId, c.user(), before);
         }
         Rollup.Snapshot before = rollup.snapshot(sheetId);
-        Claim claim = claims.insert(sheetId, person.id(), c.amount(), date, c.note());
+        Claim claim = claims.insert(sheetId, person.id(), c.amount(), date, c.note(),
+                settings.dueBy(sheetId, person.gradeOn(date), date));
         audit.record(ClaimAudit.line("CLAIM_ADDED", c.user(), person, claim));
         rollup.record(sheetId, c.user(), before);
         out.set(new QuickClaim(person, found.isEmpty(), claim));

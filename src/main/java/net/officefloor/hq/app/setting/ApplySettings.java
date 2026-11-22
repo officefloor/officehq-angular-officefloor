@@ -20,6 +20,16 @@ public class ApplySettings {
             repository.set(change.sheetId(), SettingsRepository.TERMS, change.terms());
             record(audit, change, SettingsRepository.TERMS, change.terms());
         }
+        if (change.gradeTerms() != null) {
+            for (String grade : SettingsRepository.GRADES) {
+                String days = change.gradeTerms().get(grade);
+                if (days != null) {
+                    String key = SettingsRepository.termsKey(grade);
+                    repository.set(change.sheetId(), key, days);
+                    record(audit, change, key, days);
+                }
+            }
+        }
         if (change.latePct() != null) {
             repository.set(change.sheetId(), SettingsRepository.LATE_PCT, change.latePct());
             record(audit, change, SettingsRepository.LATE_PCT, change.latePct());

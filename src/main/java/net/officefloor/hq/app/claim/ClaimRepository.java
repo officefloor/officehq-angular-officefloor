@@ -16,7 +16,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, "
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, listed, due_by, "
             + "COALESCE((SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id"
             + " AND k.claim_number = claim.corrects), claim_date) AS round_date";
 
@@ -32,7 +32,8 @@ public class ClaimRepository {
                 rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")),
                 rs.getString("claim_number"), rs.getBigDecimal("settled_due"), rs.getString("opened_by"),
                 rs.getBoolean("stated"), rs.getBigDecimal("stated_due"), rs.getString("corrects"),
-                rs.getObject("round_date", LocalDate.class), rs.getLong("listed"));
+                rs.getObject("round_date", LocalDate.class), rs.getLong("listed"),
+                rs.getObject("due_by", LocalDate.class));
     }
 
     /** Every claim on the sheet, newest first. */
@@ -46,16 +47,20 @@ public class ClaimRepository {
                 ClaimRepository::map, sheetId, id).stream().findFirst();
     }
 
-    public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note) {
-        return insert(sheetId, personId, amount, date, note, null);
+    public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, LocalDate dueBy) {
+        return insert(sheetId, personId, amount, date, note, null, dueBy);
     }
 
-    /** Add a draft claim; {@code corrects} is the number of the claim a correction corrects, else null. */
-    public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects) {
+    /**
+     * Add a draft claim; {@code corrects} is the number of the claim a correction corrects, else null.
+     * {@code dueBy} is fixed now and never changes after.
+     */
+    public Claim insert(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects,
+            LocalDate dueBy) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -63,6 +68,7 @@ public class ClaimRepository {
             ps.setObject(4, date);
             ps.setString(5, note);
             ps.setObject(6, corrects);
+            ps.setObject(7, dueBy);
             return ps;
         }, keys);
         return find(sheetId, keys.getKey().longValue()).orElseThrow();

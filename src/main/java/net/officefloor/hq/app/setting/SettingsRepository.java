@@ -21,6 +21,13 @@ public class SettingsRepository {
     public static final String TERMS = "terms";
     /** The terms (days) a sheet starts with. */
     public static final int DEFAULT_TERMS = 14;
+    /** The grades that may have terms of their own (setting terms-<grade>). */
+    public static final List<String> GRADES = List.of("A", "B", "C");
+
+    /** The key of a grade's own terms. */
+    public static String termsKey(String grade) {
+        return TERMS + "-" + grade;
+    }
 
     public static final String LATE_PCT = "late-pct";
     /** The late percent a sheet starts with. */
@@ -66,6 +73,16 @@ public class SettingsRepository {
     /** The terms: the days after its date by which a claim is due (14 until changed). */
     public int terms(String sheetId) {
         return get(sheetId, TERMS).map(Integer::parseInt).orElse(DEFAULT_TERMS);
+    }
+
+    /** The terms of a grade: its own (terms-<grade>) when set, else the sheet's terms. */
+    public int termsFor(String sheetId, String grade) {
+        return get(sheetId, termsKey(grade)).map(Integer::parseInt).orElseGet(() -> terms(sheetId));
+    }
+
+    /** A claim's due-by as fixed when it is created: its date plus the terms of its person's grade on that date. */
+    public LocalDate dueBy(String sheetId, String grade, LocalDate date) {
+        return date.plusDays(termsFor(sheetId, grade));
     }
 
     /** The late percent: charged on an overdue claim's figure for every full 30 days (0.00 until changed). */

@@ -2,7 +2,8 @@ package net.officefloor.hq.app.setting;
 
 /**
  * Request body to change the sheet's settings: who is acting, the clerk limit (blank: no limit), the
- * floor, the terms (whole days), the late percent and the policy date (yyyy-mm-dd; blank: the sheet's today). The period numbering from-date (yyyy-mm-dd; blank: off). A setting left out (null) is not changed.
+ * floor, the terms (whole days), the late percent and the policy date (yyyy-mm-dd; blank: the sheet's today). The period numbering from-date (yyyy-mm-dd; blank: off). A grade's own terms (by grade; blank: the sheet's terms). A setting left out (null) is not changed.
  */
-public record SettingsRequest(String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom) {
+public record SettingsRequest(String user, String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
+        java.util.Map<String, String> gradeTerms) {
 }

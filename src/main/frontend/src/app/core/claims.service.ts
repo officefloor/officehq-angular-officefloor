@@ -26,6 +26,8 @@ export interface Claim {
   corrects: string;
   /** The date that decides how the claim's figures round (yyyy-mm-dd): the corrected claim's date for a correction, else its own. */
   roundDate: string;
+  /** The due-by (yyyy-mm-dd), fixed when the claim was created: its date plus the terms of its person's grade then. */
+  dueBy: string;
 }
 
 /**
@@ -89,9 +91,8 @@ export function formatCents(cents: number): string {
   return `${cents < 0 ? '-' : ''}${whole}.${frac}`;
 }
 
-/** What makes the late charge: the terms (days), the sheet's today (yyyy-mm-dd) and the late percent. */
+/** What makes the late charge: the sheet's today (yyyy-mm-dd) and the late percent (each claim keeps its own due-by). */
 export interface Late {
-  terms: number;
   today: string;
   /** Two decimals, e.g. "10.00". */
   pct: string;
@@ -130,21 +131,15 @@ export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: numb
  * 30 days it is overdue, a half rounding as the claim's date and the policy date say; 0 when it is not overdue.
  */
 export function lateCents(c: Claim, figureCents: number, late: Late): number {
-  if (!late.pct || isCorrection(c) || !isOverdue(c, late.terms, late.today)) return 0;
-  const days = Math.round((Date.parse(late.today) - Date.parse(dueBy(c, late.terms))) / 86_400_000);
+  if (!late.pct || isCorrection(c) || !isOverdue(c, late.today)) return 0;
+  const days = Math.round((Date.parse(late.today) - Date.parse(c.dueBy)) / 86_400_000);
   const periods = Math.floor(days / 30);
   return periods > 0 ? dueCents(figureCents * periods, late.pct, roundsHalfUp(c, late)) : 0;
 }
 
-/** A claim's due-by (yyyy-mm-dd): its date plus the terms (days). */
-export function dueBy(c: Claim, terms: number): string {
-  const [y, m, d] = c.date.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + terms)).toISOString().slice(0, 10);
-}
-
-/** Whether the claim is overdue: open (OPEN or PENDING) and its due-by is before the sheet's today. */
-export function isOverdue(c: Claim, terms: number, today: string): boolean {
-  return isOpen(c) && !!today && dueBy(c, terms) < today;
+/** Whether the claim is overdue: open (OPEN or PENDING) and its due-by (fixed when created) is before the sheet's today. */
+export function isOverdue(c: Claim, today: string): boolean {
+  return isOpen(c) && !!today && !!c.dueBy && c.dueBy < today;
 }
 
 /** Whether the claim keeps a figure that does not follow the rates: fixed when settled, or bound by a statement. */

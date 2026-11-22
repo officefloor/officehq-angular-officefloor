@@ -15,7 +15,12 @@ export interface Settings {
   policyDate: string;
   /** The date from which (the sheet's today on or after it) an opened claim is numbered within its period, yyyy-mm-dd; '' for off. */
   periodNumberingFrom: string;
+  /** Each grade's own terms (whole days), by grade; '' when the grade uses the sheet's terms. */
+  gradeTerms: Record<string, string>;
 }
+
+/** The grades that may have terms of their own. */
+export const TERM_GRADES = ['A', 'B', 'C'] as const;
 
 /** The floor a sheet starts with. */
 export const DEFAULT_FLOOR = '1.00';
@@ -82,7 +87,7 @@ export class SettingsService {
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string }): Promise<Settings> {
+  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Record<string, string> }): Promise<Settings> {
     const saved = await firstValueFrom(
       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
     );

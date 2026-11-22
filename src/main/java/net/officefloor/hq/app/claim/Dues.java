@@ -71,10 +71,10 @@ public final class Dues {
         public static final Late NONE = new Late(0, null, BigDecimal.ZERO, null);
     }
 
-    /** Whether the claim is overdue: open (OPEN or PENDING) and its due-by (date plus terms) is before today. */
+    /** Whether the claim is overdue: open (OPEN or PENDING) and its due-by (fixed when it was created) is before today. */
     public static boolean overdue(Claim c, Late late) {
-        return c.status().isOpen() && late.today() != null && c.date() != null
-                && c.date().plusDays(late.terms()).isBefore(late.today());
+        return c.status().isOpen() && late.today() != null && c.dueBy() != null
+                && c.dueBy().isBefore(late.today());
     }
 
     /**
@@ -85,7 +85,7 @@ public final class Dues {
         if (figure == null || isCorrection(c) || !overdue(c, late) || late.pct() == null || late.pct().signum() == 0) {
             return BigDecimal.ZERO.setScale(2);
         }
-        long days = ChronoUnit.DAYS.between(c.date().plusDays(late.terms()), late.today());
+        long days = ChronoUnit.DAYS.between(c.dueBy(), late.today());
         long periods = days / 30;
         return figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
                 .setScale(2, rounding(c, late));

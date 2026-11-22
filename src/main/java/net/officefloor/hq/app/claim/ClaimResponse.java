@@ -2,10 +2,10 @@ package net.officefloor.hq.app.claim;
 
 /** A claim as the screen receives it: the amount with two decimals, the date as yyyy-mm-dd, the due fixed at settling ("" when none), who opened it ("" when never opened),
  *  whether a statement binds it and the bound figure ("" when not bound or bound at n/a), the number a correction corrects ("" when not a correction)
- *  and the date that decides how its figures round (the corrected claim's date for a correction, else its own). */
+ *  and the date that decides how its figures round (the corrected claim's date for a correction, else its own), and the due-by fixed when it was created. */
 public record ClaimResponse(String id, String personId, String amount, String date, String note, String status,
         String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
-        String roundDate) {
+        String roundDate, String dueBy) {
     public static ClaimResponse from(Claim c) {
         return new ClaimResponse(Long.toString(c.id()), Long.toString(c.personId()),
                 c.amount().toPlainString(), c.date().toString(), c.note(), c.status().name(),
@@ -14,6 +14,7 @@ public record ClaimResponse(String id, String personId, String amount, String da
                 c.openedBy() == null ? "" : c.openedBy(), c.stated(),
                 c.statedDue() == null ? "" : c.statedDue().setScale(2).toPlainString(),
                 c.corrects() == null ? "" : c.corrects(),
-                (c.roundDate() == null ? c.date() : c.roundDate()).toString());
+                (c.roundDate() == null ? c.date() : c.roundDate()).toString(),
+                c.dueBy() == null ? "" : c.dueBy().toString());
     }
 }
