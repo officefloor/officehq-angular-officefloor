@@ -3,10 +3,10 @@ import { Component, WritableSignal, computed, effect, inject, signal } from '@an
 import { Session } from '../../core/session';
 import { ColumnsService, PEOPLE_COLUMNS } from '../../core/columns.service';
 import { SheetService } from '../../core/sheet.service';
-import { DescendantFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive } from '../../core/people.service';
+import { DescendantFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive, retiredOn } from '../../core/people.service';
 import { AsOf } from '../../core/as-of';
 import { StoreReads } from '../../core/reads';
-import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, isReviewLate, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
+import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsClaimed, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, isReviewLate, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 import { PersonPlans } from '../plans/person-plans';
@@ -1066,11 +1066,16 @@ export class People {
     const p = this.personById().get(personId);
     return p !== undefined && leftOutLive(p, date, today);
   }
+  /** Whether the person's retirement date is reached by the sheet's today. */
+  private retiredNow(personId: string, today: string): boolean {
+    const p = this.personById().get(personId);
+    return p !== undefined && retiredOn(p, today);
+  }
   private readonly claimedCents = computed(() => {
     const by = new Map<string, number>();
     const today = this.sheets.current()?.today ?? '';
-    // Claimed leaves out corrections: only the amounts of claims that count and correct no other.
-    for (const c of this.claims()) if (!isCorrection(c) && countsLive(c, (d) => this.leftOutLive(c.personId, d, today), today)) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
+    // Claimed leaves out corrections: only the amounts of claims that count and correct no other. A hold leaves claimed alone.
+    for (const c of this.claims()) if (!isCorrection(c) && countsClaimed(c, this.retiredNow(c.personId, today), today)) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
     return by;
   });
   /** Each person's claimed, with two decimals. */

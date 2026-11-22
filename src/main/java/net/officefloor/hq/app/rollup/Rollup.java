@@ -100,11 +100,12 @@ public class Rollup {
             var leftOut = p.leftOutLive(today);
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+            boolean retiredNow = p.retiredOn(today);
             for (Claim c : theirs) {
+                if (c.corrects() == null && Dues.countsClaimed(c, date -> retiredNow)) {
+                    claimed = claimed.add(c.amount()); // a correction is left out of claimed; a hold is not
+                }
                 if (Dues.countsLive(c, leftOut)) {
-                    if (c.corrects() == null) {
-                        claimed = claimed.add(c.amount()); // a correction is left out of claimed
-                    }
                     if (Dues.overdue(c, late)) {
                         BigDecimal d = Dues.due(c, rateOn(book.rates(c.id()), p.gradeOn(c.date()), c.date()), floor, late);
                         if (d != null) {

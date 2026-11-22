@@ -117,6 +117,15 @@ export function countsLive(c: Claim, heldOn: (date: string) => boolean, today: s
 }
 
 /**
+ * Whether the claim counts toward claimed: it counts, is not deferred as of `today`, and is not an open (OPEN or PENDING) claim,
+ * unbound by a statement, its person has left out (`retired`). A hold (the person's or the claim's) does not take it
+ * out of claimed: only its due leaves the totals while held.
+ */
+export function countsClaimed(c: Claim, retired: boolean, today: string): boolean {
+  return counts(c) && !isDeferred(c, today) && !(isOpen(c) && !isBound(c) && retired);
+}
+
+/**
  * The status the claim had at the end of `end` (yyyy-mm-dd), as its status log records it: the last
  * line dated on or before it; null when the claim was added after it.
  */

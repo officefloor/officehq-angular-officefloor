@@ -27,6 +27,15 @@ public final class Dues {
         return counts(c) && !c.deferred() && !(c.status().isOpen() && !bound(c) && (c.held() || heldOn.test(c.date())));
     }
 
+    /**
+     * Whether the claim counts toward claimed: it counts, is not deferred now, and is not an open (OPEN or PENDING) claim,
+     * unbound by a statement, its person has left out ({@code retiredOn}). A hold (the person's or the claim's) does not
+     * take it out of claimed: only its due leaves the totals while held.
+     */
+    public static boolean countsClaimed(Claim c, Predicate<LocalDate> retiredOn) {
+        return counts(c) && !c.deferred() && !(c.status().isOpen() && !bound(c) && retiredOn.test(c.date()));
+    }
+
     private static final java.util.regex.Pattern LOG_LINE = java.util.regex.Pattern
             .compile("^(\\S+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=.*$");
 
