@@ -1,0 +1,64 @@
+{
+  "checkpoint": 214,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp214_max-open-claims",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a maximum of open claims per person (settings, a whole number, blank means none, not\ndated; SETTING_CHANGED key=max-open value=<n>). Opening a claim, alone or by the bulk button or a\npaste, is refused when the person already has that many OPEN or PENDING claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a maximum of open claims per person (settings, a whole number, blank means none, not\ndated; SETTING_CHANGED key=max-open value=<n>). Opening a claim, alone or by the bulk button or a\npaste, is refused when the person already has that many OPEN or PENDING claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "fa0c217d682d72f8fb8e646d9e47b6d83e539892",
+  "reset_sha": "",
+  "preagent_sha": "7a135594c77ef7b4266fdaec20632a792d5590ba",
+  "prev_sha": "7a135594c77ef7b4266fdaec20632a792d5590ba",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8391241999999999,
+    "input_tokens": 38,
+    "output_tokens": 7690,
+    "cache_read_tokens": 896981,
+    "cache_creation_tokens": 63222,
+    "num_turns": 20,
+    "duration_ms": 287864,
+    "duration_api_ms": 73307,
+    "model": "claude-opus-5-5",
+    "session_id": "38a51021-0ccf-46f4-8c5b-2965abac02c2",
+    "stop_reason": "success",
+    "result_text": "I added the \"max open claims per person\" setting, and all 4 tests in `bin/e2e` pass: the new limit test and the three existing scenario tests.\n\n**How it works:** the sheet's settings now have a \"Maximum open claims per person\" field. It takes a whole number from 0 to 9999, and leaving it blank means no limit. It isn't dated: a new value applies from the moment it's saved. Saving it writes `SETTING_CHANGED key=max-open value=<n>` to the audit file, with an empty value when it's cleared.\n\n**Where it's enforced:** the check sits in `ClaimTransition`. Opening a single claim, the bulk open button and a paste all go through that file, so one check covers all three. If the person already has that many OPEN or PENDING claims:\n- **A single open** shows the claim's error and changes nothing.\n- **A bulk open** counts the claim as refused and still opens the others.\n- **A paste** is refused as a whole, as with any other open refusal: nothing is kept and nothing goes to the audit file.\n\n**Two behaviours you might not assume:**\n- The limit counts all of a person's OPEN or PENDING claims, whatever their date. That's different from the existing per-period cap, which counts only claims within that period.\n- The limit also applies when a steward reviews a claim that's waiting in REVIEW, because reviewing moves it to OPEN. The existing period cap is applied the same way.\n\n**What changed:**\n- **Server:** the settings request, change, response, validation, apply and repository; a new count query in `ClaimRepository`; and the check in `ClaimTransition`.\n- **Front end:** the input and current-value display in the settings form (`setting-max-open`, `setting-max-open-current`) and its field in the settings service.\n\nNo database migration was needed, because settings are stored as key/value rows.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8391241999999999,
+        "num_turns": 20,
+        "duration_ms": 287864,
+        "duration_api_ms": 73307,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp214.agent.jsonl",
+  "agent_diff_file": "cp214.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
