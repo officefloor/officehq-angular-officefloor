@@ -781,6 +781,14 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
                 </button>
                 <button
                   type="button"
+                  data-testid="person-export-statement"
+                  [attr.aria-label]="'Download statement for ' + p.name + ' as CSV'"
+                  (click)="exportStatementCsv(p)"
+                >
+                  Statement CSV
+                </button>
+                <button
+                  type="button"
                   data-testid="person-unstate"
                   [attr.aria-label]="'Cancel last statement for ' + p.name"
                   [disabled]="statementBusy() === p.id"
@@ -1550,6 +1558,31 @@ export class People {
       }
     }
     return lines.map((l) => l + '\n').join('');
+  }
+
+  /**
+   * The person's statement as CSV: each claim of theirs their last statement bound, oldest first,
+   * with the bound figure as the claim's row shows it.
+   */
+  protected statementCsv(p: Person): string {
+    const on = this.ratesOn().get(p.id) ?? this.noRates;
+    const floor = this.settings.floorCentsOn();
+    const late = this.late();
+    const lines = ['number,date,amount,figure,status'];
+    for (const c of [...(this.claimsByPerson().get(p.id) ?? [])].reverse()) {
+      if (!c.stated) continue;
+      const cents = claimDueCents(c, on(c.date), floor, late);
+      lines.push(
+        [String(c.number ?? ''), c.date, c.amount, cents === null ? 'n/a' : formatCents(cents), c.status].map(csvField).join(','),
+      );
+    }
+    return lines.map((l) => l + '\n').join('');
+  }
+
+  /** Download the person's statement as a CSV file, once the screen's reads (as of its date) are in. */
+  protected async exportStatementCsv(p: Person): Promise<void> {
+    await this.reads.idle();
+    this.download(this.statementCsv(p), 'statement-' + p.name + '.csv');
   }
 
   /** Download the claims as a CSV file, once the screen's reads (as of its date) are in. */
