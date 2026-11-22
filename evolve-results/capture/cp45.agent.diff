@@ -1,0 +1,267 @@
+diff --git a/src/main/frontend/src/app/core/claims.service.ts b/src/main/frontend/src/app/core/claims.service.ts
+index 5b3c352..865363d 100644
+--- a/src/main/frontend/src/app/core/claims.service.ts
++++ b/src/main/frontend/src/app/core/claims.service.ts
+@@ -198,4 +198,11 @@ export class ClaimsService {
+       this.http.post<{ opened: number; refused: number }>(`${this.base(sheetId)}/claims/bulk-open`, { user, claimIds }),
+     );
+   }
++
++  /** Settle the selected claims in list order by the single-settle rules; a claim sent to PENDING counts as settled. */
++  bulkSettle(sheetId: string, user: string, claimIds: string[]): Promise<{ settled: number; refused: number }> {
++    return firstValueFrom(
++      this.http.post<{ settled: number; refused: number }>(`${this.base(sheetId)}/claims/bulk-settle`, { user, claimIds }),
++    );
++  }
+ }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index dfc85be..e477cbf 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -125,6 +125,20 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
+           <span role="alert" data-testid="bulk-open-error">{{ err }}</span>
+         }
+       </p>
++      <p>
++        <button type="button" data-testid="bulk-settle" [disabled]="bulkSettleBusy()" (click)="bulkSettle()">
++          Settle selected claims
++        </button>
++        @if (bulkSettleResult(); as r) {
++          <span role="status">
++            Settled <strong data-testid="bulk-settled">{{ r.settled }}</strong>,
++            refused <strong data-testid="bulk-settle-refused">{{ r.refused }}</strong>
++          </span>
++        }
++        @if (bulkSettleError(); as err) {
++          <span role="alert" data-testid="bulk-settle-error">{{ err }}</span>
++        }
++      </p>
+       <p>Claimed in total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
+       <p>Due in total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
+       <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong></p>
+@@ -641,6 +655,8 @@ export class People {
+       this.selectedClaims.set(new Set());
+       this.bulkOpenResult.set(null);
+       this.bulkOpenError.set(null);
++      this.bulkSettleResult.set(null);
++      this.bulkSettleError.set(null);
+       if (sheet) void this.reload(sheet.id);
+     });
+   }
+@@ -787,6 +803,9 @@ export class People {
+   protected readonly bulkOpenBusy = signal(false);
+   protected readonly bulkOpenResult = signal<{ opened: number; refused: number } | null>(null);
+   protected readonly bulkOpenError = signal<string | null>(null);
++  protected readonly bulkSettleBusy = signal(false);
++  protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
++  protected readonly bulkSettleError = signal<string | null>(null);
+ 
+   protected toggleClaim(id: string, checked: boolean): void {
+     this.selectedClaims.update((s) => {
+@@ -828,6 +847,37 @@ export class People {
+     }
+   }
+ 
++  /** Settle every selected claim that can be settled (in list order), then show the claims as stored. */
++  protected async bulkSettle(): Promise<void> {
++    if (this.bulkSettleBusy()) return;
++    this.bulkSettleResult.set(null);
++    this.bulkSettleError.set(null);
++    const sheet = this.sheets.current();
++    const user = this.session.user();
++    if (!sheet || !user) {
++      this.bulkSettleError.set('Load a sheet first.');
++      return;
++    }
++    const ids = [...this.selectedClaims()];
++    if (ids.length === 0) {
++      this.bulkSettleError.set('Select the claims to settle first.');
++      return;
++    }
++    this.bulkSettleBusy.set(true);
++    try {
++      const result = await this.claimsService.bulkSettle(sheet.id, user, ids);
++      if (this.sheets.current()?.id !== sheet.id) return;
++      this.selectedClaims.set(new Set());
++      await this.reload(sheet.id);
++      this.bulkSettleResult.set(result);
++    } catch (e) {
++      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
++      this.bulkSettleError.set(msg ?? 'The claims could not be settled.');
++    } finally {
++      this.bulkSettleBusy.set(false);
++    }
++  }
++
+   protected claimSaved(claim: Claim): void {
+     this.claims.update((list) =>
+       list.some((c) => c.id === claim.id)
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyBulkOpen.java b/src/main/java/net/officefloor/hq/app/claim/ApplyBulkOpen.java
+index 6ae2a84..34f1b22 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyBulkOpen.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyBulkOpen.java
+@@ -1,8 +1,5 @@
+ package net.officefloor.hq.app.claim;
+ 
+-import java.util.ArrayList;
+-import java.util.Comparator;
+-import java.util.LinkedHashSet;
+ import java.util.List;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.period.PeriodRepository;
+@@ -23,22 +20,9 @@ public class ApplyBulkOpen {
+     public void apply(@Val BulkOpenChange change, ClaimRepository claims, PersonRepository people,
+             RateRepository rates, PeriodRepository periods, SettingsRepository settings, SheetRepository sheets,
+             Audit audit, Rollup rollup, Out<BulkOpenResponse> out) {
+-        List<Claim> found = new ArrayList<>();
+-        int refused = 0;
+-        for (String raw : new LinkedHashSet<>(change.claimIds())) {
+-            Claim claim = null;
+-            try {
+-                claim = claims.find(change.sheetId(), Long.parseLong(raw == null ? "" : raw.trim())).orElse(null);
+-            } catch (NumberFormatException e) {
+-                // not a claim id: refused
+-            }
+-            if (claim == null) {
+-                refused++;
+-            } else {
+-                found.add(claim);
+-            }
+-        }
+-        found.sort(Comparator.comparingLong(Claim::personId).thenComparing(Comparator.comparingLong(Claim::listed).reversed()));
++        BulkClaims.Selection selection = BulkClaims.inListOrder(change.sheetId(), change.claimIds(), claims);
++        List<Claim> found = selection.found();
++        int refused = selection.missing();
+         ClaimStatusChange open = new ClaimStatusChange(change.sheetId(), change.user(), ClaimStatus.Action.OPEN);
+         int opened = 0;
+         for (Claim claim : found) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyBulkSettle.java b/src/main/java/net/officefloor/hq/app/claim/ApplyBulkSettle.java
+new file mode 100644
+index 0000000..b1ccc24
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyBulkSettle.java
+@@ -0,0 +1,37 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * Settle each selected claim by the rules of settling one claim, in list order (people in the order they
++ * were added, newest claim first within a person); a claim sent to PENDING counts as settled, and each that
++ * cannot be settled is refused and left as it is.
++ */
++public class ApplyBulkSettle {
++    public void apply(@Val BulkOpenChange change, ClaimRepository claims, PersonRepository people,
++            RateRepository rates, PeriodRepository periods, SettingsRepository settings, SheetRepository sheets,
++            Audit audit, Rollup rollup, Out<BulkSettleResponse> out) {
++        BulkClaims.Selection selection = BulkClaims.inListOrder(change.sheetId(), change.claimIds(), claims);
++        ClaimStatusChange settle = new ClaimStatusChange(change.sheetId(), change.user(), ClaimStatus.Action.SETTLE);
++        int settled = 0;
++        int refused = selection.missing();
++        for (Claim claim : selection.found()) {
++            try {
++                ClaimTransition.apply(String.valueOf(claim.id()), settle, claims, people, rates, periods, settings,
++                        sheets, audit, rollup);
++                settled++;
++            } catch (ClaimNotFoundException | InvalidClaimException e) {
++                refused++;
++            }
++        }
++        out.set(new BulkSettleResponse(settled, refused));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkClaims.java
+new file mode 100644
+index 0000000..6ecc919
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkClaims.java
+@@ -0,0 +1,37 @@
++package net.officefloor.hq.app.claim;
++
++import java.util.ArrayList;
++import java.util.Comparator;
++import java.util.LinkedHashSet;
++import java.util.List;
++
++/** The claims selected for a bulk action, found and put in list order (people as added, newest claim first). */
++public final class BulkClaims {
++    private BulkClaims() {
++    }
++
++    /** The selected claims that exist, in list order, and how many selected ids name no claim. */
++    public record Selection(List<Claim> found, int missing) {
++    }
++
++    public static Selection inListOrder(String sheetId, List<String> claimIds, ClaimRepository claims) {
++        List<Claim> found = new ArrayList<>();
++        int missing = 0;
++        for (String raw : new LinkedHashSet<>(claimIds)) {
++            Claim claim = null;
++            try {
++                claim = claims.find(sheetId, Long.parseLong(raw == null ? "" : raw.trim())).orElse(null);
++            } catch (NumberFormatException e) {
++                // not a claim id: refused
++            }
++            if (claim == null) {
++                missing++;
++            } else {
++                found.add(claim);
++            }
++        }
++        found.sort(Comparator.comparingLong(Claim::personId)
++                .thenComparing(Comparator.comparingLong(Claim::listed).reversed()));
++        return new Selection(found, missing);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkSettleResponse.java b/src/main/java/net/officefloor/hq/app/claim/BulkSettleResponse.java
+new file mode 100644
+index 0000000..dff4f32
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkSettleResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** How many of the selected claims were settled (a claim sent to PENDING counts) and how many were refused. */
++public record BulkSettleResponse(int settled, int refused) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java
+new file mode 100644
+index 0000000..3c158f9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++public class RespondWithBulkSettle {
++    public void respond(@Val BulkSettleResponse result, ObjectResponse<BulkSettleResponse> response) {
++        response.send(result);
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-settle.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-settle.POST.yml
+new file mode 100644
+index 0000000..1b0a582
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-settle.POST.yml
+@@ -0,0 +1,11 @@
++# POST /api/sheets/{sheetId}/claims/bulk-settle — settle the selected claims in list order; report settled and refused.
++validate:
++  class: net.officefloor.hq.app.claim.ValidateBulkOpen
++  next: apply
++apply:
++  class: net.officefloor.hq.app.claim.ApplyBulkSettle
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.claim.RespondWithBulkSettle
++  govern: [ transaction ]
