@@ -1,0 +1,124 @@
+diff --git a/src/main/frontend/src/app/core/claims.service.ts b/src/main/frontend/src/app/core/claims.service.ts
+index a665725..2a1f271 100644
+--- a/src/main/frontend/src/app/core/claims.service.ts
++++ b/src/main/frontend/src/app/core/claims.service.ts
+@@ -48,7 +48,7 @@ export interface Claim {
+   remindedOn?: string;
+   /** A steward waived the claim's late charge: it bears none from then on. */
+   waived?: boolean;
+-  /** The claim is held: while open and not bound by a statement it counts in no live total. */
++  /** The claim is held (it still counts in every total). */
+   held?: boolean;
+   /** The claim's external reference (trimmed); '' when it has none. */
+   ref?: string;
+@@ -110,10 +110,10 @@ export function counts(c: Claim): boolean {
+ 
+ /**
+  * Whether the claim counts in live totals: it counts, is not deferred as of the sheet's `today`, and is not an open (OPEN or PENDING) claim,
+- * unbound by a statement, held itself or dated within one of its person's holds (`heldOn`).
++ * unbound by a statement, its person has left out (`heldOn`: retired). A hold leaves no claim out of a total.
+  */
+ export function countsLive(c: Claim, heldOn: (date: string) => boolean, today: string): boolean {
+-  return counts(c) && !isDeferred(c, today) && !(isOpen(c) && !isBound(c) && (!!c.held || heldOn(c.date)));
++  return counts(c) && !isDeferred(c, today) && !(isOpen(c) && !isBound(c) && heldOn(c.date));
+ }
+ 
+ /**
+@@ -150,8 +150,8 @@ export function countsAsOf(c: Claim, end: string, heldOn: (date: string) => bool
+   const open = status === 'OPEN' || status === 'PENDING';
+   if (!open && status !== 'SETTLED') return false;
+   if (isDeferred(c, today)) return false;
+-  // A hold leaves out a claim that is still open (OPEN or PENDING) now, unbound; one since voided or settled is not held back.
+-  return !(isOpen(c) && !isBound(c) && (!!c.held || heldOn(c.date)));
++  // A retired person's claim still open (OPEN or PENDING) now, unbound, is left out; a hold leaves nothing out.
++  return !(isOpen(c) && !isBound(c) && heldOn(c.date));
+ }
+ 
+ /** Whether the claim keeps the figure fixed when it was settled: SETTLED, or a settled claim since voided. */
+diff --git a/src/main/frontend/src/app/core/people.service.ts b/src/main/frontend/src/app/core/people.service.ts
+index c8d4bde..4a36513 100644
+--- a/src/main/frontend/src/app/core/people.service.ts
++++ b/src/main/frontend/src/app/core/people.service.ts
+@@ -31,10 +31,10 @@ export function retiredOn(p: Person, today: string): boolean {
+ 
+ /**
+  * Whether the person's open claims (unbound by a statement) dated on `date` leave every live total as of
+- * the sheet's `today`: a hold covers the date, or the person's retirement date is reached.
++ * the sheet's `today`: the person's retirement date is reached (a hold leaves nothing out; `date` is unused).
+  */
+-export function leftOutLive(p: Person, date: string, today: string): boolean {
+-  return retiredOn(p, today) || heldOn(p, date);
++export function leftOutLive(p: Person, _date: string, today: string): boolean {
++  return retiredOn(p, today);
+ }
+ 
+ export interface Person {
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 642918a..75554ca 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1163,7 +1163,7 @@ export class People {
+   });
+   /** Each person (by id), to tell whether a hold covers a claim's date. */
+   private readonly personById = computed(() => new Map(this.people().map((p) => [p.id, p])));
+-  /** Whether the person's open claims dated on the date leave the live totals: held then, or retired by today. */
++  /** Whether the person's open claims dated on the date leave the live totals: retired by today (a hold leaves nothing out). */
+   private leftOutLive(personId: string, date: string, today: string): boolean {
+     const p = this.personById().get(personId);
+     return p !== undefined && leftOutLive(p, date, today);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Dues.java b/src/main/java/net/officefloor/hq/app/claim/Dues.java
+index 0f99e29..64c4402 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Dues.java
+@@ -21,10 +21,11 @@ public final class Dues {
+ 
+     /**
+      * Whether the claim counts in live totals: it counts, is not deferred now, and is not an open (OPEN or PENDING) claim,
+-     * unbound by a statement, held itself or dated within one of its person's holds ({@code heldOn}).
++     * unbound by a statement, its person has left out ({@code heldOn}: retired). A hold no longer leaves a claim out of
++     * any total; it only takes the person's cut out of the pools.
+      */
+     public static boolean countsLive(Claim c, Predicate<LocalDate> heldOn) {
+-        return counts(c) && !c.deferred() && !(c.status().isOpen() && !bound(c) && (c.held() || heldOn.test(c.date())));
++        return counts(c) && !c.deferred() && !(c.status().isOpen() && !bound(c) && heldOn.test(c.date()));
+     }
+ 
+     /**
+@@ -53,7 +54,7 @@ public final class Dues {
+ 
+     /**
+      * Whether the claim counts in a period ending {@code end}: by the status it had then (OPEN, PENDING or SETTLED), not deferred now,
+-     * and not (open now, unbound) dated within one of its person's holds.
++     * and not (open now, unbound) left out by its person ({@code heldOn}: retired); a hold does not leave it out.
+      */
+     public static boolean countsAsOf(Claim c, LocalDate end, Predicate<LocalDate> heldOn) {
+         if (voidedSettled(c)) {
+@@ -63,7 +64,7 @@ public final class Dues {
+         if (status == null || !(status.isOpen() || status == ClaimStatus.SETTLED) || c.deferred()) {
+             return false;
+         }
+-        return !(c.status().isOpen() && !bound(c) && (c.held() || heldOn.test(c.date())));
++        return !(c.status().isOpen() && !bound(c) && heldOn.test(c.date()));
+     }
+ 
+     /** Whether the claim keeps the figure fixed when it was settled: SETTLED, or a settled claim since voided. */
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index cd6fba3..f1a94d5 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -179,12 +179,12 @@ public record Person(long id, String sheetId, String name, String grade, long ve
+     }
+ 
+     /**
+-     * The dates whose open claims (unbound by a statement) leave every live total as of {@code today}: those within
+-     * a hold, or every date once the person's retirement date is reached.
++     * The dates whose open claims (unbound by a statement) leave every live total as of {@code today}: every date once
++     * the person's retirement date is reached. A hold leaves no claim out of a total (it only takes away a pool cut).
+      */
+     public java.util.function.Predicate<LocalDate> leftOutLive(LocalDate today) {
+         boolean retiredNow = retiredOn(today);
+-        return date -> retiredNow || heldOn(date);
++        return date -> retiredNow;
+     }
+ 
+     public boolean retired() {
