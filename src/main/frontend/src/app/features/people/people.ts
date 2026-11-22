@@ -8,7 +8,7 @@ import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, form
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 import { Periods } from '../periods/periods';
-import { Pools } from '../pools/pools';
+import { Pools, poolViews } from '../pools/pools';
 import { PoolsService } from '../../core/pools.service';
 import { PeriodsService, periodOf } from '../../core/periods.service';
 import { SettingsService } from '../../core/settings.service';
@@ -259,6 +259,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
       <p>Open in total: <strong data-testid="rollup-open-total">{{ settledOpenTotals().open }}</strong></p>
       <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong></p>
       <p>Overdue in total: <strong data-testid="rollup-overdue-total">{{ overdueTotals().total }}</strong></p>
+      <p>Cut in total: <strong data-testid="rollup-cut-total">{{ formatCents(cutTotal()) }}</strong></p>
       @if (tagDue().length) {
         <table class="tag-totals">
           <caption>Due by tag</caption>
@@ -387,6 +388,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
             <th scope="col">Clashing</th>
             <th scope="col">Backing</th>
             <th scope="col">Excess</th>
+            <th scope="col">Cut total</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -455,6 +457,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
               <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
               <td data-testid="person-backing">{{ backing().get(p.id) ?? '0.00' }}</td>
               <td data-testid="person-excess">{{ excess().get(p.id) ?? '0.00' }}</td>
+              <td data-testid="person-cut-total">{{ formatCents(cutTotals().get(p.id) ?? 0) }}</td>
               <td>
                 <app-person-claims
                   [person]="p"
@@ -993,6 +996,30 @@ export class People {
       }
     }
     return [...by.keys()].sort().map((month) => ({ month, total: formatCents(by.get(month) ?? 0) }));
+  });
+  /**
+   * Each person's cut total, in cents: their cut, as shown, in every pool they are a member of, added up (a pool that
+   * shows no cuts adds nothing).
+   */
+  protected readonly cutTotals = computed(() => {
+    const totals = new Map<string, number>();
+    const views = poolViews(this.pools.pools(), this.people(), this.settings.pot());
+    for (const v of views) {
+      for (const m of v.pool.members) {
+        if (m.pool) continue;
+        const cut = v.cuts[m.personId];
+        if (cut === undefined) continue;
+        totals.set(m.personId, (totals.get(m.personId) ?? 0) + toCents(cut));
+      }
+    }
+    return totals;
+  });
+  /** The sheet's cut total, in cents: everyone's cut total added up. */
+  protected readonly cutTotal = computed(() => {
+    const ids = new Set(this.people().map((p) => p.id));
+    let total = 0;
+    for (const [id, cents] of this.cutTotals()) if (ids.has(id)) total += cents;
+    return total;
   });
   /** The sheet's settled-total and open-total: everyone's figure added up (not trimmed). */
   protected readonly settledOpenTotals = computed(() => {
