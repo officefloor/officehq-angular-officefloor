@@ -46,9 +46,9 @@ public final class Dues {
      * The claim's due figure (null: n/a): the figure fixed when it was settled, else the figure its
      * person's last statement bound it to, else the amount at {@code rateOnDate} (the rate of its
      * person's grade in force on the claim's date; null when none), rounded as {@link #rounding} says, and at
-     * least the sheet's {@code floor} (a fixed figure is not floored again).
+     * least the sheet's {@code floor} in force on the claim's date (a fixed figure is not floored again).
      */
-    public static BigDecimal figure(Claim c, Rate rateOnDate, BigDecimal floor, Late late) {
+    public static BigDecimal figure(Claim c, Rate rateOnDate, Function<LocalDate, BigDecimal> floor, Late late) {
         if (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) {
             return c.settledDue();
         }
@@ -62,16 +62,22 @@ public final class Dues {
         if (isCorrection(c)) {
             return live; // a correction has no floor
         }
-        return floor != null && live.compareTo(floor) < 0 ? floor.setScale(2) : live;
+        BigDecimal least = floor == null ? null : floor.apply(c.date());
+        return least != null && live.compareTo(least) < 0 ? least.setScale(2) : live;
     }
 
     /**
-     * What makes the late charge: the terms (days after its date a claim is due by), the sheet's
-     * today and the late percent; with the policy date that decides how a claim's figures round.
+     * What makes the late charge: the sheet's today and the late percent by date (a claim is charged
+     * the one in force on its date); with the policy date that decides how a claim's figures round.
      */
-    public record Late(int terms, LocalDate today, BigDecimal pct, LocalDate policy) {
+    public record Late(LocalDate today, Function<LocalDate, BigDecimal> pctOn, LocalDate policy) {
         /** No late charge at all (and every figure rounds half to even). */
-        public static final Late NONE = new Late(0, null, BigDecimal.ZERO, null);
+        public static final Late NONE = new Late(null, date -> BigDecimal.ZERO, null);
+
+        /** The late percent in force on a date. */
+        public BigDecimal pct(LocalDate date) {
+            return pctOn == null ? null : pctOn.apply(date);
+        }
     }
 
     /** Whether the claim is overdue: open (OPEN or PENDING) and its due-by (fixed when it was created) is before today. */
@@ -85,12 +91,13 @@ public final class Dues {
      * overdue, rounded as {@link #rounding} says; zero when it is not overdue (or the figure is n/a).
      */
     public static BigDecimal lateCharge(Claim c, BigDecimal figure, Late late) {
-        if (figure == null || isCorrection(c) || !overdue(c, late) || late.pct() == null || late.pct().signum() == 0) {
+        BigDecimal pct = late.pct(c.date());
+        if (figure == null || isCorrection(c) || !overdue(c, late) || pct == null || pct.signum() == 0) {
             return BigDecimal.ZERO.setScale(2);
         }
         long days = ChronoUnit.DAYS.between(c.dueBy(), late.today());
         long periods = days / 30;
-        return figure.multiply(late.pct()).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
+        return figure.multiply(pct).multiply(BigDecimal.valueOf(periods)).movePointLeft(2)
                 .setScale(2, rounding(c, late));
     }
 
@@ -108,7 +115,7 @@ public final class Dues {
      * The claim's due (null: n/a): the figure fixed when it was settled (the late charge frozen in),
      * else its figure plus the late charge on it as of the sheet's today.
      */
-    public static BigDecimal due(Claim c, Rate rateOnDate, BigDecimal floor, Late late) {
+    public static BigDecimal due(Claim c, Rate rateOnDate, Function<LocalDate, BigDecimal> floor, Late late) {
         if (c.status() == ClaimStatus.SETTLED && c.settledDue() != null) {
             return c.settledDue();
         }
@@ -127,13 +134,13 @@ public final class Dues {
      * claim keeps a fixed figure.
      */
     public static BigDecimal total(List<Claim> claims, LocalDate today, Function<LocalDate, Rate> rateOn,
-            BigDecimal floor, Late late) {
+            Function<LocalDate, BigDecimal> floor, Late late) {
         return total(claims, date -> false, today, rateOn, floor, late);
     }
 
     /** As {@link #total(List, LocalDate, Function, BigDecimal, Late)}, leaving out the open claims dated within a hold ({@code heldOn}) and not bound by a statement. */
     public static BigDecimal total(List<Claim> claims, Predicate<LocalDate> heldOn, LocalDate today, Function<LocalDate, Rate> rateOn,
-            BigDecimal floor, Late late) {
+            Function<LocalDate, BigDecimal> floor, Late late) {
         return total(claims, heldOn, today, rateOn, floor, late, date -> false);
     }
 
@@ -144,7 +151,7 @@ public final class Dues {
      * one dated on or before {@code today} with a figure (priced at a rate that has since ended at its to-date).
      */
     public static BigDecimal total(List<Claim> claims, Predicate<LocalDate> heldOn, LocalDate today, Function<LocalDate, Rate> rateOn,
-            BigDecimal floor, Late late, Predicate<LocalDate> otherGrade) {
+            Function<LocalDate, BigDecimal> floor, Late late, Predicate<LocalDate> otherGrade) {
         List<Claim> counted = claims.stream().filter(c -> countsLive(c, heldOn)).toList();
         if (rateOn.apply(today) == null && counted.stream().noneMatch(c -> hasFixedFigure(c)
                 || ((otherGrade.test(c.date()) || (today != null && c.date() != null && !c.date().isAfter(today)))

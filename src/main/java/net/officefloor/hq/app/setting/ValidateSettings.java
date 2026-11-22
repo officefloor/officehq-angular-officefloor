@@ -111,10 +111,29 @@ public class ValidateSettings {
                 gradeTerms.put(grade, days);
             }
         }
+        Map<String, LocalDate> from = new LinkedHashMap<>();
+        if (request.from() != null) {
+            for (Map.Entry<String, String> e : request.from().entrySet()) {
+                String key = e.getKey() == null ? "" : e.getKey().trim();
+                String raw = e.getValue() == null ? "" : e.getValue().trim();
+                if (raw.isEmpty()) continue;
+                if (!SettingsRepository.isDated(key)) {
+                    throw new InvalidSettingException("Only a setting that carries a figure takes a from-date");
+                }
+                if (!DATE.matcher(raw).matches()) {
+                    throw new InvalidSettingException("The from-date must be a date (yyyy-mm-dd), or blank for the sheet's today");
+                }
+                try {
+                    from.put(key, LocalDate.parse(raw));
+                } catch (DateTimeParseException ex) {
+                    throw new InvalidSettingException("The from-date must be a date (yyyy-mm-dd), or blank for the sheet's today");
+                }
+            }
+        }
         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
                 && gradeTerms.isEmpty() && cap == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from));
     }
 }

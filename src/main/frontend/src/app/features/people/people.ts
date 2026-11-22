@@ -430,12 +430,12 @@ export class People {
   /** What makes the late charge on the loaded sheet as of its today. */
   private readonly late = computed<Late>(() => ({
     today: this.sheets.current()?.today ?? '',
-    pct: this.settings.latePct(),
+    pct: this.settings.latePctOn(),
     policy: this.settings.policyDate() || (this.sheets.current()?.today ?? ''),
   }));
   private readonly uncappedCentsByPerson = computed(() => {
     const rates = this.rates.byGrade();
-    const floor = toCents(this.settings.floor());
+    const floor = this.settings.floorCentsOn();
     const late = this.late();
     const today = this.sheets.current()?.today ?? '';
     const claims = this.claimsByPerson();
@@ -519,7 +519,7 @@ export class People {
    */
   protected readonly overdue = computed(() => {
     const rates = this.rates.byGrade();
-    const floor = toCents(this.settings.floor());
+    const floor = this.settings.floorCentsOn();
     const late = this.late();
     const today = this.sheets.current()?.today ?? '';
     const claims = this.claimsByPerson();
@@ -579,7 +579,7 @@ export class People {
   private readonly personPeriodCents = computed(() => {
     const periods = this.periods.periods();
     const rates = this.rates.byGrade();
-    const floor = toCents(this.settings.floor());
+    const floor = this.settings.floorCentsOn();
     const late = this.late();
     const people = this.people();
     const personOf = new Map(people.map((p) => [p.id, p]));

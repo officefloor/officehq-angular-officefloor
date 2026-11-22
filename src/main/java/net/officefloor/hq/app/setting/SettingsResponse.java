@@ -1,28 +1,49 @@
 package net.officefloor.hq.app.setting;
 
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 
-/** The sheet's settings as the screen receives them: the clerk limit ("" for no limit) the floor, the terms (days), the late percent and the policy date ("" for blank: the sheet's today) and the period numbering from-date ("" for off), each grade's own terms ("" for the sheet's terms), and the cap ("" for no cap). */
+/**
+ * The sheet's settings as the screen receives them, each the value in force on the sheet's today: the
+ * clerk limit ("" for no limit), the floor, the terms (days), the late percent, the policy date ("" for
+ * blank: the sheet's today) and the period numbering from-date ("" for off), each grade's own terms
+ * ("" for the sheet's terms), and the cap ("" for no cap). With every dated setting's recorded values,
+ * by key, oldest from-date first.
+ */
 public record SettingsResponse(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
-        Map<String, String> gradeTerms, String cap) {
-    public static SettingsResponse of(String sheetId, SettingsRepository repository) {
-        return new SettingsResponse(repository.get(sheetId, SettingsRepository.CLERK_LIMIT).orElse(""),
-                repository.floor(sheetId).setScale(2).toPlainString(),
-                Integer.toString(repository.terms(sheetId)),
-                repository.latePct(sheetId).setScale(2).toPlainString(),
-                repository.get(sheetId, SettingsRepository.POLICY_DATE).orElse(""),
-                repository.get(sheetId, SettingsRepository.PERIOD_NUMBERING_FROM).orElse(""),
-                gradeTerms(sheetId, repository),
-                repository.get(sheetId, SettingsRepository.CAP).orElse(""));
+        Map<String, String> gradeTerms, String cap, Map<String, List<DatedValue>> history) {
+
+    /** A dated setting's value from a from-date ("" for blank). */
+    public record DatedValue(String from, String value) {
     }
 
-    /** Each grade's own terms ("" when it uses the sheet's terms). */
-    private static Map<String, String> gradeTerms(String sheetId, SettingsRepository repository) {
-        Map<String, String> m = new LinkedHashMap<>();
+    public static SettingsResponse of(String sheetId, SettingsRepository repository) {
+        LocalDate today = repository.today(sheetId);
+        Map<String, NavigableMap<LocalDate, String>> h = repository.histories(sheetId);
+        Map<String, String> gradeTerms = new LinkedHashMap<>();
         for (String g : SettingsRepository.GRADES) {
-            m.put(g, repository.get(sheetId, SettingsRepository.termsKey(g)).orElse(""));
+            gradeTerms.put(g, SettingsRepository.on(h.get(SettingsRepository.termsKey(g)), today).orElse(""));
         }
-        return m;
+        Map<String, List<DatedValue>> history = new LinkedHashMap<>();
+        for (Map.Entry<String, NavigableMap<LocalDate, String>> e : h.entrySet()) {
+            List<DatedValue> list = new ArrayList<>();
+            e.getValue().forEach((from, value) -> list.add(new DatedValue(from.toString(), value)));
+            history.put(e.getKey(), list);
+        }
+        return new SettingsResponse(
+                SettingsRepository.on(h.get(SettingsRepository.CLERK_LIMIT), today).orElse(""),
+                SettingsRepository.on(h.get(SettingsRepository.FLOOR), today).orElse(SettingsRepository.DEFAULT_FLOOR),
+                SettingsRepository.on(h.get(SettingsRepository.TERMS), today)
+                        .orElse(Integer.toString(SettingsRepository.DEFAULT_TERMS)),
+                SettingsRepository.on(h.get(SettingsRepository.LATE_PCT), today).orElse(SettingsRepository.DEFAULT_LATE_PCT),
+                repository.get(sheetId, SettingsRepository.POLICY_DATE).orElse(""),
+                repository.get(sheetId, SettingsRepository.PERIOD_NUMBERING_FROM).orElse(""),
+                gradeTerms,
+                SettingsRepository.on(h.get(SettingsRepository.CAP), today).orElse(""),
+                history);
     }
 }

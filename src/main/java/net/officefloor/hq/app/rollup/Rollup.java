@@ -77,7 +77,7 @@ public class Rollup {
         LocalDate today = sheets.find(sheetId).map(Sheet::today).orElse(null);
         List<Rate> sheetRates = rates.list(sheetId);
         List<Claim> sheetClaims = claims.list(sheetId);
-        BigDecimal floor = settings.floor(sheetId);
+        var floor = settings.floor(sheetId);
         Dues.Late late = settings.late(sheetId, today);
         BigDecimal cap = settings.cap(sheetId).orElse(null);
         Map<Long, Figures> out = new LinkedHashMap<>();

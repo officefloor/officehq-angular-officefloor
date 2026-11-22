@@ -36,7 +36,7 @@ public class ClosePeriod {
             personOf.put(p.id(), p);
             personTotals.put(p.id(), BigDecimal.ZERO.setScale(2));
         }
-        BigDecimal floor = settings.floor(change.sheetId());
+        var floor = settings.floor(change.sheetId());
         Dues.Late late = settings.late(change.sheetId(), sheets.find(change.sheetId()).orElseThrow().today());
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (Claim c : claims.list(change.sheetId())) {

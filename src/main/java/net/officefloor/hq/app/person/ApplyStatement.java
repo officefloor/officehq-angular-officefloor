@@ -32,7 +32,7 @@ public class ApplyStatement {
         }
         Person person = people.find(change.sheetId(), id).orElseThrow(() -> new PersonNotFoundException(personId));
         LocalDate today = sheets.find(change.sheetId()).orElseThrow().today();
-        BigDecimal floor = settings.floor(change.sheetId());
+        var floor = settings.floor(change.sheetId());
         List<Claim> theirs = claims.listForPerson(change.sheetId(), id);
         Dues.Late late = settings.late(change.sheetId(), today);
         BigDecimal total = Dues.capped(Dues.total(theirs, person::heldOn, today,

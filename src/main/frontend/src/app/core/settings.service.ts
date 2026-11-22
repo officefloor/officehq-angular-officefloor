@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { toCents } from './claims.service';
 
 export interface Settings {
   /** The most a clerk may settle (two decimals); '' for no limit. */
@@ -19,6 +20,23 @@ export interface Settings {
   gradeTerms: Record<string, string>;
   /** The most a person's due-total can be (two decimals); '' for no cap. */
   cap: string;
+  /** Every dated setting's recorded values, by key, oldest from-date first (a value '' is blank). */
+  history: Record<string, DatedValue[]>;
+}
+
+/** A dated setting's value from a from-date (yyyy-mm-dd). */
+export interface DatedValue {
+  from: string;
+  value: string;
+}
+
+/** The value in force on a date: the one with the latest from-date on or before it; '' when none (or blank). */
+export function valueOn(history: readonly DatedValue[] | undefined, date: string): string {
+  let found = '';
+  for (const v of history ?? []) {
+    if (v.from <= date) found = v.value;
+  }
+  return found;
 }
 
 /** The grades that may have terms of their own. */
@@ -67,6 +85,18 @@ export class SettingsService {
   /** The late percent in force on the loaded sheet. */
   readonly latePct = computed(() => this.settings()?.latePct ?? DEFAULT_LATE_PCT);
 
+  /** The floor in force on a date, in whole cents (the sheet's starting floor before any from-date). */
+  readonly floorCentsOn = computed(() => {
+    const history = this.settings()?.history?.['floor'];
+    return (date: string) => toCents(valueOn(history, date) || DEFAULT_FLOOR);
+  });
+
+  /** The late percent in force on a date (the sheet's starting late percent before any from-date). */
+  readonly latePctOn = computed(() => {
+    const history = this.settings()?.history?.['late-pct'];
+    return (date: string) => valueOn(history, date) || DEFAULT_LATE_PCT;
+  });
+
   /** The policy date as set on the loaded sheet ('' when blank: the sheet's today is the policy date). */
   readonly policyDate = computed(() => this.settings()?.policyDate ?? '');
 
@@ -92,7 +122,7 @@ export class SettingsService {
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Record<string, string>; cap?: string }): Promise<Settings> {
+  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Record<string, string>; cap?: string; from?: Record<string, string> }): Promise<Settings> {
     const saved = await firstValueFrom(
       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
     );

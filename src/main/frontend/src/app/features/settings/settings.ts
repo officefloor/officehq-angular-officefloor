@@ -8,7 +8,8 @@ function messageOf(e: unknown): string | null {
   return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
 }
 
-// The loaded sheet's settings (the clerk limit, the floor, the terms, the late percent, the policy date, the period numbering from-date and the cap) and the roles assigned to user names on it.
+// The loaded sheet's settings, each shown as the value in force on the sheet's today; a setting that carries a figure is saved from a from-date
+// (the clerk limit, the floor, the terms, the late percent, the policy date, the period numbering from-date and the cap) and the roles assigned to user names on it.
 // Re-reads both from the store whenever the sheet is (re)loaded.
 @Component({
   selector: 'app-settings',
@@ -26,6 +27,14 @@ function messageOf(e: unknown): string | null {
           (keydown.delete)="clerkLimitEdited = true; settingsError.set(null)"
           (keydown.backspace)="clerkLimitEdited = true; settingsError.set(null)"
         />
+        <label for="setting-clerk-limit-from">Clerk limit from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-clerk-limit-from"
+          data-testid="setting-clerk-limit-from"
+          placeholder="yyyy-mm-dd"
+          [value]="fromOf('clerk-limit')"
+          (input)="setFrom('clerk-limit', value($event)); clerkLimitEdited = true"
+        />
         <label for="setting-floor">Floor (the least a claim's due can be)</label>
         <input
           id="setting-floor"
@@ -36,6 +45,14 @@ function messageOf(e: unknown): string | null {
           (keydown.delete)="floorEdited = true; settingsError.set(null)"
           (keydown.backspace)="floorEdited = true; settingsError.set(null)"
         />
+        <label for="setting-floor-from">Floor from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-floor-from"
+          data-testid="setting-floor-from"
+          placeholder="yyyy-mm-dd"
+          [value]="fromOf('floor')"
+          (input)="setFrom('floor', value($event)); floorEdited = true"
+        />
         <label for="setting-terms">Terms (days after its date a claim is due by)</label>
         <input
           id="setting-terms"
@@ -45,6 +62,14 @@ function messageOf(e: unknown): string | null {
           (input)="terms.set(value($event)); termsEdited = true; settingsError.set(null)"
           (keydown.delete)="termsEdited = true; settingsError.set(null)"
           (keydown.backspace)="termsEdited = true; settingsError.set(null)"
+        />
+        <label for="setting-terms-from">Terms from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-terms-from"
+          data-testid="setting-terms-from"
+          placeholder="yyyy-mm-dd"
+          [value]="fromOf('terms')"
+          (input)="setFrom('terms', value($event)); termsEdited = true"
         />
         @for (g of grades; track g) {
           <label [for]="'setting-terms-' + g">Terms of grade {{ g }} (days; blank: the sheet's terms)</label>
@@ -57,6 +82,14 @@ function messageOf(e: unknown): string | null {
             (keydown.delete)="gradeTermsEdited.add(g); settingsError.set(null)"
             (keydown.backspace)="gradeTermsEdited.add(g); settingsError.set(null)"
           />
+          <label [for]="'setting-terms-' + g + '-from'">Terms of grade {{ g }} from (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-terms-' + g + '-from'"
+            [attr.data-testid]="'setting-terms-' + g + '-from'"
+            placeholder="yyyy-mm-dd"
+            [value]="fromOf('terms-' + g)"
+            (input)="setFrom('terms-' + g, value($event)); gradeTermsEdited.add(g)"
+          />
         }
         <label for="setting-late-pct">Late percent (of an overdue claim's figure, every full 30 days)</label>
         <input
@@ -67,6 +100,14 @@ function messageOf(e: unknown): string | null {
           (input)="latePct.set(value($event)); latePctEdited = true; settingsError.set(null)"
           (keydown.delete)="latePctEdited = true; settingsError.set(null)"
           (keydown.backspace)="latePctEdited = true; settingsError.set(null)"
+        />
+        <label for="setting-late-pct-from">Late percent from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-late-pct-from"
+          data-testid="setting-late-pct-from"
+          placeholder="yyyy-mm-dd"
+          [value]="fromOf('late-pct')"
+          (input)="setFrom('late-pct', value($event)); latePctEdited = true"
         />
         <label for="setting-policy-date">Policy date (yyyy-mm-dd; a claim dated before it rounds half up, on or after it half to even; blank: the sheet's today)</label>
         <input
@@ -97,6 +138,14 @@ function messageOf(e: unknown): string | null {
           (input)="cap.set(value($event)); capEdited = true; settingsError.set(null)"
           (keydown.delete)="capEdited = true; settingsError.set(null)"
           (keydown.backspace)="capEdited = true; settingsError.set(null)"
+        />
+        <label for="setting-cap-from">Cap from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-cap-from"
+          data-testid="setting-cap-from"
+          placeholder="yyyy-mm-dd"
+          [value]="fromOf('cap')"
+          (input)="setFrom('cap', value($event)); capEdited = true"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
       </form>
@@ -205,6 +254,8 @@ export class Settings {
   protected readonly policyDate = signal('');
   protected readonly periodNumberingFrom = signal('');
   protected readonly cap = signal('');
+  /** The from-date typed for each dated setting, by key ('' or absent: the sheet's today). */
+  protected readonly from = signal<Record<string, string>>({});
   /**
    * Whether each setting's field was edited since the last save: a save sends only those. Clearing a
    * field (Delete or Backspace) counts as editing it even when it was already blank.
@@ -250,10 +301,20 @@ export class Settings {
             this.periodNumberingFromEdited = false;
             this.cap.set(this.service.settings()?.cap ?? '');
             this.capEdited = false;
+            this.from.set({});
           })
           .catch(() => this.listError.set('The settings could not be loaded.'));
       }
     });
+  }
+
+  protected fromOf(key: string): string {
+    return this.from()[key] ?? '';
+  }
+
+  protected setFrom(key: string, date: string): void {
+    this.from.update((m) => ({ ...m, [key]: date }));
+    this.settingsError.set(null);
   }
 
   protected setGradeTerms(grade: string, days: string): void {
@@ -333,9 +394,25 @@ export class Settings {
       this.settingsError.set('The period numbering from-date must be a date (yyyy-mm-dd), or blank for off.');
       return;
     }
+    // Each dated setting saved takes its from-date (blank: the sheet's today).
+    const from: Record<string, string> = {};
+    const dated: [string, string | undefined][] = [
+      ['clerk-limit', changes.clerkLimit], ['floor', changes.floor], ['terms', changes.terms],
+      ['late-pct', changes.latePct], ['cap', changes.cap],
+      ...Object.keys(gradeTerms).map((g): [string, string] => ['terms-' + g, gradeTerms[g]]),
+    ];
+    for (const [key, saving] of dated) {
+      const date = (this.from()[key] ?? '').trim();
+      if (saving === undefined || !date) continue;
+      if (!DATE_PATTERN.test(date)) {
+        this.settingsError.set("A from-date must be a date (yyyy-mm-dd), or blank for the sheet's today.");
+        return;
+      }
+      from[key] = date;
+    }
     this.saving = true;
     try {
-      const saved = await this.service.save(sheet.id, user, changes);
+      const saved = await this.service.save(sheet.id, user, { ...changes, from });
       this.clerkLimit.set(saved.clerkLimit);
       this.floor.set(saved.floor);
       this.terms.set(saved.terms);
@@ -352,6 +429,7 @@ export class Settings {
       this.periodNumberingFromEdited = false;
       this.cap.set(saved.cap);
       this.capEdited = false;
+      this.from.set({});
     } catch (e) {
       this.settingsError.set(messageOf(e) ?? 'The settings could not be saved.');
     } finally {

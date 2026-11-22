@@ -5,7 +5,10 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Optional;
+import java.util.TreeMap;
+import java.util.function.Function;
 import net.officefloor.hq.app.claim.Dues;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -63,39 +66,103 @@ public class SettingsRepository {
         }
     }
 
-    /** The clerk limit (empty: no limit). */
+    /** The settings that carry a figure: each is dated, kept as values from from-dates. */
+    public static final List<String> DATED = List.of(CLERK_LIMIT, FLOOR, TERMS, termsKey("A"), termsKey("B"),
+            termsKey("C"), LATE_PCT, CAP);
+
+    /** Whether the key is a dated setting. */
+    public static boolean isDated(String key) {
+        return DATED.contains(key);
+    }
+
+    /** A dated setting's recorded values, by from-date ('' for a blank value). */
+    public NavigableMap<LocalDate, String> history(String sheetId, String key) {
+        NavigableMap<LocalDate, String> m = new TreeMap<>();
+        jdbc.query("SELECT from_date, setting_value FROM sheet_setting_dated WHERE sheet_id = ? AND setting_key = ?",
+                rs -> {
+                    m.put(rs.getObject(1, LocalDate.class), rs.getString(2));
+                }, sheetId, key);
+        return m;
+    }
+
+    /** Every dated setting's recorded values on the sheet, by key then from-date. */
+    public Map<String, NavigableMap<LocalDate, String>> histories(String sheetId) {
+        Map<String, NavigableMap<LocalDate, String>> m = new LinkedHashMap<>();
+        for (String key : DATED) {
+            m.put(key, new TreeMap<>());
+        }
+        jdbc.query("SELECT setting_key, from_date, setting_value FROM sheet_setting_dated WHERE sheet_id = ?",
+                rs -> {
+                    m.computeIfAbsent(rs.getString(1), k -> new TreeMap<>())
+                            .put(rs.getObject(2, LocalDate.class), rs.getString(3));
+                }, sheetId);
+        return m;
+    }
+
+    /** Record a dated setting's value from a from-date (replacing a value already recorded from that date). */
+    public void setFrom(String sheetId, String key, LocalDate from, String value) {
+        jdbc.update("DELETE FROM sheet_setting_dated WHERE sheet_id = ? AND setting_key = ? AND from_date = ?",
+                sheetId, key, from);
+        jdbc.update("INSERT INTO sheet_setting_dated (sheet_id, setting_key, from_date, setting_value) VALUES (?, ?, ?, ?)",
+                sheetId, key, from, value == null ? "" : value);
+    }
+
+    /** The value in force on a date: the latest from-date on or before it (empty: none recorded then, or blank). */
+    public static Optional<String> on(NavigableMap<LocalDate, String> history, LocalDate date) {
+        if (date == null) {
+            return Optional.empty();
+        }
+        Map.Entry<LocalDate, String> e = history.floorEntry(date);
+        return e == null || e.getValue().isEmpty() ? Optional.empty() : Optional.of(e.getValue());
+    }
+
+    /** The sheet's today (null when there is no sheet). */
+    public LocalDate today(String sheetId) {
+        return jdbc.query("SELECT today FROM sheet WHERE id = ?", (rs, n) -> rs.getObject(1, LocalDate.class), sheetId)
+                .stream().findFirst().orElse(null);
+    }
+
+    /** A dated setting's value in force on the sheet's today (empty: none, or blank). */
+    public Optional<String> current(String sheetId, String key) {
+        return on(history(sheetId, key), today(sheetId));
+    }
+
+    /** The clerk limit in force on the sheet's today (empty: no limit). */
     public Optional<BigDecimal> clerkLimit(String sheetId) {
-        return get(sheetId, CLERK_LIMIT).map(BigDecimal::new);
+        return current(sheetId, CLERK_LIMIT).map(BigDecimal::new);
     }
 
-    /** The cap: the most a person's due-total can be (empty: no cap). */
+    /** The cap in force on the sheet's today: the most a person's due-total can be (empty: no cap). */
     public Optional<BigDecimal> cap(String sheetId) {
-        return get(sheetId, CAP).map(BigDecimal::new);
+        return current(sheetId, CAP).map(BigDecimal::new);
     }
 
-    /** The floor: the least a claim's live due can be (1.00 until changed). */
-    public BigDecimal floor(String sheetId) {
-        return new BigDecimal(get(sheetId, FLOOR).orElse(DEFAULT_FLOOR));
+    /** The floor by date: the least a live due can be for a claim of that date (1.00 before any from-date). */
+    public Function<LocalDate, BigDecimal> floor(String sheetId) {
+        NavigableMap<LocalDate, String> h = history(sheetId, FLOOR);
+        return date -> new BigDecimal(on(h, date).orElse(DEFAULT_FLOOR));
     }
 
-    /** The terms: the days after its date by which a claim is due (14 until changed). */
-    public int terms(String sheetId) {
-        return get(sheetId, TERMS).map(Integer::parseInt).orElse(DEFAULT_TERMS);
+    /** The sheet's terms in force on a date: the days after its date by which a claim of that date is due (14 before any from-date). */
+    public int terms(String sheetId, LocalDate date) {
+        return on(history(sheetId, TERMS), date).map(Integer::parseInt).orElse(DEFAULT_TERMS);
     }
 
-    /** The terms of a grade: its own (terms-<grade>) when set, else the sheet's terms. */
-    public int termsFor(String sheetId, String grade) {
-        return get(sheetId, termsKey(grade)).map(Integer::parseInt).orElseGet(() -> terms(sheetId));
+    /** The terms of a grade on a date: its own (terms-<grade>) in force then when set, else the sheet's terms then. */
+    public int termsFor(String sheetId, String grade, LocalDate date) {
+        return on(history(sheetId, termsKey(grade)), date).map(Integer::parseInt)
+                .orElseGet(() -> terms(sheetId, date));
     }
 
     /** A claim's due-by as fixed when it is created: its date plus the terms of its person's grade on that date. */
     public LocalDate dueBy(String sheetId, String grade, LocalDate date) {
-        return date.plusDays(termsFor(sheetId, grade));
+        return date.plusDays(termsFor(sheetId, grade, date));
     }
 
-    /** The late percent: charged on an overdue claim's figure for every full 30 days (0.00 until changed). */
-    public BigDecimal latePct(String sheetId) {
-        return new BigDecimal(get(sheetId, LATE_PCT).orElse(DEFAULT_LATE_PCT));
+    /** The late percent by date: charged on an overdue claim of that date for every full 30 days (0.00 before any from-date). */
+    public Function<LocalDate, BigDecimal> latePct(String sheetId) {
+        NavigableMap<LocalDate, String> h = history(sheetId, LATE_PCT);
+        return date -> new BigDecimal(on(h, date).orElse(DEFAULT_LATE_PCT));
     }
 
     /** The policy date as set (empty: blank, so the sheet's today). */
@@ -110,7 +177,7 @@ public class SettingsRepository {
 
     /** What makes the late charge on the sheet as of {@code today}. */
     public Dues.Late late(String sheetId, LocalDate today) {
-        return new Dues.Late(terms(sheetId), today, latePct(sheetId), policyDate(sheetId).orElse(today));
+        return new Dues.Late(today, latePct(sheetId), policyDate(sheetId).orElse(today));
     }
 
     /** Every setting on the sheet, by key; one not set is absent. */
