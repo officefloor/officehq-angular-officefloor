@@ -1,0 +1,207 @@
+diff --git a/src/main/frontend/src/app/core/people.service.ts b/src/main/frontend/src/app/core/people.service.ts
+index af4a2df..00b4ada 100644
+--- a/src/main/frontend/src/app/core/people.service.ts
++++ b/src/main/frontend/src/app/core/people.service.ts
+@@ -80,6 +80,8 @@ export interface Person {
+   origin: string;
+   /** The person's past retirements, oldest first: each from its date to the day they were unretired (yyyy-mm-dd). */
+   pastRetirements: RetirementSpan[];
++  /** One line per SNAPSHOT written for the person, oldest first: "<the day being left> <due-total>". */
++  snapshots: string[];
+ }
+ 
+ /** A past retirement: from its date to the day the person was unretired (yyyy-mm-dd). */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index ce0691b..c6457a2 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -442,6 +442,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+             <th scope="col">Active</th>
+             <th scope="col">Claimed</th>
+             <th scope="col">Due</th>
++            <th scope="col">Snapshots</th>
+             <th scope="col">Settled</th>
+             <th scope="col">Open</th>
+             @for (pd of periods.periods(); track pd.name) {
+@@ -491,6 +492,15 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+               <td data-testid="person-active">{{ active().has(p.id) ? 'yes' : 'no' }}</td>
+               <td data-testid="person-claimed">{{ claimed().get(p.id) ?? '0.00' }}</td>
+               <td data-testid="person-due-total">{{ due().get(p.id) ?? 'n/a' }}</td>
++              <td>
++                @if (p.snapshots.length > 0) {
++                  <ul aria-label="Snapshots">
++                    @for (line of p.snapshots; track $index) {
++                      <li data-testid="person-snapshot-line">{{ line }}</li>
++                    }
++                  </ul>
++                }
++              </td>
+               <td data-testid="person-settled-total">{{ formatCents(settledOpen().get(p.id)?.settled ?? 0) }}</td>
+               <td data-testid="person-open-total">{{ formatCents(settledOpen().get(p.id)?.open ?? 0) }}</td>
+               @for (pd of periods.periods(); track pd.name) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 031b355..2282565 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -13,10 +13,26 @@ import java.util.List;
+ /** {@code contact}: their contact, trimmed and lower-cased (null: none). */
+ /** {@code retiredFrom}: null when not retired; a person with one set counts as retired at once. */
+ /** {@code pastRetirements}: their retirements ended by unretiring them, oldest first. */
++/** {@code snapshots}: one line per SNAPSHOT written for them, oldest first, as "<the day being left> <due-total>". */
+ public record Person(long id, String sheetId, String name, String grade, long version, int statementCount,
+         BigDecimal statedTotal, LocalDate statementDate, LocalDate retiredFrom, List<HoldSpan> holds, List<Long> patronIds,
+         List<GradeFrom> grades, Integer terms, String contact, List<String> aliases, String origin,
+-        List<RetirementSpan> pastRetirements, String tags) {
++        List<RetirementSpan> pastRetirements, String tags, List<String> snapshots) {
++    /** A person without snapshot lines. */
++    public Person(long id, String sheetId, String name, String grade, long version, int statementCount,
++            BigDecimal statedTotal, LocalDate statementDate, LocalDate retiredFrom, List<HoldSpan> holds, List<Long> patronIds,
++            List<GradeFrom> grades, Integer terms, String contact, List<String> aliases, String origin,
++            List<RetirementSpan> pastRetirements, String tags) {
++        this(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds, patronIds,
++                grades, terms, contact, aliases, origin, pastRetirements, tags, List.of());
++    }
++
++    /** The person with these snapshot lines, oldest first. */
++    public Person withSnapshots(List<String> list) {
++        return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds,
++                patronIds, grades, terms, contact, aliases, origin, pastRetirements, tags, List.copyOf(list));
++    }
++
+     /** A person without tags ({@code tags}: sorted and comma separated; null: none). */
+     public Person(long id, String sheetId, String name, String grade, long version, int statementCount,
+             BigDecimal statedTotal, LocalDate statementDate, LocalDate retiredFrom, List<HoldSpan> holds, List<Long> patronIds,
+@@ -29,7 +45,7 @@ public record Person(long id, String sheetId, String name, String grade, long ve
+     /** The person with these tags (sorted and comma separated; null: none). */
+     public Person withTags(String list) {
+         return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds,
+-                patronIds, grades, terms, contact, aliases, origin, pastRetirements, list);
++                patronIds, grades, terms, contact, aliases, origin, pastRetirements, list, snapshots);
+     }
+ 
+     /** A person with no past retirements. */
+@@ -43,7 +59,7 @@ public record Person(long id, String sheetId, String name, String grade, long ve
+     /** The person with these past retirements, oldest first. */
+     public Person withPastRetirements(List<RetirementSpan> list) {
+         return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds,
+-                patronIds, grades, terms, contact, aliases, origin, List.copyOf(list), tags);
++                patronIds, grades, terms, contact, aliases, origin, List.copyOf(list), tags, snapshots);
+     }
+ 
+     /** A person never transferred ({@code origin}: the sheet a transferred person came from; null: none). */
+@@ -57,7 +73,7 @@ public record Person(long id, String sheetId, String name, String grade, long ve
+     /** The person with the sheet they came from. */
+     public Person withOrigin(String from) {
+         return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds,
+-                patronIds, grades, terms, contact, aliases, from, pastRetirements, tags);
++                patronIds, grades, terms, contact, aliases, from, pastRetirements, tags, snapshots);
+     }
+ 
+     /** A person without aliases. */
+@@ -71,7 +87,7 @@ public record Person(long id, String sheetId, String name, String grade, long ve
+     /** The person with these aliases. */
+     public Person withAliases(List<String> list) {
+         return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds,
+-                patronIds, grades, terms, contact, List.copyOf(list), origin, pastRetirements, tags);
++                patronIds, grades, terms, contact, List.copyOf(list), origin, pastRetirements, tags, snapshots);
+     }
+ 
+     /** Whether the person has any hold. */
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 6ad9c0c..09b4ae3 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -33,6 +33,8 @@ public class PersonRepository {
+             + " WITHIN GROUP (ORDER BY ph.id) FROM person_hold ph WHERE ph.person_id = person.id) AS holds,"
+             + " (SELECT LISTAGG(CAST(pr.from_date AS VARCHAR) || ':' || CAST(pr.to_date AS VARCHAR), ',')"
+             + " WITHIN GROUP (ORDER BY pr.id) FROM person_retirement pr WHERE pr.person_id = person.id) AS past_retirements,"
++            + " (SELECT LISTAGG(CAST(ps.snapshot_day AS VARCHAR) || ' ' || COALESCE(CAST(ps.due_total AS VARCHAR), 'n/a'), ',')"
++            + " WITHIN GROUP (ORDER BY ps.id) FROM person_snapshot ps WHERE ps.person_id = person.id) AS snapshots,"
+             + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') WITHIN GROUP (ORDER BY pp.named, pp.patron_id)"
+             + " FROM person_patron pp WHERE pp.person_id = person.id) AS patron_ids ";
+ 
+@@ -47,7 +49,19 @@ public class PersonRepository {
+                 rs.getInt("statement_count"), rs.getBigDecimal("stated_total"), rs.getObject("statement_date", LocalDate.class),
+                 rs.getObject("retired_from", LocalDate.class), holds(rs.getString("holds")), ids(rs.getString("patron_ids")),
+                 grades(rs.getString("grades")), rs.getObject("terms", Integer.class), rs.getString("contact"))
+-                .withOrigin(rs.getString("origin_sheet")).withPastRetirements(pastRetirements(rs.getString("past_retirements"))).withTags(rs.getString("tags"));
++                .withOrigin(rs.getString("origin_sheet")).withPastRetirements(pastRetirements(rs.getString("past_retirements"))).withTags(rs.getString("tags"))
++                .withSnapshots(snapshots(rs.getString("snapshots")));
++    }
++
++    private static List<String> snapshots(String csv) {
++        if (csv == null || csv.isBlank()) return List.of();
++        return Arrays.stream(csv.split(",")).map(String::trim).toList();
++    }
++
++    /** Store one snapshot line for the person: the day being left and their due-total on it (null: n/a). */
++    public void addSnapshot(long personId, LocalDate day, BigDecimal dueTotal) {
++        jdbc.update("INSERT INTO person_snapshot (person_id, snapshot_day, due_total) VALUES (?, ?, ?)", personId, day,
++                dueTotal == null ? null : dueTotal.setScale(2));
+     }
+ 
+     private static List<RetirementSpan> pastRetirements(String csv) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index e08266f..83aa84a 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -8,11 +8,12 @@ import java.util.List;
+ /** A person as the screen receives it: the grade in force on the sheet's today and every grade recorded; with their statement count, and the last statement's due-total
+  * ("" when none, "n/a" when there was no figure) and date ("" when none); their own terms in days ("" when none);
+  * {@code origin}: the sheet a transferred person came from ("" for anyone else);
+- * {@code tags}: their tags, sorted and comma-and-space separated ("" when none). */
++ * {@code tags}: their tags, sorted and comma-and-space separated ("" when none);
++ * {@code snapshots}: one line per SNAPSHOT written for them, oldest first, as "<the day being left> <due-total>". */
+ public record PersonResponse(String id, String name, String grade, long version, int statementCount,
+         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held, List<String> patronIds,
+         List<String> patronShares, List<GradeFromResponse> grades, List<HoldResponse> holds, String terms, String contact, List<String> aliases, boolean clashing, String origin,
+-        List<RetirementResponse> pastRetirements, String tags) {
++        List<RetirementResponse> pastRetirements, String tags, List<String> snapshots) {
+     /** A past retirement from a date to the day the person was unretired (yyyy-mm-dd). */
+     public record RetirementResponse(String from, String to) {
+     }
+@@ -49,7 +50,7 @@ public record PersonResponse(String id, String name, String grade, long version,
+                 p.contact() == null ? "" : p.contact(),
+                 p.aliases(), clashing, p.origin() == null ? "" : p.origin(),
+                 p.pastRetirements().stream().map(r -> new RetirementResponse(r.from().toString(), r.to().toString())).toList(),
+-                p.tags() == null ? "" : p.tags().replace(",", ", "));
++                p.tags() == null ? "" : p.tags().replace(",", ", "), p.snapshots());
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index b23b377..e2feb77 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -208,11 +208,16 @@ public class Rollup {
+         recordAlerts(sheetId, prefix, new Snapshot(Map.of()), now);
+     }
+ 
+-    /** Write one SNAPSHOT line per person, in list order, with their due-total as it stands in {@code figures}. */
++    /** Write one SNAPSHOT line per person, in list order, with their due-total as it stands in {@code figures}, and store it on the person with the day being left. */
+     public void recordSnapshot(String sheetId, String user, Snapshot figures) {
+         String prefix = " sheet=" + sheetId + " by=" + user;
+-        for (Figures f : figures.people().values()) {
++        LocalDate day = sheets.find(sheetId).map(Sheet::today).orElse(null);
++        for (Map.Entry<Long, Figures> e : figures.people().entrySet()) {
++            Figures f = e.getValue();
+             audit.record("SNAPSHOT" + prefix + " name=" + f.name() + " due-total=" + format(f.due()));
++            if (day != null) {
++                people.addSnapshot(e.getKey(), day, f.due()); // the line shown on the person: the day being left and the due-total
++            }
+         }
+     }
+ 
+diff --git a/src/main/resources/db/migration/V69__person_snapshot.sql b/src/main/resources/db/migration/V69__person_snapshot.sql
+new file mode 100644
+index 0000000..325aaaa
+--- /dev/null
++++ b/src/main/resources/db/migration/V69__person_snapshot.sql
+@@ -0,0 +1,7 @@
++-- One line per SNAPSHOT written for a person: the day being left and their due-total on it (null: n/a). The id keeps the order.
++CREATE TABLE person_snapshot (
++  id        BIGINT AUTO_INCREMENT PRIMARY KEY,
++  person_id BIGINT NOT NULL REFERENCES person(id) ON DELETE CASCADE,
++  snapshot_day DATE NOT NULL,
++  due_total DECIMAL(19, 2)
++);
