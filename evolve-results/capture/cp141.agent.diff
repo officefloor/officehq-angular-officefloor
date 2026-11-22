@@ -1,0 +1,289 @@
+diff --git a/src/main/frontend/src/app/core/plans.service.ts b/src/main/frontend/src/app/core/plans.service.ts
+index 99537af..7afe5b4 100644
+--- a/src/main/frontend/src/app/core/plans.service.ts
++++ b/src/main/frontend/src/app/core/plans.service.ts
+@@ -3,13 +3,17 @@ import { Injectable, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Claim } from './claims.service';
+ 
+-/** A person's plan: a claim of `amount` on every plan date (the start, then every `every` days) up to the end. */
++/** A person's plan: a claim of `amount` on every plan date up to the end — the start, then every `every` days, or
++ *  (when `day` is set) monthly on that day of the month. */
+ export interface Plan {
+   id: string;
+   personId: string;
+   amount: string;
+   start: string;
++  /** Every N days; blank for a monthly plan. */
+   every: string;
++  /** Day of the month (1 to 31) for a monthly plan; blank otherwise. */
++  day: string;
+   end: string;
+   /** How many claims the plan has made so far. */
+   generated: number;
+@@ -53,7 +57,7 @@ export class PlansService {
+     sheetId: string,
+     personId: string,
+     user: string,
+-    f: { amount: string; start: string; every: string; end: string },
++    f: { amount: string; start: string; every: string; day: string; end: string },
+   ): Promise<void> {
+     this.take(
+       await firstValueFrom(
+diff --git a/src/main/frontend/src/app/features/plans/person-plans.ts b/src/main/frontend/src/app/features/plans/person-plans.ts
+index d27728c..3db58f7 100644
+--- a/src/main/frontend/src/app/features/plans/person-plans.ts
++++ b/src/main/frontend/src/app/features/plans/person-plans.ts
+@@ -20,7 +20,11 @@ function messageOf(e: unknown): string | null {
+           <li [attr.data-testid]="'plan-row-' + pl.id">
+             <span data-testid="plan-amount-shown">{{ pl.amount }}</span>
+             from <span data-testid="plan-start">{{ pl.start }}</span>
+-            every <span data-testid="plan-every">{{ pl.every }}</span> days
++            @if (pl.day) {
++              monthly on day <span data-testid="plan-day">{{ pl.day }}</span>
++            } @else {
++              every <span data-testid="plan-every">{{ pl.every }}</span> days
++            }
+             to <span data-testid="plan-end">{{ pl.end }}</span>
+             · Made: <span data-testid="plan-generated">{{ pl.generated }}</span>
+           </li>
+@@ -37,6 +41,9 @@ function messageOf(e: unknown): string | null {
+       <label [for]="id('every')">Every (days)</label>
+       <input [id]="id('every')" data-testid="plan-form-every" inputmode="numeric" [value]="every()"
+         (input)="every.set(value($event)); error.set(null)" />
++      <label [for]="id('day')">Or monthly on day (1–31)</label>
++      <input [id]="id('day')" data-testid="plan-form-day" inputmode="numeric" [value]="day()"
++        (input)="day.set(value($event)); error.set(null)" />
+       <label [for]="id('end')">End</label>
+       <input [id]="id('end')" type="date" data-testid="plan-form-end" [value]="end()"
+         (input)="end.set(value($event)); error.set(null)" />
+@@ -58,6 +65,7 @@ export class PersonPlans {
+   protected readonly amount = signal('');
+   protected readonly start = signal('');
+   protected readonly every = signal('');
++  protected readonly day = signal('');
+   protected readonly end = signal('');
+   protected readonly error = signal<string | null>(null);
+   protected readonly busy = signal(false);
+@@ -86,11 +94,13 @@ export class PersonPlans {
+         amount: this.amount(),
+         start: this.start(),
+         every: this.every(),
++        day: this.day(),
+         end: this.end(),
+       });
+       this.amount.set('');
+       this.start.set('');
+       this.every.set('');
++      this.day.set('');
+       this.end.set('');
+     } catch (e) {
+       this.error.set(messageOf(e) ?? 'The plan could not be added.');
+diff --git a/src/main/java/net/officefloor/hq/app/claim/GeneratePlanClaims.java b/src/main/java/net/officefloor/hq/app/claim/GeneratePlanClaims.java
+index 44ffbf6..5655bdc 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/GeneratePlanClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/GeneratePlanClaims.java
+@@ -20,7 +20,7 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /**
+  * For every plan on the sheet, in the order added, a DRAFT claim of the plan's amount for every plan date (the start, then
+- * every N days) up to the plan's end and the sheet's today that has none yet, dated that day with an empty note — added as
++ * every N days, or monthly on its day of the month) up to the plan's end and the sheet's today that has none yet, dated that day with an empty note — added as
+  * the claim form adds it. A date the claim form refuses (retirement, a closed period) is skipped and tried again next time.
+  */
+ public class GeneratePlanClaims {
+@@ -33,7 +33,7 @@ public class GeneratePlanClaims {
+         List<Claim> made = new ArrayList<>();
+         for (Plan plan : plans.list(sheetId)) {
+             LocalDate last = plan.end().isBefore(today) ? plan.end() : today;
+-            for (LocalDate date = plan.start(); !date.isAfter(last); date = date.plusDays(plan.every())) {
++            for (LocalDate date : plan.datesUpTo(last)) {
+                 if (plans.made(plan.id(), date)) {
+                     continue;
+                 }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/ApplyPlan.java b/src/main/java/net/officefloor/hq/app/plan/ApplyPlan.java
+index 20f9060..f51c326 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/ApplyPlan.java
++++ b/src/main/java/net/officefloor/hq/app/plan/ApplyPlan.java
+@@ -18,9 +18,9 @@ public class ApplyPlan {
+             throw new PersonNotFoundException(personId);
+         }
+         Person person = people.find(change.sheetId(), id).orElseThrow(() -> new PersonNotFoundException(personId));
+-        plans.add(change.sheetId(), person.id(), change.amount(), change.start(), change.every(), change.end());
++        plans.add(change.sheetId(), person.id(), change.amount(), change.start(), change.every(), change.day(), change.end());
+         audit.record("PLAN_ADDED sheet=" + change.sheetId() + " by=" + change.user() + " name=" + person.name()
+-                + " amount=" + change.amount().toPlainString() + " start=" + change.start() + " every=" + change.every()
+-                + " end=" + change.end());
++                + " amount=" + change.amount().toPlainString() + " start=" + change.start()
++                + (change.day() != null ? " day=" + change.day() : " every=" + change.every()) + " end=" + change.end());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/Plan.java b/src/main/java/net/officefloor/hq/app/plan/Plan.java
+index 7372ae5..bc8501b 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/Plan.java
++++ b/src/main/java/net/officefloor/hq/app/plan/Plan.java
+@@ -2,9 +2,31 @@ package net.officefloor.hq.app.plan;
+ 
+ import java.math.BigDecimal;
+ import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
+ 
+-/** A person's plan: a claim of {@code amount} on every plan date (the start, then every {@code every} days) up to the end;
+- *  {@code generated} is how many claims it has made so far. */
+-public record Plan(long id, String sheetId, long personId, BigDecimal amount, LocalDate start, int every, LocalDate end,
+-        int generated) {
++/** A person's plan: a claim of {@code amount} on every plan date up to the end — either the start, then every
++ *  {@code every} days, or (when {@code day} is set) monthly on that day of the month from the start's month, a day beyond
++ *  the month's length falling on its last day, dates before the start left out. {@code generated} is how many claims it
++ *  has made so far. */
++public record Plan(long id, String sheetId, long personId, BigDecimal amount, LocalDate start, Integer every, Integer day,
++        LocalDate end, int generated) {
++
++    /** The plan dates from the start up to {@code last} (inclusive), in date order. */
++    public List<LocalDate> datesUpTo(LocalDate last) {
++        List<LocalDate> dates = new ArrayList<>();
++        if (day != null) {
++            for (LocalDate month = start.withDayOfMonth(1); !month.isAfter(last); month = month.plusMonths(1)) {
++                LocalDate date = month.withDayOfMonth(Math.min(day, month.lengthOfMonth()));
++                if (!date.isBefore(start) && !date.isAfter(last)) {
++                    dates.add(date);
++                }
++            }
++        } else {
++            for (LocalDate date = start; !date.isAfter(last); date = date.plusDays(every)) {
++                dates.add(date);
++            }
++        }
++        return dates;
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanChange.java b/src/main/java/net/officefloor/hq/app/plan/PlanChange.java
+index 32737dc..504cf13 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanChange.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanChange.java
+@@ -3,6 +3,7 @@ package net.officefloor.hq.app.plan;
+ import java.math.BigDecimal;
+ import java.time.LocalDate;
+ 
+-/** A validated plan add; {@code start} null: the sheet's today. */
+-public record PlanChange(String sheetId, String user, BigDecimal amount, LocalDate start, int every, LocalDate end) {
++/** A validated plan add; {@code start} null: the sheet's today; exactly one of {@code every} and
++ *  {@code day} (monthly on that day of the month) is set. */
++public record PlanChange(String sheetId, String user, BigDecimal amount, LocalDate start, Integer every, Integer day, LocalDate end) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java b/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
+index ab0ac28..2185a60 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
+@@ -19,18 +19,20 @@ public class PlanRepository {
+ 
+     /** The sheet's plans, in the order added, each with how many claims it has made. */
+     public List<Plan> list(String sheetId) {
+-        return jdbc.query("SELECT p.id, p.sheet_id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date,"
++        return jdbc.query("SELECT p.id, p.sheet_id, p.person_id, p.amount, p.start_date, p.every_days, p.day_of_month, p.end_date,"
+                 + " (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id) AS generated"
+                 + " FROM plan p WHERE p.sheet_id = ? ORDER BY p.id",
+                 (rs, n) -> new Plan(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getBigDecimal(4),
+-                        rs.getObject(5, LocalDate.class), rs.getInt(6), rs.getObject(7, LocalDate.class), rs.getInt(8)),
++                        rs.getObject(5, LocalDate.class), rs.getObject(6, Integer.class), rs.getObject(7, Integer.class),
++                        rs.getObject(8, LocalDate.class), rs.getInt(9)),
+                 sheetId);
+     }
+ 
+     /** Add a plan, after the sheet's others. */
+-    public void add(String sheetId, long personId, BigDecimal amount, LocalDate start, int every, LocalDate end) {
+-        jdbc.update("INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date) VALUES (?, ?, ?, ?, ?, ?)",
+-                sheetId, personId, amount, start, every, end);
++    public void add(String sheetId, long personId, BigDecimal amount, LocalDate start, Integer every, Integer day,
++            LocalDate end) {
++        jdbc.update("INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, day_of_month, end_date)"
++                + " VALUES (?, ?, ?, ?, ?, ?, ?)", sheetId, personId, amount, start, every, day, end);
+     }
+ 
+     /** Whether the plan has made its claim for the date. */
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanRequest.java b/src/main/java/net/officefloor/hq/app/plan/PlanRequest.java
+index 98a4a1f..3c177fb 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanRequest.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanRequest.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.plan;
+ 
+ /** Request body to add a plan to a person, and who is acting. Every value as typed. */
+-public record PlanRequest(String user, String amount, String start, String every, String end) {
++public record PlanRequest(String user, String amount, String start, String every, String end, String day) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java b/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
+index 82c0edb..ea99ea0 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanResponse.java
+@@ -1,9 +1,10 @@
+ package net.officefloor.hq.app.plan;
+ 
+ /** A plan as the screen receives it. */
+-public record PlanResponse(String id, String personId, String amount, String start, String every, String end, int generated) {
++public record PlanResponse(String id, String personId, String amount, String start, String every, String end, int generated, String day) {
+     public static PlanResponse from(Plan p) {
+         return new PlanResponse(Long.toString(p.id()), Long.toString(p.personId()), p.amount().setScale(2).toPlainString(),
+-                p.start().toString(), Integer.toString(p.every()), p.end().toString(), p.generated());
++                p.start().toString(), p.every() == null ? "" : Integer.toString(p.every()), p.end().toString(), p.generated(),
++                p.day() == null ? "" : Integer.toString(p.day()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/ValidatePlan.java b/src/main/java/net/officefloor/hq/app/plan/ValidatePlan.java
+index 9e46655..c25f6ab 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/ValidatePlan.java
++++ b/src/main/java/net/officefloor/hq/app/plan/ValidatePlan.java
+@@ -12,7 +12,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+  * Bind and validate a plan on a sheet that exists: an amount (0.00 or more, at most two decimals), a start date (blank:
+- * the sheet's today), every N days (a whole number, at least 1) and an end date not before the start.
++ * the sheet's today), every N days (a whole number, at least 1) or
++ * monthly on a day of the month (1 to 31), and an end date not before the start.
+  */
+ public class ValidatePlan {
+     private static final Pattern AMOUNT = Pattern.compile("^(\\d{1,12}(\\.\\d{0,2})?|\\.\\d{1,2})$");
+@@ -42,8 +43,22 @@ public class ValidatePlan {
+             throw new InvalidPlanException("The amount must be a number of 0 or more with at most two decimals");
+         }
+         String every = request.every() == null ? "" : request.every().trim();
+-        if (!EVERY.matcher(every).matches() || Integer.parseInt(every) < 1) {
+-            throw new InvalidPlanException("Every must be a whole number of days, at least 1");
++        String dayRaw = request.day() == null ? "" : request.day().trim();
++        Integer everyDays = null;
++        Integer day = null;
++        if (!dayRaw.isEmpty()) {
++            if (!every.isEmpty()) {
++                throw new InvalidPlanException("Give either every N days or a day of the month, not both");
++            }
++            if (!EVERY.matcher(dayRaw).matches() || Integer.parseInt(dayRaw) < 1 || Integer.parseInt(dayRaw) > 31) {
++                throw new InvalidPlanException("The day of the month must be a whole number from 1 to 31");
++            }
++            day = Integer.parseInt(dayRaw);
++        } else {
++            if (!EVERY.matcher(every).matches() || Integer.parseInt(every) < 1) {
++                throw new InvalidPlanException("Every must be a whole number of days, at least 1");
++            }
++            everyDays = Integer.parseInt(every);
+         }
+         LocalDate start = date(request.start(), "start");
+         LocalDate end = date(request.end(), "end");
+@@ -54,7 +69,7 @@ public class ValidatePlan {
+         if (end.isBefore(from)) {
+             throw new InvalidPlanException("The end date cannot be before the start date");
+         }
+-        out.set(new PlanChange(id, request.user().trim(), new BigDecimal(amount).setScale(2), from, Integer.parseInt(every), end));
++        out.set(new PlanChange(id, request.user().trim(), new BigDecimal(amount).setScale(2), from, everyDays, day, end));
+     }
+ 
+     private static LocalDate date(String raw, String what) throws InvalidPlanException {
+diff --git a/src/main/resources/db/migration/V68__plan_day_of_month.sql b/src/main/resources/db/migration/V68__plan_day_of_month.sql
+new file mode 100644
+index 0000000..f1a8109
+--- /dev/null
++++ b/src/main/resources/db/migration/V68__plan_day_of_month.sql
+@@ -0,0 +1,3 @@
++-- A plan runs either every N days (every_days) or monthly on a day of the month (day_of_month, 1 to 31): exactly one is set.
++ALTER TABLE plan ALTER COLUMN every_days SET NULL;
++ALTER TABLE plan ADD COLUMN day_of_month INT NULL CHECK (day_of_month BETWEEN 1 AND 31);
