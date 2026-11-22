@@ -1,0 +1,64 @@
+{
+  "checkpoint": 138,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp138_inline-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row has a grade select and a save button that records the chosen grade from the\nsheet's today exactly as the person form would (PERSON_EDITED and the rollup lines).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row has a grade select and a save button that records the chosen grade from the\nsheet's today exactly as the person form would (PERSON_EDITED and the rollup lines).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "fcd13ff62615f92cc81babe554a9ce1f705e0b59",
+  "reset_sha": "",
+  "preagent_sha": "f28f6b5d8bce24d1d389cd9de93e5330b7befb76",
+  "prev_sha": "f28f6b5d8bce24d1d389cd9de93e5330b7befb76",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5482978000000001,
+    "input_tokens": 34,
+    "output_tokens": 5456,
+    "cache_read_tokens": 566729,
+    "cache_creation_tokens": 40712,
+    "num_turns": 18,
+    "duration_ms": 297178,
+    "duration_api_ms": 55742,
+    "model": "claude-opus-5-5",
+    "session_id": "05718e47-b5c5-4765-adf8-00da2b3cd8e2",
+    "stop_reason": "success",
+    "result_text": "Each person's row now has a grade select and a \"Save grade\" button. `bin/e2e` passes: all 4 inline-grade tests, including the `PERSON_EDITED` and rollup lines they expect in the audit file.\n\nI only had to change the front end, in `src/main/frontend/src/app/features/people/people.ts`:\n- **Row controls:** the select (`person-inline-grade`) offers the same grades as the person form (A, B, C) and starts on the person's grade for the sheet's today. The button is `person-inline-grade-save`.\n- **Saving:** the button sends the same update the person form sends. It carries the person's current name, terms, contact and tags, the chosen grade, a blank from-date (so the sheet's today), and the version the row was loaded with. Because it goes through the form's existing endpoint, the server's checks and audit records apply unchanged.\n- **Refusals:** a refused save shows the error on the row's `person-error`. That covers a grade with no rate, a viewer trying to save, and a save based on an out-of-date copy of the person. The error clears when the select changes or the next action on that row is taken.\n\nThe server and stored data needed no changes.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5482978000000001,
+        "num_turns": 18,
+        "duration_ms": 297178,
+        "duration_api_ms": 55742,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp138.agent.jsonl",
+  "agent_diff_file": "cp138.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
