@@ -1,0 +1,145 @@
+diff --git a/src/main/frontend/src/app/core/claims.service.ts b/src/main/frontend/src/app/core/claims.service.ts
+index 068c47a..de919a4 100644
+--- a/src/main/frontend/src/app/core/claims.service.ts
++++ b/src/main/frontend/src/app/core/claims.service.ts
+@@ -1,6 +1,7 @@
+ import { HttpClient } from '@angular/common/http';
+ import { Injectable, inject } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
++import { Rate, dueCents, rateOn } from './rates.service';
+ 
+ export interface Claim {
+   id: string;
+@@ -49,6 +50,21 @@ export function formatCents(cents: number): string {
+   return `${whole}.${frac}`;
+ }
+ 
++/**
++ * A claim's due figure in whole cents: the figure fixed when it was settled, otherwise at the
++ * rate of the person's grade (`rates`) in force on the claim's date; null (n/a) when none is.
++ */
++export function claimDueCents(c: Claim, rates: readonly Rate[]): number | null {
++  if (c.status === 'SETTLED' && c.settledDue) return toCents(c.settledDue);
++  const rate = rateOn(rates, c.date);
++  return rate === null ? null : dueCents(toCents(c.amount), rate);
++}
++
++/** Whether the claim keeps a figure fixed when it was settled. */
++export function hasFrozenDue(c: Claim): boolean {
++  return c.status === 'SETTLED' && !!c.settledDue;
++}
++
+ /** The claims on a sheet, read from and written to the store. */
+ @Injectable({ providedIn: 'root' })
+ export class ClaimsService {
+diff --git a/src/main/frontend/src/app/core/rates.service.ts b/src/main/frontend/src/app/core/rates.service.ts
+index da81d87..e912ca7 100644
+--- a/src/main/frontend/src/app/core/rates.service.ts
++++ b/src/main/frontend/src/app/core/rates.service.ts
+@@ -35,14 +35,16 @@ export const RATE_PATTERN = /^(\d{1,5}(\.\d{0,2})?|\.\d{1,2})$/;
+ 
+ /**
+  * What is due on `cents` (whole cents) at `rate` (a percent with two decimals): cents times the
+- * rate divided by 100, rounded half up to whole cents. Exact (BigInt), so large sums never drift.
++ * rate divided by 100, rounded half to even to whole cents. Exact (BigInt), so large sums never drift.
+  */
+ export function dueCents(cents: number, rate: string): number {
+   const [whole, frac = ''] = rate.trim().split('.');
+   const hundredths = BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
+-  // cents * (hundredths / 100) / 100 = cents * hundredths / 10000, half rounds away from zero
++  // cents * (hundredths / 100) / 100 = cents * hundredths / 10000, a half rounds to the even cent
+   const product = BigInt(cents) * hundredths;
+-  return Number((product + 5000n) / 10000n);
++  const q = product / 10000n;
++  const r = product % 10000n;
++  return Number(r > 5000n || (r === 5000n && q % 2n === 1n) ? q + 1n : q);
+ }
+ 
+ /** The rate for each grade on the active sheet, read from and written to the store. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 8ffa889..e85e6d3 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -3,8 +3,8 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+ import { GRADES, Grade, PeopleService, Person } from '../../core/people.service';
+-import { Claim, ClaimsService, counts, formatCents, toCents } from '../../core/claims.service';
+-import { RatesService, dueCents, rateOn } from '../../core/rates.service';
++import { Claim, ClaimsService, claimDueCents, counts, formatCents, hasFrozenDue, toCents } from '../../core/claims.service';
++import { RatesService, rateOn } from '../../core/rates.service';
+ import { PersonClaims } from './person-claims';
+ 
+ // The people on the loaded sheet: a form to add a person or edit one, and the list in the order
+@@ -131,17 +131,22 @@ export class People {
+     return formatCents(total);
+   });
+   /**
+-   * Each person's due in whole cents (claimed times their grade's rate in force on the sheet's
+-   * today); absent when no rate of the grade is in force then.
++   * Each person's due-total in whole cents: the sum of the due figures of their claims that count
++   * (a claim without a figure adds nothing; 0 with none). Absent (n/a) when their grade has no rate
++   * in force on the sheet's today, unless a settled claim keeps a figure.
+    */
+   private readonly dueCentsByPerson = computed(() => {
+     const rates = this.rates.byGrade();
+     const today = this.sheets.current()?.today ?? '';
+-    const claimed = this.claimedCents();
++    const claims = this.claimsByPerson();
+     const by = new Map<string, number>();
+     for (const p of this.people()) {
+-      const rate = rateOn(rates.get(p.grade) ?? [], today);
+-      if (rate !== null) by.set(p.id, dueCents(claimed.get(p.id) ?? 0, rate));
++      const gradeRates = rates.get(p.grade) ?? [];
++      const counted = (claims.get(p.id) ?? []).filter(counts);
++      if (rateOn(gradeRates, today) === null && !counted.some(hasFrozenDue)) continue;
++      let total = 0;
++      for (const c of counted) total += claimDueCents(c, gradeRates) ?? 0;
++      by.set(p.id, total);
+     }
+     return by;
+   });
+diff --git a/src/main/frontend/src/app/features/people/person-claims.ts b/src/main/frontend/src/app/features/people/person-claims.ts
+index 0926701..9e0d418 100644
+--- a/src/main/frontend/src/app/features/people/person-claims.ts
++++ b/src/main/frontend/src/app/features/people/person-claims.ts
+@@ -2,8 +2,8 @@ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, computed, inject, input, output, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+-import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, formatCents, toCents } from '../../core/claims.service';
+-import { Rate, dueCents, rateOn } from '../../core/rates.service';
++import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, claimDueCents, formatCents } from '../../core/claims.service';
++import { Rate } from '../../core/rates.service';
+ import { Person } from '../../core/people.service';
+ 
+ // One person's claims: a form to add a claim (or edit one, chosen with its edit button) and the
+@@ -115,9 +115,8 @@ export class PersonClaims {
+    * person's grade in force on the claim's date, or n/a when none is in force then.
+    */
+   protected due(c: Claim): string {
+-    if (c.status === 'SETTLED' && c.settledDue) return c.settledDue;
+-    const rate = rateOn(this.rates(), c.date);
+-    return rate === null ? 'n/a' : formatCents(dueCents(toCents(c.amount), rate));
++    const cents = claimDueCents(c, this.rates());
++    return cents === null ? 'n/a' : formatCents(cents);
+   }
+ 
+   protected fid(field: string): string {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+index 57e9ab7..6869bc1 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+@@ -34,10 +34,10 @@ public class ApplyClaimStatus {
+         } else if (action == ClaimStatus.Action.VOID) {
+             claims.clearNumber(change.sheetId(), id);
+         } else if (action == ClaimStatus.Action.SETTLE) {
+-            // The due is fixed at settling: amount times the rate in force for the person's grade on the claim's date (none when no rate applies).
++            // The due is fixed at settling (rounded half to even, like the live figure): amount times the rate in force for the person's grade on the claim's date (none when no rate applies).
+             Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
+             BigDecimal due = rates.findOn(change.sheetId(), person.grade(), before.date())
+-                    .map(r -> before.amount().multiply(r.pct()).movePointLeft(2).setScale(2, RoundingMode.HALF_UP))
++                    .map(r -> before.amount().multiply(r.pct()).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN))
+                     .orElse(null);
+             claims.setSettledDue(change.sheetId(), id, due);
+         }
