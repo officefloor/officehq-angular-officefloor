@@ -23,7 +23,9 @@ public class ClaimRepository {
             + " || COALESCE(CAST(l.due AS VARCHAR), 'n/a'), CHAR(10)) WITHIN GROUP (ORDER BY l.id)"
             + " FROM claim_log l WHERE l.claim_id = claim.id) AS status_log, deferred_until, "
             + "CASE WHEN claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL AND claim.deferred_until >"
-            + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason";
+            + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now, proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, "
+            + "(SELECT LISTAGG(m.by_user || ' on ' || CAST(m.comment_date AS VARCHAR) || ': ' || m.text, CHAR(10))"
+            + " WITHIN GROUP (ORDER BY m.id) FROM claim_comment m WHERE m.claim_id = claim.id) AS comments";
 
     private final JdbcTemplate jdbc;
 
@@ -42,7 +44,7 @@ public class ClaimRepository {
                 rs.getObject("deferred_until", LocalDate.class), rs.getBoolean("deferred_now"), rs.getInt("proofs"),
                 rs.getString("split_from"), rs.getString("locked_by"),
                 rs.getBoolean("late_entry"), rs.getObject("reminded_on", LocalDate.class), rs.getString("ext_ref"), rs.getString("tags"),
-                rs.getString("void_reason"));
+                rs.getString("void_reason"), lines(rs.getString("comments")));
     }
 
     private static List<String> lines(String log) {
@@ -258,6 +260,12 @@ public class ClaimRepository {
     public void log(long id, ClaimStatus status, String user, LocalDate date, BigDecimal due) {
         jdbc.update("INSERT INTO claim_log (claim_id, status, by_user, log_date, due) VALUES (?, ?, ?, ?, ?)",
                 id, status.name(), user, date, due == null ? null : due.setScale(2));
+    }
+
+    /** Append a comment to the claim: by whom, on the sheet's today, and its text. */
+    public void comment(long id, String user, LocalDate date, String text) {
+        jdbc.update("INSERT INTO claim_comment (claim_id, by_user, comment_date, text) VALUES (?, ?, ?, ?)",
+                id, user, date, text);
     }
 
     /**

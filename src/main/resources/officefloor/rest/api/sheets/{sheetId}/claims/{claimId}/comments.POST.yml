@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/comments — comment a claim (an empty comment is refused).
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaimComment
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyClaimComment
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]

@@ -48,6 +48,8 @@ export interface Claim {
   tags?: string;
   /** The reason the claim was voided with, from the sheet's void reasons; '' when none. */
   voidReason?: string;
+  /** Its comments, oldest first: one "<user> on <date>: <text>" line each. */
+  comments?: string[];
 }
 
 /** A claim's tags as a list, sorted; empty when it has none. */
@@ -319,6 +321,13 @@ export class ClaimsService {
   remind(sheetId: string, claimId: string, user: string): Promise<Claim> {
     return firstValueFrom(
       this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/remind`, { user }),
+    );
+  }
+
+  /** Comment a claim; the store refuses an empty comment, a viewer, an archived sheet or the as-of view. */
+  addComment(sheetId: string, claimId: string, user: string, text: string): Promise<Claim> {
+    return firstValueFrom(
+      this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/comments`, { user, text }),
     );
   }
 

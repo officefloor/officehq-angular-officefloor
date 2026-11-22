@@ -101,6 +101,28 @@ import { SettingsService } from '../../core/settings.service';
               <li data-testid="claim-log-line">{{ line }}</li>
             }
           </ol>
+          <ol class="claim-comments" [attr.aria-label]="'Comments on claim of ' + c.amount + ' on ' + c.date">
+            @for (line of c.comments ?? []; track $index) {
+              <li data-testid="claim-comments-line">{{ line }}</li>
+            }
+          </ol>
+          <label class="claim-comment-text">
+            Comment
+            <input
+              data-testid="claim-comment-text"
+              [value]="commentTexts()[c.id] ?? ''"
+              (input)="setCommentText(c.id, value($event))"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="claim-comment-add"
+            [attr.aria-label]="'Add a comment to claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="busyId() === c.id"
+            (click)="addComment(c)"
+          >
+            Add comment
+          </button>
           @for (a of actions; track a.action) {
             <button
               type="button"
@@ -338,6 +360,8 @@ export class PersonClaims {
   protected readonly splitAmounts = signal<Record<string, string>>({});
   /** The new amount typed in each claim's row, by claim id. */
   protected readonly inlineAmounts = signal<Record<string, string>>({});
+  /** The comment typed on each claim's row, by claim id. */
+  protected readonly commentTexts = signal<Record<string, string>>({});
   /** The reason typed for rejecting each claim, by claim id. */
   protected readonly reasons = signal<Record<string, string>>({});
   /** The void reason chosen on each claim's row, by claim id ('' or absent: none). */
@@ -485,6 +509,38 @@ export class PersonClaims {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be reminded.' });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  protected setCommentText(id: string, text: string): void {
+    this.commentTexts.update((r) => ({ ...r, [id]: text }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Comment the claim with the typed text; an empty comment is refused, as is any change by a viewer, on an archived sheet or as of a date. */
+  protected async addComment(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const text = (this.commentTexts()[c.id] ?? '').trim();
+    if (!text) {
+      this.rowError.set({ id: c.id, message: 'Type a comment first.' });
+      return;
+    }
+    this.busyId.set(c.id);
+    try {
+      this.saved.emit(await this.service.addComment(sheet.id, c.id, user, text));
+      this.commentTexts.update((r) => ({ ...r, [c.id]: '' }));
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: c.id, message: msg ?? 'The comment could not be added.' });
     } finally {
       this.busyId.set(null);
     }
