@@ -28,6 +28,16 @@ function messageOf(e: unknown): string | null {
             to <span data-testid="plan-end">{{ pl.end }}</span>
             · Made: <span data-testid="plan-generated">{{ pl.generated }}</span>
             · Next: <span data-testid="plan-next-dates">{{ pl.nextDates }}</span>
+            · Paused: <span data-testid="plan-paused">{{ pl.paused }}</span>
+            <button type="button" data-testid="plan-pause" [disabled]="rowBusy() === pl.id" (click)="pause(pl.id, true)">
+              Pause
+            </button>
+            <button type="button" data-testid="plan-resume" [disabled]="rowBusy() === pl.id" (click)="pause(pl.id, false)">
+              Resume
+            </button>
+            @if (rowErrors()[pl.id]; as err) {
+              <span role="alert" data-testid="plan-error">{{ err }}</span>
+            }
           </li>
         }
       </ul>
@@ -70,6 +80,9 @@ export class PersonPlans {
   protected readonly end = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
+  /** Each plan row's error from its last pause or resume, by plan id. */
+  protected readonly rowErrors = signal<Record<string, string>>({});
+  protected readonly rowBusy = signal<string | null>(null);
 
   protected id(field: string): string {
     return `plan-form-${field}-${this.person().id}`;
@@ -77,6 +90,35 @@ export class PersonPlans {
 
   protected value(event: Event): string {
     return (event.target as HTMLInputElement).value;
+  }
+
+  /** Pause (true) or resume (false) the plan. */
+  protected async pause(planId: string, on: boolean): Promise<void> {
+    if (this.rowBusy() !== null) return;
+    this.setRowError(planId, null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.setRowError(planId, 'Load a sheet first.');
+      return;
+    }
+    this.rowBusy.set(planId);
+    try {
+      await this.service.pause(sheet.id, planId, user, on);
+    } catch (e) {
+      this.setRowError(planId, messageOf(e) ?? (on ? 'The plan could not be paused.' : 'The plan could not be resumed.'));
+    } finally {
+      this.rowBusy.set(null);
+    }
+  }
+
+  private setRowError(planId: string, error: string | null): void {
+    this.rowErrors.update((all) => {
+      const next = { ...all };
+      if (error === null) delete next[planId];
+      else next[planId] = error;
+      return next;
+    });
   }
 
   protected async add(event: Event): Promise<void> {

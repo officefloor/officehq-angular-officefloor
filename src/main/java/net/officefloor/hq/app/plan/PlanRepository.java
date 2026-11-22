@@ -19,13 +19,37 @@ public class PlanRepository {
 
     /** The sheet's plans, in the order added, each with how many claims it has made. */
     public List<Plan> list(String sheetId) {
+        java.util.Map<Long, List<PlanPause>> pauses = new java.util.HashMap<>();
+        jdbc.query("SELECT z.plan_id, z.paused_on, z.resumed_on FROM plan_pause z JOIN plan p ON p.id = z.plan_id"
+                + " WHERE p.sheet_id = ? ORDER BY z.id",
+                rs -> {
+                    pauses.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>())
+                            .add(new PlanPause(rs.getObject(2, LocalDate.class), rs.getObject(3, LocalDate.class)));
+                },
+                sheetId);
         return jdbc.query("SELECT p.id, p.sheet_id, p.person_id, p.amount, p.start_date, p.every_days, p.day_of_month, p.end_date,"
                 + " (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id) AS generated"
                 + " FROM plan p WHERE p.sheet_id = ? ORDER BY p.id",
                 (rs, n) -> new Plan(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getBigDecimal(4),
                         rs.getObject(5, LocalDate.class), rs.getObject(6, Integer.class), rs.getObject(7, Integer.class),
-                        rs.getObject(8, LocalDate.class), rs.getInt(9)),
+                        rs.getObject(8, LocalDate.class), rs.getInt(9), List.copyOf(pauses.getOrDefault(rs.getLong(1), List.of()))),
                 sheetId);
+    }
+
+    /** The sheet's plan with the id, if any. */
+    public java.util.Optional<Plan> find(String sheetId, long planId) {
+        return list(sheetId).stream().filter(p -> p.id() == planId).findFirst();
+    }
+
+    /** Pause the plan from the day. */
+    public void pause(long planId, LocalDate day) {
+        jdbc.update("INSERT INTO plan_pause (plan_id, paused_on) VALUES (?, ?)", planId, day);
+    }
+
+    /** Resume the plan's open pause from the day (a day before the pause leaves the pause skipping nothing). */
+    public void resume(long planId, LocalDate day) {
+        jdbc.update("UPDATE plan_pause SET resumed_on = CASE WHEN ? < paused_on THEN paused_on ELSE ? END"
+                + " WHERE plan_id = ? AND resumed_on IS NULL", day, day, planId);
     }
 
     /** Add a plan, after the sheet's others. */

@@ -132,6 +132,8 @@ export const LIMIT_PATTERN = /^(\d{1,12}(\.\d{0,2})?|\.\d{1,2})$/;
 export class SettingsService {
   private readonly http = inject(HttpClient);
   private loadSeq = 0;
+  /** Bumped by each save, so a reload begun before it does not put back the settings it replaced. */
+  private saveSeq = 0;
 
   readonly settings = signal<Settings | null>(null);
   /** The roles assigned on the loaded sheet, by user name; any other name is a clerk. */
@@ -193,6 +195,7 @@ export class SettingsService {
   /** Re-read the sheet's settings and roles from the store. Only the latest load wins. */
   async reload(sheetId: string): Promise<void> {
     const seq = ++this.loadSeq;
+    const saves = this.saveSeq;
     this.settings.set(null);
     this.roles.set([]);
     this.delegations.set([]);
@@ -206,7 +209,7 @@ export class SettingsService {
       firstValueFrom(this.http.get<string[]>(`${this.base(sheetId)}/void-reasons`)),
     ]);
     if (seq !== this.loadSeq) return;
-    this.settings.set(settings);
+    if (saves === this.saveSeq) this.settings.set(settings);
     this.roles.set(roles);
     this.delegations.set(delegations);
     this.holidays.set(holidays);
@@ -218,6 +221,7 @@ export class SettingsService {
     const saved = await firstValueFrom(
       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
     );
+    this.saveSeq++;
     this.settings.set(saved);
     return saved;
   }

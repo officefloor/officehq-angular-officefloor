@@ -19,6 +19,8 @@ export interface Plan {
   generated: number;
   /** The first five plan dates after the sheet's today and on or before the end, comma and space separated. */
   nextDates: string;
+  /** Whether the plan is paused (not yet resumed): yes or no. */
+  paused: string;
 }
 
 /** What a generate made: how many claims, the claims in the order made, and the sheet's plans now. */
@@ -64,6 +66,15 @@ export class PlansService {
     this.take(
       await firstValueFrom(
         this.http.post<Plan[]>(`${this.base(sheetId)}/people/${encodeURIComponent(personId)}/plans`, { user, ...f }),
+      ),
+    );
+  }
+
+  /** Pause (true) or resume (false) a plan from the sheet's today. */
+  async pause(sheetId: string, planId: string, user: string, on: boolean): Promise<void> {
+    this.take(
+      await firstValueFrom(
+        this.http.post<Plan[]>(`${this.base(sheetId)}/plans/${encodeURIComponent(planId)}/${on ? 'pause' : 'resume'}`, { user }),
       ),
     );
   }
