@@ -1,0 +1,82 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyBulkReassign.java b/src/main/java/net/officefloor/hq/app/claim/ApplyBulkReassign.java
+index 0e21488..8db0a36 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyBulkReassign.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyBulkReassign.java
+@@ -7,6 +7,7 @@ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.rollup.Rollup;
+ import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+@@ -20,7 +21,7 @@ public class ApplyBulkReassign {
+     private static final Set<ClaimStatus> MOVABLE = Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING);
+ 
+     public void apply(@Val BulkReassignChange change, ClaimRepository claims, PersonRepository people,
+-            PeriodRepository periods, SettingsRepository settings, Audit audit, Rollup rollup,
++            PeriodRepository periods, SettingsRepository settings, SheetRepository sheets, Audit audit, Rollup rollup,
+             Out<BulkReassignResponse> out) throws InvalidClaimException {
+         String sheetId = change.sheetId();
+         Person to = people.find(sheetId, change.personId())
+@@ -45,6 +46,9 @@ public class ApplyBulkReassign {
+                 if (!claims.reassign(sheetId, before.id(), to.id())) {
+                     throw new InvalidClaimException("The claim cannot be moved to another person");
+                 }
++                if (before.number() != null) {
++                    ClaimTransition.assignNumber(sheetId, before.id(), before.periodDate(), claims, periods, settings, sheets);
++                }
+                 Claim claim = claims.find(sheetId, before.id()).orElseThrow();
+                 audit.record(ClaimAudit.line("CLAIM_REASSIGNED", change.user(), to, claim)
+                         + " from=" + from.name() + " to=" + to.name());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimReassign.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimReassign.java
+index 8dda781..dca94f0 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimReassign.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimReassign.java
+@@ -7,20 +7,21 @@ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.rollup.Rollup;
+ import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+  * A steward moves a DRAFT, OPEN or PENDING claim to another person on the sheet. The claim keeps its
+- * number and date, is released from any statement binding (live until its new person's next
++ * date, takes the next number in the sequence it would be numbered in (a draft, having none, gets none), is released from any statement binding (live until its new person's next
+  * statement) and is listed as its new person's newest claim. Anything else is refused before writing.
+  */
+ public class ApplyClaimReassign {
+     private static final Set<ClaimStatus> MOVABLE = Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING);
+ 
+     public void apply(@PathVariable("claimId") String claimId, @Val ClaimReassignChange change,
+-            ClaimRepository claims, PersonRepository people, PeriodRepository periods, SettingsRepository settings,
++            ClaimRepository claims, PersonRepository people, PeriodRepository periods, SettingsRepository settings, SheetRepository sheets,
+             Audit audit, Rollup rollup, Out<Claim> claimOut) throws ClaimNotFoundException, InvalidClaimException {
+         long id;
+         try {
+@@ -47,6 +48,9 @@ public class ApplyClaimReassign {
+         if (!claims.reassign(sheetId, id, to.id())) {
+             throw new InvalidClaimException("The claim cannot be moved to another person");
+         }
++        if (before.number() != null) {
++            ClaimTransition.assignNumber(sheetId, id, before.periodDate(), claims, periods, settings, sheets);
++        }
+         Claim claim = claims.find(sheetId, id).orElseThrow();
+         audit.record(ClaimAudit.line("CLAIM_REASSIGNED", change.user(), to, claim)
+                 + " from=" + from.name() + " to=" + to.name());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index f979a4c..79b471e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -248,7 +248,7 @@ public class ClaimRepository {
+     }
+ 
+     /**
+-     * Move a DRAFT, OPEN or PENDING claim to another person: it keeps its number and date, is released
++     * Move a DRAFT, OPEN or PENDING claim to another person: it keeps its date (the caller renumbers it), is released
+      * from any statement binding and is listed as the newest claim. False when its status does not allow it (nothing changes).
+      */
+     public boolean reassign(String sheetId, long id, long personId) {
