@@ -4,7 +4,7 @@ import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { Person } from '../../core/people.service';
 import { formatCents, toCents } from '../../core/claims.service';
-import { Pool, PoolMember, PoolsService } from '../../core/pools.service';
+import { Pool, PoolMember, PoolsService, memberKey } from '../../core/pools.service';
 import { SettingsService } from '../../core/settings.service';
 import { PoolRow } from './pool-row';
 
@@ -17,7 +17,11 @@ export interface PoolView {
   pool: Pool;
   total: string;
   balanced: boolean;
-  /** Each member's cut of the pot, by person id; empty when the pool is unbalanced or there is no pot. */
+  /**
+   * Each member's cut of the pool's pot, by member key (a person's id, or pool-<name>); empty when the pool is
+   * unbalanced or has no pot. A pool that is a member of another has the cut it gets there as its pot; a pool that is
+   * a member of none has the sheet's pot.
+   */
   cuts: Record<string, string>;
 }
 
@@ -35,25 +39,23 @@ function cutCents(potCents: number, shareHundredths: number): bigint {
  * a retired member cuts 0.00; what is left over (the pot less the cuts) goes to the largest share, the earliest
  * added on a tie, so the cuts total the pot.
  */
-function cuts(members: readonly PoolMember[], isRetired: (m: PoolMember) => boolean, potCents: number): Record<string, string> {
+function cuts(members: readonly PoolMember[], isRetired: (m: PoolMember) => boolean, potCents: number): Map<string, bigint> {
   const result = new Map<string, bigint>();
   let total = 0n;
   let largest: PoolMember | null = null;
   for (const m of members) {
     if (isRetired(m)) {
-      result.set(m.personId, 0n);
+      result.set(memberKey(m), 0n);
       continue;
     }
     const share = toCents(m.share);
     const cut = cutCents(potCents, share);
-    result.set(m.personId, cut);
+    result.set(memberKey(m), cut);
     total += cut;
     if (!largest || share > toCents(largest.share)) largest = m;
   }
-  if (largest) result.set(largest.personId, (result.get(largest.personId) ?? 0n) + BigInt(potCents) - total);
-  const shown: Record<string, string> = {};
-  for (const [id, c] of result) shown[id] = formatCents(Number(c));
-  return shown;
+  if (largest) result.set(memberKey(largest), (result.get(memberKey(largest)) ?? 0n) + BigInt(potCents) - total);
+  return result;
 }
 
 // The sheet's pools: a form to add one, and each pool with its members, total share and whether it is balanced.
@@ -73,7 +75,7 @@ function cuts(members: readonly PoolMember[], isRetired: (m: PoolMember) => bool
         }
       </form>
       @for (v of views(); track v.pool.name) {
-        <app-pool-row [view]="v" [people]="people()" />
+        <app-pool-row [view]="v" [people]="people()" [poolNames]="poolNames()" />
       }
     </section>
   `,
@@ -91,18 +93,52 @@ export class Pools {
   protected readonly error = signal<string | null>(null);
   private busy = false;
 
-  /** Each pool with its total: a member retired now (as the people list says, else as the store read it) counts 0.00. */
+  protected readonly poolNames = computed(() => this.service.pools().map((p) => p.name));
+
+  /**
+   * Each pool with its total: a member retired now (as the people list says, else as the store read it) counts 0.00;
+   * a pool member is never retired. Cuts flow down: a pool that is a member of none shares out the sheet's pot, and a
+   * member pool shares out its cut in the pool above (none when that pool has no cuts).
+   */
   protected readonly views = computed<PoolView[]>(() => {
     const retired = new Map(this.people().map((p) => [p.id, p.retired]));
-    const isRetired = (m: PoolMember) => retired.get(m.personId) ?? m.retired;
-    const pot = this.settings.pot();
-    return this.service.pools().map((pool) => {
+    const isRetired = (m: PoolMember) => !m.pool && (retired.get(m.personId) ?? m.retired);
+    const sheetPot = this.settings.pot();
+    const pools = this.service.pools();
+    const byName = new Map(pools.map((p) => [p.name, p]));
+    const parent = new Map<string, string>();
+    for (const p of pools) for (const m of p.members) if (m.pool) parent.set(m.pool, p.name);
+    const totals = new Map<string, number>();
+    for (const p of pools) {
       let cents = 0;
-      for (const m of pool.members) {
-        if (!isRetired(m)) cents += toCents(m.share);
+      for (const m of p.members) if (!isRetired(m)) cents += toCents(m.share);
+      totals.set(p.name, cents);
+    }
+    const cutsOf = new Map<string, Map<string, bigint> | null>();
+    const visiting = new Set<string>();
+    const cutsFor = (name: string): Map<string, bigint> | null => {
+      if (cutsOf.has(name)) return cutsOf.get(name)!;
+      if (visiting.has(name)) return null;
+      visiting.add(name);
+      const pool = byName.get(name)!;
+      let pot: number | null = null;
+      const above = parent.get(name);
+      if (above === undefined) {
+        pot = sheetPot ? toCents(sheetPot) : null;
+      } else if (byName.has(above)) {
+        const c = cutsFor(above)?.get(`pool-${name}`);
+        pot = c === undefined ? null : Number(c);
       }
-      const balanced = cents === 10000;
-      return { pool, total: formatCents(cents), balanced, cuts: balanced && pot ? cuts(pool.members, isRetired, toCents(pot)) : {} };
+      const result = pot !== null && totals.get(name) === 10000 ? cuts(pool.members, isRetired, pot) : null;
+      visiting.delete(name);
+      cutsOf.set(name, result);
+      return result;
+    };
+    return pools.map((pool) => {
+      const cents = totals.get(pool.name) ?? 0;
+      const shown: Record<string, string> = {};
+      for (const [k, c] of cutsFor(pool.name) ?? []) shown[k] = formatCents(Number(c));
+      return { pool, total: formatCents(cents), balanced: cents === 10000, cuts: shown };
     });
   });
 

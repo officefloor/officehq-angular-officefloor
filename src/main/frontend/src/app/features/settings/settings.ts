@@ -194,7 +194,7 @@ function messageOf(e: unknown): string | null {
           (keydown.delete)="graceDaysEdited = true; settingsError.set(null)"
           (keydown.backspace)="graceDaysEdited = true; settingsError.set(null)"
         />
-        <label for="setting-pot">Pot (shared out among each balanced pool's members; blank: none)</label>
+        <label for="setting-pot">Pot (shared out among the members of each balanced pool that is in no other pool; blank: none)</label>
         <input
           id="setting-pot"
           data-testid="setting-pot"

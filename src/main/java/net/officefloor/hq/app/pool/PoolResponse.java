@@ -12,7 +12,8 @@ public record PoolResponse(String name, List<MemberResponse> members, String tot
 
     private static final BigDecimal HUNDRED = new BigDecimal("100.00");
 
-    public record MemberResponse(String personId, String name, String share, boolean retired) {
+    /** A member: a person (personId set, pool null) or another pool (personId blank, pool its name). */
+    public record MemberResponse(String personId, String name, String share, boolean retired, String pool) {
     }
 
     public static PoolResponse from(Pool p) {
@@ -23,8 +24,8 @@ public record PoolResponse(String name, List<MemberResponse> members, String tot
             }
         }
         total = total.setScale(2, RoundingMode.HALF_UP);
-        return new PoolResponse(p.name(), p.members().stream().map(m -> new MemberResponse(String.valueOf(m.personId()),
-                m.name(), m.share().setScale(2, RoundingMode.HALF_UP).toPlainString(), m.retired())).toList(),
+        return new PoolResponse(p.name(), p.members().stream().map(m -> new MemberResponse(m.isPool() ? "" : String.valueOf(m.personId()),
+                m.name(), m.share().setScale(2, RoundingMode.HALF_UP).toPlainString(), m.retired(), m.pool())).toList(),
                 total.toPlainString(), total.compareTo(HUNDRED) == 0);
     }
 }

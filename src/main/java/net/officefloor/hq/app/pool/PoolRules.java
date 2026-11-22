@@ -1,6 +1,8 @@
 package net.officefloor.hq.app.pool;
 
 import java.math.BigDecimal;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.regex.Pattern;
 import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.hq.app.sheet.SheetRepository;
@@ -30,6 +32,47 @@ final class PoolRules {
             throw new InvalidPoolException(SettingsRepository.ARCHIVED_REFUSED);
         }
         return id;
+    }
+
+    /** The longest chain of pools a sheet may have: a pool in a pool in a pool. */
+    static final int MAX_DEPTH = 3;
+
+    /**
+     * Checks a pool may become a member of another: it is in no pool yet, it does not contain the other through any
+     * chain (nor is it the other), and the chain from the topmost pool down to its deepest pool is at most
+     * {@link #MAX_DEPTH} deep.
+     */
+    static void nest(String sheetId, String pool, String member, PoolRepository pools) throws InvalidPoolException {
+        if (pool.equals(member)) {
+            throw new InvalidPoolException("A pool cannot be a member of itself");
+        }
+        var parent = pools.parentOf(sheetId, member);
+        if (parent.isPresent()) {
+            throw new InvalidPoolException(member + " is already a member of the pool " + parent.get());
+        }
+        int above = 0;
+        Set<String> seen = new HashSet<>();
+        for (String p = pool; p != null && seen.add(p); p = pools.parentOf(sheetId, p).orElse(null)) {
+            if (p.equals(member)) {
+                throw new InvalidPoolException(member + " already contains " + pool);
+            }
+            above++;
+        }
+        if (above + height(sheetId, member, pools, new HashSet<>()) > MAX_DEPTH) {
+            throw new InvalidPoolException("A chain of pools is at most " + MAX_DEPTH + " deep");
+        }
+    }
+
+    /** How deep the chain of pools from the pool down is, the pool itself counting 1. */
+    private static int height(String sheetId, String pool, PoolRepository pools, Set<String> seen) {
+        if (!seen.add(pool)) {
+            return 0;
+        }
+        int deepest = 0;
+        for (String child : pools.childrenOf(sheetId, pool)) {
+            deepest = Math.max(deepest, height(sheetId, child, pools, seen));
+        }
+        return 1 + deepest;
     }
 
     /** A share percent: at most two decimals, more than 0.00 and at most 100.00. */

@@ -4,7 +4,7 @@ import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { Person } from '../../core/people.service';
 import { toCents } from '../../core/claims.service';
-import { PoolsService, SHARE_PATTERN } from '../../core/pools.service';
+import { POOL_OPTION, PoolsService, SHARE_PATTERN, memberKey } from '../../core/pools.service';
 import type { PoolView } from './pools';
 
 function messageOf(e: unknown): string | null {
@@ -23,21 +23,24 @@ function messageOf(e: unknown): string | null {
         · Balanced: <strong data-testid="pool-balanced">{{ v.balanced ? 'yes' : 'no' }}</strong>
       </p>
       <ul [attr.aria-label]="'Members of ' + v.pool.name">
-        @for (m of v.pool.members; track m.personId) {
-          <li [attr.data-testid]="'pool-member-' + v.pool.name + '-' + m.personId">
-            <span data-testid="pool-member-name">{{ m.name }}</span>:
+        @for (m of v.pool.members; track key(m)) {
+          <li [attr.data-testid]="'pool-member-' + v.pool.name + '-' + key(m)">
+            <span data-testid="pool-member-name">{{ m.pool ? 'Pool ' + m.name : m.name }}</span>:
             <span data-testid="pool-share">{{ m.share }}</span>%
-            · Cut: <span data-testid="pool-cut">{{ v.cuts[m.personId] ?? '' }}</span>
+            · Cut: <span data-testid="pool-cut">{{ v.cuts[key(m)] ?? '' }}</span>
           </li>
         }
       </ul>
       <form (submit)="add($event)" [attr.aria-label]="'Add a member to ' + v.pool.name">
-        <label [for]="id('member')">Person</label>
+        <label [for]="id('member')">Member</label>
         <select [id]="id('member')" data-testid="pool-member-select" [value]="personId()"
           (change)="personId.set(value($event)); error.set(null)">
-          <option value="">Choose a person</option>
+          <option value="">Choose a person or pool</option>
           @for (p of people(); track p.id) {
             <option [value]="p.id">{{ p.name }}</option>
+          }
+          @for (name of poolNames(); track name) {
+            <option [value]="'pool:' + name">pool:{{ name }}</option>
           }
         </select>
         <label [for]="id('share')">Share %</label>
@@ -58,6 +61,10 @@ export class PoolRow {
 
   readonly view = input.required<PoolView>();
   readonly people = input<Person[]>([]);
+  /** The sheet's pool names, to choose a pool as a member. */
+  readonly poolNames = input<string[]>([]);
+
+  protected readonly key = memberKey;
 
   protected readonly personId = signal('');
   protected readonly share = signal('');
@@ -83,13 +90,15 @@ export class PoolRow {
       this.error.set('Load a sheet first.');
       return;
     }
-    const personId = this.personId();
-    if (!personId) {
-      this.error.set('Choose a person.');
+    const chosen = this.personId();
+    if (!chosen) {
+      this.error.set('Choose a person or pool.');
       return;
     }
-    if (pool.members.some((m) => m.personId === personId)) {
-      this.error.set('That person is already in the pool.');
+    const memberPool = chosen.startsWith(POOL_OPTION) ? chosen.slice(POOL_OPTION.length) : '';
+    const personId = memberPool ? '' : chosen;
+    if (memberPool ? pool.members.some((m) => m.pool === memberPool) : pool.members.some((m) => !m.pool && m.personId === personId)) {
+      this.error.set(memberPool ? 'That pool is already in the pool.' : 'That person is already in the pool.');
       return;
     }
     const share = this.share().trim();
@@ -104,7 +113,7 @@ export class PoolRow {
     }
     this.busy = true;
     try {
-      await this.service.addMember(sheet.id, user, pool.name, personId, share);
+      await this.service.addMember(sheet.id, user, pool.name, personId, share, memberPool);
       this.share.set('');
     } catch (e) {
       this.error.set(messageOf(e) ?? 'The member could not be added.');

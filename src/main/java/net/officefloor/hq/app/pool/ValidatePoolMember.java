@@ -7,7 +7,10 @@ import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Bind and validate a pool member: a pool and person of the sheet, the person not yet in it, and a good share. */
+/**
+ * Bind and validate a pool member: a pool and person of the sheet, the person not yet in it, and a good share; or a
+ * pool of the sheet as the member, in no pool yet, not containing the pool, and keeping chains at most three deep.
+ */
 public class ValidatePoolMember {
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody PoolMemberRequest request,
             SettingsRepository settings, SheetRepository sheets, PoolRepository pools, Out<PoolMemberChange> out)
@@ -16,6 +19,16 @@ public class ValidatePoolMember {
         String pool = request.pool() == null ? "" : request.pool().trim();
         if (pool.isEmpty() || !pools.exists(id, pool)) {
             throw new InvalidPoolException("There is no pool " + pool);
+        }
+        String memberPool = request.memberPool() == null ? "" : request.memberPool().trim();
+        if (!memberPool.isEmpty()) {
+            if (!pools.exists(id, memberPool)) {
+                throw new InvalidPoolException("There is no pool " + memberPool);
+            }
+            BigDecimal share = PoolRules.share(request.share());
+            PoolRules.nest(id, pool, memberPool, pools);
+            out.set(new PoolMemberChange(id, request.user().trim(), pool, 0, memberPool, share, memberPool));
+            return;
         }
         long personId;
         try {
@@ -28,6 +41,6 @@ public class ValidatePoolMember {
         if (pools.isMember(id, pool, personId)) {
             throw new InvalidPoolException(name + " is already in the pool");
         }
-        out.set(new PoolMemberChange(id, request.user().trim(), pool, personId, name, share));
+        out.set(new PoolMemberChange(id, request.user().trim(), pool, personId, name, share, null));
     }
 }
