@@ -92,6 +92,13 @@ public class ValidateSettings {
             }
             cap = new BigDecimal(cap).setScale(2).toPlainString();
         }
+        String proofThreshold = request.proofThreshold() == null ? null : request.proofThreshold().trim();
+        if (proofThreshold != null && !proofThreshold.isEmpty()) {
+            if (!LIMIT.matcher(proofThreshold).matches()) {
+                throw new InvalidSettingException("The proof threshold must be a number, 0.00 or more, with at most two decimals, or blank for none");
+            }
+            proofThreshold = new BigDecimal(proofThreshold).setScale(2).toPlainString();
+        }
         Map<String, String> gradeTerms = new LinkedHashMap<>();
         if (request.gradeTerms() != null) {
             for (Map.Entry<String, String> e : request.gradeTerms().entrySet()) {
@@ -131,9 +138,9 @@ public class ValidateSettings {
             }
         }
         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
-                && gradeTerms.isEmpty() && cap == null) {
+                && gradeTerms.isEmpty() && cap == null && proofThreshold == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold));
     }
 }

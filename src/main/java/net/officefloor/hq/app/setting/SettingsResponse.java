@@ -11,11 +11,11 @@ import java.util.NavigableMap;
  * The sheet's settings as the screen receives them, each the value in force on the sheet's today: the
  * clerk limit ("" for no limit), the floor, the terms (days), the late percent, the policy date ("" for
  * blank: the sheet's today) and the period numbering from-date ("" for off), each grade's own terms
- * ("" for the sheet's terms), and the cap ("" for no cap). With every dated setting's recorded values,
+ * ("" for the sheet's terms), and the cap ("" for no cap), and the proof threshold ("" for none). With every dated setting's recorded values,
  * by key, oldest from-date first.
  */
 public record SettingsResponse(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
-        Map<String, String> gradeTerms, String cap, Map<String, List<DatedValue>> history) {
+        Map<String, String> gradeTerms, String cap, Map<String, List<DatedValue>> history, String proofThreshold) {
 
     /** A dated setting's value from a from-date ("" for blank). */
     public record DatedValue(String from, String value) {
@@ -44,6 +44,7 @@ public record SettingsResponse(String clerkLimit, String floor, String terms, St
                 repository.get(sheetId, SettingsRepository.PERIOD_NUMBERING_FROM).orElse(""),
                 gradeTerms,
                 SettingsRepository.on(h.get(SettingsRepository.CAP), today).orElse(""),
-                history);
+                history,
+                SettingsRepository.on(h.get(SettingsRepository.PROOF_THRESHOLD), today).orElse(""));
     }
 }

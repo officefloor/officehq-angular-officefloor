@@ -45,6 +45,9 @@ public class ApplySettings {
         if (change.cap() != null) {
             dated(change, repository, audit, today, SettingsRepository.CAP, change.cap());
         }
+        if (change.proofThreshold() != null) {
+            dated(change, repository, audit, today, SettingsRepository.PROOF_THRESHOLD, change.proofThreshold());
+        }
         rollup.record(change.sheetId(), change.user(), before);
     }
 

@@ -32,6 +32,8 @@ export interface Claim {
   log: string[];
   /** The date (yyyy-mm-dd) the claim was last deferred until; '' when never deferred. */
   deferredUntil: string;
+  /** How many proofs the claim carries. */
+  proofs: number;
 }
 
 /** Whether the claim is deferred now: OPEN and the sheet's today has not reached its deferred-until date. */
@@ -197,6 +199,13 @@ export class ClaimsService {
   defer(sheetId: string, claimId: string, user: string, until: string): Promise<Claim> {
     return firstValueFrom(
       this.http.put<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/defer`, { user, until }),
+    );
+  }
+
+  /** Raise the claim's proofs count by one; the store refuses a SETTLED or VOID claim, or one in a closed period. */
+  addProof(sheetId: string, claimId: string, user: string): Promise<Claim> {
+    return firstValueFrom(
+      this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/proofs`, { user }),
     );
   }
 

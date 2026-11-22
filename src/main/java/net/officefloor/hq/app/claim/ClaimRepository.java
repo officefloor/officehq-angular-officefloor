@@ -23,7 +23,7 @@ public class ClaimRepository {
             + " || COALESCE(CAST(l.due AS VARCHAR), 'n/a'), CHAR(10)) WITHIN GROUP (ORDER BY l.id)"
             + " FROM claim_log l WHERE l.claim_id = claim.id) AS status_log, deferred_until, "
             + "CASE WHEN claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL AND claim.deferred_until >"
-            + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now";
+            + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now, proofs";
 
     private final JdbcTemplate jdbc;
 
@@ -39,7 +39,7 @@ public class ClaimRepository {
                 rs.getBoolean("stated"), rs.getBigDecimal("stated_due"), rs.getString("corrects"),
                 rs.getObject("round_date", LocalDate.class), rs.getLong("listed"),
                 rs.getObject("due_by", LocalDate.class), lines(rs.getString("status_log")),
-                rs.getObject("deferred_until", LocalDate.class), rs.getBoolean("deferred_now"));
+                rs.getObject("deferred_until", LocalDate.class), rs.getBoolean("deferred_now"), rs.getInt("proofs"));
     }
 
     private static List<String> lines(String log) {
@@ -162,6 +162,12 @@ public class ClaimRepository {
     public boolean defer(String sheetId, long id, LocalDate until) {
         return jdbc.update("UPDATE claim SET deferred_until = ? WHERE sheet_id = ? AND id = ? AND status = ?",
                 until, sheetId, id, ClaimStatus.OPEN.name()) == 1;
+    }
+
+    /** Raise the claim's proofs count by one while it is DRAFT, OPEN or PENDING; false when it is not (nothing changes). */
+    public boolean addProof(String sheetId, long id) {
+        return jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE sheet_id = ? AND id = ? AND status IN (?, ?, ?)",
+                sheetId, id, ClaimStatus.DRAFT.name(), ClaimStatus.OPEN.name(), ClaimStatus.PENDING.name()) == 1;
     }
 
     /** Append a line to the claim's status log: its status now, by whom, on the sheet's today, and its due then (null: n/a). */

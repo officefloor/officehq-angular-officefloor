@@ -9,7 +9,7 @@ function messageOf(e: unknown): string | null {
 }
 
 // The loaded sheet's settings, each shown as the value in force on the sheet's today; a setting that carries a figure is saved from a from-date
-// (the clerk limit, the floor, the terms, the late percent, the policy date, the period numbering from-date and the cap) and the roles assigned to user names on it.
+// (the clerk limit, the floor, the terms, the late percent, the policy date, the period numbering from-date, the cap and the proof threshold) and the roles assigned to user names on it.
 // Re-reads both from the store whenever the sheet is (re)loaded.
 @Component({
   selector: 'app-settings',
@@ -147,6 +147,24 @@ function messageOf(e: unknown): string | null {
           [value]="fromOf('cap')"
           (input)="setFrom('cap', value($event)); capEdited = true"
         />
+        <label for="setting-proof-threshold">Proof threshold (a claim due above it needs a proof to be settled; blank: none)</label>
+        <input
+          id="setting-proof-threshold"
+          data-testid="setting-proof-threshold"
+          inputmode="decimal"
+          [value]="proofThreshold()"
+          (input)="proofThreshold.set(value($event)); proofThresholdEdited = true; settingsError.set(null)"
+          (keydown.delete)="proofThresholdEdited = true; settingsError.set(null)"
+          (keydown.backspace)="proofThresholdEdited = true; settingsError.set(null)"
+        />
+        <label for="setting-proof-threshold-from">Proof threshold from (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-proof-threshold-from"
+          data-testid="setting-proof-threshold-from"
+          placeholder="yyyy-mm-dd"
+          [value]="fromOf('proof-threshold')"
+          (input)="setFrom('proof-threshold', value($event)); proofThresholdEdited = true"
+        />
         <button type="submit" data-testid="settings-save">Save settings</button>
       </form>
       @if (settingsError(); as err) {
@@ -186,6 +204,10 @@ function messageOf(e: unknown): string | null {
       <p>
         Cap in force (blank: no cap):
         <strong data-testid="setting-cap-current">{{ service.settings()?.cap ?? '' }}</strong>
+      </p>
+      <p>
+        Proof threshold in force (blank: none):
+        <strong data-testid="setting-proof-threshold-current">{{ service.settings()?.proofThreshold ?? '' }}</strong>
       </p>
 
       <h3 id="roles-heading">Roles</h3>
@@ -254,6 +276,7 @@ export class Settings {
   protected readonly policyDate = signal('');
   protected readonly periodNumberingFrom = signal('');
   protected readonly cap = signal('');
+  protected readonly proofThreshold = signal('');
   /** The from-date typed for each dated setting, by key ('' or absent: the sheet's today). */
   protected readonly from = signal<Record<string, string>>({});
   /**
@@ -267,6 +290,7 @@ export class Settings {
   protected policyDateEdited = false;
   protected periodNumberingFromEdited = false;
   protected capEdited = false;
+  protected proofThresholdEdited = false;
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -301,6 +325,8 @@ export class Settings {
             this.periodNumberingFromEdited = false;
             this.cap.set(this.service.settings()?.cap ?? '');
             this.capEdited = false;
+            this.proofThreshold.set(this.service.settings()?.proofThreshold ?? '');
+            this.proofThresholdEdited = false;
             this.from.set({});
           })
           .catch(() => this.listError.set('The settings could not be loaded.'));
@@ -344,13 +370,14 @@ export class Settings {
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
-      && !this.periodNumberingFromEdited && !this.capEdited && this.gradeTermsEdited.size === 0;
+      && !this.periodNumberingFromEdited && !this.capEdited && !this.proofThresholdEdited && this.gradeTermsEdited.size === 0;
     const floor = this.floor().trim();
     const terms = this.terms().trim();
     const latePct = this.latePct().trim();
     const policyDate = this.policyDate().trim();
     const periodNumberingFrom = this.periodNumberingFrom().trim();
     const cap = this.cap().trim();
+    const proofThreshold = this.proofThreshold().trim();
     // A grade's own terms are saved only when edited (blank: the grade uses the sheet's terms again).
     const gradeTerms: Record<string, string> = {};
     for (const g of this.gradeTermsEdited) gradeTerms[g] = (this.gradeTerms()[g] ?? '').trim();
@@ -369,9 +396,14 @@ export class Settings {
       policyDate: all || this.policyDateEdited ? policyDate : undefined,
       periodNumberingFrom: all || this.periodNumberingFromEdited ? periodNumberingFrom : undefined,
       cap: all || this.capEdited ? cap : undefined,
+      proofThreshold: all || this.proofThresholdEdited ? proofThreshold : undefined,
     };
     if (changes.cap && !LIMIT_PATTERN.test(cap)) {
       this.settingsError.set('The cap must be a number, 0.00 or more, with at most two decimals, or blank for no cap.');
+      return;
+    }
+    if (changes.proofThreshold && !LIMIT_PATTERN.test(proofThreshold)) {
+      this.settingsError.set('The proof threshold must be a number, 0.00 or more, with at most two decimals, or blank for none.');
       return;
     }
     if (changes.floor !== undefined && !LIMIT_PATTERN.test(floor)) {
@@ -398,7 +430,7 @@ export class Settings {
     const from: Record<string, string> = {};
     const dated: [string, string | undefined][] = [
       ['clerk-limit', changes.clerkLimit], ['floor', changes.floor], ['terms', changes.terms],
-      ['late-pct', changes.latePct], ['cap', changes.cap],
+      ['late-pct', changes.latePct], ['cap', changes.cap], ['proof-threshold', changes.proofThreshold],
       ...Object.keys(gradeTerms).map((g): [string, string] => ['terms-' + g, gradeTerms[g]]),
     ];
     for (const [key, saving] of dated) {
@@ -429,6 +461,8 @@ export class Settings {
       this.periodNumberingFromEdited = false;
       this.cap.set(saved.cap);
       this.capEdited = false;
+      this.proofThreshold.set(saved.proofThreshold);
+      this.proofThresholdEdited = false;
       this.from.set({});
     } catch (e) {
       this.settingsError.set(messageOf(e) ?? 'The settings could not be saved.');

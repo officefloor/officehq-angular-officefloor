@@ -20,6 +20,8 @@ export interface Settings {
   gradeTerms: Record<string, string>;
   /** The most a person's due-total can be (two decimals); '' for no cap. */
   cap: string;
+  /** The due above which a claim needs a proof to be settled or approved (two decimals); '' for none. */
+  proofThreshold: string;
   /** Every dated setting's recorded values, by key, oldest from-date first (a value '' is blank). */
   history: Record<string, DatedValue[]>;
 }
@@ -122,7 +124,7 @@ export class SettingsService {
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Record<string, string>; cap?: string; from?: Record<string, string> }): Promise<Settings> {
+  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Record<string, string>; cap?: string; proofThreshold?: string; from?: Record<string, string> }): Promise<Settings> {
     const saved = await firstValueFrom(
       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
     );

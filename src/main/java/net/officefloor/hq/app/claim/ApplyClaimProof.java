@@ -1,0 +1,36 @@
+package net.officefloor.hq.app.claim;
+
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.plugin.variable.Out;
+import net.officefloor.plugin.variable.Val;
+import org.springframework.web.bind.annotation.PathVariable;
+
+/**
+ * Raise a claim's proofs count by one and write CLAIM_PROOF_ADDED ... proofs=&lt;count&gt;. A SETTLED or VOID
+ * claim, or one dated in a closed period, is refused, changing nothing.
+ */
+public class ApplyClaimProof {
+    public void apply(@PathVariable("claimId") String claimId, @Val ClaimProofChange change,
+            ClaimRepository claims, PersonRepository people, PeriodRepository periods,
+            Audit audit, Out<Claim> claimOut) throws ClaimNotFoundException, InvalidClaimException {
+        long id;
+        try {
+            id = Long.parseLong(claimId.trim());
+        } catch (NumberFormatException e) {
+            throw new ClaimNotFoundException(claimId);
+        }
+        String sheetId = change.sheetId();
+        Claim before = claims.find(sheetId, id).orElseThrow(() -> new ClaimNotFoundException(claimId));
+        ClosedPeriods.refuse(periods, sheetId, before.date());
+        if (before.status() == ClaimStatus.SETTLED || before.status() == ClaimStatus.VOID
+                || !claims.addProof(sheetId, id)) {
+            throw new InvalidClaimException("A " + before.status() + " claim cannot take a proof");
+        }
+        Claim claim = claims.find(sheetId, id).orElseThrow();
+        audit.record(ClaimAudit.line("CLAIM_PROOF_ADDED", change.user(),
+                people.find(sheetId, claim.personId()).orElseThrow(), claim) + " proofs=" + claim.proofs());
+        claimOut.set(claim);
+    }
+}

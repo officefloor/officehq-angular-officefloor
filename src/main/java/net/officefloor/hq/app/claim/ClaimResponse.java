@@ -7,7 +7,7 @@ import java.util.List;
  *  and the date that decides how its figures round (the corrected claim's date for a correction, else its own), and the due-by fixed when it was created, and its status log (oldest first). */
 public record ClaimResponse(String id, String personId, String amount, String date, String note, String status,
         String number, String settledDue, String openedBy, boolean stated, String statedDue, String corrects,
-        String roundDate, String dueBy, List<String> log, String deferredUntil) {
+        String roundDate, String dueBy, List<String> log, String deferredUntil, int proofs) {
     public static ClaimResponse from(Claim c) {
         return new ClaimResponse(Long.toString(c.id()), Long.toString(c.personId()),
                 c.amount().toPlainString(), c.date().toString(), c.note(), c.status().name(),
@@ -18,6 +18,6 @@ public record ClaimResponse(String id, String personId, String amount, String da
                 c.corrects() == null ? "" : c.corrects(),
                 (c.roundDate() == null ? c.date() : c.roundDate()).toString(),
                 c.dueBy() == null ? "" : c.dueBy().toString(), c.log(),
-                c.deferredUntil() == null ? "" : c.deferredUntil().toString());
+                c.deferredUntil() == null ? "" : c.deferredUntil().toString(), c.proofs());
     }
 }

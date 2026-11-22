@@ -56,6 +56,21 @@ public final class ClaimTransition {
                 throw new InvalidClaimException("The user who opened a claim cannot approve it");
             }
         }
+        if ((action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN)
+                || (action == ClaimStatus.Action.APPROVE && before.status() == ClaimStatus.PENDING)) {
+            // A claim whose due is above the proof threshold in force on its date needs a proof to be settled or approved
+            // (checked before the clerk limit, so such a claim never goes to PENDING).
+            BigDecimal threshold = settings.proofThreshold(change.sheetId(), before.date()).orElse(null);
+            if (threshold != null && before.proofs() == 0) {
+                Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
+                BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null),
+                        settings.floor(change.sheetId()), late);
+                if (due != null && due.compareTo(threshold) > 0) {
+                    throw new InvalidClaimException("The claim's due " + due.setScale(2).toPlainString()
+                            + " is above the proof threshold " + threshold.toPlainString() + ": add a proof first");
+                }
+            }
+        }
         if (action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN
                 && settings.roleOf(change.sheetId(), change.user()) == Role.CLERK) {
             // A clerk settles only a claim whose due is at or below the clerk limit (a due of n/a is within any limit);

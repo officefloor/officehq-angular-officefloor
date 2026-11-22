@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/proofs — raise a claim's proofs count by one.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaimProof
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyClaimProof
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]
