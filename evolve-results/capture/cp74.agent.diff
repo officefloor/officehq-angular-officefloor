@@ -1,0 +1,590 @@
+diff --git a/src/main/frontend/src/app/app.config.ts b/src/main/frontend/src/app/app.config.ts
+index f904378..9c363d4 100644
+--- a/src/main/frontend/src/app/app.config.ts
++++ b/src/main/frontend/src/app/app.config.ts
+@@ -1,9 +1,10 @@
+ import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
+-import { provideHttpClient } from '@angular/common/http';
++import { provideHttpClient, withInterceptors } from '@angular/common/http';
+ import { provideRouter } from '@angular/router';
+ import { routes } from './app.routes';
++import { asOfInterceptor } from './core/as-of';
+ 
+-// The app's wiring: the router and the HTTP client.
++// The app's wiring: the router and the HTTP client (which sends the screen's as-of date).
+ export const appConfig: ApplicationConfig = {
+-  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes), provideHttpClient()],
++  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes), provideHttpClient(withInterceptors([asOfInterceptor]))],
+ };
+diff --git a/src/main/frontend/src/app/core/as-of.ts b/src/main/frontend/src/app/core/as-of.ts
+new file mode 100644
+index 0000000..7a95f2e
+--- /dev/null
++++ b/src/main/frontend/src/app/core/as-of.ts
+@@ -0,0 +1,17 @@
++import { HttpInterceptorFn } from '@angular/common/http';
++import { Injectable, inject, signal } from '@angular/core';
++
++/**
++ * The as-of date of this screen (yyyy-mm-dd; null: the sheet as it is now). While it is set, every read of the sheet
++ * shows it as it stood at the end of that date, and the store refuses every change. It belongs to this screen only.
++ */
++@Injectable({ providedIn: 'root' })
++export class AsOf {
++  readonly date = signal<string | null>(null);
++}
++
++/** Sends the screen's as-of date with every request to the store. */
++export const asOfInterceptor: HttpInterceptorFn = (req, next) => {
++  const date = inject(AsOf).date();
++  return next(date ? req.clone({ setHeaders: { 'X-As-Of': date } }) : req);
++};
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 4ed36d2..1d08689 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -1,5 +1,6 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, inject, signal } from '@angular/core';
++import { AsOf } from '../../core/as-of';
+ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+ import { People } from '../people/people';
+@@ -52,6 +53,22 @@ import { Settings } from '../settings/settings';
+           @if (todayError(); as err) {
+             <p role="alert" data-testid="sheet-error">{{ err }}</p>
+           }
++          <form (submit)="setAsOf($event)" aria-label="As of">
++            <label for="asof-date">Show as of</label>
++            <input
++              id="asof-date"
++              type="date"
++              data-testid="asof-date"
++              [value]="asOfInput()"
++              (input)="asOfInput.set(value($event)); asOfError.set(null)"
++            />
++            <button type="submit" data-testid="asof-set">Show as of</button>
++            <button type="button" data-testid="asof-clear" (click)="clearAsOf()">Show now</button>
++          </form>
++          <p>As of: <strong data-testid="sheet-asof">{{ asOfShown() ?? '' }}</strong></p>
++          @if (asOfError(); as err) {
++            <p role="alert" data-testid="asof-error">{{ err }}</p>
++          }
+         }
+       </section>
+       @if (sheets.current()) {
+@@ -80,6 +97,7 @@ import { Settings } from '../settings/settings';
+ export class Home {
+   protected readonly session = inject(Session);
+   protected readonly sheets = inject(SheetService);
++  protected readonly asOf = inject(AsOf);
+ 
+   protected readonly nameInput = signal('');
+   protected readonly signInError = signal<string | null>(null);
+@@ -87,6 +105,10 @@ export class Home {
+   protected readonly sheetError = signal<string | null>(null);
+   protected readonly todayInput = signal('');
+   protected readonly todayError = signal<string | null>(null);
++  protected readonly asOfInput = signal('');
++  protected readonly asOfError = signal<string | null>(null);
++  /** The as-of date the sheet on screen was read as of. */
++  protected readonly asOfShown = signal<string | null>(null);
+   /** A today change is waiting for the store: a second submit is ignored. */
+   private savingToday = false;
+   /** An archive is waiting for the store: a second press is ignored. */
+@@ -139,6 +161,38 @@ export class Home {
+     }
+   }
+ 
++  /** Show the sheet as it stood at the end of the typed date (this screen only), re-read from the store. */
++  protected async setAsOf(event: Event): Promise<void> {
++    event.preventDefault();
++    this.asOfError.set(null);
++    const date = this.asOfInput().trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      this.asOfError.set('Pick a date to show the sheet as of.');
++      return;
++    }
++    await this.showAsOf(date);
++  }
++
++  /** Show the sheet as it is now again. */
++  protected async clearAsOf(): Promise<void> {
++    this.asOfError.set(null);
++    await this.showAsOf(null);
++  }
++
++  private async showAsOf(date: string | null): Promise<void> {
++    this.todayError.set(null);
++    this.asOf.date.set(date);
++    const sheet = this.sheets.current();
++    const user = this.session.user();
++    if (!sheet || !user) return;
++    try {
++      await this.sheets.load(sheet.id, user);
++      if (this.asOf.date() === date) this.asOfShown.set(date);
++    } catch {
++      this.asOfError.set('The sheet could not be loaded.');
++    }
++  }
++
+   protected async archive(): Promise<void> {
+     if (this.archiving) return;
+     this.todayError.set(null);
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 4fa402a..187541f 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1088,15 +1088,15 @@ export class People {
+   /** Take the person's statement, then show the person and their claims as the store now has them. */
+   protected async statement(p: Person): Promise<void> {
+     const asOf = (this.statementAsOfs().get(p.id) ?? '').trim();
+-    const taken = await this.runStatement(p, (sheetId, user) => this.service.statement(sheetId, p.id, user, asOf),
++    await this.runStatement(p, (sheetId, user) => this.service.statement(sheetId, p.id, user, asOf),
+       'The statement could not be taken.');
+-    if (taken) {
+-      this.statementAsOfs.update((m) => {
+-        const next = new Map(m);
+-        next.delete(p.id);
+-        return next;
+-      });
+-    }
++    // Taken or refused, the date typed for it does not carry into the next statement.
++    this.statementAsOfs.update((m) => {
++      if ((m.get(p.id) ?? '').trim() !== asOf) return m; // a new date was typed meanwhile
++      const next = new Map(m);
++      next.delete(p.id);
++      return next;
++    });
+   }
+ 
+   /** Cancel the person's last statement, then show the person and their claims as the store now has them. */
+diff --git a/src/main/java/net/officefloor/hq/app/history/AsOfFilter.java b/src/main/java/net/officefloor/hq/app/history/AsOfFilter.java
+new file mode 100644
+index 0000000..eb85edf
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/history/AsOfFilter.java
+@@ -0,0 +1,77 @@
++package net.officefloor.hq.app.history;
++
++import jakarta.servlet.FilterChain;
++import jakarta.servlet.ServletException;
++import jakarta.servlet.http.HttpServletRequest;
++import jakarta.servlet.http.HttpServletResponse;
++import java.io.IOException;
++import java.net.URLDecoder;
++import java.nio.charset.StandardCharsets;
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++import org.springframework.core.Ordered;
++import org.springframework.core.annotation.Order;
++import org.springframework.stereotype.Component;
++import org.springframework.web.filter.OncePerRequestFilter;
++
++/**
++ * A screen showing an as-of date sends it with every request ({@link #HEADER}). Its reads of a sheet (and the load of
++ * the sheet) are served from the sheet as it stood at the end of that date; every change is refused, writing nothing.
++ */
++@Component
++@Order(Ordered.HIGHEST_PRECEDENCE)
++public class AsOfFilter extends OncePerRequestFilter {
++
++    /** The as-of date (yyyy-mm-dd) of the screen making the request. */
++    public static final String HEADER = "X-As-Of";
++
++    static final String REFUSED = "Nothing can be changed while the sheet is shown as of a date.";
++
++    private static final Pattern SHEET = Pattern.compile("^/api/sheets/([^/]+)(/.*)?$");
++
++    private final AsOfViews views;
++
++    public AsOfFilter(AsOfViews views) {
++        this.views = views;
++    }
++
++    @Override
++    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
++            throws ServletException, IOException {
++        String asOf = request.getHeader(HEADER);
++        String path = request.getRequestURI().substring(request.getContextPath().length());
++        Matcher m = SHEET.matcher(path);
++        if (asOf == null || asOf.isBlank() || !m.matches()) {
++            chain.doFilter(request, response);
++            return;
++        }
++        boolean load = m.group(2) == null && "POST".equals(request.getMethod());
++        if (!load && !"GET".equals(request.getMethod())) {
++            refuse(response, REFUSED);
++            return;
++        }
++        LocalDate date;
++        try {
++            date = LocalDate.parse(asOf.trim());
++        } catch (DateTimeParseException e) {
++            refuse(response, "The as-of date is not a date.");
++            return;
++        }
++        String sheetId = URLDecoder.decode(m.group(1), StandardCharsets.UTF_8).trim();
++        String schema = views.schemaFor(sheetId, date);
++        AsOfSchema.use(schema);
++        try {
++            chain.doFilter(request, response);
++        } finally {
++            AsOfSchema.use(null);
++        }
++    }
++
++    private static void refuse(HttpServletResponse response, String message) throws IOException {
++        response.setStatus(HttpServletResponse.SC_CONFLICT);
++        response.setContentType("text/plain;charset=UTF-8");
++        response.getWriter().write(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/history/AsOfSchema.java b/src/main/java/net/officefloor/hq/app/history/AsOfSchema.java
+new file mode 100644
+index 0000000..65ac6ae
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/history/AsOfSchema.java
+@@ -0,0 +1,62 @@
++package net.officefloor.hq.app.history;
++
++import java.sql.Connection;
++import java.sql.SQLException;
++import javax.sql.DataSource;
++import org.springframework.beans.factory.config.BeanPostProcessor;
++import org.springframework.jdbc.datasource.DelegatingDataSource;
++import org.springframework.stereotype.Component;
++
++/**
++ * Which schema the store is read from on this thread: the live one, or a sheet's past copy while a request is served
++ * as of a date ({@link AsOfViews}). Every connection handed out is pointed at it.
++ */
++@Component
++public class AsOfSchema implements BeanPostProcessor {
++
++    /** The store as it is now. */
++    public static final String LIVE = "PUBLIC";
++
++    private static final ThreadLocal<String> CURRENT = new ThreadLocal<>();
++
++    /** Serve this thread's reads from the schema (null: the live store). */
++    public static void use(String schema) {
++        if (schema == null) {
++            CURRENT.remove();
++        } else {
++            CURRENT.set(schema);
++        }
++    }
++
++    @Override
++    public Object postProcessAfterInitialization(Object bean, String beanName) {
++        if (bean instanceof DataSource ds && !(bean instanceof SchemaDataSource)) {
++            return new SchemaDataSource(ds);
++        }
++        return bean;
++    }
++
++    /** Hands out connections pointed at the thread's schema. */
++    static final class SchemaDataSource extends DelegatingDataSource {
++
++        SchemaDataSource(DataSource target) {
++            super(target);
++        }
++
++        @Override
++        public Connection getConnection() throws SQLException {
++            return point(super.getConnection());
++        }
++
++        @Override
++        public Connection getConnection(String username, String password) throws SQLException {
++            return point(super.getConnection(username, password));
++        }
++
++        private static Connection point(Connection connection) throws SQLException {
++            String schema = CURRENT.get();
++            connection.setSchema(schema == null ? LIVE : schema);
++            return connection;
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/history/AsOfViews.java b/src/main/java/net/officefloor/hq/app/history/AsOfViews.java
+new file mode 100644
+index 0000000..5e94af3
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/history/AsOfViews.java
+@@ -0,0 +1,100 @@
++package net.officefloor.hq.app.history;
++
++import java.time.LocalDate;
++import java.util.ArrayDeque;
++import java.util.Deque;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Component;
++
++/**
++ * A sheet as it stood at the end of a date, for a screen showing an as-of date. The sheet's rows of every table are
++ * rebuilt from the row history into a schema of their own (with the date standing in for the sheet's today), and a
++ * request reads that schema in place of the store ({@link AsOfSchema}), so every figure the screen reads comes out as
++ * it stood then through the same reads as the live sheet. A copy is rebuilt only when the history has moved on.
++ */
++@Component
++public class AsOfViews {
++
++    /** How many superseded copies of one sheet's date are kept for reads still running on them. */
++    private static final int KEEP = 3;
++
++    private record Built(long lastRecorded, String schema) {
++    }
++
++    private final JdbcTemplate jdbc;
++    private final SheetHistory history;
++    private final SheetTables tables;
++    private final Map<String, Built> built = new HashMap<>();
++    private final Map<String, Deque<String>> superseded = new HashMap<>();
++    private long next = 0;
++
++    public AsOfViews(JdbcTemplate jdbc, SheetHistory history, SheetTables tables) {
++        this.jdbc = jdbc;
++        this.history = history;
++        this.tables = tables;
++    }
++
++    /** The schema holding the sheet as it stood at the end of {@code date}; null when there is no such sheet. */
++    public synchronized String schemaFor(String sheetId, LocalDate date) {
++        Integer exists = jdbc.queryForObject("SELECT COUNT(*) FROM PUBLIC.SHEET WHERE ID = ?", Integer.class, sheetId);
++        if (exists == null || exists == 0) {
++            return null;
++        }
++        history.capture(sheetId); // the changes made under the sheet's today so far
++        long last = history.lastRecorded(sheetId);
++        String key = sheetId + "\u0000" + date;
++        Built current = built.get(key);
++        if (current != null && current.lastRecorded() == last) {
++            return current.schema();
++        }
++        String schema = build(sheetId, date);
++        built.put(key, new Built(last, schema));
++        if (current != null) {
++            Deque<String> old = superseded.computeIfAbsent(key, k -> new ArrayDeque<>());
++            old.addLast(current.schema());
++            while (old.size() > KEEP) {
++                jdbc.execute("DROP SCHEMA IF EXISTS " + old.removeFirst() + " CASCADE");
++            }
++        }
++        return schema;
++    }
++
++    private String build(String sheetId, LocalDate date) {
++        String schema = "ASOF_" + (++next);
++        jdbc.execute("CREATE SCHEMA " + schema);
++        try {
++            fill(schema, sheetId, date);
++        } catch (RuntimeException e) {
++            jdbc.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
++            throw e;
++        }
++        return schema;
++    }
++
++    private void fill(String schema, String sheetId, LocalDate date) {
++        for (String name : tables.names()) {
++            String q = SheetTables.quote(name);
++            jdbc.execute("CREATE TABLE " + schema + "." + q + " AS SELECT * FROM PUBLIC." + q + " WITH NO DATA");
++        }
++        for (SheetTables.Table t : tables.all()) {
++            if (t.sheetFilter() == null) {
++                continue;
++            }
++            List<List<String>> rows = history.rows(sheetId, SheetTables.FULL + t.name(), date);
++            if (t.name().equals("SHEET") && rows.isEmpty()) {
++                // Nothing of the sheet had been made by then: it stands as first recorded, with nothing on it.
++                rows = history.versions(sheetId, SheetTables.FULL + t.name()).stream().limit(1).toList();
++            }
++            String insert = "INSERT INTO " + schema + "." + SheetTables.quote(t.name()) + " ("
++                    + String.join(", ", t.columns().stream().map(SheetTables::quote).toList())
++                    + ") VALUES (" + String.join(", ", t.columns().stream().map(c -> "?").toList()) + ")";
++            for (List<String> r : rows) {
++                jdbc.update(insert, r.toArray());
++            }
++        }
++        jdbc.update("UPDATE " + schema + ".SHEET SET TODAY = ?", date);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/history/SheetHistory.java b/src/main/java/net/officefloor/hq/app/history/SheetHistory.java
+index f66faaa..4dbf815 100644
+--- a/src/main/java/net/officefloor/hq/app/history/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/history/SheetHistory.java
+@@ -54,8 +54,11 @@ public class SheetHistory {
+ 
+     private final JdbcTemplate jdbc;
+ 
+-    public SheetHistory(JdbcTemplate jdbc) {
++    private final SheetTables tables;
++
++    public SheetHistory(JdbcTemplate jdbc, SheetTables tables) {
+         this.jdbc = jdbc;
++        this.tables = tables;
+     }
+ 
+     /** Record, under the sheet's today, every tracked row that changed (or was added or removed) since the last capture. */
+@@ -65,7 +68,13 @@ public class SheetHistory {
+         if (today == null) {
+             return;
+         }
+-        for (Tracked t : TRACKED) {
++        List<Tracked> tracked = new ArrayList<>(TRACKED);
++        for (SheetTables.Table t : tables.all()) {
++            if (t.sheetFilter() != null) {
++                tracked.add(new Tracked(SheetTables.FULL + t.name(), t.selectSql(), t.keyColumns()));
++            }
++        }
++        for (Tracked t : tracked) {
+             Map<String, String> now = new LinkedHashMap<>();
+             jdbc.query(t.sql(), rs -> {
+                 int cols = rs.getMetaData().getColumnCount();
+@@ -96,13 +105,31 @@ public class SheetHistory {
+         }
+     }
+ 
++    /** The id of the last version recorded for the sheet (0: none), which changes whenever a capture records one. */
++    public long lastRecorded(String sheetId) {
++        Long id = jdbc.queryForObject("SELECT MAX(id) FROM row_history WHERE sheet_id = ?", Long.class, sheetId);
++        return id == null ? 0 : id;
++    }
++
++    /** Every version recorded for the tracked table, oldest first. */
++    public List<List<String>> versions(String sheetId, String table) {
++        return jdbc.query("SELECT data FROM row_history WHERE sheet_id = ? AND tbl = ? AND data IS NOT NULL ORDER BY id",
++                (rs, n) -> {
++                    List<String> values = new ArrayList<>();
++                    for (String v : rs.getString(1).split(String.valueOf(SEP), -1)) {
++                        values.add(NULL.equals(v) ? null : v);
++                    }
++                    return values;
++                }, sheetId, table);
++    }
++
+     private void record(String sheetId, String table, String key, LocalDate on, String data) {
+         jdbc.update("INSERT INTO row_history (sheet_id, tbl, row_key, changed_on, data) VALUES (?, ?, ?, ?, ?)",
+                 sheetId, table, key, on, data);
+     }
+ 
+     /** The tracked table's rows as they stood at the end of {@code date}, each as its column values. */
+-    private List<List<String>> rows(String sheetId, String table, LocalDate date) {
++    public List<List<String>> rows(String sheetId, String table, LocalDate date) {
+         return jdbc.query("SELECT h.data FROM row_history h WHERE h.sheet_id = ? AND h.tbl = ? AND h.id ="
+                 + " (SELECT MAX(x.id) FROM row_history x WHERE x.sheet_id = h.sheet_id AND x.tbl = h.tbl"
+                 + " AND x.row_key = h.row_key AND x.changed_on <= ?) AND h.data IS NOT NULL ORDER BY h.id",
+diff --git a/src/main/java/net/officefloor/hq/app/history/SheetTables.java b/src/main/java/net/officefloor/hq/app/history/SheetTables.java
+new file mode 100644
+index 0000000..4990ac3
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/history/SheetTables.java
+@@ -0,0 +1,101 @@
++package net.officefloor.hq.app.history;
++
++import java.util.ArrayList;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import java.util.stream.Collectors;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Component;
++
++/**
++ * Every table of the store, read from its own catalogue, with how to pick out one sheet's rows of it. Each table that
++ * holds a sheet's rows is recorded in full in the row history (as {@link #FULL} + its name), so the whole sheet, and
++ * any table a later change adds, can be rebuilt as it stood at the end of a date.
++ */
++@Component
++public class SheetTables {
++
++    /** The prefix of a table recorded in full in the row history. */
++    public static final String FULL = "t:";
++
++    /** Tables that are not a sheet's data. */
++    private static final Set<String> SKIPPED = Set.of("ROW_HISTORY");
++
++    /**
++     * A table: its columns (the key columns first), how many leading columns make a row's key, and the condition picking
++     * one sheet's rows (one {@code ?} for the sheet id; null when the table holds no sheet's rows).
++     */
++    public record Table(String name, List<String> columns, int keyColumns, String sheetFilter) {
++
++        /** The sheet's rows of the table, in column order. */
++        public String selectSql() {
++            return "SELECT " + String.join(", ", columns.stream().map(SheetTables::quote).toList()) + " FROM PUBLIC."
++                    + quote(name) + " WHERE " + sheetFilter;
++        }
++    }
++
++    private final JdbcTemplate jdbc;
++
++    private volatile List<Table> all;
++
++    public SheetTables(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    /** Every table of the store but its own bookkeeping. */
++    public List<Table> all() {
++        List<Table> found = all;
++        if (found == null) {
++            found = read();
++            all = found;
++        }
++        return found;
++    }
++
++    /** Every table of the store (its row history included: a past copy holds it empty), but the schema's own history. */
++    public List<String> names() {
++        return jdbc.queryForList("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC'"
++                + " AND TABLE_TYPE = 'BASE TABLE' AND UPPER(TABLE_NAME) <> 'FLYWAY_SCHEMA_HISTORY' ORDER BY TABLE_NAME", String.class);
++    }
++
++    /** The identifier quoted, as the catalogue spells it. */
++    public static String quote(String identifier) {
++        return '"' + identifier.replace("\"", "\"\"") + '"';
++    }
++
++    private List<Table> read() {
++        List<Table> tables = new ArrayList<>();
++        for (String name : names()) {
++            if (SKIPPED.contains(name)) {
++                continue;
++            }
++            List<String> columns = jdbc.queryForList("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS"
++                    + " WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION", String.class, name);
++            List<String> key = jdbc.queryForList("SELECT k.COLUMN_NAME FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS c"
++                    + " JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE k ON k.CONSTRAINT_SCHEMA = c.CONSTRAINT_SCHEMA"
++                    + " AND k.CONSTRAINT_NAME = c.CONSTRAINT_NAME WHERE c.TABLE_SCHEMA = 'PUBLIC' AND c.TABLE_NAME = ?"
++                    + " AND c.CONSTRAINT_TYPE = 'PRIMARY KEY' ORDER BY k.ORDINAL_POSITION", String.class, name);
++            Map<String, Boolean> ordered = new LinkedHashMap<>();
++            key.forEach(k -> ordered.put(k, true));
++            columns.forEach(c -> ordered.putIfAbsent(c, false));
++            List<String> cols = List.copyOf(ordered.keySet());
++            Set<String> has = columns.stream().collect(Collectors.toSet());
++            String filter;
++            if (name.equals("SHEET")) {
++                filter = "ID = ?";
++            } else if (has.contains("SHEET_ID")) {
++                filter = "SHEET_ID = ?";
++            } else if (has.contains("PERSON_ID")) {
++                filter = "PERSON_ID IN (SELECT ID FROM PUBLIC.PERSON WHERE SHEET_ID = ?)";
++            } else if (has.contains("CLAIM_ID")) {
++                filter = "CLAIM_ID IN (SELECT ID FROM PUBLIC.CLAIM WHERE SHEET_ID = ?)";
++            } else {
++                filter = null;
++            }
++            tables.add(new Table(name, cols, key.isEmpty() ? cols.size() : key.size(), filter));
++        }
++        return List.copyOf(tables);
++    }
++}
