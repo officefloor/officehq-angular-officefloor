@@ -51,6 +51,7 @@ import { Person } from '../../core/people.service';
           <span>due <span data-testid="claim-due">{{ due(c) }}</span></span>
           <span data-testid="claim-note">{{ c.note }}</span>
           <span class="claim-status">status <span data-testid="claim-status">{{ c.status }}</span></span>
+          <span class="claim-opened-by">opened by <span data-testid="claim-opened-by">{{ c.openedBy }}</span></span>
           @for (a of actions; track a.action) {
             <button
               type="button"

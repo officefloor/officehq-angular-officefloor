@@ -16,6 +16,8 @@ export interface Claim {
   number: string;
   /** The due fixed when settled (two decimals); '' when not settled or no rate applied then. */
   settledDue: string;
+  /** The user who opened the claim; '' when it was never opened. */
+  openedBy: string;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */

@@ -24,6 +24,10 @@ public class ApplyClaimStatus {
         }
         Claim before = claims.find(change.sheetId(), id).orElseThrow(() -> new ClaimNotFoundException(claimId));
         ClaimStatus.Action action = change.action();
+        if (action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN
+                && change.user().equals(before.openedBy())) {
+            throw new InvalidClaimException("The user who opened a claim cannot settle it");
+        }
         if (!action.from().contains(before.status())
                 || !claims.updateStatus(change.sheetId(), id, action.from(), action.to())) {
             throw new InvalidClaimException("A " + before.status() + " claim cannot be "
@@ -31,6 +35,7 @@ public class ApplyClaimStatus {
         }
         if (action == ClaimStatus.Action.OPEN) {
             claims.assignNextNumber(change.sheetId(), id);
+            claims.setOpenedBy(change.sheetId(), id, change.user());
         } else if (action == ClaimStatus.Action.VOID) {
             claims.clearNumber(change.sheetId(), id);
         } else if (action == ClaimStatus.Action.SETTLE) {
@@ -45,7 +50,7 @@ public class ApplyClaimStatus {
         // A voided claim's audit line carries the number it had.
         Claim audited = action == ClaimStatus.Action.VOID
                 ? new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amount(), claim.date(),
-                        claim.note(), claim.status(), before.number(), claim.settledDue())
+                        claim.note(), claim.status(), before.number(), claim.settledDue(), claim.openedBy())
                 : claim;
         String line = ClaimAudit.line(action.event(), change.user(),
                 people.find(change.sheetId(), claim.personId()).orElseThrow(), audited);
