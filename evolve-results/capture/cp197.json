@@ -1,0 +1,64 @@
+{
+  "checkpoint": 197,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp197_activity-counts",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show the activity of the sheet: for every user and every event in the sheet's audit file, one\nline <user> <EVENT> <count>, sorted by user then event.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow the activity of the sheet: for every user and every event in the sheet's audit file, one\nline <user> <EVENT> <count>, sorted by user then event.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4314094e380486279226b6fc59a9554c9e4f1d2e",
+  "reset_sha": "",
+  "preagent_sha": "033243f99f93d62162cb9160a970109b30a9598b",
+  "prev_sha": "033243f99f93d62162cb9160a970109b30a9598b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.36284540000000004,
+    "input_tokens": 20,
+    "output_tokens": 3660,
+    "cache_read_tokens": 278307,
+    "cache_creation_tokens": 29238,
+    "num_turns": 11,
+    "duration_ms": 268666,
+    "duration_api_ms": 36975,
+    "model": "claude-opus-5-5",
+    "session_id": "7fedfc1f-ad2e-4c8b-af61-e181f1377034",
+    "stop_reason": "success",
+    "result_text": "The sheet now has an Activity panel. Pressing \"Show activity\" lists one line per user and event, `<user> <EVENT> <count>`, sorted by user then event. All 4 tests in `bin/e2e` pass.\n\nThe counts are worked out from the sheet's audit file each time you press the button. Nothing new is stored and no database migration was needed. Lines in the file with no `by=` user are skipped.\n\nWhat I added:\n- **Server:** a new `GET /api/sheets/{sheetId}/activity` endpoint (`src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml`). It is handled by `src/main/java/net/officefloor/hq/app/audit/ListActivity.java`, which reads the sheet's lines from the existing `Audit` service and counts them.\n- **Front end:** a new `ActivityViewer` component in `src/main/frontend/src/app/features/activity/activity-viewer.ts`, placed on the home screen under the audit viewer. It uses the test IDs the spec expects (`activity-show` for the button, `activity-line` for each line), plus `activity-error` if the request fails. The list clears when you switch sheets or press the button again.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.36284540000000004,
+        "num_turns": 11,
+        "duration_ms": 268666,
+        "duration_api_ms": 36975,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp197.agent.jsonl",
+  "agent_diff_file": "cp197.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
