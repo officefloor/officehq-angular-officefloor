@@ -111,6 +111,15 @@ export class PeriodsService {
     return res.made;
   }
 
+  /** Roll a fiscal year over (a steward only): the next year's periods are made and open figures carried in. How many periods were made. */
+  async rollover(sheetId: string, user: string, year: string): Promise<number> {
+    const res = await firstValueFrom(
+      this.http.post<{ made: number; periods: Period[] }>(`${this.base(sheetId)}/rollover`, { user, year }),
+    );
+    await this.reload(sheetId);
+    return res.made;
+  }
+
   /** Close a period, fixing its due-total; refused by the store when it is missing or already closed. */
   async close(sheetId: string, user: string, name: string): Promise<Period> {
     const saved = await firstValueFrom(

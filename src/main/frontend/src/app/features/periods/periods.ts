@@ -98,6 +98,23 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
       @if (genError(); as err) {
         <p role="alert" data-testid="period-generate-error">{{ err }}</p>
       }
+      <form (submit)="rollover($event)" aria-label="Roll a fiscal year over">
+        <label for="rollover-year">Roll over fiscal year</label>
+        <input
+          id="rollover-year"
+          data-testid="rollover-year"
+          inputmode="numeric"
+          [value]="rolloverYear()"
+          (input)="rolloverYear.set(value($event)); rolloverError.set(null)"
+        />
+        <button type="submit" data-testid="rollover" [disabled]="rolloverBusy()">Roll over</button>
+        @if (rolloverMade() !== null) {
+          <span role="status">Made <span data-testid="rollover-made">{{ rolloverMade() }}</span></span>
+        }
+      </form>
+      @if (rolloverError(); as err) {
+        <p role="alert" data-testid="rollover-error">{{ err }}</p>
+      }
       <form (submit)="importOpenings($event)" aria-label="Paste opening balances">
         <label for="opening-import">Opening balances (one per line: name,period,amount)</label>
         <textarea
@@ -229,6 +246,11 @@ export class Periods {
   protected readonly openingDone = signal<number | null>(null);
   protected readonly openingError = signal<string | null>(null);
   protected readonly openingBusy = signal(false);
+  protected readonly rolloverYear = signal('');
+  /** How many periods the last rollover made; null while one runs or before any. */
+  protected readonly rolloverMade = signal<number | null>(null);
+  protected readonly rolloverError = signal<string | null>(null);
+  protected readonly rolloverBusy = signal(false);
   private closing = false;
   /** A submit is waiting for the store: a second one is ignored, so one record is stored. */
   private submitting = false;
@@ -243,6 +265,8 @@ export class Periods {
       this.generated.set(null);
       this.openingDone.set(null);
       this.openingError.set(null);
+      this.rolloverMade.set(null);
+      this.rolloverError.set(null);
       if (sheet) {
         this.periods.reload(sheet.id).catch(() => this.listError.set('The periods could not be loaded.'));
       }
@@ -271,6 +295,34 @@ export class Periods {
       this.openingError.set(msg ?? 'The opening balances could not be pasted.');
     } finally {
       this.openingBusy.set(false);
+    }
+  }
+
+  /** Roll a fiscal year over: the next year's periods are made and each person's open figure carried into it. */
+  protected async rollover(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.rolloverBusy()) return;
+    this.rolloverMade.set(null);
+    this.rolloverError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rolloverError.set('Load a sheet first.');
+      return;
+    }
+    const year = this.rolloverYear().trim();
+    if (!/^\d{4}$/.test(year)) {
+      this.rolloverError.set('Type a fiscal year (yyyy).');
+      return;
+    }
+    this.rolloverBusy.set(true);
+    try {
+      this.rolloverMade.set(await this.periods.rollover(sheet.id, user, year));
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rolloverError.set(msg ?? 'The year could not be rolled over.');
+    } finally {
+      this.rolloverBusy.set(false);
     }
   }
 

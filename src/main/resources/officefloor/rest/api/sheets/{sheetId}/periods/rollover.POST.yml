@@ -1,0 +1,18 @@
+# POST /api/sheets/{sheetId}/periods/rollover — a steward rolls a fiscal year over: the next fiscal year's twelve
+# yyyy-mm periods are made as the fiscal year generator makes them, and each person's open figure at the end of the old
+# year's last period is added to their opening (carried) figure for the new year's first period. Refused for anyone
+# but a steward, a bad year, or a year with no periods.
+validate:
+  class: net.officefloor.hq.app.period.ValidateRollover
+  next: generate
+generate:
+  class: net.officefloor.hq.app.period.GeneratePeriods
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.period.ApplyRollover
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithPeriodsGenerated
+  govern: [ transaction ]
