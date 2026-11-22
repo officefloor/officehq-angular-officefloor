@@ -89,6 +89,10 @@ public class ApplySettings {
             repository.set(change.sheetId(), SettingsRepository.REVIEW_SLA, change.reviewSla());
             record(audit, change, SettingsRepository.REVIEW_SLA, change.reviewSla(), null);
         }
+        if (change.proofKinds() != null) {
+            repository.set(change.sheetId(), SettingsRepository.PROOF_KINDS, change.proofKinds());
+            record(audit, change, SettingsRepository.PROOF_KINDS, change.proofKinds(), null);
+        }
         if (change.pot() != null) {
             repository.set(change.sheetId(), SettingsRepository.POT, change.pot());
             record(audit, change, SettingsRepository.POT, change.pot(), null);

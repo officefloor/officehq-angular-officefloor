@@ -2,6 +2,7 @@ package net.officefloor.hq.app.claim;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Locale;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.period.PeriodRepository;
@@ -114,16 +115,19 @@ public final class ClaimTransition {
         if ((action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN)
                 || (action == ClaimStatus.Action.APPROVE && before.status() == ClaimStatus.PENDING)) {
             // A claim whose due is above the proof threshold in force on its date (its person's grade's own when one is
-            // set, else the sheet's) needs a proof to be settled or approved
+            // set, else the sheet's) needs a proof — and, while the sheet lists proof kinds, one of each kind listed — to be settled or approved
             // (checked before the clerk limit, so such a claim never goes to PENDING).
             Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
             BigDecimal threshold = settings.proofThreshold(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null);
-            if (threshold != null && before.proofs() == 0) {
+            List<String> kinds = settings.proofKinds(change.sheetId());
+            boolean missingKind = kinds.stream().anyMatch(k -> before.proofsOf(k) == 0);
+            if (threshold != null && (before.proofs() == 0 || missingKind)) {
                 BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date(), before.id()).orElse(null),
                         settings.floor(change.sheetId()), late);
                 if (due != null && due.compareTo(threshold) > 0) {
                     throw new InvalidClaimException("The claim's due " + due.setScale(2).toPlainString()
-                            + " is above the proof threshold " + threshold.toPlainString() + ": add a proof first");
+                            + " is above the proof threshold " + threshold.toPlainString()
+                            + (kinds.isEmpty() ? ": add a proof first" : ": add a proof of each kind (" + String.join(", ", kinds) + ") first"));
                 }
             }
         }

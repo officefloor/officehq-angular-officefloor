@@ -214,6 +214,15 @@ function messageOf(e: unknown): string | null {
           (keydown.delete)="reviewSlaEdited = true; settingsError.set(null)"
           (keydown.backspace)="reviewSlaEdited = true; settingsError.set(null)"
         />
+        <label for="setting-proof-kinds">Proof kinds (receipt or photo, comma separated: a claim above the proof threshold needs a proof of each; blank: none)</label>
+        <input
+          id="setting-proof-kinds"
+          data-testid="setting-proof-kinds"
+          [value]="proofKinds()"
+          (input)="proofKinds.set(value($event)); proofKindsEdited = true; settingsError.set(null)"
+          (keydown.delete)="proofKindsEdited = true; settingsError.set(null)"
+          (keydown.backspace)="proofKindsEdited = true; settingsError.set(null)"
+        />
         <label for="setting-pot">Pot (shared out among the members of each balanced pool that is in no other pool; blank: none)</label>
         <input
           id="setting-pot"
@@ -426,6 +435,10 @@ function messageOf(e: unknown): string | null {
         <strong data-testid="setting-review-sla-current">{{ service.settings()?.reviewSla ?? '' }}</strong>
       </p>
       <p>
+        Proof kinds (blank: none):
+        <strong data-testid="setting-proof-kinds-current">{{ service.settings()?.proofKinds ?? '' }}</strong>
+      </p>
+      <p>
         Pot (blank: none):
         <strong data-testid="setting-pot-current">{{ service.settings()?.pot ?? '' }}</strong>
       </p>
@@ -563,6 +576,7 @@ export class Settings {
   protected readonly graceDays = signal('');
   protected readonly escalateAfter = signal('');
   protected readonly reviewSla = signal('');
+  protected readonly proofKinds = signal('');
   protected readonly pot = signal('');
   protected readonly alertThreshold = signal('');
   protected readonly parent = signal('');
@@ -588,6 +602,7 @@ export class Settings {
   protected graceDaysEdited = false;
   protected escalateAfterEdited = false;
   protected reviewSlaEdited = false;
+  protected proofKindsEdited = false;
   protected potEdited = false;
   protected alertThresholdEdited = false;
   protected parentEdited = false;
@@ -644,6 +659,8 @@ export class Settings {
             this.escalateAfterEdited = false;
             this.reviewSla.set(this.service.settings()?.reviewSla ?? '');
             this.reviewSlaEdited = false;
+            this.proofKinds.set(this.service.settings()?.proofKinds ?? '');
+            this.proofKindsEdited = false;
             this.pot.set(this.service.settings()?.pot ?? '');
             this.potEdited = false;
             this.alertThreshold.set(this.service.settings()?.alertThreshold ?? '');
@@ -721,7 +738,7 @@ export class Settings {
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
-      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.escalateAfterEdited && !this.reviewSlaEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
+      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.escalateAfterEdited && !this.reviewSlaEdited && !this.proofKindsEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
       && this.gradeGraceEdited.size === 0
       && this.gradeProofEdited.size === 0
       && this.permsEdited.size === 0;
@@ -800,7 +817,13 @@ export class Settings {
       reviewThreshold: this.reviewThresholdEdited ? reviewThreshold : undefined,
       escalateAfter: this.escalateAfterEdited ? escalateAfter : undefined,
       reviewSla: this.reviewSlaEdited ? reviewSla : undefined,
+      proofKinds: this.proofKindsEdited ? this.proofKinds().trim() : undefined,
     };
+    if (changes.proofKinds && !changes.proofKinds.split(',').map((k) => k.trim().toLowerCase())
+      .every((k) => k === '' || k === 'receipt' || k === 'photo')) {
+      this.settingsError.set('The proof kinds must be receipt or photo, comma separated, or blank for none.');
+      return;
+    }
     if (changes.rounding && changes.rounding !== 'half-up' && changes.rounding !== 'half-even') {
       this.settingsError.set('The rounding mode must be half-up or half-even, or blank for none.');
       return;
@@ -923,6 +946,8 @@ export class Settings {
       this.escalateAfterEdited = false;
       this.reviewSla.set(saved.reviewSla);
       this.reviewSlaEdited = false;
+      this.proofKinds.set(saved.proofKinds ?? '');
+      this.proofKindsEdited = false;
       this.pot.set(saved.pot);
       this.potEdited = false;
       this.alertThreshold.set(saved.alertThreshold);

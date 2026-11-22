@@ -113,6 +113,8 @@ import { TemplatesService } from '../../core/templates.service';
           <span class="claim-waived">waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span></span>
           <span class="claim-reminded">reminded <span data-testid="claim-reminded">{{ c.remindedOn ?? '' }}</span></span>
           <span class="claim-proofs">proofs <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span></span>
+          <span class="claim-proofs-receipt">receipts <span data-testid="claim-proofs-receipt">{{ c.proofsReceipt ?? 0 }}</span></span>
+          <span class="claim-proofs-photo">photos <span data-testid="claim-proofs-photo">{{ c.proofsPhoto ?? 0 }}</span></span>
           <span class="claim-split-from">split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span></span>
           <span class="claim-opened-by">opened by <span data-testid="claim-opened-by">{{ c.openedBy }}</span></span>
           <ol class="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
@@ -193,6 +195,16 @@ import { TemplatesService } from '../../core/templates.service';
               {{ a.label }}
             </button>
           }
+          <select
+            data-testid="claim-proof-kind"
+            [attr.aria-label]="'Kind of the proof to add to claim of ' + c.amount + ' on ' + c.date"
+            [value]="proofKinds()[c.id] ?? ''"
+            (change)="setProofKind(c.id, value($event))"
+          >
+            <option value="">(receipt)</option>
+            <option value="receipt">receipt</option>
+            <option value="photo">photo</option>
+          </select>
           <button
             type="button"
             data-testid="claim-proof"
@@ -531,6 +543,14 @@ export class PersonClaims {
     return isDeferred(c, today) || (!!c.deferredUntil && !!today && today < c.deferredUntil);
   }
 
+  /** The proof kind chosen for each claim's next proof, by claim id ('' or absent: none chosen, a receipt). */
+  protected readonly proofKinds = signal<Record<string, string>>({});
+
+  protected setProofKind(id: string, kind: string): void {
+    this.proofKinds.update((r) => ({ ...r, [id]: kind }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
   protected setDeferDate(id: string, date: string): void {
     this.deferDates.update((r) => ({ ...r, [id]: date }));
     if (this.rowError()?.id === id) this.rowError.set(null);
@@ -729,7 +749,7 @@ export class PersonClaims {
     }
   }
 
-  /** Raise the claim's proofs count by one; the store refuses a SETTLED or VOID claim, or one in a closed period. */
+  /** Raise the claim's proofs count by one, of the kind chosen (a receipt when none); the store refuses a SETTLED or VOID claim, or one in a closed period. */
   protected async addProof(c: Claim): Promise<void> {
     if (this.busyId() !== null) return;
     this.rowError.set(null);
@@ -741,7 +761,9 @@ export class PersonClaims {
     }
     this.busyId.set(c.id);
     try {
-      this.saved.emit(await this.service.addProof(sheet.id, c.id, user));
+      const kind = this.proofKinds()[c.id] ?? '';
+      this.saved.emit(await this.service.addProof(sheet.id, c.id, user, kind || undefined));
+      this.proofKinds.update((r) => ({ ...r, [c.id]: '' }));
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.rowError.set({ id: c.id, message: msg ?? 'The proof could not be added.' });

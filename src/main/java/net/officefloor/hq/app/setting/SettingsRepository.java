@@ -82,6 +82,12 @@ public class SettingsRepository {
     /** The due above which a claim of a date cannot be settled or approved without a proof (two decimals); blank: none. */
     public static final String PROOF_THRESHOLD = "proof-threshold";
 
+    /** The kinds of proof, comma separated, a claim above the proof threshold needs one of each of; blank: none (undated). */
+    public static final String PROOF_KINDS = "proof-kinds";
+
+    /** The kinds a proof can be. */
+    public static final List<String> PROOF_KIND_LIST = List.of("receipt", "photo");
+
     /** The due above which a claim of a date cannot be opened with an empty note (two decimals); blank: none. */
     public static final String NOTE_THRESHOLD = "note-threshold";
 
@@ -225,6 +231,12 @@ public class SettingsRepository {
     /** The cap in force on the sheet's today: the most a person's due-total can be (empty: no cap). */
     public Optional<BigDecimal> cap(String sheetId) {
         return current(sheetId, CAP).map(BigDecimal::new);
+    }
+
+    /** The proof kinds the sheet lists (empty: none). */
+    public List<String> proofKinds(String sheetId) {
+        String v = get(sheetId, PROOF_KINDS).orElse("");
+        return v.isBlank() ? List.of() : List.of(v.split(","));
     }
 
     /** The proof threshold in force on a date (empty: none). */

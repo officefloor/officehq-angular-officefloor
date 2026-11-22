@@ -23,6 +23,10 @@ public class ValidateClaimProof {
         if (settings.isArchived(sheetId)) {
             throw new InvalidClaimException(SettingsRepository.ARCHIVED_REFUSED);
         }
-        out.set(new ClaimProofChange(id, request.user().trim()));
+        String kind = request.kind() == null || request.kind().isBlank() ? null : request.kind().trim().toLowerCase(java.util.Locale.ROOT);
+        if (kind != null && !SettingsRepository.PROOF_KIND_LIST.contains(kind)) {
+            throw new InvalidClaimException("A proof's kind must be receipt or photo");
+        }
+        out.set(new ClaimProofChange(id, request.user().trim(), kind));
     }
 }

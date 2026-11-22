@@ -34,6 +34,10 @@ export interface Claim {
   deferredUntil: string;
   /** How many proofs the claim carries. */
   proofs: number;
+  /** How many of its proofs are receipts. */
+  proofsReceipt: number;
+  /** How many of its proofs are photos. */
+  proofsPhoto: number;
   /** The number of the claim this claim was split from; '' when it was not split off another. */
   splitFrom: string;
   /** The user whose open editor locks the claim for everyone else; '' when no one is editing it. */
@@ -373,9 +377,9 @@ export class ClaimsService {
   }
 
   /** Raise the claim's proofs count by one; the store refuses a SETTLED or VOID claim, or one in a closed period. */
-  addProof(sheetId: string, claimId: string, user: string): Promise<Claim> {
+  addProof(sheetId: string, claimId: string, user: string, kind?: string): Promise<Claim> {
     return firstValueFrom(
-      this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/proofs`, { user }),
+      this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/proofs`, { user, kind }),
     );
   }
 

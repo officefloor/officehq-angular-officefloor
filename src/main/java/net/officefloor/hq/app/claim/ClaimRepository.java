@@ -28,7 +28,7 @@ public class ClaimRepository {
             + "(SELECT LISTAGG(m.by_user || ' on ' || CAST(m.comment_date AS VARCHAR) || ': ' || m.text, CHAR(10))"
             + " WITHIN GROUP (ORDER BY m.id) FROM claim_comment m WHERE m.claim_id = claim.id) AS comments, settle_batch, "
             + "(SELECT LISTAGG(n.label || ' ' || CAST(n.qty AS VARCHAR) || ' x ' || CAST(n.unit AS VARCHAR), CHAR(10))"
-            + " WITHIN GROUP (ORDER BY n.id) FROM claim_line n WHERE n.claim_id = claim.id) AS claim_lines, waived";
+            + " WITHIN GROUP (ORDER BY n.id) FROM claim_line n WHERE n.claim_id = claim.id) AS claim_lines, waived, proofs_photo";
 
     private final JdbcTemplate jdbc;
 
@@ -49,7 +49,7 @@ public class ClaimRepository {
                 rs.getBoolean("late_entry"), rs.getObject("reminded_on", LocalDate.class), rs.getString("ext_ref"), rs.getString("tags"),
                 rs.getString("void_reason"), lines(rs.getString("comments")),
                 rs.getObject("settle_batch", Integer.class), lines(rs.getString("claim_lines")),
-                rs.getBoolean("waived"));
+                rs.getBoolean("waived"), rs.getInt("proofs_photo"));
     }
 
     private static List<String> lines(String log) {
@@ -378,10 +378,16 @@ public class ClaimRepository {
                 sheetId, id) == 1;
     }
 
-    /** Raise the claim's proofs count by one while it is DRAFT, OPEN or PENDING; false when it is not (nothing changes). */
+    /** Raise the claim's proofs count by one, a receipt, while it is DRAFT, OPEN or PENDING; false when it is not (nothing changes). */
     public boolean addProof(String sheetId, long id) {
-        return jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE sheet_id = ? AND id = ? AND status IN (?, ?, ?)",
-                sheetId, id, ClaimStatus.DRAFT.name(), ClaimStatus.OPEN.name(), ClaimStatus.PENDING.name()) == 1;
+        return addProof(sheetId, id, "receipt");
+    }
+
+    /** Raise the claim's proofs count by one of the kind (receipt or photo) while it is DRAFT, OPEN or PENDING; false when it is not (nothing changes). */
+    public boolean addProof(String sheetId, long id, String kind) {
+        int photo = "photo".equals(kind) ? 1 : 0;
+        return jdbc.update("UPDATE claim SET proofs = proofs + 1, proofs_photo = proofs_photo + ? WHERE sheet_id = ? AND id = ? AND status IN (?, ?, ?)",
+                photo, sheetId, id, ClaimStatus.DRAFT.name(), ClaimStatus.OPEN.name(), ClaimStatus.PENDING.name()) == 1;
     }
 
     /** Append a line to the claim's status log: its status now, by whom, on the sheet's today, and its due then (null: n/a). */

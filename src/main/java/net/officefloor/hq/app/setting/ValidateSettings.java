@@ -155,6 +155,19 @@ public class ValidateSettings {
             }
             reviewSla = Integer.toString(Integer.parseInt(reviewSla));
         }
+        String proofKinds = request.proofKinds() == null ? null : request.proofKinds().trim();
+        if (proofKinds != null && !proofKinds.isEmpty()) {
+            java.util.LinkedHashSet<String> kinds = new java.util.LinkedHashSet<>();
+            for (String part : proofKinds.split(",", -1)) {
+                String k = part.trim().toLowerCase(java.util.Locale.ROOT);
+                if (k.isEmpty()) continue;
+                if (!SettingsRepository.PROOF_KIND_LIST.contains(k)) {
+                    throw new InvalidSettingException("The proof kinds must be receipt or photo, comma separated, or blank for none");
+                }
+                kinds.add(k);
+            }
+            proofKinds = String.join(",", kinds);
+        }
         String pot = request.pot() == null ? null : request.pot().trim();
         if (pot != null && !pot.isEmpty()) {
             if (!LIMIT.matcher(pot).matches()) {
@@ -290,9 +303,9 @@ public class ValidateSettings {
         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
                 && gradeTerms.isEmpty() && gradeGrace.isEmpty() && gradeProof.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
                 && graceDays == null && noteThreshold == null && entryDate == null && pot == null && parent == null && fiscalStartMonth == null
-                && alertThreshold == null && rounding == null && reviewThreshold == null && escalateAfter == null && reviewSla == null) {
+                && alertThreshold == null && rounding == null && reviewThreshold == null && escalateAfter == null && reviewSla == null && proofKinds == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter, reviewSla));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds));
     }
 }
