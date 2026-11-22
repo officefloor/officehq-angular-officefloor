@@ -31,6 +31,8 @@ public class PersonRepository {
             + " statement_count, stated_total, statement_date, retired_from,"
             + " (SELECT LISTAGG(COALESCE(CAST(ph.from_date AS VARCHAR), '') || ':' || COALESCE(CAST(ph.to_date AS VARCHAR), ''), ',')"
             + " WITHIN GROUP (ORDER BY ph.id) FROM person_hold ph WHERE ph.person_id = person.id) AS holds,"
+            + " (SELECT LISTAGG(CAST(pr.from_date AS VARCHAR) || ':' || CAST(pr.to_date AS VARCHAR), ',')"
+            + " WITHIN GROUP (ORDER BY pr.id) FROM person_retirement pr WHERE pr.person_id = person.id) AS past_retirements,"
             + " (SELECT LISTAGG(CAST(pp.patron_id AS VARCHAR), ',') WITHIN GROUP (ORDER BY pp.named, pp.patron_id)"
             + " FROM person_patron pp WHERE pp.person_id = person.id) AS patron_ids ";
 
@@ -45,7 +47,15 @@ public class PersonRepository {
                 rs.getInt("statement_count"), rs.getBigDecimal("stated_total"), rs.getObject("statement_date", LocalDate.class),
                 rs.getObject("retired_from", LocalDate.class), holds(rs.getString("holds")), ids(rs.getString("patron_ids")),
                 grades(rs.getString("grades")), rs.getObject("terms", Integer.class), rs.getString("contact"))
-                .withOrigin(rs.getString("origin_sheet"));
+                .withOrigin(rs.getString("origin_sheet")).withPastRetirements(pastRetirements(rs.getString("past_retirements")));
+    }
+
+    private static List<RetirementSpan> pastRetirements(String csv) {
+        if (csv == null || csv.isBlank()) return List.of();
+        return Arrays.stream(csv.split(",")).map(String::trim).map(e -> {
+            int i = e.indexOf(':');
+            return new RetirementSpan(LocalDate.parse(e.substring(0, i)), LocalDate.parse(e.substring(i + 1)));
+        }).toList();
     }
 
     private static List<GradeFrom> grades(String csv) {
@@ -241,6 +251,12 @@ public class PersonRepository {
     /** Retire the person from this date. */
     public void retire(String sheetId, long id, LocalDate from) {
         jdbc.update("UPDATE person SET retired_from = ? WHERE sheet_id = ? AND id = ?", from, sheetId, id);
+    }
+
+    /** Unretire the person: no longer retired, the retirement kept as a past one from its date to {@code on}. */
+    public void unretire(String sheetId, long id, LocalDate from, LocalDate on) {
+        jdbc.update("INSERT INTO person_retirement (person_id, from_date, to_date) VALUES (?, ?, ?)", id, from, on);
+        jdbc.update("UPDATE person SET retired_from = NULL WHERE sheet_id = ? AND id = ?", sheetId, id);
     }
 
     /** Add a hold on the person from a date to a date (null: no end). */

@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/people/{personId}/unretire — unretire a retired person on the sheet's today.
+validate:
+  class: net.officefloor.hq.app.person.ValidateUnretire
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.ApplyUnretire
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]

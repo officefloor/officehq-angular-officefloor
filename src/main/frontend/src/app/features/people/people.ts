@@ -447,7 +447,16 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
               <td data-testid="person-stated-total">{{ p.statedTotal }}</td>
               <td data-testid="person-statement-date">{{ p.statementDate }}</td>
               <td data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</td>
-              <td data-testid="person-retired-from">{{ p.retiredFrom }}</td>
+              <td>
+                <span data-testid="person-retired-from">{{ p.retiredFrom }}</span>
+                @if (p.pastRetirements.length > 0) {
+                  <ul aria-label="Past retirements">
+                    @for (r of p.pastRetirements; track $index) {
+                      <li data-testid="person-retirement-line">{{ r.from }} to {{ r.to }}</li>
+                    }
+                  </ul>
+                }
+              </td>
               <td>
                 <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
                 @if (p.holds.length > 0) {
@@ -558,6 +567,15 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
                   (click)="retire(p)"
                 >
                   Retire
+                </button>
+                <button
+                  type="button"
+                  data-testid="person-unretire"
+                  [attr.aria-label]="'Unretire ' + p.name"
+                  [disabled]="retireBusy() === p.id"
+                  (click)="unretire(p)"
+                >
+                  Unretire
                 </button>
                 <label [for]="'person-hold-from-' + p.id">Hold from</label>
                 <input
@@ -1383,6 +1401,30 @@ export class People {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.rowError.set({ id: p.id, message: msg ?? 'The person could not be retired.' });
+    } finally {
+      this.retireBusy.set(null);
+    }
+  }
+
+  /** Unretire the person on the sheet's today; anyone not retired is refused with an error on the row. */
+  protected async unretire(p: Person): Promise<void> {
+    if (this.retireBusy() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.retireBusy.set(p.id);
+    try {
+      const saved = await this.service.unretire(sheet.id, p.id, user);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.people.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: p.id, message: msg ?? 'The person could not be unretired.' });
     } finally {
       this.retireBusy.set(null);
     }

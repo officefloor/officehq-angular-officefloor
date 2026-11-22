@@ -10,7 +10,12 @@ import java.util.List;
  * {@code origin}: the sheet a transferred person came from ("" for anyone else). */
 public record PersonResponse(String id, String name, String grade, long version, int statementCount,
         String statedTotal, String statementDate, boolean retired, String retiredFrom, boolean held, List<String> patronIds,
-        List<String> patronShares, List<GradeFromResponse> grades, List<HoldResponse> holds, String terms, String contact, List<String> aliases, boolean clashing, String origin) {
+        List<String> patronShares, List<GradeFromResponse> grades, List<HoldResponse> holds, String terms, String contact, List<String> aliases, boolean clashing, String origin,
+        List<RetirementResponse> pastRetirements) {
+    /** A past retirement from a date to the day the person was unretired (yyyy-mm-dd). */
+    public record RetirementResponse(String from, String to) {
+    }
+
     /** A grade the person holds from a date (yyyy-mm-dd; null: from the beginning of time). */
     public record GradeFromResponse(String grade, String from) {
     }
@@ -41,7 +46,8 @@ public record PersonResponse(String id, String name, String grade, long version,
                         h.to() == null ? null : h.to().toString())).toList(),
                 p.terms() == null ? "" : p.terms().toString(),
                 p.contact() == null ? "" : p.contact(),
-                p.aliases(), clashing, p.origin() == null ? "" : p.origin());
+                p.aliases(), clashing, p.origin() == null ? "" : p.origin(),
+                p.pastRetirements().stream().map(r -> new RetirementResponse(r.from().toString(), r.to().toString())).toList());
     }
 
     /**

@@ -76,6 +76,14 @@ export interface Person {
   clashing: boolean;
   /** The sheet a transferred person came from; '' for anyone else. */
   origin: string;
+  /** The person's past retirements, oldest first: each from its date to the day they were unretired (yyyy-mm-dd). */
+  pastRetirements: RetirementSpan[];
+}
+
+/** A past retirement: from its date to the day the person was unretired (yyyy-mm-dd). */
+export interface RetirementSpan {
+  from: string;
+  to: string;
 }
 
 /** A statement just taken: the person and their claims (newest first) as they now stand. */
@@ -176,6 +184,13 @@ export class PeopleService {
   retire(sheetId: string, personId: string, user: string, from: string): Promise<Person> {
     return firstValueFrom(
       this.http.post<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/retire`, { user, from }),
+    );
+  }
+
+  /** Unretire a retired person on the sheet's today; anyone not retired is refused. */
+  unretire(sheetId: string, personId: string, user: string): Promise<Person> {
+    return firstValueFrom(
+      this.http.post<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/unretire`, { user }),
     );
   }
 

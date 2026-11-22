@@ -12,9 +12,25 @@ import java.util.List;
 /** {@code aliases}: their aliases, trimmed, sorted as names are compared. */
 /** {@code contact}: their contact, trimmed and lower-cased (null: none). */
 /** {@code retiredFrom}: null when not retired; a person with one set counts as retired at once. */
+/** {@code pastRetirements}: their retirements ended by unretiring them, oldest first. */
 public record Person(long id, String sheetId, String name, String grade, long version, int statementCount,
         BigDecimal statedTotal, LocalDate statementDate, LocalDate retiredFrom, List<HoldSpan> holds, List<Long> patronIds,
-        List<GradeFrom> grades, Integer terms, String contact, List<String> aliases, String origin) {
+        List<GradeFrom> grades, Integer terms, String contact, List<String> aliases, String origin,
+        List<RetirementSpan> pastRetirements) {
+    /** A person with no past retirements. */
+    public Person(long id, String sheetId, String name, String grade, long version, int statementCount,
+            BigDecimal statedTotal, LocalDate statementDate, LocalDate retiredFrom, List<HoldSpan> holds, List<Long> patronIds,
+            List<GradeFrom> grades, Integer terms, String contact, List<String> aliases, String origin) {
+        this(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds, patronIds,
+                grades, terms, contact, aliases, origin, List.of());
+    }
+
+    /** The person with these past retirements, oldest first. */
+    public Person withPastRetirements(List<RetirementSpan> list) {
+        return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds,
+                patronIds, grades, terms, contact, aliases, origin, List.copyOf(list));
+    }
+
     /** A person never transferred ({@code origin}: the sheet a transferred person came from; null: none). */
     public Person(long id, String sheetId, String name, String grade, long version, int statementCount,
             BigDecimal statedTotal, LocalDate statementDate, LocalDate retiredFrom, List<HoldSpan> holds, List<Long> patronIds,
@@ -26,7 +42,7 @@ public record Person(long id, String sheetId, String name, String grade, long ve
     /** The person with the sheet they came from. */
     public Person withOrigin(String from) {
         return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds,
-                patronIds, grades, terms, contact, aliases, from);
+                patronIds, grades, terms, contact, aliases, from, pastRetirements);
     }
 
     /** A person without aliases. */
@@ -40,7 +56,7 @@ public record Person(long id, String sheetId, String name, String grade, long ve
     /** The person with these aliases. */
     public Person withAliases(List<String> list) {
         return new Person(id, sheetId, name, grade, version, statementCount, statedTotal, statementDate, retiredFrom, holds,
-                patronIds, grades, terms, contact, List.copyOf(list), origin);
+                patronIds, grades, terms, contact, List.copyOf(list), origin, pastRetirements);
     }
 
     /** Whether the person has any hold. */
