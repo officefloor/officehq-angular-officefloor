@@ -175,6 +175,18 @@ public class Rollup {
         }
     }
 
+    /** Write a ROLLUP line for every person, in list order, and the TOTALS line, as the figures stand now. */
+    public void recordAll(String sheetId, String user) {
+        Snapshot now = snapshot(sheetId);
+        String prefix = " sheet=" + sheetId + " by=" + user;
+        for (Figures f : now.people().values()) {
+            audit.record("ROLLUP" + prefix + " person=" + f.name() + " claimed=" + format(f.claimed())
+                    + " due-total=" + format(f.due()) + " overdue-total=" + format(f.overdue()));
+        }
+        audit.record("TOTALS" + prefix + " claimed-total=" + format(now.claimedTotal())
+                + " due-total=" + format(now.dueTotal()) + " overdue-total=" + format(now.overdueTotal()));
+    }
+
     /** Write one SNAPSHOT line per person, in list order, with their due-total as it stands in {@code figures}. */
     public void recordSnapshot(String sheetId, String user, Snapshot figures) {
         String prefix = " sheet=" + sheetId + " by=" + user;

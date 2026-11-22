@@ -54,4 +54,14 @@ export class SheetService {
     );
     if (this.current()?.id === archived.id) this.current.set(archived);
   }
+
+  /** Clone the active sheet to another, never used, id (a steward only). Resolves to the id cloned to. */
+  async cloneTo(to: string, user: string): Promise<string> {
+    const sheet = this.current();
+    if (!sheet) throw new Error('No sheet is loaded');
+    const made = await firstValueFrom(
+      this.http.post<{ from: string; to: string }>(`/api/sheets/${encodeURIComponent(sheet.id)}/clone`, { user, to }),
+    );
+    return made.to;
+  }
 }

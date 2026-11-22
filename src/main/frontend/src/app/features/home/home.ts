@@ -42,6 +42,17 @@ import { Templates } from '../templates/templates';
             Archived: <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong>
             <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
           </p>
+          <form (submit)="cloneSheet($event)" aria-label="Clone sheet">
+            <label for="sheet-clone-to">Clone to sheet id</label>
+            <input
+              id="sheet-clone-to"
+              data-testid="sheet-clone-to"
+              [value]="cloneInput()"
+              (input)="cloneInput.set(value($event)); todayError.set(null)"
+            />
+            <button type="submit" data-testid="sheet-clone">Clone sheet</button>
+          </form>
+          <p>Last clone made: <strong data-testid="sheet-cloned-to">{{ clonedTo() ?? '' }}</strong></p>
           <form (submit)="saveToday($event)" aria-label="Sheet today">
             <label for="sheet-today-input">Change today</label>
             <input
@@ -116,6 +127,11 @@ export class Home {
   protected readonly asOfError = signal<string | null>(null);
   /** The as-of date the sheet on screen was read as of. */
   protected readonly asOfShown = signal<string | null>(null);
+  protected readonly cloneInput = signal('');
+  /** The id of the last clone made from the sheet on screen; null when none was made. */
+  protected readonly clonedTo = signal<string | null>(null);
+  /** A clone is waiting for the store: a second press is ignored. */
+  private cloning = false;
   /** A today change is waiting for the store: a second submit is ignored. */
   private savingToday = false;
   /** An archive is waiting for the store: a second press is ignored. */
@@ -135,6 +151,7 @@ export class Home {
     event.preventDefault();
     this.sheetError.set(null);
     this.todayError.set(null);
+    this.clonedTo.set(null);
     const id = this.sheetIdInput().trim();
     const user = this.session.user();
     if (!id || !user) {
@@ -197,6 +214,27 @@ export class Home {
       if (this.asOf.date() === date) this.asOfShown.set(date);
     } catch {
       this.asOfError.set('The sheet could not be loaded.');
+    }
+  }
+
+  protected async cloneSheet(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.cloning) return;
+    this.todayError.set(null);
+    this.clonedTo.set(null);
+    const to = this.cloneInput().trim();
+    const user = this.session.user();
+    if (!to || !user) {
+      this.todayError.set('Type the id of a new sheet to clone to.');
+      return;
+    }
+    this.cloning = true;
+    try {
+      this.clonedTo.set(await this.sheets.cloneTo(to, user));
+    } catch (e) {
+      this.todayError.set(refusal(e, 'The sheet could not be cloned.'));
+    } finally {
+      this.cloning = false;
     }
   }
 
