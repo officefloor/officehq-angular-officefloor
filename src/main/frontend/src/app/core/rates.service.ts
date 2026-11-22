@@ -35,14 +35,16 @@ export const RATE_PATTERN = /^(\d{1,5}(\.\d{0,2})?|\.\d{1,2})$/;
 
 /**
  * What is due on `cents` (whole cents) at `rate` (a percent with two decimals): cents times the
- * rate divided by 100, rounded half up to whole cents. Exact (BigInt), so large sums never drift.
+ * rate divided by 100, rounded half to even to whole cents. Exact (BigInt), so large sums never drift.
  */
 export function dueCents(cents: number, rate: string): number {
   const [whole, frac = ''] = rate.trim().split('.');
   const hundredths = BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
-  // cents * (hundredths / 100) / 100 = cents * hundredths / 10000, half rounds away from zero
+  // cents * (hundredths / 100) / 100 = cents * hundredths / 10000, a half rounds to the even cent
   const product = BigInt(cents) * hundredths;
-  return Number((product + 5000n) / 10000n);
+  const q = product / 10000n;
+  const r = product % 10000n;
+  return Number(r > 5000n || (r === 5000n && q % 2n === 1n) ? q + 1n : q);
 }
 
 /** The rate for each grade on the active sheet, read from and written to the store. */

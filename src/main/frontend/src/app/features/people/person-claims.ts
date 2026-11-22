@@ -2,8 +2,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, formatCents, toCents } from '../../core/claims.service';
-import { Rate, dueCents, rateOn } from '../../core/rates.service';
+import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, claimDueCents, formatCents } from '../../core/claims.service';
+import { Rate } from '../../core/rates.service';
 import { Person } from '../../core/people.service';
 
 // One person's claims: a form to add a claim (or edit one, chosen with its edit button) and the
@@ -115,9 +115,8 @@ export class PersonClaims {
    * person's grade in force on the claim's date, or n/a when none is in force then.
    */
   protected due(c: Claim): string {
-    if (c.status === 'SETTLED' && c.settledDue) return c.settledDue;
-    const rate = rateOn(this.rates(), c.date);
-    return rate === null ? 'n/a' : formatCents(dueCents(toCents(c.amount), rate));
+    const cents = claimDueCents(c, this.rates());
+    return cents === null ? 'n/a' : formatCents(cents);
   }
 
   protected fid(field: string): string {

@@ -3,8 +3,8 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { GRADES, Grade, PeopleService, Person } from '../../core/people.service';
-import { Claim, ClaimsService, counts, formatCents, toCents } from '../../core/claims.service';
-import { RatesService, dueCents, rateOn } from '../../core/rates.service';
+import { Claim, ClaimsService, claimDueCents, counts, formatCents, hasFrozenDue, toCents } from '../../core/claims.service';
+import { RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 
 // The people on the loaded sheet: a form to add a person or edit one, and the list in the order
@@ -131,17 +131,22 @@ export class People {
     return formatCents(total);
   });
   /**
-   * Each person's due in whole cents (claimed times their grade's rate in force on the sheet's
-   * today); absent when no rate of the grade is in force then.
+   * Each person's due-total in whole cents: the sum of the due figures of their claims that count
+   * (a claim without a figure adds nothing; 0 with none). Absent (n/a) when their grade has no rate
+   * in force on the sheet's today, unless a settled claim keeps a figure.
    */
   private readonly dueCentsByPerson = computed(() => {
     const rates = this.rates.byGrade();
     const today = this.sheets.current()?.today ?? '';
-    const claimed = this.claimedCents();
+    const claims = this.claimsByPerson();
     const by = new Map<string, number>();
     for (const p of this.people()) {
-      const rate = rateOn(rates.get(p.grade) ?? [], today);
-      if (rate !== null) by.set(p.id, dueCents(claimed.get(p.id) ?? 0, rate));
+      const gradeRates = rates.get(p.grade) ?? [];
+      const counted = (claims.get(p.id) ?? []).filter(counts);
+      if (rateOn(gradeRates, today) === null && !counted.some(hasFrozenDue)) continue;
+      let total = 0;
+      for (const c of counted) total += claimDueCents(c, gradeRates) ?? 0;
+      by.set(p.id, total);
     }
     return by;
   });

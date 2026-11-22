@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { Rate, dueCents, rateOn } from './rates.service';
 
 export interface Claim {
   id: string;
@@ -47,6 +48,21 @@ export function formatCents(cents: number): string {
   const whole = Math.floor(cents / 100);
   const frac = String(cents % 100).padStart(2, '0');
   return `${whole}.${frac}`;
+}
+
+/**
+ * A claim's due figure in whole cents: the figure fixed when it was settled, otherwise at the
+ * rate of the person's grade (`rates`) in force on the claim's date; null (n/a) when none is.
+ */
+export function claimDueCents(c: Claim, rates: readonly Rate[]): number | null {
+  if (c.status === 'SETTLED' && c.settledDue) return toCents(c.settledDue);
+  const rate = rateOn(rates, c.date);
+  return rate === null ? null : dueCents(toCents(c.amount), rate);
+}
+
+/** Whether the claim keeps a figure fixed when it was settled. */
+export function hasFrozenDue(c: Claim): boolean {
+  return c.status === 'SETTLED' && !!c.settledDue;
 }
 
 /** The claims on a sheet, read from and written to the store. */

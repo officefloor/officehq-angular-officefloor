@@ -34,10 +34,10 @@ public class ApplyClaimStatus {
         } else if (action == ClaimStatus.Action.VOID) {
             claims.clearNumber(change.sheetId(), id);
         } else if (action == ClaimStatus.Action.SETTLE) {
-            // The due is fixed at settling: amount times the rate in force for the person's grade on the claim's date (none when no rate applies).
+            // The due is fixed at settling (rounded half to even, like the live figure): amount times the rate in force for the person's grade on the claim's date (none when no rate applies).
             Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
             BigDecimal due = rates.findOn(change.sheetId(), person.grade(), before.date())
-                    .map(r -> before.amount().multiply(r.pct()).movePointLeft(2).setScale(2, RoundingMode.HALF_UP))
+                    .map(r -> before.amount().multiply(r.pct()).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN))
                     .orElse(null);
             claims.setSettledDue(change.sheetId(), id, due);
         }
