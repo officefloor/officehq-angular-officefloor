@@ -91,6 +91,17 @@ public class ValidateSettings {
                 throw new InvalidSettingException("The period numbering from-date must be a date (yyyy-mm-dd), or blank for off");
             }
         }
+        String entryDate = request.entryDate() == null ? null : request.entryDate().trim();
+        if (entryDate != null && !entryDate.isEmpty()) {
+            if (!DATE.matcher(entryDate).matches()) {
+                throw new InvalidSettingException("The entry date must be a date (yyyy-mm-dd), or blank for off");
+            }
+            try {
+                entryDate = LocalDate.parse(entryDate).toString();
+            } catch (DateTimeParseException e) {
+                throw new InvalidSettingException("The entry date must be a date (yyyy-mm-dd), or blank for off");
+            }
+        }
         String cap = request.cap() == null ? null : request.cap().trim();
         if (cap != null && !cap.isEmpty()) {
             if (!LIMIT.matcher(cap).matches()) {
@@ -178,9 +189,9 @@ public class ValidateSettings {
         }
         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
                 && gradeTerms.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
-                && graceDays == null && noteThreshold == null) {
+                && graceDays == null && noteThreshold == null && entryDate == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate));
     }
 }

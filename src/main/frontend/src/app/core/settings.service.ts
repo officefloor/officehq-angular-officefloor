@@ -16,6 +16,8 @@ export interface Settings {
   policyDate: string;
   /** The date from which (the sheet's today on or after it) an opened claim is numbered within its period, yyyy-mm-dd; '' for off. */
   periodNumberingFrom: string;
+  /** The default date of a new claim while set (in place of the sheet's today), yyyy-mm-dd; '' for off. */
+  entryDate: string;
   /** Each grade's own terms (whole days), by grade; '' when the grade uses the sheet's terms. */
   gradeTerms: Record<string, string>;
   /** The most a person's due-total can be (two decimals); '' for no cap. */
@@ -159,7 +161,7 @@ export class SettingsService {
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; graceDays?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
+  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; graceDays?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
     const saved = await firstValueFrom(
       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
     );

@@ -27,7 +27,7 @@ public class BuildPastedClaims {
             ClaimRepository claims, PeriodRepository periods, SettingsRepository settings, RateRepository rates,
             Audit audit, Rollup rollup, Out<PastedClaims> out) throws InvalidClaimException {
         String sheetId = change.sheetId();
-        LocalDate today = sheets.find(sheetId).orElseThrow().today();
+        LocalDate today = settings.newClaimDate(sheetId, sheets.find(sheetId).orElseThrow().today());
         List<Planned> planned = new ArrayList<>();
         for (PasteClaimsChange.Line line : change.lines()) {
             ClaimChange c = line.claim();

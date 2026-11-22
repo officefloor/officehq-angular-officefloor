@@ -8,13 +8,10 @@ import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Bind and validate a bulk grade by the person form's rules: a grade, a from-date blank or a date, and people selected. */
+/** Bind and validate a bulk grade by the person form's rules: a grade, a from-date blank or a date, and people selected (a viewer's grades nobody: see ApplyBulkGrade). */
 public class ValidateBulkGrade {
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody BulkGradeRequest request,
             SettingsRepository settings, SheetRepository sheets, Out<BulkGradeChange> out) throws InvalidPersonException {
-        if (settings.isViewer(sheetId, request == null ? null : request.user())) {
-            throw new InvalidPersonException(SettingsRepository.VIEWER_REFUSED);
-        }
         if (settings.isArchived(sheetId)) {
             throw new InvalidPersonException(SettingsRepository.ARCHIVED_REFUSED);
         }

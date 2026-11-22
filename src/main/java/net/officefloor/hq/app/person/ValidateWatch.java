@@ -17,6 +17,9 @@ public class ValidateWatch {
         if (request == null || request.user() == null || request.user().isBlank()) {
             throw new InvalidPersonException("Sign in first");
         }
+        if (settings.isViewer(id, request.user())) {
+            throw new InvalidPersonException(SettingsRepository.VIEWER_REFUSED);
+        }
         if (settings.isArchived(id)) {
             throw new InvalidPersonException(SettingsRepository.ARCHIVED_REFUSED);
         }

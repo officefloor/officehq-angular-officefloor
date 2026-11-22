@@ -42,6 +42,10 @@ public class ApplySettings {
             repository.set(change.sheetId(), SettingsRepository.PERIOD_NUMBERING_FROM, change.periodNumberingFrom());
             record(audit, change, SettingsRepository.PERIOD_NUMBERING_FROM, change.periodNumberingFrom(), null);
         }
+        if (change.entryDate() != null) {
+            repository.set(change.sheetId(), SettingsRepository.ENTRY_DATE, change.entryDate());
+            record(audit, change, SettingsRepository.ENTRY_DATE, change.entryDate(), null);
+        }
         if (change.cap() != null) {
             dated(change, repository, audit, today, SettingsRepository.CAP, change.cap());
         }

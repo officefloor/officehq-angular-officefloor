@@ -42,6 +42,9 @@ public class SettingsRepository {
     /** The date from which (the sheet's today on or after it) an opened claim is numbered within its period; blank: off. */
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
 
+    /** The default date of a new claim while set, in place of the sheet's today; blank: off (undated). */
+    public static final String ENTRY_DATE = "entry-date";
+
     /** The whole days after a period's to-date before a change of today closes it; blank: off (undated). */
     public static final String GRACE_DAYS = "grace-days";
 
@@ -208,6 +211,16 @@ public class SettingsRepository {
     /** The period numbering from-date as set (empty: blank, so off). */
     public Optional<LocalDate> periodNumberingFrom(String sheetId) {
         return get(sheetId, PERIOD_NUMBERING_FROM).map(LocalDate::parse);
+    }
+
+    /** The entry date as set (empty: blank, so off). */
+    public Optional<LocalDate> entryDate(String sheetId) {
+        return get(sheetId, ENTRY_DATE).map(LocalDate::parse);
+    }
+
+    /** The date a new claim takes when none is given: the entry date while set, else {@code today}. */
+    public LocalDate newClaimDate(String sheetId, LocalDate today) {
+        return entryDate(sheetId).orElse(today);
     }
 
     /** The grace days as set (empty: blank, so no auto close). */

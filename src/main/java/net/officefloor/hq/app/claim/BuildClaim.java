@@ -14,7 +14,7 @@ import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
-/** Add the claim to the person; a claim without a date takes the sheet's today. */
+/** Add the claim to the person; a claim without a date takes the entry date while set, else the sheet's today. */
 public class BuildClaim {
     public void build(@PathVariable("personId") String personId, @Val ClaimChange change,
             PersonRepository people, SheetRepository sheets, ClaimRepository claims, PeriodRepository periods, SettingsRepository settings, RateRepository rates, Audit audit, Rollup rollup, Out<Claim> claimOut)
@@ -28,7 +28,7 @@ public class BuildClaim {
         Person person = people.find(change.sheetId(), id)
                 .orElseThrow(() -> new PersonNotFoundException(personId));
         LocalDate date = change.date() != null ? change.date()
-                : sheets.find(change.sheetId()).orElseThrow().today();
+                : settings.newClaimDate(change.sheetId(), sheets.find(change.sheetId()).orElseThrow().today());
         Corrections.refuse(claims, change.sheetId(), id, change);
         Retirement.refuse(person, date);
         ClosedPeriods.refuse(periods, change.sheetId(), date);

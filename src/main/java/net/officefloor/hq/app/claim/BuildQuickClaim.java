@@ -16,7 +16,7 @@ import net.officefloor.plugin.variable.Val;
 /**
  * Quick-add as one change: every claim rule is checked before anything is written, so a refused
  * claim leaves no new person behind and writes nothing to the audit file. Then the person is added
- * (grade A) when the name is not on the sheet, and the DRAFT claim dated the sheet's today.
+ * (grade A) when the name is not on the sheet, and the DRAFT claim dated the entry date while set, else the sheet's today.
  */
 public class BuildQuickClaim {
     public void build(@Val QuickClaimChange change, PersonRepository people, SheetRepository sheets,
@@ -24,7 +24,7 @@ public class BuildQuickClaim {
             throws InvalidClaimException {
         ClaimChange c = change.claim();
         String sheetId = c.sheetId();
-        LocalDate date = sheets.find(sheetId).orElseThrow().today();
+        LocalDate date = settings.newClaimDate(sheetId, sheets.find(sheetId).orElseThrow().today());
         ClosedPeriods.refuse(periods, sheetId, date); // also holds the sheet's row: one quick-add at a time
         Optional<Person> found = people.findByName(sheetId, change.name());
         if (found.isPresent()) {

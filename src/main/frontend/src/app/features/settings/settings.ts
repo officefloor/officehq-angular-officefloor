@@ -131,6 +131,16 @@ function messageOf(e: unknown): string | null {
           (keydown.delete)="periodNumberingFromEdited = true; settingsError.set(null)"
           (keydown.backspace)="periodNumberingFromEdited = true; settingsError.set(null)"
         />
+        <label for="setting-entry-date">Entry date (yyyy-mm-dd; while set, a new claim without a date takes it in place of the sheet's today; blank: off)</label>
+        <input
+          id="setting-entry-date"
+          data-testid="setting-entry-date"
+          placeholder="yyyy-mm-dd"
+          [value]="entryDate()"
+          (input)="entryDate.set(value($event)); entryDateEdited = true; settingsError.set(null)"
+          (keydown.delete)="entryDateEdited = true; settingsError.set(null)"
+          (keydown.backspace)="entryDateEdited = true; settingsError.set(null)"
+        />
         <label for="setting-grace-days">Grace days (whole days after a period's to-date before a change of today closes it; blank: off)</label>
         <input
           id="setting-grace-days"
@@ -252,6 +262,10 @@ function messageOf(e: unknown): string | null {
         <strong data-testid="setting-period-numbering-from-current">{{ service.settings()?.periodNumberingFrom ?? '' }}</strong>
       </p>
       <p>
+        Entry date (blank: off):
+        <strong data-testid="setting-entry-date-current">{{ service.settings()?.entryDate ?? '' }}</strong>
+      </p>
+      <p>
         Grace days (blank: off):
         <strong data-testid="setting-grace-days-current">{{ service.settings()?.graceDays ?? '' }}</strong>
       </p>
@@ -347,6 +361,7 @@ export class Settings {
   protected permsEdited = new Set<string>();
   protected readonly policyDate = signal('');
   protected readonly periodNumberingFrom = signal('');
+  protected readonly entryDate = signal('');
   protected readonly cap = signal('');
   protected readonly graceDays = signal('');
   protected readonly proofThreshold = signal('');
@@ -363,6 +378,7 @@ export class Settings {
   protected latePctEdited = false;
   protected policyDateEdited = false;
   protected periodNumberingFromEdited = false;
+  protected entryDateEdited = false;
   protected capEdited = false;
   protected graceDaysEdited = false;
   protected proofThresholdEdited = false;
@@ -401,6 +417,8 @@ export class Settings {
             this.periodNumberingFrom.set(this.service.settings()?.periodNumberingFrom ?? '');
             this.policyDateEdited = false;
             this.periodNumberingFromEdited = false;
+            this.entryDate.set(this.service.settings()?.entryDate ?? '');
+            this.entryDateEdited = false;
             this.cap.set(this.service.settings()?.cap ?? '');
             this.capEdited = false;
             this.graceDays.set(this.service.settings()?.graceDays ?? '');
@@ -458,13 +476,14 @@ export class Settings {
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
-      && !this.periodNumberingFromEdited && !this.capEdited && !this.graceDaysEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && this.gradeTermsEdited.size === 0
+      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && this.gradeTermsEdited.size === 0
       && this.permsEdited.size === 0;
     const floor = this.floor().trim();
     const terms = this.terms().trim();
     const latePct = this.latePct().trim();
     const policyDate = this.policyDate().trim();
     const periodNumberingFrom = this.periodNumberingFrom().trim();
+    const entryDate = this.entryDate().trim();
     const cap = this.cap().trim();
     const graceDays = this.graceDays().trim();
     const proofThreshold = this.proofThreshold().trim();
@@ -496,6 +515,7 @@ export class Settings {
       latePct: all || this.latePctEdited ? latePct : undefined,
       policyDate: all || this.policyDateEdited ? policyDate : undefined,
       periodNumberingFrom: all || this.periodNumberingFromEdited ? periodNumberingFrom : undefined,
+      entryDate: all || this.entryDateEdited ? entryDate : undefined,
       cap: all || this.capEdited ? cap : undefined,
       graceDays: all || this.graceDaysEdited ? graceDays : undefined,
       proofThreshold: all || this.proofThresholdEdited ? proofThreshold : undefined,
@@ -537,6 +557,10 @@ export class Settings {
       this.settingsError.set('The period numbering from-date must be a date (yyyy-mm-dd), or blank for off.');
       return;
     }
+    if (changes.entryDate && !DATE_PATTERN.test(entryDate)) {
+      this.settingsError.set('The entry date must be a date (yyyy-mm-dd), or blank for off.');
+      return;
+    }
     // Each dated setting saved takes its from-date (blank: the sheet's today).
     const from: Record<string, string> = {};
     const dated: [string, string | undefined][] = [
@@ -571,6 +595,8 @@ export class Settings {
       this.termsEdited = false;
       this.latePctEdited = false;
       this.periodNumberingFrom.set(saved.periodNumberingFrom);
+      this.entryDate.set(saved.entryDate);
+      this.entryDateEdited = false;
       this.policyDateEdited = false;
       this.periodNumberingFromEdited = false;
       this.cap.set(saved.cap);
