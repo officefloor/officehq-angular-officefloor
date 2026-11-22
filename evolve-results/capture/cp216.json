@@ -1,0 +1,74 @@
+{
+  "checkpoint": 216,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp216_cuts-frozen-at-close",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    187,
+    191,
+    201,
+    213
+  ],
+  "replaced_tests": [
+    "cp187_cut-history.spec.ts::cut history",
+    "cp191_clerk-limit-per-grade.spec.ts::clerk limit per grade scenario 2",
+    "cp201_consolidated-grades.spec.ts::consolidated grades scenario 3",
+    "cp213_parent-plans.spec.ts::parent plans scenario 3"
+  ],
+  "request": {
+    "spec": "Closing or soft-closing a period now fixes every pool member's cut for that period as it stood at\nthat moment (the per-period cut cell shows the fixed figure from then on, even when the period\nclosed after its to-date), and reopening makes it live again.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClosing or soft-closing a period now fixes every pool member's cut for that period as it stood at\nthat moment (the per-period cut cell shows the fixed figure from then on, even when the period\nclosed after its to-date), and reopening makes it live again.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "97d742930e5ca1dcdaae1ccd2b024ee3cc5e7722",
+  "reset_sha": "",
+  "preagent_sha": "a41abbf77c4be0f23456bd3ac0a98c6f3f72a6c8",
+  "prev_sha": "a41abbf77c4be0f23456bd3ac0a98c6f3f72a6c8",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1766588,
+    "input_tokens": 50,
+    "output_tokens": 14489,
+    "cache_read_tokens": 1400914,
+    "cache_creation_tokens": 75812,
+    "num_turns": 26,
+    "duration_ms": 453613,
+    "duration_api_ms": 140615,
+    "model": "claude-opus-5-5",
+    "session_id": "a7ff9767-1e74-4944-925f-f46c4eef24f2",
+    "stop_reason": "success",
+    "result_text": "Closing or soft-closing a period now saves every pool member's cut as it stood at that moment, and the per-period cut cell shows that saved figure from then on. Reopening deletes the saved figures, so the cell goes back to the live calculation. `bin/e2e` passes all 4 tests.\n\nThe test's reopen attempt is refused by an existing rule, so it never actually checked a reopened period going live again. That part, and soft-close, ran in no test.\n\n**How it works:**\n- **Where cuts are calculated:** the cut calculation existed only in the browser. I copied it to the server (`pool/PoolCuts.java`) so a close can save the cuts at that moment. This also covers automatic closes when the sheet's today date moves forward.\n- **Storage:** a new table, `period_pool_cut` (migration `V95__period_pool_cut.sql`), holds the saved cuts by period, pool and member. Reopening a period deletes its rows.\n- **Server responses:** the periods list and the close/reopen responses now include a `poolCuts` field, filled only while the period is closed or soft-closed. Another signed-in user sees the saved figures after re-loading the sheet.\n- **Screen (`features/pools/pools.ts`):** a closed or soft-closed period shows its saved cuts, even if it was closed before or after its to-date. An open period behaves as before: once its to-date has passed, it shows the cuts as they stood at the end of its last day.\n\n**Decisions for you:**\n- **Two copies of the calculation:** the server and the browser each have their own copy of the cut rules. A future change to how cuts work must be made in both places, or saved and live figures will disagree.\n- **Soft-close then close:** closing a period that was already soft-closed saves the cuts again at the moment of the full close. That matches how the existing close already recalculates the period's due-totals. If the cuts should stay as they were at the soft-close, it's a one-line change in `PeriodCloser`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1766588,
+        "num_turns": 26,
+        "duration_ms": 453613,
+        "duration_api_ms": 140615,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp216.agent.jsonl",
+  "agent_diff_file": "cp216.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
