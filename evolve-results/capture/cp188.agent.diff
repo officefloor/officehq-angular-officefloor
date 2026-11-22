@@ -1,0 +1,86 @@
+diff --git a/src/main/frontend/src/app/core/rates.service.ts b/src/main/frontend/src/app/core/rates.service.ts
+index 80e5f65..9d0a0d9 100644
+--- a/src/main/frontend/src/app/core/rates.service.ts
++++ b/src/main/frontend/src/app/core/rates.service.ts
+@@ -91,7 +91,8 @@ export class RatesService {
+   readonly rates = signal<Rate[]>([]);
+   /**
+    * The rates in force on the loaded sheet, by grade then from-date: its own, with its parent sheets' (up to three
+-   * levels up) filling every date it has none of its own for a grade.
++   * levels up) filling every date it has none of its own for a grade; after them, when the sheet is a clone, the
++   * sheet it was cloned from (and so on up that sheet's parents and source).
+    */
+   readonly effective = signal<Rate[]>([]);
+   /** Each grade's rates in force (every from-date), parent sheets' included; a grade without one is absent. */
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+index 10f8f3e..c7bdad1 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+@@ -79,21 +79,40 @@ public class RateRepository {
+     public static final String PARENT_KEY = "parent";
+ 
+     /**
+-     * The sheet's ancestors, nearest first, up to {@link #ANCESTORS} (stopping at a sheet seen already). The parent is
+-     * not dated: it is read from the live store, also while the sheet is shown as of a date.
++     * The sheets a rate is looked for on after the sheet itself, in order: its parents, nearest first, up to
++     * {@link #ANCESTORS}; then, when it was cloned, the sheet it was cloned from followed by that sheet's own (its
++     * parents, then its source, and so on). A sheet seen already is not looked at again. The parent and source are not
++     * dated: they are read from the live store, also while the sheet is shown as of a date.
+      */
+     public List<String> ancestors(String sheetId) {
+         List<String> out = new ArrayList<>();
+         Set<String> seen = new HashSet<>();
+         seen.add(sheetId);
+-        String next = parentOf(sheetId);
+-        while (next != null && !next.isEmpty() && out.size() < ANCESTORS && seen.add(next)) {
+-            out.add(next);
+-            next = parentOf(next);
++        String sheet = sheetId;
++        while (sheet != null) {
++            int levels = 0;
++            String next = parentOf(sheet);
++            while (next != null && !next.isEmpty() && levels < ANCESTORS && seen.add(next)) {
++                out.add(next);
++                levels++;
++                next = parentOf(next);
++            }
++            String source = sourceOf(sheet);
++            sheet = source != null && !source.isEmpty() && seen.add(source) ? source : null;
++            if (sheet != null) {
++                out.add(sheet);
++            }
+         }
+         return out;
+     }
+ 
++    /** The sheet the sheet was cloned from, as the live store holds it (null: not a clone). */
++    public String sourceOf(String sheetId) {
++        List<String> found = jdbc.query("SELECT cloned_from FROM PUBLIC.sheet WHERE id = ?",
++                (rs, n) -> rs.getString(1), sheetId);
++        return found.isEmpty() ? null : found.get(0);
++    }
++
+     /** The sheet's parent sheet as the live store holds it (null: none). */
+     public String parentOf(String sheetId) {
+         return jdbc.query("SELECT setting_value FROM PUBLIC.sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+index ac2b6d7..2cd93a5 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+@@ -55,6 +55,7 @@ public class SheetCloner {
+         try {
+             copy("sheet", "id = ?", List.of(from), "id", Map.of(
+                     "ID", r -> to,
++                    "CLONED_FROM", r -> from,
+                     "CREATED_BY", r -> user,
+                     "ARCHIVED", r -> false,
+                     "LAST_CLAIM_NUMBER", r -> 0L,
+diff --git a/src/main/resources/db/migration/V89__sheet_cloned_from.sql b/src/main/resources/db/migration/V89__sheet_cloned_from.sql
+new file mode 100644
+index 0000000..897bc49
+--- /dev/null
++++ b/src/main/resources/db/migration/V89__sheet_cloned_from.sql
+@@ -0,0 +1,3 @@
++-- The sheet a sheet was cloned from (null: not a clone). A grade with no rate in force on the sheet nor its parents
++-- takes the rate of this sheet (and so on up its parents and source).
++ALTER TABLE sheet ADD COLUMN cloned_from VARCHAR(200);
