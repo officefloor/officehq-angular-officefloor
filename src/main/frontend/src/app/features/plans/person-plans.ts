@@ -20,7 +20,11 @@ function messageOf(e: unknown): string | null {
           <li [attr.data-testid]="'plan-row-' + pl.id">
             <span data-testid="plan-amount-shown">{{ pl.amount }}</span>
             from <span data-testid="plan-start">{{ pl.start }}</span>
-            every <span data-testid="plan-every">{{ pl.every }}</span> days
+            @if (pl.day) {
+              monthly on day <span data-testid="plan-day">{{ pl.day }}</span>
+            } @else {
+              every <span data-testid="plan-every">{{ pl.every }}</span> days
+            }
             to <span data-testid="plan-end">{{ pl.end }}</span>
             · Made: <span data-testid="plan-generated">{{ pl.generated }}</span>
           </li>
@@ -37,6 +41,9 @@ function messageOf(e: unknown): string | null {
       <label [for]="id('every')">Every (days)</label>
       <input [id]="id('every')" data-testid="plan-form-every" inputmode="numeric" [value]="every()"
         (input)="every.set(value($event)); error.set(null)" />
+      <label [for]="id('day')">Or monthly on day (1–31)</label>
+      <input [id]="id('day')" data-testid="plan-form-day" inputmode="numeric" [value]="day()"
+        (input)="day.set(value($event)); error.set(null)" />
       <label [for]="id('end')">End</label>
       <input [id]="id('end')" type="date" data-testid="plan-form-end" [value]="end()"
         (input)="end.set(value($event)); error.set(null)" />
@@ -58,6 +65,7 @@ export class PersonPlans {
   protected readonly amount = signal('');
   protected readonly start = signal('');
   protected readonly every = signal('');
+  protected readonly day = signal('');
   protected readonly end = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -86,11 +94,13 @@ export class PersonPlans {
         amount: this.amount(),
         start: this.start(),
         every: this.every(),
+        day: this.day(),
         end: this.end(),
       });
       this.amount.set('');
       this.start.set('');
       this.every.set('');
+      this.day.set('');
       this.end.set('');
     } catch (e) {
       this.error.set(messageOf(e) ?? 'The plan could not be added.');

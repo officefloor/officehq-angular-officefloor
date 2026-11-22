@@ -3,13 +3,17 @@ import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Claim } from './claims.service';
 
-/** A person's plan: a claim of `amount` on every plan date (the start, then every `every` days) up to the end. */
+/** A person's plan: a claim of `amount` on every plan date up to the end — the start, then every `every` days, or
+ *  (when `day` is set) monthly on that day of the month. */
 export interface Plan {
   id: string;
   personId: string;
   amount: string;
   start: string;
+  /** Every N days; blank for a monthly plan. */
   every: string;
+  /** Day of the month (1 to 31) for a monthly plan; blank otherwise. */
+  day: string;
   end: string;
   /** How many claims the plan has made so far. */
   generated: number;
@@ -53,7 +57,7 @@ export class PlansService {
     sheetId: string,
     personId: string,
     user: string,
-    f: { amount: string; start: string; every: string; end: string },
+    f: { amount: string; start: string; every: string; day: string; end: string },
   ): Promise<void> {
     this.take(
       await firstValueFrom(

@@ -12,7 +12,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * Bind and validate a plan on a sheet that exists: an amount (0.00 or more, at most two decimals), a start date (blank:
- * the sheet's today), every N days (a whole number, at least 1) and an end date not before the start.
+ * the sheet's today), every N days (a whole number, at least 1) or
+ * monthly on a day of the month (1 to 31), and an end date not before the start.
  */
 public class ValidatePlan {
     private static final Pattern AMOUNT = Pattern.compile("^(\\d{1,12}(\\.\\d{0,2})?|\\.\\d{1,2})$");
@@ -42,8 +43,22 @@ public class ValidatePlan {
             throw new InvalidPlanException("The amount must be a number of 0 or more with at most two decimals");
         }
         String every = request.every() == null ? "" : request.every().trim();
-        if (!EVERY.matcher(every).matches() || Integer.parseInt(every) < 1) {
-            throw new InvalidPlanException("Every must be a whole number of days, at least 1");
+        String dayRaw = request.day() == null ? "" : request.day().trim();
+        Integer everyDays = null;
+        Integer day = null;
+        if (!dayRaw.isEmpty()) {
+            if (!every.isEmpty()) {
+                throw new InvalidPlanException("Give either every N days or a day of the month, not both");
+            }
+            if (!EVERY.matcher(dayRaw).matches() || Integer.parseInt(dayRaw) < 1 || Integer.parseInt(dayRaw) > 31) {
+                throw new InvalidPlanException("The day of the month must be a whole number from 1 to 31");
+            }
+            day = Integer.parseInt(dayRaw);
+        } else {
+            if (!EVERY.matcher(every).matches() || Integer.parseInt(every) < 1) {
+                throw new InvalidPlanException("Every must be a whole number of days, at least 1");
+            }
+            everyDays = Integer.parseInt(every);
         }
         LocalDate start = date(request.start(), "start");
         LocalDate end = date(request.end(), "end");
@@ -54,7 +69,7 @@ public class ValidatePlan {
         if (end.isBefore(from)) {
             throw new InvalidPlanException("The end date cannot be before the start date");
         }
-        out.set(new PlanChange(id, request.user().trim(), new BigDecimal(amount).setScale(2), from, Integer.parseInt(every), end));
+        out.set(new PlanChange(id, request.user().trim(), new BigDecimal(amount).setScale(2), from, everyDays, day, end));
     }
 
     private static LocalDate date(String raw, String what) throws InvalidPlanException {

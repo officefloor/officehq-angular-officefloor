@@ -19,18 +19,20 @@ public class PlanRepository {
 
     /** The sheet's plans, in the order added, each with how many claims it has made. */
     public List<Plan> list(String sheetId) {
-        return jdbc.query("SELECT p.id, p.sheet_id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date,"
+        return jdbc.query("SELECT p.id, p.sheet_id, p.person_id, p.amount, p.start_date, p.every_days, p.day_of_month, p.end_date,"
                 + " (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id) AS generated"
                 + " FROM plan p WHERE p.sheet_id = ? ORDER BY p.id",
                 (rs, n) -> new Plan(rs.getLong(1), rs.getString(2), rs.getLong(3), rs.getBigDecimal(4),
-                        rs.getObject(5, LocalDate.class), rs.getInt(6), rs.getObject(7, LocalDate.class), rs.getInt(8)),
+                        rs.getObject(5, LocalDate.class), rs.getObject(6, Integer.class), rs.getObject(7, Integer.class),
+                        rs.getObject(8, LocalDate.class), rs.getInt(9)),
                 sheetId);
     }
 
     /** Add a plan, after the sheet's others. */
-    public void add(String sheetId, long personId, BigDecimal amount, LocalDate start, int every, LocalDate end) {
-        jdbc.update("INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date) VALUES (?, ?, ?, ?, ?, ?)",
-                sheetId, personId, amount, start, every, end);
+    public void add(String sheetId, long personId, BigDecimal amount, LocalDate start, Integer every, Integer day,
+            LocalDate end) {
+        jdbc.update("INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, day_of_month, end_date)"
+                + " VALUES (?, ?, ?, ?, ?, ?, ?)", sheetId, personId, amount, start, every, day, end);
     }
 
     /** Whether the plan has made its claim for the date. */

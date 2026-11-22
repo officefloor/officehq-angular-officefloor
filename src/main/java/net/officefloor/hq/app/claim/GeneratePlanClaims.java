@@ -20,7 +20,7 @@ import net.officefloor.plugin.variable.Val;
 
 /**
  * For every plan on the sheet, in the order added, a DRAFT claim of the plan's amount for every plan date (the start, then
- * every N days) up to the plan's end and the sheet's today that has none yet, dated that day with an empty note — added as
+ * every N days, or monthly on its day of the month) up to the plan's end and the sheet's today that has none yet, dated that day with an empty note — added as
  * the claim form adds it. A date the claim form refuses (retirement, a closed period) is skipped and tried again next time.
  */
 public class GeneratePlanClaims {
@@ -33,7 +33,7 @@ public class GeneratePlanClaims {
         List<Claim> made = new ArrayList<>();
         for (Plan plan : plans.list(sheetId)) {
             LocalDate last = plan.end().isBefore(today) ? plan.end() : today;
-            for (LocalDate date = plan.start(); !date.isAfter(last); date = date.plusDays(plan.every())) {
+            for (LocalDate date : plan.datesUpTo(last)) {
                 if (plans.made(plan.id(), date)) {
                     continue;
                 }

@@ -18,9 +18,9 @@ public class ApplyPlan {
             throw new PersonNotFoundException(personId);
         }
         Person person = people.find(change.sheetId(), id).orElseThrow(() -> new PersonNotFoundException(personId));
-        plans.add(change.sheetId(), person.id(), change.amount(), change.start(), change.every(), change.end());
+        plans.add(change.sheetId(), person.id(), change.amount(), change.start(), change.every(), change.day(), change.end());
         audit.record("PLAN_ADDED sheet=" + change.sheetId() + " by=" + change.user() + " name=" + person.name()
-                + " amount=" + change.amount().toPlainString() + " start=" + change.start() + " every=" + change.every()
-                + " end=" + change.end());
+                + " amount=" + change.amount().toPlainString() + " start=" + change.start()
+                + (change.day() != null ? " day=" + change.day() : " every=" + change.every()) + " end=" + change.end());
     }
 }
