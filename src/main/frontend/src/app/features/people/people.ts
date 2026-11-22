@@ -147,7 +147,8 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
         ></textarea>
         <button type="submit" data-testid="import-submit" [disabled]="importBusy()">Import people</button>
         @if (importAdded() !== null) {
-          <span role="status">Added <strong data-testid="import-added">{{ importAdded() }}</strong></span>
+          <span role="status">Added <strong data-testid="import-added">{{ importAdded() }}</strong>, updated
+            <strong data-testid="import-updated">{{ importUpdated() }}</strong></span>
         }
       </form>
       @if (importError(); as err) {
@@ -1182,6 +1183,7 @@ export class People {
   protected readonly importText = signal('');
   /** How many people the last import added; null while an import runs or before one. */
   protected readonly importAdded = signal<number | null>(null);
+  protected readonly importUpdated = signal<number>(0);
   protected readonly importError = signal<string | null>(null);
   protected readonly importBusy = signal(false);
   /** The error of the last action taken on a person's row, shown on that row. */
@@ -1937,7 +1939,7 @@ export class People {
     }
   }
 
-  /** Import people: one per line of name,grade,terms,contact; one refused line adds nobody. */
+  /** Import people: one per line of name,grade,terms,contact; a line naming a person on the sheet updates them; one refused line changes nobody. */
   protected async importPeople(event: Event): Promise<void> {
     event.preventDefault();
     if (this.importBusy()) return;
@@ -1959,6 +1961,7 @@ export class People {
       if (this.sheets.current()?.id !== sheet.id) return;
       await this.reload(sheet.id);
       this.importText.set('');
+      this.importUpdated.set(result.updated);
       this.importAdded.set(result.added);
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;

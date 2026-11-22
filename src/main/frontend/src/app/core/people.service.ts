@@ -236,9 +236,9 @@ export class PeopleService {
   }
 
   /** Import pasted lines of name,grade,terms,contact: every line is checked first; one refused line adds nobody. */
-  importPeople(sheetId: string, user: string, text: string): Promise<{ added: number }> {
+  importPeople(sheetId: string, user: string, text: string): Promise<{ added: number; updated: number }> {
     return firstValueFrom(
-      this.http.post<{ added: number }>(`/api/sheets/${encodeURIComponent(sheetId)}/import-people`, { user, text }),
+      this.http.post<{ added: number; updated: number }>(`/api/sheets/${encodeURIComponent(sheetId)}/import-people`, { user, text }),
     );
   }
 
