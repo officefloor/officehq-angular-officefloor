@@ -1,0 +1,114 @@
+diff --git a/src/main/frontend/src/app/core/claims.service.ts b/src/main/frontend/src/app/core/claims.service.ts
+index 05aeabd..861bc1e 100644
+--- a/src/main/frontend/src/app/core/claims.service.ts
++++ b/src/main/frontend/src/app/core/claims.service.ts
+@@ -12,7 +12,7 @@ export interface Claim {
+   date: string;
+   note: string;
+   status: ClaimStatus;
+-  /** The number the claim got when opened; '' for a draft or a voided claim. */
++  /** The number the claim got when opened (kept when voided, never reused); '' for a claim never opened. */
+   number: string;
+   /** The due fixed when settled (two decimals); '' when not settled or no rate applied then. */
+   settledDue: string;
+diff --git a/src/main/frontend/src/app/features/people/person-claims.ts b/src/main/frontend/src/app/features/people/person-claims.ts
+index a5e389b..64a91c5 100644
+--- a/src/main/frontend/src/app/features/people/person-claims.ts
++++ b/src/main/frontend/src/app/features/people/person-claims.ts
+@@ -149,6 +149,11 @@ export class PersonClaims {
+   }
+ 
+   protected edit(c: Claim): void {
++    if (c.status !== 'DRAFT') {
++      // Only a draft can be edited; to change an open claim, void it and add a new one.
++      this.rowError.set({ id: c.id, message: `A ${c.status} claim cannot be edited; void it and add a new one.` });
++      return;
++    }
+     this.editingId.set(c.id);
+     this.amount.set(c.amount);
+     this.date.set(c.date);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index 1120163..efba059 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -10,7 +10,7 @@ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+-/** Change the claim's amount, date and note; a blank date takes the sheet's today. */
++/** Change a draft claim's amount, date and note; a blank date takes the sheet's today. */
+ public class ApplyClaim {
+     public void apply(@PathVariable("claimId") String claimId, @Val ClaimChange change,
+             SheetRepository sheets, ClaimRepository claims, PersonRepository people, PeriodRepository periods, Audit audit, Rollup rollup,
+@@ -24,11 +24,14 @@ public class ApplyClaim {
+         LocalDate date = change.date() != null ? change.date()
+                 : sheets.find(change.sheetId()).orElseThrow().today();
+         Claim current = claims.find(change.sheetId(), id).orElseThrow(() -> new ClaimNotFoundException(claimId));
++        if (current.status() != ClaimStatus.DRAFT) {
++            throw new InvalidClaimException("A " + current.status() + " claim cannot be edited; void it and add a new one");
++        }
+         ClosedPeriods.refuse(periods, change.sheetId(), current.date());
+         ClosedPeriods.refuse(periods, change.sheetId(), date);
+         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
+         if (!claims.update(change.sheetId(), id, change.amount(), date, change.note())) {
+-            throw new ClaimNotFoundException(claimId);
++            throw new InvalidClaimException("Only a DRAFT claim can be edited; void it and add a new one");
+         }
+         Claim claim = claims.find(change.sheetId(), id).orElseThrow();
+         audit.record(ClaimAudit.line("CLAIM_EDITED", change.user(),
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+index baa9de6..cb8b294 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+@@ -39,8 +39,6 @@ public class ApplyClaimStatus {
+         if (action == ClaimStatus.Action.OPEN) {
+             claims.assignNextNumber(change.sheetId(), id);
+             claims.setOpenedBy(change.sheetId(), id, change.user());
+-        } else if (action == ClaimStatus.Action.VOID) {
+-            claims.clearNumber(change.sheetId(), id);
+         } else if (action == ClaimStatus.Action.SETTLE) {
+             // The due is fixed at settling (rounded half to even, like the live figure): amount times the rate in force for the person's grade on the claim's date (none when no rate applies), or its statement-bound figure.
+             Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
+@@ -49,14 +47,8 @@ public class ApplyClaimStatus {
+             claims.setSettledDue(change.sheetId(), id, due);
+         }
+         Claim claim = claims.find(change.sheetId(), id).orElseThrow();
+-        // A voided claim's audit line carries the number it had.
+-        Claim audited = action == ClaimStatus.Action.VOID
+-                ? new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amount(), claim.date(),
+-                        claim.note(), claim.status(), before.number(), claim.settledDue(), claim.openedBy(),
+-                        claim.stated(), claim.statedDue())
+-                : claim;
+         String line = ClaimAudit.line(action.event(), change.user(),
+-                people.find(change.sheetId(), claim.personId()).orElseThrow(), audited);
++                people.find(change.sheetId(), claim.personId()).orElseThrow(), claim);
+         if (action == ClaimStatus.Action.SETTLE) {
+             line += " due=" + (claim.settledDue() == null ? "n/a" : claim.settledDue().toPlainString());
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 9327d51..7fd35b0 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -59,10 +59,10 @@ public class ClaimRepository {
+         return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null, null, null, false, null);
+     }
+ 
+-    /** Change a claim's amount, date and note; false when there is no such claim on the sheet. */
++    /** Change a draft claim's amount, date and note; false when there is no such draft on the sheet. */
+     public boolean update(String sheetId, long id, BigDecimal amount, LocalDate date, String note) {
+-        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE sheet_id = ? AND id = ?",
+-                amount, date, note, sheetId, id) == 1;
++        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE sheet_id = ? AND id = ? AND status = ?",
++                amount, date, note, sheetId, id, ClaimStatus.DRAFT.name()) == 1;
+     }
+ 
+     /** Set a claim's status only while it is one of {@code from}; false when it is not (nothing changes). */
+@@ -105,8 +105,4 @@ public class ClaimRepository {
+         jdbc.update("UPDATE claim SET stated = FALSE, stated_due = NULL WHERE sheet_id = ? AND id = ?", sheetId, id);
+     }
+ 
+-    /** Clear the claim's number; it is not handed out again. */
+-    public void clearNumber(String sheetId, long id) {
+-        jdbc.update("UPDATE claim SET claim_number = NULL WHERE sheet_id = ? AND id = ?", sheetId, id);
+-    }
+ }
