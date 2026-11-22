@@ -28,7 +28,7 @@ public class ClaimRepository {
             + "(SELECT LISTAGG(m.by_user || ' on ' || CAST(m.comment_date AS VARCHAR) || ': ' || m.text, CHAR(10))"
             + " WITHIN GROUP (ORDER BY m.id) FROM claim_comment m WHERE m.claim_id = claim.id) AS comments, settle_batch, "
             + "(SELECT LISTAGG(n.label || ' ' || CAST(n.qty AS VARCHAR) || ' x ' || CAST(n.unit AS VARCHAR), CHAR(10))"
-            + " WITHIN GROUP (ORDER BY n.id) FROM claim_line n WHERE n.claim_id = claim.id) AS claim_lines";
+            + " WITHIN GROUP (ORDER BY n.id) FROM claim_line n WHERE n.claim_id = claim.id) AS claim_lines, waived";
 
     private final JdbcTemplate jdbc;
 
@@ -48,7 +48,8 @@ public class ClaimRepository {
                 rs.getString("split_from"), rs.getString("locked_by"),
                 rs.getBoolean("late_entry"), rs.getObject("reminded_on", LocalDate.class), rs.getString("ext_ref"), rs.getString("tags"),
                 rs.getString("void_reason"), lines(rs.getString("comments")),
-                rs.getObject("settle_batch", Integer.class), lines(rs.getString("claim_lines")));
+                rs.getObject("settle_batch", Integer.class), lines(rs.getString("claim_lines")),
+                rs.getBoolean("waived"));
     }
 
     private static List<String> lines(String log) {
@@ -363,6 +364,12 @@ public class ClaimRepository {
         return jdbc.update("UPDATE claim SET reminded_on = ? WHERE sheet_id = ? AND id = ? AND status IN (?, ?)"
                 + " AND (reminded_on IS NULL OR reminded_on <> ?)",
                 today, sheetId, id, ClaimStatus.OPEN.name(), ClaimStatus.PENDING.name(), today) == 1;
+    }
+
+    /** Waive the late charge of an OPEN or PENDING claim; false when it is neither or already waived (nothing changes). */
+    public boolean waive(String sheetId, long id) {
+        return jdbc.update("UPDATE claim SET waived = TRUE WHERE sheet_id = ? AND id = ? AND status IN (?, ?) AND waived = FALSE",
+                sheetId, id, ClaimStatus.OPEN.name(), ClaimStatus.PENDING.name()) == 1;
     }
 
     /** Mark the claim escalated; false when it already was (a claim escalates once, ever). */

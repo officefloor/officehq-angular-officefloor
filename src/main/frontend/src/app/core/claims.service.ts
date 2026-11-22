@@ -42,6 +42,8 @@ export interface Claim {
   lateEntry?: boolean;
   /** The last sheet-today (yyyy-mm-dd) a reminder was written for the claim; '' when never reminded. */
   remindedOn?: string;
+  /** A steward waived the claim's late charge: it bears none from then on. */
+  waived?: boolean;
   /** The claim's external reference (trimmed); '' when it has none. */
   ref?: string;
   /** The claim's tags, sorted, comma and space separated ("a, b"); '' when it has none. */
@@ -245,7 +247,7 @@ export function claimDueCents(c: Claim, rates: readonly Rate[], floorCents: (dat
  */
 export function lateCents(c: Claim, figureCents: number, late: Late): number {
   const grace = late.grace?.(c) ?? 0;
-  if (isCorrection(c) || !isOverdue(c, late.today, grace)) return 0;
+  if (c.waived || isCorrection(c) || !isOverdue(c, late.today, grace)) return 0;
   const dueBy = Date.parse(graceDueBy(c, grace));
   const days = Math.round((Date.parse(late.today) - dueBy) / 86_400_000);
   const periods = Math.floor(days / 30);
@@ -349,6 +351,13 @@ export class ClaimsService {
   remind(sheetId: string, claimId: string, user: string): Promise<Claim> {
     return firstValueFrom(
       this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/remind`, { user }),
+    );
+  }
+
+  /** Waive an OPEN or PENDING claim's late charge; the store refuses anyone but a steward, any other status or a second waiver. */
+  waive(sheetId: string, claimId: string, user: string): Promise<Claim> {
+    return firstValueFrom(
+      this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/waive`, { user }),
     );
   }
 

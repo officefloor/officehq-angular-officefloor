@@ -38,7 +38,7 @@ public class SheetHistory {
 
     private static final List<Tracked> TRACKED = List.of(
             new Tracked("claim", "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, stated,"
-                    + " stated_due, corrects, due_by, deferred_until FROM claim WHERE sheet_id = ?", 1),
+                    + " stated_due, corrects, due_by, deferred_until, waived FROM claim WHERE sheet_id = ?", 1),
             new Tracked("person", "SELECT id, name, grade, retired_from, terms FROM person WHERE sheet_id = ?", 1),
             new Tracked("person_grade", "SELECT pg.person_id, pg.from_date, pg.grade FROM person_grade pg"
                     + " JOIN person p ON p.id = pg.person_id WHERE p.sheet_id = ?", 2),
@@ -244,7 +244,8 @@ public class SheetHistory {
             boolean deferred = status == ClaimStatus.OPEN && deferredUntil != null && deferredUntil.isAfter(date);
             claims.add(new Claim(Long.parseLong(r.get(0)), sheetId, personId, decimal(r.get(2)).setScale(2), claimDate,
                     r.get(4), status, r.get(6), decimal(r.get(7)), null, Boolean.parseBoolean(r.get(8)), decimal(r.get(9)),
-                    corrects, roundDate, 0, date(r.get(11)), List.of(), deferredUntil, deferred, 0, null, null, false, null, null, null));
+                    corrects, roundDate, 0, date(r.get(11)), List.of(), deferredUntil, deferred, 0, null, null, false, null, null, null,
+                    null, List.of(), null, List.of(), r.size() > 13 && Boolean.parseBoolean(r.get(13))));
         }
         List<Rate> rates = new ArrayList<>();
         for (List<String> r : rows(sheetId, "rate", date)) {

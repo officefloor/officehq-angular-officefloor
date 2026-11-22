@@ -168,7 +168,7 @@ public final class Dues {
      */
     public static BigDecimal lateCharge(Claim c, BigDecimal figure, Late late) {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
-        if (figure == null || isCorrection(c) || !overdue(c, late) || late.pctOn() == null) {
+        if (figure == null || c.waived() || isCorrection(c) || !overdue(c, late) || late.pctOn() == null) {
             return total;
         }
         LocalDate start = graceDueBy(c, late);

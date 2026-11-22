@@ -110,6 +110,7 @@ import { TemplatesService } from '../../core/templates.service';
           <span class="claim-stated">stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span></span>
           <span class="claim-deferred">deferred <span data-testid="claim-deferred">{{ deferred(c) ? 'yes' : 'no' }}</span></span>
           <span class="claim-deferred-until">until <span data-testid="claim-deferred-until">{{ c.deferredUntil }}</span></span>
+          <span class="claim-waived">waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span></span>
           <span class="claim-reminded">reminded <span data-testid="claim-reminded">{{ c.remindedOn ?? '' }}</span></span>
           <span class="claim-proofs">proofs <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span></span>
           <span class="claim-split-from">split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span></span>
@@ -224,6 +225,15 @@ import { TemplatesService } from '../../core/templates.service';
             (click)="remind(c)"
           >
             Remind
+          </button>
+          <button
+            type="button"
+            data-testid="claim-waive"
+            [attr.aria-label]="'Waive late charge of claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="busyId() === c.id"
+            (click)="waive(c)"
+          >
+            Waive late charge
           </button>
           <label class="claim-defer-date">
             Defer until
@@ -609,6 +619,27 @@ export class PersonClaims {
       if (this.timelineSeq[c.id] === seq) {
         this.rowError.set({ id: c.id, message: 'The timeline could not be read.' });
       }
+    }
+  }
+
+  /** Waive an OPEN or PENDING claim's late charge; the store refuses anyone but a steward, any other status or a claim already waived. */
+  protected async waive(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.busyId.set(c.id);
+    try {
+      this.saved.emit(await this.service.waive(sheet.id, c.id, user));
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: c.id, message: msg ?? "The claim's late charge could not be waived." });
+    } finally {
+      this.busyId.set(null);
     }
   }
 
