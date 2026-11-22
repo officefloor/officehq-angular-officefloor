@@ -26,7 +26,7 @@ export interface Claim {
   corrects: string;
   /** The date that decides how the claim's figures round (yyyy-mm-dd): the corrected claim's date for a correction, else its own. */
   roundDate: string;
-  /** The due-by (yyyy-mm-dd), fixed when the claim was created: the terms-th business day after its date (skipping weekends and the sheet's holidays), by the terms of its person's grade then. */
+  /** The due-by (yyyy-mm-dd), fixed when the claim was created: the terms-th business day after its date (skipping weekends and the sheet's holidays), by the terms in force on the day it was created (the person's own, else their grade's, else the sheet's then). */
   dueBy: string;
   /** Its status log, oldest first: one "<STATUS> by <user> on <date> due=<due>" line per status it has had. */
   log: string[];

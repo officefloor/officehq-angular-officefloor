@@ -63,7 +63,7 @@ public class BuildPastedClaims {
                 Claim update = match(claims, sheetId, person, date, c.note(), taken);
                 if (update == null) {
                     ClosedPeriods.refuse(periods, sheetId,
-                            settings.dueBy(sheetId, person.gradeOn(date), person.termsOn(date), date)); // also holds the sheet's row
+                            settings.dueBy(sheetId, person, date)); // also holds the sheet's row
                     ClaimRules.refuseUsedRef(claims, sheetId, c.ref(), null);
                 } else {
                     taken.add(update.id());
@@ -142,7 +142,7 @@ public class BuildPastedClaims {
         if (p.update() == null) {
             Rollup.Snapshot before = rollup.snapshot(sheetId);
             Claim claim = claims.insert(sheetId, p.person().id(), c.amount(), p.date(), c.note(),
-                    c.corrects(), settings.dueBy(sheetId, p.person().gradeOn(p.date()), p.person().termsOn(p.date()), p.date()), c.ref());
+                    c.corrects(), settings.dueBy(sheetId, p.person(), p.date()), c.ref());
             ClaimLog.write(sheetId, claim.id(), change.user(), claims, people, rates, settings, sheets);
             claim = claims.find(sheetId, claim.id()).orElseThrow();
             claim = LateEntries.mark(sheetId, claim, periods, claims);

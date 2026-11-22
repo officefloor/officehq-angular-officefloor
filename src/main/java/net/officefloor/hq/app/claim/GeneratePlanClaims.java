@@ -46,7 +46,7 @@ public class GeneratePlanClaims {
                 LocalDate dueBy;
                 try {
                     Retirement.refuse(person, date);
-                    dueBy = settings.dueBy(sheetId, person.gradeOn(date), person.termsOn(date), date);
+                    dueBy = settings.dueBy(sheetId, person, date);
                     ClosedPeriods.refuse(periods, sheetId, dueBy);
                 } catch (InvalidClaimException refused) {
                     continue;

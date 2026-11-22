@@ -32,8 +32,8 @@ public class BuildQuickClaim {
         }
         // The due-by the claim would be fixed with decides its period (a new person is grade A, without terms of their own).
         ClosedPeriods.refuse(periods, sheetId, found.isPresent()
-                ? settings.dueBy(sheetId, found.get().gradeOn(date), found.get().termsOn(date), date)
-                : settings.dueBy(sheetId, "A", null, date));
+                ? settings.dueBy(sheetId, found.get(), date)
+                : settings.dueBy(sheetId, null, date));
         if (found.isPresent()) {
             Retirement.refuse(found.get(), date);
         }
@@ -49,7 +49,7 @@ public class BuildQuickClaim {
         }
         Rollup.Snapshot before = rollup.snapshot(sheetId);
         Claim claim = claims.insert(sheetId, person.id(), c.amount(), date, c.note(),
-                settings.dueBy(sheetId, person.gradeOn(date), person.termsOn(date), date));
+                settings.dueBy(sheetId, person, date));
         ClaimLog.write(sheetId, claim.id(), c.user(), claims, people, rates, settings, sheets);
         claim = claims.find(sheetId, claim.id()).orElseThrow();
         claim = LateEntries.mark(sheetId, claim, periods, claims);

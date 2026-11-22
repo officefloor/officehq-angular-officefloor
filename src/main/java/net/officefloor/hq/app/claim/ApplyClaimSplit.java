@@ -56,7 +56,7 @@ public class ApplyClaimSplit {
         }
         Person person = people.find(sheetId, before.personId()).orElseThrow();
         Claim created = claims.insert(sheetId, before.personId(), change.amount(), before.date(), before.note(),
-                settings.dueBy(sheetId, person.gradeOn(before.date()), person.termsOn(before.date()), before.date()));
+                settings.dueBy(sheetId, person, before.date()));
         claims.updateStatus(sheetId, created.id(), List.of(ClaimStatus.DRAFT), ClaimStatus.OPEN);
         ClaimTransition.assignNumber(sheetId, created.id(), created.periodDate(), claims, periods, settings, sheets);
         claims.setOpenedBy(sheetId, created.id(), change.user());

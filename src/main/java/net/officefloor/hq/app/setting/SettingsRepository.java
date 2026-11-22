@@ -283,9 +283,24 @@ public class SettingsRepository {
                 .orElseGet(() -> terms(sheetId, date));
     }
 
-    /** A claim's due-by as fixed when it is created: the terms-th business day after its date, the terms being the person's own when they have them, else those of their grade on that date; business days skip every Saturday, Sunday and the sheet's holidays now. */
-    public LocalDate dueBy(String sheetId, String grade, Integer personTerms, LocalDate date) {
-        return businessDaysAfter(date, personTerms != null ? personTerms : termsFor(sheetId, grade, date), holidays(sheetId));
+    /**
+     * A claim's due-by as fixed when it is created: the terms-th business day after its date, the terms being those in
+     * force on the day it is created (the sheet's today now): the person's own then when they have them, else those of
+     * the grade they had then, else the sheet's then; business days skip every Saturday, Sunday and the sheet's holidays
+     * now. A null person is a new one: grade A, without terms of their own.
+     */
+    public LocalDate dueBy(String sheetId, net.officefloor.hq.app.person.Person person, LocalDate date) {
+        LocalDate on = createdOn(sheetId, date);
+        String grade = person == null ? "A" : person.gradeOn(on);
+        Integer personTerms = person == null ? null : person.termsOn(on);
+        return businessDaysAfter(date, personTerms != null ? personTerms : termsFor(sheetId, grade, on), holidays(sheetId));
+    }
+
+    /** The day a claim created now is created on: the sheet's today (the claim's date when the sheet has none). */
+    private LocalDate createdOn(String sheetId, LocalDate date) {
+        List<LocalDate> today = jdbc.query("SELECT today FROM sheet WHERE id = ?",
+                (rs, n) -> rs.getObject(1, LocalDate.class), sheetId);
+        return today.isEmpty() || today.get(0) == null ? date : today.get(0);
     }
 
     /** The terms-th business day after a date, counting forward from the day after it and skipping every Saturday, Sunday and holiday (terms 0: the date itself). */
