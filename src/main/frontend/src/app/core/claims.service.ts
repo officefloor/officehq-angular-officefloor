@@ -385,4 +385,20 @@ export class ClaimsService {
       this.http.post<{ settled: number; refused: number }>(`${this.base(sheetId)}/claims/bulk-settle`, { user, claimIds }),
     );
   }
+
+  /** Move the selected claims to one person in list order by the single-move rules; each that cannot is refused. */
+  bulkReassign(
+    sheetId: string,
+    user: string,
+    personId: string,
+    claimIds: string[],
+  ): Promise<{ reassigned: number; refused: number }> {
+    return firstValueFrom(
+      this.http.post<{ reassigned: number; refused: number }>(`${this.base(sheetId)}/claims/bulk-reassign`, {
+        user,
+        personId,
+        claimIds,
+      }),
+    );
+  }
 }

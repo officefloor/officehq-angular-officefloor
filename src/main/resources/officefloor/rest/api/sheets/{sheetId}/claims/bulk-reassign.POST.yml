@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/claims/bulk-reassign — move the selected claims to one person in list order; report moved and refused.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateBulkReassign
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyBulkReassign
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithBulkReassign
+  govern: [ transaction ]

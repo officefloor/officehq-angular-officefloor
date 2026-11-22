@@ -164,6 +164,32 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
           <span role="alert" data-testid="bulk-settle-error">{{ err }}</span>
         }
       </p>
+      <p>
+        <label for="bulk-reassign-to">Move selected claims to</label>
+        <select
+          id="bulk-reassign-to"
+          data-testid="bulk-reassign-to"
+          [value]="bulkReassignTo()"
+          (change)="bulkReassignTo.set(value($event)); bulkReassignError.set(null)"
+        >
+          <option value="" [selected]="bulkReassignTo() === ''">Choose a person</option>
+          @for (o of people(); track o.id) {
+            <option [value]="o.id" [selected]="bulkReassignTo() === o.id">{{ o.name }}</option>
+          }
+        </select>
+        <button type="button" data-testid="bulk-reassign" [disabled]="bulkReassignBusy()" (click)="bulkReassign()">
+          Move selected claims
+        </button>
+        @if (bulkReassignResult(); as r) {
+          <span role="status">
+            Moved <strong data-testid="bulk-reassigned">{{ r.reassigned }}</strong>,
+            refused <strong data-testid="bulk-reassign-refused">{{ r.refused }}</strong>
+          </span>
+        }
+        @if (bulkReassignError(); as err) {
+          <span role="alert" data-testid="bulk-reassign-error">{{ err }}</span>
+        }
+      </p>
       <form (submit)="bulkGrade($event)" aria-label="Grade selected people">
         <label for="bulk-grade">Grade for selected people</label>
         <select
@@ -1001,6 +1027,9 @@ export class People {
       this.bulkOpenError.set(null);
       this.bulkSettleResult.set(null);
       this.bulkSettleError.set(null);
+      this.bulkReassignTo.set('');
+      this.bulkReassignResult.set(null);
+      this.bulkReassignError.set(null);
       this.selectedPeople.set(new Set());
       this.bulkGradeValue.set('A');
       this.bulkGradeFrom.set('');
@@ -1198,6 +1227,10 @@ export class People {
   protected readonly bulkSettleBusy = signal(false);
   protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
   protected readonly bulkSettleError = signal<string | null>(null);
+  protected readonly bulkReassignTo = signal('');
+  protected readonly bulkReassignBusy = signal(false);
+  protected readonly bulkReassignResult = signal<{ reassigned: number; refused: number } | null>(null);
+  protected readonly bulkReassignError = signal<string | null>(null);
 
   protected toggleClaim(id: string, checked: boolean): void {
     this.selectedClaims.update((s) => {
@@ -1267,6 +1300,42 @@ export class People {
       this.bulkSettleError.set(msg ?? 'The claims could not be settled.');
     } finally {
       this.bulkSettleBusy.set(false);
+    }
+  }
+
+  /** Move every selected claim that can be moved to the chosen person (in list order), then show the claims as stored. */
+  protected async bulkReassign(): Promise<void> {
+    if (this.bulkReassignBusy()) return;
+    this.bulkReassignResult.set(null);
+    this.bulkReassignError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.bulkReassignError.set('Load a sheet first.');
+      return;
+    }
+    const personId = this.bulkReassignTo();
+    if (!personId) {
+      this.bulkReassignError.set('Choose the person to move the claims to.');
+      return;
+    }
+    const ids = [...this.selectedClaims()];
+    if (ids.length === 0) {
+      this.bulkReassignError.set('Select the claims to move first.');
+      return;
+    }
+    this.bulkReassignBusy.set(true);
+    try {
+      const result = await this.claimsService.bulkReassign(sheet.id, user, personId, ids);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.selectedClaims.set(new Set());
+      await this.reload(sheet.id);
+      this.bulkReassignResult.set(result);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.bulkReassignError.set(msg ?? 'The claims could not be moved.');
+    } finally {
+      this.bulkReassignBusy.set(false);
     }
   }
 
