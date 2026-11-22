@@ -1,0 +1,103 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 8268521..bd9b32a 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -10,6 +10,9 @@ import { Periods } from '../periods/periods';
+ import { PeriodsService, periodOf } from '../../core/periods.service';
+ import { SettingsService } from '../../core/settings.service';
+ 
++/** The claim statuses the summary counts, in order. */
++const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
++
+ // The people on the loaded sheet: a form to add a person or edit one, and the list in the order
+ // they were added, each with their claims and what they have claimed. Re-reads the list from the store whenever the sheet is (re)loaded.
+ @Component({
+@@ -94,6 +97,52 @@ import { SettingsService } from '../../core/settings.service';
+       <p>Due in total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
+       <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong></p>
+       <p>Overdue in total: <strong data-testid="rollup-overdue-total">{{ overdueTotals().total }}</strong></p>
++      <section aria-label="Summary" data-testid="summary">
++        <h3>Summary</h3>
++        <table>
++          <caption>By grade (today, retired excluded)</caption>
++          <thead>
++            <tr><th scope="col">Grade</th><th scope="col">People</th><th scope="col">Due-total</th></tr>
++          </thead>
++          <tbody>
++            @for (g of gradeSummary(); track g.grade) {
++              <tr>
++                <th scope="row">{{ g.grade }}</th>
++                <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
++                <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ g.due }}</td>
++              </tr>
++            }
++          </tbody>
++        </table>
++        <table>
++          <caption>By period</caption>
++          <thead>
++            <tr><th scope="col">Period</th><th scope="col">Due-total</th></tr>
++          </thead>
++          <tbody>
++            @for (p of periodSummary(); track p.name) {
++              <tr>
++                <th scope="row">{{ p.name }}</th>
++                <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.due }}</td>
++              </tr>
++            }
++          </tbody>
++        </table>
++        <table>
++          <caption>By status</caption>
++          <thead>
++            <tr><th scope="col">Status</th><th scope="col">Claims</th></tr>
++          </thead>
++          <tbody>
++            @for (s of statusSummary(); track s.status) {
++              <tr>
++                <th scope="row">{{ s.status }}</th>
++                <td [attr.data-testid]="'summary-status-' + s.status + '-count'">{{ s.count }}</td>
++              </tr>
++            }
++          </tbody>
++        </table>
++      </section>
+       <table data-testid="people-list">
+         <thead>
+           <tr>
+@@ -406,6 +455,35 @@ export class People {
+     for (const [name, total] of cents) out.set(name, formatCents(total));
+     return out;
+   });
++  /**
++   * Per grade: how many people not retired are on it today, and their due-totals added up
++   * (skipping n/a).
++   */
++  protected readonly gradeSummary = computed(() => {
++    const today = this.sheets.current()?.today ?? '';
++    const due = this.dueCentsByPerson();
++    return GRADES.map((grade) => {
++      let count = 0;
++      let cents = 0;
++      for (const p of this.people()) {
++        if (p.retired || gradeOn(p, today) !== grade) continue;
++        count++;
++        cents += due.get(p.id) ?? 0;
++      }
++      return { grade, count, due: formatCents(cents) };
++    });
++  });
++  /** Per period: its due-total, as the periods list shows it. */
++  protected readonly periodSummary = computed(() => {
++    const due = this.periodDue();
++    return this.periods.periods().map((p) => ({ name: p.name, due: due.get(p.name) ?? '0.00' }));
++  });
++  /** Per status: how many claims on the sheet have it. */
++  protected readonly statusSummary = computed(() => {
++    const by = new Map<string, number>(SUMMARY_STATUSES.map((s) => [s, 0]));
++    for (const c of this.claims()) by.set(c.status, (by.get(c.status) ?? 0) + 1);
++    return [...by].map(([status, count]) => ({ status, count }));
++  });
+   protected readonly name = signal('');
+   protected readonly grade = signal<Grade>('A');
+   /** The date the form's grade is in force from; blank: the sheet's today. */
