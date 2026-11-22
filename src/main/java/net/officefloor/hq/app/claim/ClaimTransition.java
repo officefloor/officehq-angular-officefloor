@@ -104,11 +104,12 @@ public final class ClaimTransition {
         }
         if ((action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN)
                 || (action == ClaimStatus.Action.APPROVE && before.status() == ClaimStatus.PENDING)) {
-            // A claim whose due is above the proof threshold in force on its date needs a proof to be settled or approved
+            // A claim whose due is above the proof threshold in force on its date (its person's grade's own when one is
+            // set, else the sheet's) needs a proof to be settled or approved
             // (checked before the clerk limit, so such a claim never goes to PENDING).
-            BigDecimal threshold = settings.proofThreshold(change.sheetId(), before.date()).orElse(null);
+            Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
+            BigDecimal threshold = settings.proofThreshold(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null);
             if (threshold != null && before.proofs() == 0) {
-                Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
                 BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date()).orElse(null),
                         settings.floor(change.sheetId()), late);
                 if (due != null && due.compareTo(threshold) > 0) {

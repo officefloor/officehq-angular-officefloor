@@ -115,6 +115,26 @@ function messageOf(e: unknown): string | null {
             (input)="setFrom('grace-' + g, value($event)); gradeGraceEdited.add(g)"
           />
         }
+        @for (g of grades; track g) {
+          <label [for]="'setting-proof-threshold-' + g">Proof threshold of grade {{ g }} (in place of the sheet's for its claims; blank: none)</label>
+          <input
+            [id]="'setting-proof-threshold-' + g"
+            [attr.data-testid]="'setting-proof-threshold-' + g"
+            inputmode="decimal"
+            [value]="gradeProof()[g] ?? ''"
+            (input)="setGradeProof(g, value($event))"
+            (keydown.delete)="gradeProofEdited.add(g); settingsError.set(null)"
+            (keydown.backspace)="gradeProofEdited.add(g); settingsError.set(null)"
+          />
+          <label [for]="'setting-proof-threshold-' + g + '-from'">Proof threshold of grade {{ g }} from (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-proof-threshold-' + g + '-from'"
+            [attr.data-testid]="'setting-proof-threshold-' + g + '-from'"
+            placeholder="yyyy-mm-dd"
+            [value]="fromOf('proof-threshold-' + g)"
+            (input)="setFrom('proof-threshold-' + g, value($event)); gradeProofEdited.add(g)"
+          />
+        }
         <label for="setting-late-pct">Late percent (of an overdue claim's figure plus its earlier late charges, every full 30 days)</label>
         <input
           id="setting-late-pct"
@@ -305,6 +325,12 @@ function messageOf(e: unknown): string | null {
         Proof threshold in force (blank: none):
         <strong data-testid="setting-proof-threshold-current">{{ service.settings()?.proofThreshold ?? '' }}</strong>
       </p>
+      @for (g of grades; track g) {
+        <p>
+          Proof threshold of grade {{ g }} in force (blank: none):
+          <strong [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ service.settings()?.gradeProof?.[g] ?? '' }}</strong>
+        </p>
+      }
       <p>
         Note threshold in force (blank: none):
         <strong data-testid="setting-note-threshold-current">{{ service.settings()?.noteThreshold ?? '' }}</strong>
@@ -387,6 +413,10 @@ export class Settings {
   protected readonly gradeGrace = signal<Record<string, string>>({});
   /** The grades whose grace days were edited since the last save. */
   protected gradeGraceEdited = new Set<string>();
+  /** Each grade's proof threshold as typed, by grade. */
+  protected readonly gradeProof = signal<Record<string, string>>({});
+  /** The grades whose proof threshold was edited since the last save. */
+  protected gradeProofEdited = new Set<string>();
   protected readonly permActions = PERM_ACTIONS;
   protected readonly permDefaults = PERM_DEFAULTS;
   /** Each action's permitted roles as typed, by action. */
@@ -442,6 +472,8 @@ export class Settings {
             this.gradeTermsEdited = new Set();
             this.gradeGrace.set({ ...(this.service.settings()?.gradeGrace ?? {}) });
             this.gradeGraceEdited = new Set();
+            this.gradeProof.set({ ...(this.service.settings()?.gradeProof ?? {}) });
+            this.gradeProofEdited = new Set();
             this.perms.set({ ...(this.service.settings()?.perms ?? {}) });
             this.permsEdited = new Set();
             this.latePct.set(this.service.settings()?.latePct ?? '');
@@ -491,6 +523,12 @@ export class Settings {
     this.settingsError.set(null);
   }
 
+  protected setGradeProof(grade: string, amount: string): void {
+    this.gradeProof.update((m) => ({ ...m, [grade]: amount }));
+    this.gradeProofEdited.add(grade);
+    this.settingsError.set(null);
+  }
+
   protected setPerm(action: string, roles: string): void {
     this.perms.update((m) => ({ ...m, [action]: roles }));
     this.permsEdited.add(action);
@@ -520,6 +558,7 @@ export class Settings {
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
       && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && this.gradeTermsEdited.size === 0
       && this.gradeGraceEdited.size === 0
+      && this.gradeProofEdited.size === 0
       && this.permsEdited.size === 0;
     const floor = this.floor().trim();
     const terms = this.terms().trim();
@@ -549,6 +588,15 @@ export class Settings {
         return;
       }
     }
+    // A grade's proof threshold is saved only when edited (blank: none, the sheet's threshold applies).
+    const gradeProof: Record<string, string> = {};
+    for (const g of this.gradeProofEdited) gradeProof[g] = (this.gradeProof()[g] ?? '').trim();
+    for (const [g, amount] of Object.entries(gradeProof)) {
+      if (amount && !LIMIT_PATTERN.test(amount)) {
+        this.settingsError.set(`The proof threshold of grade ${g} must be a number, 0.00 or more, with at most two decimals, or blank for none.`);
+        return;
+      }
+    }
     // An action's permitted roles are saved only when edited (blank: the standing rule again).
     const perms: Record<string, string> = {};
     for (const a of this.permsEdited) perms[a] = (this.perms()[a] ?? '').trim();
@@ -562,6 +610,7 @@ export class Settings {
       perms: Object.keys(perms).length ? perms : undefined,
       gradeTerms: Object.keys(gradeTerms).length ? gradeTerms : undefined,
       gradeGrace: Object.keys(gradeGrace).length ? gradeGrace : undefined,
+      gradeProof: Object.keys(gradeProof).length ? gradeProof : undefined,
       clerkLimit: all || this.clerkLimitEdited ? limit : undefined,
       floor: all || this.floorEdited ? floor : undefined,
       terms: all || this.termsEdited ? terms : undefined,
@@ -622,6 +671,7 @@ export class Settings {
       ['note-threshold', changes.noteThreshold],
       ...Object.keys(gradeTerms).map((g): [string, string] => ['terms-' + g, gradeTerms[g]]),
       ...Object.keys(gradeGrace).map((g): [string, string] => ['grace-' + g, gradeGrace[g]]),
+      ...Object.keys(gradeProof).map((g): [string, string] => ['proof-threshold-' + g, gradeProof[g]]),
     ];
     for (const [key, saving] of dated) {
       const date = (this.from()[key] ?? '').trim();
@@ -642,6 +692,8 @@ export class Settings {
       this.gradeTermsEdited = new Set();
       this.gradeGrace.set({ ...(saved.gradeGrace ?? {}) });
       this.gradeGraceEdited = new Set();
+      this.gradeProof.set({ ...(saved.gradeProof ?? {}) });
+      this.gradeProofEdited = new Set();
       this.perms.set({ ...(saved.perms ?? {}) });
       this.permsEdited = new Set();
       this.latePct.set(saved.latePct);

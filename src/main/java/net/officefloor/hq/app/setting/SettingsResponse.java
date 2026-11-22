@@ -12,12 +12,12 @@ import java.util.NavigableMap;
  * clerk limit ("" for no limit), the floor, the terms (days), the late percent, the policy date ("" for
  * blank: the sheet's today) and the period numbering from-date ("" for off), each grade's own terms
  * ("" for the sheet's terms), and the cap ("" for no cap), and the proof threshold ("" for none), and the grace days ("" for off), and the note threshold ("" for none), and the entry date ("" for off). With every dated setting's recorded values,
- * by key, oldest from-date first. And each grade's grace days ("" for none).
+ * by key, oldest from-date first. And each grade's grace days ("" for none), and each grade's proof threshold ("" for none).
  */
 public record SettingsResponse(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
         Map<String, String> gradeTerms, String cap, Map<String, List<DatedValue>> history, String proofThreshold,
         Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
-        Map<String, String> gradeGrace) {
+        Map<String, String> gradeGrace, Map<String, String> gradeProof) {
 
     /** A dated setting's value from a from-date ("" for blank). */
     public record DatedValue(String from, String value) {
@@ -33,6 +33,10 @@ public record SettingsResponse(String clerkLimit, String floor, String terms, St
         Map<String, String> gradeGrace = new LinkedHashMap<>();
         for (String g : SettingsRepository.GRADES) {
             gradeGrace.put(g, SettingsRepository.on(h.get(SettingsRepository.graceKey(g)), today).orElse(""));
+        }
+        Map<String, String> gradeProof = new LinkedHashMap<>();
+        for (String g : SettingsRepository.GRADES) {
+            gradeProof.put(g, SettingsRepository.on(h.get(SettingsRepository.proofKey(g)), today).orElse(""));
         }
         Map<String, List<DatedValue>> history = new LinkedHashMap<>();
         for (Map.Entry<String, NavigableMap<LocalDate, String>> e : h.entrySet()) {
@@ -56,6 +60,7 @@ public record SettingsResponse(String clerkLimit, String floor, String terms, St
                 repository.get(sheetId, SettingsRepository.GRACE_DAYS).orElse(""),
                 SettingsRepository.on(h.get(SettingsRepository.NOTE_THRESHOLD), today).orElse(""),
                 repository.get(sheetId, SettingsRepository.ENTRY_DATE).orElse(""),
-                gradeGrace);
+                gradeGrace,
+                gradeProof);
     }
 }

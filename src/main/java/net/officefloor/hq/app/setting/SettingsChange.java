@@ -7,6 +7,7 @@ package net.officefloor.hq.app.setting;
  * the roles permitted each action changed, by action (normalized, "" for the standing rule);
  * the grace days in whole days ("" for off; null when not changed); the note threshold with two decimals ("" for none; null when not changed);
  * the grade grace days changed, by grade ("" for none; empty when none changed);
+ * the grade proof thresholds changed, by grade (two decimals, "" for none: the sheet's threshold; empty when none changed);
  * the entry date (yyyy-mm-dd, "" for off; null when not changed);
  * the from-date given for each dated setting, by key (one not given is from the sheet's today).
  */
@@ -14,5 +15,5 @@ public record SettingsChange(String sheetId, String user, String clerkLimit, Str
         java.util.Map<String, String> gradeTerms, String cap,
         java.util.Map<String, java.time.LocalDate> from, String proofThreshold,
         java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
-        java.util.Map<String, String> gradeGrace) {
+        java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof) {
 }

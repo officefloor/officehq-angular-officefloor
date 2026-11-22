@@ -39,6 +39,14 @@ public class ApplySettings {
                 }
             }
         }
+        if (change.gradeProof() != null) {
+            for (String grade : SettingsRepository.GRADES) {
+                String amount = change.gradeProof().get(grade);
+                if (amount != null) {
+                    dated(change, repository, audit, today, SettingsRepository.proofKey(grade), amount);
+                }
+            }
+        }
         if (change.latePct() != null) {
             dated(change, repository, audit, today, SettingsRepository.LATE_PCT, change.latePct());
         }

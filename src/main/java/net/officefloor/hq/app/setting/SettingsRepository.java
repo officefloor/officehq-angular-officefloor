@@ -37,6 +37,11 @@ public class SettingsRepository {
         return "grace-" + grade;
     }
 
+    /** The key of a grade's own proof threshold (dated, two decimals; blank: none, the sheet's threshold applies). */
+    public static String proofKey(String grade) {
+        return PROOF_THRESHOLD + "-" + grade;
+    }
+
     public static final String LATE_PCT = "late-pct";
     /** The late percent a sheet starts with. */
     public static final String DEFAULT_LATE_PCT = "0.00";
@@ -101,7 +106,8 @@ public class SettingsRepository {
 
     /** The settings that carry a figure: each is dated, kept as values from from-dates. */
     public static final List<String> DATED = List.of(CLERK_LIMIT, FLOOR, TERMS, termsKey("A"), termsKey("B"),
-            termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, graceKey("A"), graceKey("B"), graceKey("C"));
+            termsKey("C"), LATE_PCT, CAP, PROOF_THRESHOLD, NOTE_THRESHOLD, graceKey("A"), graceKey("B"), graceKey("C"),
+            proofKey("A"), proofKey("B"), proofKey("C"));
 
     /** Whether the key is a dated setting. */
     public static boolean isDated(String key) {
@@ -173,6 +179,18 @@ public class SettingsRepository {
     /** The proof threshold in force on a date (empty: none). */
     public Optional<BigDecimal> proofThreshold(String sheetId, LocalDate date) {
         return on(history(sheetId, PROOF_THRESHOLD), date).map(BigDecimal::new);
+    }
+
+    /**
+     * The proof threshold of a claim of a date whose person holds a grade on that date: the grade's own threshold in
+     * force on the date when one is set, else the sheet's (empty: none).
+     */
+    public Optional<BigDecimal> proofThreshold(String sheetId, String grade, LocalDate date) {
+        if (grade != null) {
+            Optional<BigDecimal> own = on(history(sheetId, proofKey(grade)), date).map(BigDecimal::new);
+            if (own.isPresent()) return own;
+        }
+        return proofThreshold(sheetId, date);
     }
 
     /** The note threshold in force on a date (empty: none). */
