@@ -2,7 +2,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { AMOUNT_PATTERN, Claim, ClaimsService } from '../../core/claims.service';
+import { AMOUNT_PATTERN, Claim, ClaimsService, formatCents, toCents } from '../../core/claims.service';
+import { dueCents } from '../../core/rates.service';
 import { Person } from '../../core/people.service';
 
 // One person's claims: a form to add a claim (or edit one, chosen with its edit button) and the
@@ -46,6 +47,7 @@ import { Person } from '../../core/people.service';
         <li [attr.data-testid]="'claim-row-' + c.id">
           <span data-testid="claim-amount">{{ c.amount }}</span>
           <span data-testid="claim-date">{{ c.date }}</span>
+          <span>due <span data-testid="claim-due">{{ due(c) }}</span></span>
           <span data-testid="claim-note">{{ c.note }}</span>
           @if (editingId() === c.id) {
             <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
@@ -72,6 +74,8 @@ export class PersonClaims {
   readonly person = input.required<Person>();
   /** This person's claims, newest first. */
   readonly claims = input.required<Claim[]>();
+  /** The rate for this person's grade (a percent with two decimals), or null when it has none. */
+  readonly rate = input<string | null>(null);
   /** A claim that was added or changed in the store. */
   readonly saved = output<Claim>();
 
@@ -81,6 +85,12 @@ export class PersonClaims {
   protected readonly editingId = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
   private readonly idPrefix = computed(() => `claim-${this.person().id}-`);
+
+  /** What is due on a claim at this person's grade's rate, or n/a when the grade has no rate. */
+  protected due(c: Claim): string {
+    const rate = this.rate();
+    return rate === null ? 'n/a' : formatCents(dueCents(toCents(c.amount), rate));
+  }
 
   protected fid(field: string): string {
     return this.idPrefix() + field;

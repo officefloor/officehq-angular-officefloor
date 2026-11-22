@@ -4,6 +4,7 @@ import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { GRADES, Grade, PeopleService, Person } from '../../core/people.service';
 import { Claim, ClaimsService, formatCents, toCents } from '../../core/claims.service';
+import { RatesService, dueCents } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 
 // The people on the loaded sheet: a form to add a person or edit one, and the list in the order
@@ -47,12 +48,14 @@ import { PersonClaims } from './person-claims';
         <p role="alert" data-testid="people-error">{{ err }}</p>
       }
       <p>Claimed in total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
+      <p>Due in total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       <table data-testid="people-list">
         <thead>
           <tr>
             <th scope="col">Name</th>
             <th scope="col">Grade</th>
             <th scope="col">Claimed</th>
+            <th scope="col">Due</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -63,10 +66,12 @@ import { PersonClaims } from './person-claims';
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ p.grade }}</td>
               <td data-testid="person-claimed">{{ claimed().get(p.id) ?? '0.00' }}</td>
+              <td data-testid="person-due-total">{{ due().get(p.id) ?? 'n/a' }}</td>
               <td>
                 <app-person-claims
                   [person]="p"
                   [claims]="claimsByPerson().get(p.id) ?? []"
+                  [rate]="rates.byGrade().get(p.grade) ?? null"
                   (saved)="claimSaved($event)"
                 />
               </td>
@@ -92,6 +97,7 @@ export class People {
   private readonly sheets = inject(SheetService);
   private readonly service = inject(PeopleService);
   private readonly claimsService = inject(ClaimsService);
+  protected readonly rates = inject(RatesService);
   private loadSeq = 0;
 
   protected readonly grades = GRADES;
@@ -122,6 +128,29 @@ export class People {
     const ids = new Set(this.people().map((p) => p.id));
     let total = 0;
     for (const [id, cents] of this.claimedCents()) if (ids.has(id)) total += cents;
+    return formatCents(total);
+  });
+  /** Each person's due in whole cents (claimed times their grade's rate); absent when the grade has no rate. */
+  private readonly dueCentsByPerson = computed(() => {
+    const rates = this.rates.byGrade();
+    const claimed = this.claimedCents();
+    const by = new Map<string, number>();
+    for (const p of this.people()) {
+      const rate = rates.get(p.grade);
+      if (rate !== undefined) by.set(p.id, dueCents(claimed.get(p.id) ?? 0, rate));
+    }
+    return by;
+  });
+  /** Each person's due-total, with two decimals; absent (n/a) when their grade has no rate. */
+  protected readonly due = computed(() => {
+    const out = new Map<string, string>();
+    for (const [id, cents] of this.dueCentsByPerson()) out.set(id, formatCents(cents));
+    return out;
+  });
+  /** The sheet's due-total: everyone's due-total added up, skipping n/a. */
+  protected readonly dueTotal = computed(() => {
+    let total = 0;
+    for (const cents of this.dueCentsByPerson().values()) total += cents;
     return formatCents(total);
   });
   protected readonly name = signal('');
