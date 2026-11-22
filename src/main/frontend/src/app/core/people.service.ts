@@ -126,10 +126,10 @@ export class PeopleService {
     );
   }
 
-  /** Take the person's statement: records their due-total and binds their counting claims to their figures now. */
-  statement(sheetId: string, personId: string, user: string): Promise<StatementResult> {
+  /** Take the person's statement: records their due-total and binds their counting claims to their figures now, or as of `asOf` (yyyy-mm-dd; blank: now). */
+  statement(sheetId: string, personId: string, user: string, asOf = ''): Promise<StatementResult> {
     return firstValueFrom(
-      this.http.post<StatementResult>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/statements`, { user }),
+      this.http.post<StatementResult>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/statements`, { user, asOf }),
     );
   }
 

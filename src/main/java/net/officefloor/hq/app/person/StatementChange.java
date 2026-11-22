@@ -1,5 +1,10 @@
 package net.officefloor.hq.app.person;
 
-/** A validated request to take a person's statement on a sheet. */
-public record StatementChange(String sheetId, String user) {
+import java.time.LocalDate;
+
+/** A validated request to take a person's statement on a sheet; {@code asOf} the date it is taken as of (null: now). */
+public record StatementChange(String sheetId, String user, LocalDate asOf) {
+    public StatementChange(String sheetId, String user) {
+        this(sheetId, user, null);
+    }
 }

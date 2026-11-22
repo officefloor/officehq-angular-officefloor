@@ -1,5 +1,7 @@
 package net.officefloor.hq.app.person;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.plugin.variable.Out;
@@ -23,6 +25,18 @@ public class ValidateStatement {
         if (settings.isArchived(sheetId)) {
             throw new InvalidPersonException(SettingsRepository.ARCHIVED_REFUSED);
         }
-        out.set(new StatementChange(id, request.user().trim()));
+        LocalDate asOf = null;
+        if (request.asOf() != null && !request.asOf().isBlank()) {
+            try {
+                asOf = LocalDate.parse(request.asOf().trim());
+            } catch (DateTimeParseException e) {
+                throw new InvalidPersonException("The statement date must be a date (yyyy-mm-dd)");
+            }
+            LocalDate today = sheets.find(id).orElseThrow().today();
+            if (asOf.isAfter(today)) {
+                throw new InvalidPersonException("A statement cannot be taken as of " + asOf + ", after the sheet's today " + today);
+            }
+        }
+        out.set(new StatementChange(id, request.user().trim(), asOf));
     }
 }

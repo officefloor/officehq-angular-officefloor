@@ -311,6 +311,14 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
                 >
                   Edit
                 </button>
+                <label [for]="'person-statement-asof-' + p.id">Statement as of</label>
+                <input
+                  [id]="'person-statement-asof-' + p.id"
+                  type="date"
+                  data-testid="person-statement-asof"
+                  [value]="statementAsOfs().get(p.id) ?? ''"
+                  (input)="setStatementAsOf(p.id, value($event))"
+                />
                 <button
                   type="button"
                   data-testid="person-statement"
@@ -426,6 +434,8 @@ export class People {
   );
   /** The retirement date typed on each person's row. */
   protected readonly retireDates = signal<ReadonlyMap<string, string>>(new Map());
+  /** The as-of date typed beside each person's statement button (blank: the statement is taken now). */
+  protected readonly statementAsOfs = signal<ReadonlyMap<string, string>>(new Map());
   /** The person being retired. */
   protected readonly retireBusy = signal<string | null>(null);
   /** The patron chosen on each person's row (a person id). */
@@ -790,6 +800,7 @@ export class People {
       this.rowError.set(null);
       this.patronError.set(null);
       this.retireDates.set(new Map());
+      this.statementAsOfs.set(new Map());
       this.patronChoices.set(new Map());
       this.quickName.set('');
       this.quickAmount.set('');
@@ -813,6 +824,11 @@ export class People {
 
   protected checked(event: Event): boolean {
     return (event.target as HTMLInputElement).checked;
+  }
+
+  protected setStatementAsOf(id: string, date: string): void {
+    this.statementAsOfs.update((m) => new Map(m).set(id, date));
+    if (this.rowError()?.id === id) this.rowError.set(null);
   }
 
   protected setRetireDate(id: string, date: string): void {
@@ -1070,14 +1086,22 @@ export class People {
   }
 
   /** Take the person's statement, then show the person and their claims as the store now has them. */
-  protected statement(p: Person): Promise<void> {
-    return this.runStatement(p, (sheetId, user) => this.service.statement(sheetId, p.id, user),
+  protected async statement(p: Person): Promise<void> {
+    const asOf = (this.statementAsOfs().get(p.id) ?? '').trim();
+    const taken = await this.runStatement(p, (sheetId, user) => this.service.statement(sheetId, p.id, user, asOf),
       'The statement could not be taken.');
+    if (taken) {
+      this.statementAsOfs.update((m) => {
+        const next = new Map(m);
+        next.delete(p.id);
+        return next;
+      });
+    }
   }
 
   /** Cancel the person's last statement, then show the person and their claims as the store now has them. */
-  protected unstate(p: Person): Promise<void> {
-    return this.runStatement(p, (sheetId, user) => this.service.unstate(sheetId, p.id, user),
+  protected async unstate(p: Person): Promise<void> {
+    await this.runStatement(p, (sheetId, user) => this.service.unstate(sheetId, p.id, user),
       'The statement could not be cancelled.');
   }
 
@@ -1085,26 +1109,28 @@ export class People {
     p: Person,
     call: (sheetId: string, user: string) => Promise<StatementResult>,
     fallback: string,
-  ): Promise<void> {
-    if (this.statementBusy() !== null) return;
+  ): Promise<boolean> {
+    if (this.statementBusy() !== null) return false;
     this.rowError.set(null);
     this.patronError.set(null);
     const sheet = this.sheets.current();
     const user = this.session.user();
     if (!sheet || !user) {
       this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
-      return;
+      return false;
     }
     this.statementBusy.set(p.id);
     try {
       const result = await call(sheet.id, user);
-      if (this.sheets.current()?.id !== sheet.id) return;
+      if (this.sheets.current()?.id !== sheet.id) return false;
       const byId = new Map(result.claims.map((c) => [c.id, c]));
       this.claims.update((list) => list.map((c) => byId.get(c.id) ?? c));
       this.people.update((list) => list.map((x) => (x.id === result.person.id ? result.person : x)));
+      return true;
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.rowError.set({ id: p.id, message: msg ?? fallback });
+      return false;
     } finally {
       this.statementBusy.set(null);
     }
