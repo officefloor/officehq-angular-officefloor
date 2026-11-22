@@ -1,0 +1,64 @@
+{
+  "checkpoint": 78,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp78_age-buckets",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person the due of their OPEN and PENDING claims that count, split by the age of\nthe claim on the sheet's today (the days from the claim's date): aged 0 to 30 days, 31 to 60, and\n61 or more. A claim dated after today counts as 0 to 30.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person the due of their OPEN and PENDING claims that count, split by the age of\nthe claim on the sheet's today (the days from the claim's date): aged 0 to 30 days, 31 to 60, and\n61 or more. A claim dated after today counts as 0 to 30.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9ea2d0f4f896ac62abe579a87da34afffca2f837",
+  "reset_sha": "",
+  "preagent_sha": "31f4a68f0aa66140ef2f47bc01f14ffe37ac4e89",
+  "prev_sha": "31f4a68f0aa66140ef2f47bc01f14ffe37ac4e89",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.39353560000000004,
+    "input_tokens": 20,
+    "output_tokens": 3247,
+    "cache_read_tokens": 292338,
+    "cache_creation_tokens": 33756,
+    "num_turns": 10,
+    "duration_ms": 216952,
+    "duration_api_ms": 33301,
+    "model": "claude-opus-5-5",
+    "session_id": "043c2f9b-8c34-48a1-83ff-79ab014f3517",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows three new columns, \"Aged 0\u201330\", \"Aged 31\u201360\" and \"Aged 61+\". Each one holds the due of that person's OPEN and PENDING claims, grouped by how many days old the claim is on the sheet's today. A claim dated after today goes in 0\u201330. `bin/e2e` passes all 4 tests.\n\nThe whole change is in the front end, in `src/main/frontend/src/app/features/people/people.ts`. That file already works out each person's due-total and overdue figures on the screen from the claims it loads, so I added one more calculation next to them (`aged`) plus the three columns with the test's `data-testid`s: `person-aged-0-30`, `person-aged-31-60` and `person-aged-61`. Nothing changed in the stored data, the server or the audit file, because the test expects no new audit records.\n\nThe buckets use the same rule for \"claims that count\" as the overdue columns: deferred claims and open claims dated inside a hold are left out. Settled claims still count toward due-total but not toward any bucket, so the three buckets can add up to less than due-total. The buckets use each claim's due before the sheet's cap, so for someone who is over the cap they can add up to more than the due-total shown.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.39353560000000004,
+        "num_turns": 10,
+        "duration_ms": 216952,
+        "duration_api_ms": 33301,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp78.agent.jsonl",
+  "agent_diff_file": "cp78.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
