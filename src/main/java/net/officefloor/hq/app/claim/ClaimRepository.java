@@ -185,11 +185,49 @@ public class ClaimRepository {
         jdbc.update("UPDATE claim SET settle_batch = ? WHERE sheet_id = ? AND id = ?", batch, sheetId, id);
     }
 
-    /** Give the claim the sheet's next number, taken atomically so two claims never share one. */
+    /**
+     * Give the claim the next number in its tree's sheet-wide sequence: one after the last number given on any sheet
+     * of the tree (the sheet's root up the parent chain and every sheet below it). The tree's sheet rows are held
+     * while the number is taken, so two claims of a tree never share one.
+     */
     public void assignNextNumber(String sheetId, long id) {
-        Long next = jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE ("
-                + "UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Long.class, sheetId);
+        List<String> tree = treeOf(sheetId);
+        long last = 0;
+        String in = String.join(", ", java.util.Collections.nCopies(tree.size(), "?"));
+        for (Long n : jdbc.query("SELECT last_claim_number FROM sheet WHERE id IN (" + in + ") ORDER BY id FOR UPDATE",
+                (rs, i) -> rs.getLong(1), tree.toArray())) {
+            last = Math.max(last, n);
+        }
+        long next = last + 1;
+        jdbc.update("UPDATE sheet SET last_claim_number = ? WHERE id = ?", next, sheetId);
         jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?", Long.toString(next), sheetId, id);
+    }
+
+    /** The sheets of the sheet's tree: its root (up the parent chain) and every sheet below the root, the sheet included. */
+    private List<String> treeOf(String sheetId) {
+        java.util.Set<String> up = new java.util.LinkedHashSet<>();
+        String root = sheetId;
+        up.add(root);
+        for (String p = parentOf(root); p != null && !p.isEmpty() && up.add(p); p = parentOf(p)) {
+            root = p;
+        }
+        java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+        java.util.Deque<String> queue = new java.util.ArrayDeque<>();
+        queue.add(root);
+        while (!queue.isEmpty()) {
+            String s = queue.poll();
+            if (seen.add(s)) {
+                queue.addAll(jdbc.query("SELECT sheet_id FROM sheet_setting WHERE setting_key = 'parent' AND setting_value = ?",
+                        (rs, i) -> rs.getString(1), s));
+            }
+        }
+        seen.add(sheetId);
+        return new java.util.ArrayList<>(seen);
+    }
+
+    private String parentOf(String sheetId) {
+        return jdbc.query("SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = 'parent'",
+                (rs, i) -> rs.getString(1), sheetId).stream().findFirst().map(String::trim).orElse(null);
     }
 
     /**
