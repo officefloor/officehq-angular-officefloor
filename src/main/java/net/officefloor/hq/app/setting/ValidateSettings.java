@@ -85,6 +85,13 @@ public class ValidateSettings {
                 throw new InvalidSettingException("The period numbering from-date must be a date (yyyy-mm-dd), or blank for off");
             }
         }
+        String cap = request.cap() == null ? null : request.cap().trim();
+        if (cap != null && !cap.isEmpty()) {
+            if (!LIMIT.matcher(cap).matches()) {
+                throw new InvalidSettingException("The cap must be a number, 0.00 or more, with at most two decimals, or blank for no cap");
+            }
+            cap = new BigDecimal(cap).setScale(2).toPlainString();
+        }
         Map<String, String> gradeTerms = new LinkedHashMap<>();
         if (request.gradeTerms() != null) {
             for (Map.Entry<String, String> e : request.gradeTerms().entrySet()) {
@@ -105,9 +112,9 @@ public class ValidateSettings {
             }
         }
         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
-                && gradeTerms.isEmpty()) {
+                && gradeTerms.isEmpty() && cap == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap));
     }
 }

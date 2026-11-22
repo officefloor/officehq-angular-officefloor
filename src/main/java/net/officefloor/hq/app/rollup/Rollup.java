@@ -32,7 +32,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class Rollup {
 
-    /** One person's figures; {@code due} null is n/a. */
+    /** One person's figures; {@code due} (held to the sheet's cap) null is n/a. */
     public record Figures(String name, BigDecimal claimed, BigDecimal due) {
     }
 
@@ -72,6 +72,7 @@ public class Rollup {
         List<Claim> sheetClaims = claims.list(sheetId);
         BigDecimal floor = settings.floor(sheetId);
         Dues.Late late = settings.late(sheetId, today);
+        BigDecimal cap = settings.cap(sheetId).orElse(null);
         Map<Long, Figures> out = new LinkedHashMap<>();
         for (Person p : people.list(sheetId)) {
             List<Claim> theirs = new ArrayList<>();
@@ -88,7 +89,7 @@ public class Rollup {
             }
             BigDecimal due = Dues.total(theirs, p::heldOn, today, date -> rateOn(sheetRates, p.gradeOn(date), date), floor, late,
                     date -> !p.gradeOn(date).equals(p.gradeOn(today)));
-            out.put(p.id(), new Figures(p.name(), claimed.setScale(2), due));
+            out.put(p.id(), new Figures(p.name(), claimed.setScale(2), Dues.capped(due, cap)));
         }
         return new Snapshot(out);
     }

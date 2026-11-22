@@ -192,6 +192,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
             <th scope="col">On hold</th>
             <th scope="col">Patrons</th>
             <th scope="col">Backing</th>
+            <th scope="col">Excess</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -222,6 +223,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
               </td>
               <td data-testid="person-patrons">{{ patronNames().get(p.id) ?? '' }}</td>
               <td data-testid="person-backing">{{ backing().get(p.id) ?? '0.00' }}</td>
+              <td data-testid="person-excess">{{ excess().get(p.id) ?? '0.00' }}</td>
               <td>
                 <app-person-claims
                   [person]="p"
@@ -409,7 +411,7 @@ export class People {
     pct: this.settings.latePct(),
     policy: this.settings.policyDate() || (this.sheets.current()?.today ?? ''),
   }));
-  private readonly dueCentsByPerson = computed(() => {
+  private readonly uncappedCentsByPerson = computed(() => {
     const rates = this.rates.byGrade();
     const floor = toCents(this.settings.floor());
     const late = this.late();
@@ -435,6 +437,25 @@ export class People {
       by.set(p.id, total);
     }
     return by;
+  });
+  /** The sheet's cap in whole cents; null for no cap. */
+  private readonly capCents = computed(() => {
+    const cap = this.settings.cap();
+    return cap ? toCents(cap) : null;
+  });
+  /** Each person's due-total in whole cents, held to the sheet's cap (n/a is not capped). */
+  private readonly dueCentsByPerson = computed(() => {
+    const cap = this.capCents();
+    const by = new Map<string, number>();
+    for (const [id, cents] of this.uncappedCentsByPerson()) by.set(id, cap !== null && cents > cap ? cap : cents);
+    return by;
+  });
+  /** Each person's excess: how far the sum of their figures is above the cap; 0.00 otherwise. */
+  protected readonly excess = computed(() => {
+    const capped = this.dueCentsByPerson();
+    const out = new Map<string, string>();
+    for (const [id, cents] of this.uncappedCentsByPerson()) out.set(id, formatCents(cents - (capped.get(id) ?? cents)));
+    return out;
   });
   /** Each person's due-total, with two decimals; absent (n/a) when their grade has no rate. */
   protected readonly due = computed(() => {

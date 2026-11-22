@@ -8,7 +8,7 @@ function messageOf(e: unknown): string | null {
   return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
 }
 
-// The loaded sheet's settings (the clerk limit, the floor, the terms, the late percent, the policy date and the period numbering from-date) and the roles assigned to user names on it.
+// The loaded sheet's settings (the clerk limit, the floor, the terms, the late percent, the policy date, the period numbering from-date and the cap) and the roles assigned to user names on it.
 // Re-reads both from the store whenever the sheet is (re)loaded.
 @Component({
   selector: 'app-settings',
@@ -88,6 +88,16 @@ function messageOf(e: unknown): string | null {
           (keydown.delete)="periodNumberingFromEdited = true; settingsError.set(null)"
           (keydown.backspace)="periodNumberingFromEdited = true; settingsError.set(null)"
         />
+        <label for="setting-cap">Cap (the most a person's due-total can be; blank: no cap)</label>
+        <input
+          id="setting-cap"
+          data-testid="setting-cap"
+          inputmode="decimal"
+          [value]="cap()"
+          (input)="cap.set(value($event)); capEdited = true; settingsError.set(null)"
+          (keydown.delete)="capEdited = true; settingsError.set(null)"
+          (keydown.backspace)="capEdited = true; settingsError.set(null)"
+        />
         <button type="submit" data-testid="settings-save">Save settings</button>
       </form>
       @if (settingsError(); as err) {
@@ -123,6 +133,10 @@ function messageOf(e: unknown): string | null {
       <p>
         Period numbering from (blank: off):
         <strong data-testid="setting-period-numbering-from-current">{{ service.settings()?.periodNumberingFrom ?? '' }}</strong>
+      </p>
+      <p>
+        Cap in force (blank: no cap):
+        <strong data-testid="setting-cap-current">{{ service.settings()?.cap ?? '' }}</strong>
       </p>
 
       <h3 id="roles-heading">Roles</h3>
@@ -190,6 +204,7 @@ export class Settings {
   protected gradeTermsEdited = new Set<string>();
   protected readonly policyDate = signal('');
   protected readonly periodNumberingFrom = signal('');
+  protected readonly cap = signal('');
   /**
    * Whether each setting's field was edited since the last save: a save sends only those. Clearing a
    * field (Delete or Backspace) counts as editing it even when it was already blank.
@@ -200,6 +215,7 @@ export class Settings {
   protected latePctEdited = false;
   protected policyDateEdited = false;
   protected periodNumberingFromEdited = false;
+  protected capEdited = false;
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal<string | null>(null);
@@ -232,6 +248,8 @@ export class Settings {
             this.periodNumberingFrom.set(this.service.settings()?.periodNumberingFrom ?? '');
             this.policyDateEdited = false;
             this.periodNumberingFromEdited = false;
+            this.cap.set(this.service.settings()?.cap ?? '');
+            this.capEdited = false;
           })
           .catch(() => this.listError.set('The settings could not be loaded.'));
       }
@@ -265,12 +283,13 @@ export class Settings {
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
-      && !this.periodNumberingFromEdited && this.gradeTermsEdited.size === 0;
+      && !this.periodNumberingFromEdited && !this.capEdited && this.gradeTermsEdited.size === 0;
     const floor = this.floor().trim();
     const terms = this.terms().trim();
     const latePct = this.latePct().trim();
     const policyDate = this.policyDate().trim();
     const periodNumberingFrom = this.periodNumberingFrom().trim();
+    const cap = this.cap().trim();
     // A grade's own terms are saved only when edited (blank: the grade uses the sheet's terms again).
     const gradeTerms: Record<string, string> = {};
     for (const g of this.gradeTermsEdited) gradeTerms[g] = (this.gradeTerms()[g] ?? '').trim();
@@ -288,7 +307,12 @@ export class Settings {
       latePct: all || this.latePctEdited ? latePct : undefined,
       policyDate: all || this.policyDateEdited ? policyDate : undefined,
       periodNumberingFrom: all || this.periodNumberingFromEdited ? periodNumberingFrom : undefined,
+      cap: all || this.capEdited ? cap : undefined,
     };
+    if (changes.cap && !LIMIT_PATTERN.test(cap)) {
+      this.settingsError.set('The cap must be a number, 0.00 or more, with at most two decimals, or blank for no cap.');
+      return;
+    }
     if (changes.floor !== undefined && !LIMIT_PATTERN.test(floor)) {
       this.settingsError.set('The floor must be a number, 0.00 or more, with at most two decimals.');
       return;
@@ -326,6 +350,8 @@ export class Settings {
       this.periodNumberingFrom.set(saved.periodNumberingFrom);
       this.policyDateEdited = false;
       this.periodNumberingFromEdited = false;
+      this.cap.set(saved.cap);
+      this.capEdited = false;
     } catch (e) {
       this.settingsError.set(messageOf(e) ?? 'The settings could not be saved.');
     } finally {

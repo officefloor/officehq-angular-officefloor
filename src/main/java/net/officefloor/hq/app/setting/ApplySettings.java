@@ -4,7 +4,7 @@ import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.plugin.variable.Val;
 
-/** Store the settings and record each one saved, then whatever figures the floor moved. */
+/** Store the settings and record each one saved, then whatever figures the floor or the cap moved. */
 public class ApplySettings {
     public void apply(@Val SettingsChange change, SettingsRepository repository, Audit audit, Rollup rollup) {
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
@@ -41,6 +41,10 @@ public class ApplySettings {
         if (change.periodNumberingFrom() != null) {
             repository.set(change.sheetId(), SettingsRepository.PERIOD_NUMBERING_FROM, change.periodNumberingFrom());
             record(audit, change, SettingsRepository.PERIOD_NUMBERING_FROM, change.periodNumberingFrom());
+        }
+        if (change.cap() != null) {
+            repository.set(change.sheetId(), SettingsRepository.CAP, change.cap());
+            record(audit, change, SettingsRepository.CAP, change.cap());
         }
         rollup.record(change.sheetId(), change.user(), before);
     }

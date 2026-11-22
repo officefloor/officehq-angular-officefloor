@@ -39,6 +39,9 @@ public class SettingsRepository {
     /** The date from which (the sheet's today on or after it) an opened claim is numbered within its period; blank: off. */
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
 
+    /** The most a person's due-total can be (two decimals); blank: no cap. */
+    public static final String CAP = "cap";
+
     private final JdbcTemplate jdbc;
 
     public SettingsRepository(JdbcTemplate jdbc) {
@@ -63,6 +66,11 @@ public class SettingsRepository {
     /** The clerk limit (empty: no limit). */
     public Optional<BigDecimal> clerkLimit(String sheetId) {
         return get(sheetId, CLERK_LIMIT).map(BigDecimal::new);
+    }
+
+    /** The cap: the most a person's due-total can be (empty: no cap). */
+    public Optional<BigDecimal> cap(String sheetId) {
+        return get(sheetId, CAP).map(BigDecimal::new);
     }
 
     /** The floor: the least a claim's live due can be (1.00 until changed). */

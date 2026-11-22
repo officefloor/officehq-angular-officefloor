@@ -116,6 +116,11 @@ public final class Dues {
         return figure == null ? null : figure.add(lateCharge(c, figure, late));
     }
 
+    /** A due-total held to the cap (null cap: none; a null total, n/a, is not capped). */
+    public static BigDecimal capped(BigDecimal total, BigDecimal cap) {
+        return total == null || cap == null || total.compareTo(cap) <= 0 ? total : cap.setScale(2);
+    }
+
     /**
      * A person's due-total: the sum of the dues (figure plus late charge) of their claims that count (a claim without one
      * adds nothing). Null (n/a) when their grade has no rate in force on {@code today} and no counted

@@ -35,9 +35,9 @@ public class ApplyStatement {
         BigDecimal floor = settings.floor(change.sheetId());
         List<Claim> theirs = claims.listForPerson(change.sheetId(), id);
         Dues.Late late = settings.late(change.sheetId(), today);
-        BigDecimal total = Dues.total(theirs, person::heldOn, today,
+        BigDecimal total = Dues.capped(Dues.total(theirs, person::heldOn, today,
                 date -> rates.findOn(change.sheetId(), person.gradeOn(date), date).orElse(null), floor,
-                late, date -> !person.gradeOn(date).equals(person.gradeOn(today)));
+                late, date -> !person.gradeOn(date).equals(person.gradeOn(today))), settings.cap(change.sheetId()).orElse(null));
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
         int counted = 0;
         for (Claim c : theirs) {

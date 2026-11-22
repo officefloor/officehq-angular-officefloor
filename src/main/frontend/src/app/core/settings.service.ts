@@ -17,6 +17,8 @@ export interface Settings {
   periodNumberingFrom: string;
   /** Each grade's own terms (whole days), by grade; '' when the grade uses the sheet's terms. */
   gradeTerms: Record<string, string>;
+  /** The most a person's due-total can be (two decimals); '' for no cap. */
+  cap: string;
 }
 
 /** The grades that may have terms of their own. */
@@ -68,6 +70,9 @@ export class SettingsService {
   /** The policy date as set on the loaded sheet ('' when blank: the sheet's today is the policy date). */
   readonly policyDate = computed(() => this.settings()?.policyDate ?? '');
 
+  /** The cap in force on the loaded sheet ('' when blank: no cap). */
+  readonly cap = computed(() => this.settings()?.cap ?? '');
+
   private base(sheetId: string): string {
     return `/api/sheets/${encodeURIComponent(sheetId)}`;
   }
@@ -87,7 +92,7 @@ export class SettingsService {
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Record<string, string> }): Promise<Settings> {
+  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; gradeTerms?: Record<string, string>; cap?: string }): Promise<Settings> {
     const saved = await firstValueFrom(
       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
     );
