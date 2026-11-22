@@ -69,10 +69,15 @@ public final class Dues {
 
     /** The sheet's today on which the claim was last settled, as its status log records it; null when never. */
     public static LocalDate settledOn(Claim c) {
+        return lastOn(c, ClaimStatus.SETTLED);
+    }
+
+    /** The sheet-today of the claim's last status log line with the given status; null when it has none. */
+    public static LocalDate lastOn(Claim c, ClaimStatus status) {
         LocalDate on = null;
         for (String line : c.log() == null ? List.<String>of() : c.log()) {
             var m = LOG_LINE.matcher(line);
-            if (m.matches() && m.group(1).equals(ClaimStatus.SETTLED.name())) {
+            if (m.matches() && m.group(1).equals(status.name())) {
                 on = LocalDate.parse(m.group(2));
             }
         }

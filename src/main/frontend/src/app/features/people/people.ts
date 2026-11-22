@@ -1141,7 +1141,8 @@ export class People {
   /** Per status: how many claims on the sheet have it. */
   protected readonly statusSummary = computed(() => {
     const by = new Map<string, number>(SUMMARY_STATUSES.map((s) => [s, 0]));
-    for (const c of this.claims()) by.set(c.status, (by.get(c.status) ?? 0) + 1);
+    // A DELETED claim counts nowhere, so it has no count of its own either.
+    for (const c of this.claims()) if (c.status !== 'DELETED') by.set(c.status, (by.get(c.status) ?? 0) + 1);
     return [...by].map(([status, count]) => ({ status, count }));
   });
   /** Per reason on the sheet's void reasons: how many VOID claims were voided with it. */

@@ -2,9 +2,9 @@ package net.officefloor.hq.app.claim;
 
 import java.util.Set;
 
-/** A claim's status. Only OPEN, PENDING and SETTLED claims count toward claimed and due totals. */
+/** A claim's status. A DELETED claim counts nowhere. Only OPEN, PENDING and SETTLED claims count toward claimed and due totals. */
 public enum ClaimStatus {
-    DRAFT, OPEN, PENDING, SETTLED, VOID;
+    DRAFT, OPEN, PENDING, SETTLED, VOID, DELETED;
 
     /** Whether the claim is open: OPEN, or PENDING a steward's approval (handled like OPEN, but not bound by a statement). */
     public boolean isOpen() {
@@ -17,7 +17,9 @@ public enum ClaimStatus {
         SETTLE(Set.of(ClaimStatus.OPEN), ClaimStatus.SETTLED, "CLAIM_SETTLED"),
         VOID(Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING, ClaimStatus.SETTLED), ClaimStatus.VOID, "CLAIM_VOIDED"),
         APPROVE(Set.of(ClaimStatus.PENDING), ClaimStatus.SETTLED, "CLAIM_APPROVED"),
-        REJECT(Set.of(ClaimStatus.PENDING), ClaimStatus.OPEN, "CLAIM_REJECTED");
+        REJECT(Set.of(ClaimStatus.PENDING), ClaimStatus.OPEN, "CLAIM_REJECTED"),
+        DELETE(Set.of(ClaimStatus.DRAFT), ClaimStatus.DELETED, "CLAIM_DELETED"),
+        RESTORE(Set.of(ClaimStatus.DELETED), ClaimStatus.DRAFT, "CLAIM_RESTORED");
 
         private final Set<ClaimStatus> from;
         private final ClaimStatus to;

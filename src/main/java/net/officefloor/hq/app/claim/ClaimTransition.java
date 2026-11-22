@@ -64,6 +64,15 @@ public final class ClaimTransition {
                         + " days of its settlement" + (settledOn == null ? "" : " on " + settledOn));
             }
         }
+        if (action == ClaimStatus.Action.RESTORE && before.status() == ClaimStatus.DELETED) {
+            // A deleted claim is restored only on the same sheet-today it was deleted.
+            LocalDate today = sheets.find(change.sheetId()).orElseThrow().today();
+            LocalDate deletedOn = Dues.lastOn(before, ClaimStatus.DELETED);
+            if (deletedOn == null || !today.equals(deletedOn)) {
+                throw new InvalidClaimException("A deleted claim can be restored only on the day it was deleted"
+                        + (deletedOn == null ? "" : ", " + deletedOn));
+            }
+        }
         String voidReason = null;
         if (action == ClaimStatus.Action.VOID) {
             // While the sheet has void reasons, a claim is voided only with one chosen from them.
@@ -210,6 +219,8 @@ public final class ClaimTransition {
             case VOID -> "voided";
             case APPROVE -> "approved";
             case REJECT -> "rejected";
+            case DELETE -> "deleted";
+            case RESTORE -> "restored";
         };
     }
 }
