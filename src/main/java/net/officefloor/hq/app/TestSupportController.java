@@ -1,6 +1,7 @@
 package net.officefloor.hq.app;
 
 import java.util.Map;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -19,16 +20,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class TestSupportController {
 
     private final Audit audit;
+    private final JdbcTemplate jdbc;
 
-    public TestSupportController(Audit audit) {
+    public TestSupportController(Audit audit, JdbcTemplate jdbc) {
         this.audit = audit;
+        this.jdbc = jdbc;
     }
 
     /** Truncate all domain tables and clear the audit file so each spec starts clean. */
     @PostMapping("/reset")
     public void reset() {
         audit.clear();
-        // TODO: TRUNCATE the domain tables that currently exist (inject a JdbcTemplate/repo).
+        jdbc.execute("DELETE FROM sheet");
     }
 
     /**

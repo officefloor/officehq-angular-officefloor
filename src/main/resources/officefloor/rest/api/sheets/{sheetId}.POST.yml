@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId} — load a sheet by id, starting an empty one the first time it is used.
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateSheetLoad
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]
