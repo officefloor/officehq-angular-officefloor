@@ -254,7 +254,8 @@ public class Rollup {
     }
 
     /**
-     * Each person's score as the store holds it now, people in list order: the due of their SETTLED claims that count,
+     * Each person's score as the store holds it now, people in list order: the due of their SETTLED claims that count
+     * and correct nothing (corrections left out),
      * divided by 100, minus 5 for every overdue claim of theirs that counts, rounded half to even to a whole number
      * (as the screen shows it).
      */
@@ -273,7 +274,8 @@ public class Rollup {
                 if (c.personId() != p.id() || !Dues.countsLive(c, leftOut)) {
                     continue;
                 }
-                if (c.status() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED) {
+                if (c.status() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED
+                        && (c.corrects() == null || c.corrects().isBlank())) { // corrections are left out of the score
                     BigDecimal d = Dues.due(c, rateOn(book.rates(c.id()), p.gradeOn(c.date()), c.date()), floor, late);
                     if (d != null) {
                         settled = settled.add(d);

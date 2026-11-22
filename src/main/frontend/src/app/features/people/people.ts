@@ -1435,22 +1435,26 @@ export class People {
     const late = this.late();
     const today = this.sheets.current()?.today ?? '';
     const claims = this.claimsByPerson();
-    const by = new Map<string, { settled: number; open: number }>();
+    const by = new Map<string, { settled: number; open: number; scoreSettled: number }>();
     for (const p of this.people()) {
       let settled = 0;
       let open = 0;
+      let scoreSettled = 0;
       for (const c of claims.get(p.id) ?? []) {
         if (!countsLive(c, (d) => leftOutLive(p, d, today), today)) continue;
         const cents = claimDueCents(c, rates.get(gradeOn(p, c.date)) ?? [], floor, late) ?? 0;
-        if (c.status === 'SETTLED') settled += cents;
-        else if (isOpen(c)) open += cents;
+        if (c.status === 'SETTLED') {
+          settled += cents;
+          if (!c.corrects) scoreSettled += cents; // the score leaves out corrections
+        } else if (isOpen(c)) open += cents;
       }
-      by.set(p.id, { settled, open });
+      by.set(p.id, { settled, open, scoreSettled });
     }
     return by;
   });
   /**
-   * Each person's score: their settled figures (the due of their SETTLED claims that count) divided by 100,
+   * Each person's score: their settled figures (the due of their SETTLED claims that count and correct
+   * nothing — corrections are left out) divided by 100,
    * minus 5 for every overdue claim of theirs that counts, rounded half to even to a whole number.
    */
   protected readonly score = computed(() => {
@@ -1459,7 +1463,7 @@ export class People {
     const out = new Map<string, string>();
     for (const p of this.people()) {
       // in cents: settled / 100 (to units) / 100 → settled / 10000; each overdue claim takes 5 whole points
-      const n = BigInt(settledOpen.get(p.id)?.settled ?? 0) - 50_000n * BigInt(overdue.get(p.id)?.count ?? 0);
+      const n = BigInt(settledOpen.get(p.id)?.scoreSettled ?? 0) - 50_000n * BigInt(overdue.get(p.id)?.count ?? 0);
       out.set(p.id, roundHalfEven(n, 10_000n).toString());
     }
     return out;
