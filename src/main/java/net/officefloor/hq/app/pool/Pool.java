@@ -4,8 +4,15 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
-/** A pool of a sheet: its name and members, in the order added. */
-public record Pool(String name, List<Member> members) {
+/**
+ * A pool of a sheet: its name and members, in the order added. A crew is also a pool ({@code crew} set): its lead and
+ * members at equal shares, listed after the sheet's pools.
+ */
+public record Pool(String name, List<Member> members, boolean crew) {
+
+    public Pool(String name, List<Member> members) {
+        this(name, members, false);
+    }
 
     /**
      * A member: the person, their share percent, and whether they are retired (a retirement date set); or, when

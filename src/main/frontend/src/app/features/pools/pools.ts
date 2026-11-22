@@ -181,7 +181,8 @@ export class Pools {
   protected readonly error = signal<string | null>(null);
   private busy = false;
 
-  protected readonly poolNames = computed(() => this.service.pools().map((p) => p.name));
+  /** The sheet's pools that can be a member of another (a crew cannot). */
+  protected readonly poolNames = computed(() => this.service.pools().filter((p) => !p.crew).map((p) => p.name));
 
   /** Each pool as shown (see {@link poolViews}). */
   protected readonly views = computed<PoolView[]>(() =>

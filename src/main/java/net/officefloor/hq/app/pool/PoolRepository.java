@@ -46,8 +46,53 @@ public class PoolRepository {
                         date(rs.getDate(5)), date(rs.getDate(6)))));
             }
         }, sheetId);
-        return members.entrySet().stream().map(e -> new Pool(e.getKey(), e.getValue().stream()
-                .sorted(Comparator.comparingInt(Placed::position)).map(Placed::member).toList())).toList();
+        List<Pool> out = new ArrayList<>(members.entrySet().stream().map(e -> new Pool(e.getKey(), e.getValue().stream()
+                .sorted(Comparator.comparingInt(Placed::position)).map(Placed::member).toList())).toList());
+        out.addAll(crews(sheetId));
+        return out;
+    }
+
+    /**
+     * The sheet's crews as pools, in the order added: the lead then the members in the order added, at equal shares
+     * (100.00 split equally, each rounded half to even to two decimals, the remainder on the lead).
+     */
+    private List<Pool> crews(String sheetId) {
+        record Who(long id, String name, boolean retired) {
+        }
+        Map<String, List<Who>> crews = new LinkedHashMap<>();
+        jdbc.query("SELECT c.name, p.id, p.name, p.retired_from FROM crew c JOIN person p ON p.id = c.lead_person_id"
+                + " WHERE c.sheet_id = ? ORDER BY c.position", rs -> {
+                    List<Who> list = new ArrayList<>();
+                    list.add(new Who(rs.getLong(2), rs.getString(3), rs.getDate(4) != null));
+                    crews.put(rs.getString(1), list);
+                }, sheetId);
+        jdbc.query("SELECT m.crew_name, p.id, p.name, p.retired_from FROM crew_member m JOIN person p ON p.id = m.person_id"
+                + " WHERE m.sheet_id = ? ORDER BY m.position", rs -> {
+                    List<Who> list = crews.get(rs.getString(1));
+                    if (list != null) {
+                        list.add(new Who(rs.getLong(2), rs.getString(3), rs.getDate(4) != null));
+                    }
+                }, sheetId);
+        List<Pool> out = new ArrayList<>();
+        BigDecimal whole = new BigDecimal("100.00");
+        for (var e : crews.entrySet()) {
+            int n = e.getValue().size();
+            BigDecimal each = whole.divide(BigDecimal.valueOf(n), 2, java.math.RoundingMode.HALF_EVEN);
+            BigDecimal lead = whole.subtract(each.multiply(BigDecimal.valueOf(n - 1)));
+            List<Pool.Member> list = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                Who w = e.getValue().get(i);
+                list.add(new Pool.Member(w.id(), w.name(), i == 0 ? lead : each, w.retired()));
+            }
+            out.add(new Pool(e.getKey(), list, true));
+        }
+        return out;
+    }
+
+    /** Whether the sheet has a crew of the name (a crew is also a pool). */
+    public boolean crewExists(String sheetId, String name) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM crew WHERE sheet_id = ? AND name = ?", Integer.class, sheetId, name);
+        return n != null && n > 0;
     }
 
     private static LocalDate date(java.sql.Date d) {

@@ -9,7 +9,7 @@ import java.util.List;
  * A pool as the screen shows it: its members' shares, the total share (a retired member's share counts as given) and
  * whether it is balanced (the total exactly 100.00). Percents carry two decimals.
  */
-public record PoolResponse(String name, List<MemberResponse> members, String totalShare, boolean balanced) {
+public record PoolResponse(String name, List<MemberResponse> members, String totalShare, boolean balanced, boolean crew) {
 
     private static final BigDecimal HUNDRED = new BigDecimal("100.00");
 
@@ -34,6 +34,6 @@ public record PoolResponse(String name, List<MemberResponse> members, String tot
         return new PoolResponse(p.name(), p.members().stream().map(m -> new MemberResponse(m.isPool() ? "" : String.valueOf(m.personId()),
                 m.name(), m.share().setScale(2, RoundingMode.HALF_UP).toPlainString(), m.retired(), m.pool(), m.from() == null ? "" : m.from().toString(),
                 m.to() == null ? "" : m.to().toString())).toList(),
-                total.toPlainString(), total.compareTo(HUNDRED) == 0);
+                total.toPlainString(), total.compareTo(HUNDRED) == 0, p.crew());
     }
 }

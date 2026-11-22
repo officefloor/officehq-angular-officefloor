@@ -21,6 +21,9 @@ public class ValidatePool {
         if (pools.exists(id, name)) {
             throw new InvalidPoolException("There is already a pool " + name);
         }
+        if (pools.crewExists(id, name)) {
+            throw new InvalidPoolException("There is already a crew " + name);
+        }
         out.set(new PoolChange(id, request.user().trim(), name));
     }
 }

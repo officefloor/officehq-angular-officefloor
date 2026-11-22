@@ -18,11 +18,17 @@ public class ValidatePoolMember {
             throws InvalidPoolException {
         String id = PoolRules.sheet(sheetId, request == null ? null : request.user(), settings, sheets);
         String pool = request.pool() == null ? "" : request.pool().trim();
+        if (!pool.isEmpty() && pools.crewExists(id, pool)) {
+            throw new InvalidPoolException(pool + " is a crew: its lead and members are its pool's members");
+        }
         if (pool.isEmpty() || !pools.exists(id, pool)) {
             throw new InvalidPoolException("There is no pool " + pool);
         }
         String memberPool = request.memberPool() == null ? "" : request.memberPool().trim();
         if (!memberPool.isEmpty()) {
+            if (pools.crewExists(id, memberPool)) {
+                throw new InvalidPoolException(memberPool + " is a crew and cannot be a member of a pool");
+            }
             if (!pools.exists(id, memberPool)) {
                 throw new InvalidPoolException("There is no pool " + memberPool);
             }

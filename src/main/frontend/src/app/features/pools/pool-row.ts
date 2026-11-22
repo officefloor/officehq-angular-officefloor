@@ -31,6 +31,9 @@ function messageOf(e: unknown): string | null {
           </li>
         }
       </ul>
+      @if (v.pool.crew) {
+        <p>A crew: its lead and members share it equally. Change its members on the crew.</p>
+      } @else {
       <form (submit)="add($event)" [attr.aria-label]="'Add a member to ' + v.pool.name">
         <label [for]="id('member')">Member</label>
         <select [id]="id('member')" data-testid="pool-member-select" [value]="personId()"
@@ -57,6 +60,7 @@ function messageOf(e: unknown): string | null {
           <p role="alert" data-testid="pool-error">{{ err }}</p>
         }
       </form>
+      }
     </article>
   `,
 })

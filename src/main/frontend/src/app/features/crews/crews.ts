@@ -6,6 +6,7 @@ import { Person } from '../../core/people.service';
 import { formatCents, toCents } from '../../core/claims.service';
 import { Crew, CrewsService } from '../../core/crews.service';
 import { CrewRow } from './crew-row';
+import { PoolsService } from '../../core/pools.service';
 
 function messageOf(e: unknown): string | null {
   return e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
@@ -54,6 +55,7 @@ export function crewDueTotal(crew: Crew, due: ReadonlyMap<string, string>): stri
 export class Crews {
   private readonly sheets = inject(SheetService);
   protected readonly service = inject(CrewsService);
+  private readonly pools = inject(PoolsService);
   private readonly session = inject(Session);
 
   /** The sheet's people, to choose leads and members from. */
@@ -103,6 +105,10 @@ export class Crews {
     }
     if (this.service.crews().some((c) => c.name === name)) {
       this.error.set(`There is already a crew ${name}.`);
+      return;
+    }
+    if (this.pools.pools().some((p) => !p.crew && p.name === name)) {
+      this.error.set(`There is already a pool ${name}.`);
       return;
     }
     const leadId = this.leadId();

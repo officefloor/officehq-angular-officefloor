@@ -30,6 +30,8 @@ export interface Pool {
   members: PoolMember[];
   totalShare: string;
   balanced: boolean;
+  /** Whether this pool is a crew: its lead and members at equal shares, changed through the crew. */
+  crew?: boolean;
 }
 
 /** The key a member is shown and tracked by: the person's id, or pool-<name> for a pool member. */

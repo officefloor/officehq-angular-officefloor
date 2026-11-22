@@ -21,6 +21,9 @@ public class ValidateCrew {
         if (crews.exists(id, name)) {
             throw new InvalidCrewException("There is already a crew " + name);
         }
+        if (crews.poolExists(id, name)) {
+            throw new InvalidCrewException("There is already a pool " + name);
+        }
         long lead = CrewRules.person(id, request.leadId(), crews);
         out.set(new CrewChange(id, request.user().trim(), name, lead, crews.personName(id, lead).orElse("")));
     }

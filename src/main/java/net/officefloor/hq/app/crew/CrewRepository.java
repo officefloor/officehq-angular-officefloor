@@ -43,6 +43,12 @@ public class CrewRepository {
         return n != null && n > 0;
     }
 
+    /** Whether the sheet has a pool of the name (a crew cannot take a pool's name). */
+    public boolean poolExists(String sheetId, String name) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM pool WHERE sheet_id = ? AND name = ?", Integer.class, sheetId, name);
+        return n != null && n > 0;
+    }
+
     /** The lead's person id of the sheet's crew, if the crew exists. */
     public Optional<Long> leadOf(String sheetId, String crew) {
         return jdbc.queryForList("SELECT lead_person_id FROM crew WHERE sheet_id = ? AND name = ?", Long.class, sheetId, crew)
