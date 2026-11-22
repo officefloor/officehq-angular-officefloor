@@ -231,8 +231,47 @@ public class SettingsRepository {
         return roleOf(sheetId.trim(), user.trim()) == Role.VIEWER;
     }
 
-    /** The user's role on the sheet: clerk when none is assigned. */
+    /**
+     * The user's role on the sheet in every rule: the role assigned (clerk when none), or steward while the sheet's
+     * today is inside a delegation of the steward role to the user.
+     */
     public Role roleOf(String sheetId, String user) {
+        Role assigned = assignedRoleOf(sheetId, user);
+        if (assigned != Role.STEWARD && delegatorOf(sheetId, user).isPresent()) {
+            return Role.STEWARD;
+        }
+        return assigned;
+    }
+
+    /**
+     * The steward who delegated the steward role to the user, when the user is not a steward by role and the sheet's
+     * today is inside a delegation to them (the latest made, when more than one is).
+     */
+    public Optional<String> delegatorOf(String sheetId, String user) {
+        if (sheetId == null || user == null) return Optional.empty();
+        LocalDate today = today(sheetId);
+        if (today == null) return Optional.empty();
+        return jdbc.query("SELECT delegator FROM sheet_delegation WHERE sheet_id = ? AND user_name = ?"
+                + " AND from_date <= ? AND to_date >= ? ORDER BY id DESC",
+                (rs, n) -> rs.getString(1), sheetId, user, today, today).stream().findFirst();
+    }
+
+    /** Record a delegation of the steward role by a steward to a user name, for an inclusive range. */
+    public void addDelegation(String sheetId, String delegator, String user, LocalDate from, LocalDate to) {
+        jdbc.update("INSERT INTO sheet_delegation (sheet_id, delegator, user_name, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
+                sheetId, delegator, user, from, to);
+    }
+
+    /** The delegations made on the sheet, in the order they were made. */
+    public List<DelegationResponse> delegations(String sheetId) {
+        return jdbc.query("SELECT delegator, user_name, from_date, to_date FROM sheet_delegation WHERE sheet_id = ? ORDER BY id",
+                (rs, n) -> new DelegationResponse(rs.getString(1), rs.getString(2),
+                        rs.getObject(3, LocalDate.class).toString(), rs.getObject(4, LocalDate.class).toString()),
+                sheetId);
+    }
+
+    /** The role assigned to the user on the sheet, ignoring delegations: clerk when none is assigned. */
+    public Role assignedRoleOf(String sheetId, String user) {
         return jdbc.query("SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?",
                 (rs, n) -> Role.parse(rs.getString(1)).orElse(Role.CLERK), sheetId, user)
                 .stream().findFirst().orElse(Role.CLERK);

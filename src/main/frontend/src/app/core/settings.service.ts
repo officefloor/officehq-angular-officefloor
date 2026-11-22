@@ -83,6 +83,18 @@ export interface RoleAssignment {
   role: RoleName;
 }
 
+/** A delegation of the steward role to a user for an inclusive range of the sheet's today. */
+export interface Delegation {
+  /** The steward who delegated. */
+  delegator: string;
+  /** The user name the steward role is delegated to. */
+  user: string;
+  /** yyyy-mm-dd */
+  from: string;
+  /** yyyy-mm-dd */
+  to: string;
+}
+
 /** A limit: 0.00 or more with at most two decimals. */
 export const LIMIT_PATTERN = /^(\d{1,12}(\.\d{0,2})?|\.\d{1,2})$/;
 
@@ -97,6 +109,8 @@ export class SettingsService {
   /** The floor in force on the loaded sheet. */
   readonly floor = computed(() => this.settings()?.floor ?? DEFAULT_FLOOR);
   readonly roles = signal<RoleAssignment[]>([]);
+  /** The delegations of the steward role made on the loaded sheet, in the order made. */
+  readonly delegations = signal<Delegation[]>([]);
   /** The terms (days) in force on the loaded sheet. */
   readonly terms = computed(() => Number(this.settings()?.terms ?? DEFAULT_TERMS));
 
@@ -130,13 +144,16 @@ export class SettingsService {
     const seq = ++this.loadSeq;
     this.settings.set(null);
     this.roles.set([]);
-    const [settings, roles] = await Promise.all([
+    this.delegations.set([]);
+    const [settings, roles, delegations] = await Promise.all([
       firstValueFrom(this.http.get<Settings>(`${this.base(sheetId)}/settings`)),
       firstValueFrom(this.http.get<RoleAssignment[]>(`${this.base(sheetId)}/roles`)),
+      firstValueFrom(this.http.get<Delegation[]>(`${this.base(sheetId)}/delegations`)),
     ]);
     if (seq !== this.loadSeq) return;
     this.settings.set(settings);
     this.roles.set(roles);
+    this.delegations.set(delegations);
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
@@ -156,5 +173,14 @@ export class SettingsService {
       [...list.filter((r) => r.name !== saved.name), saved].sort((a, b) => a.name.localeCompare(b.name)),
     );
     return saved;
+  }
+
+  /** Delegate the steward role (a steward only) to a user for a from/to range; the store refuses anything else. */
+  async delegate(sheetId: string, user: string, name: string, from: string, to: string): Promise<Delegation[]> {
+    const list = await firstValueFrom(
+      this.http.post<Delegation[]>(`${this.base(sheetId)}/delegations`, { user, name, from, to }),
+    );
+    this.delegations.set(list);
+    return list;
   }
 }

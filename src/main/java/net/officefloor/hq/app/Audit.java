@@ -6,6 +6,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Set;
+import net.officefloor.hq.app.setting.Role;
+import net.officefloor.hq.app.setting.SettingsRepository;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -21,14 +25,23 @@ import org.springframework.stereotype.Service;
 @Service
 public class Audit {
 
-    private final Path file;
+    /** The records that only report figures: they never name who a delegated steward acts for. */
+    private static final Set<String> FIGURES_ONLY = Set.of("ROLLUP", "TOTALS", "ALERT");
 
-    public Audit(@Value("${app.audit.file:.run/audit.log}") String path) {
+    private final Path file;
+    private final ObjectProvider<SettingsRepository> settings;
+
+    public Audit(@Value("${app.audit.file:.run/audit.log}") String path, ObjectProvider<SettingsRepository> settings) {
         this.file = Path.of(path);
+        this.settings = settings;
     }
 
-    /** Append one audit record. Tests assert the exact line(s) in the file. */
+    /**
+     * Append one audit record. Tests assert the exact line(s) in the file. A record of a change made by a user acting
+     * as a steward through a delegation (the sheet's today inside it) ends with {@code for=<the delegating steward>}.
+     */
     public synchronized void record(String entry) {
+        entry = entry + forDelegator(entry);
         try {
             Path parent = file.toAbsolutePath().getParent();
             if (parent != null) {
@@ -39,6 +52,25 @@ public class Audit {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /** " for=<steward>" when the record's user acts by a delegation on its sheet now; "" otherwise. */
+    private String forDelegator(String entry) {
+        String[] parts = entry.split(" ", 4);
+        if (parts.length < 3 || FIGURES_ONLY.contains(parts[0])
+                || !parts[1].startsWith("sheet=") || !parts[2].startsWith("by=")) {
+            return "";
+        }
+        SettingsRepository repository = settings.getIfAvailable();
+        if (repository == null) {
+            return "";
+        }
+        String sheetId = parts[1].substring("sheet=".length());
+        String user = parts[2].substring("by=".length());
+        if (repository.assignedRoleOf(sheetId, user) == Role.STEWARD) {
+            return "";
+        }
+        return repository.delegatorOf(sheetId, user).map(d -> " for=" + d).orElse("");
     }
 
     /** Truncate the audit file (called by /__test__/reset for per-spec isolation). */

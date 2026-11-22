@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/delegations — a steward delegates the steward role to a user name for a from/to range.
+validate:
+  class: net.officefloor.hq.app.setting.ValidateDelegation
+  next: apply
+apply:
+  class: net.officefloor.hq.app.setting.ApplyDelegation
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.setting.RespondWithDelegations
+  govern: [ transaction ]

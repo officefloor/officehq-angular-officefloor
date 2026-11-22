@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/delegations — the delegations of the steward role on the sheet, in the order made.
+list:
+  class: net.officefloor.hq.app.setting.ListDelegations
+  govern: [ readonly-transaction ]
