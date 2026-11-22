@@ -47,7 +47,8 @@ export interface PoolView {
   cuts: Record<string, string>;
   /**
    * For every period of the sheet, in order: each member's cut as it stood at the end of the period (by member key),
-   * for a period whose to-date is on or before the sheet's today; empty when there was none.
+   * for an open period whose to-date is on or before the sheet's today; for a closed or soft-closed period, the cuts
+   * fixed when it was closed; empty when there was none.
    */
   periodCuts?: { period: string; cuts: Record<string, string> }[];
 }
@@ -201,7 +202,14 @@ export class Pools {
     const history = this.history();
     const periods = this.periods.periods();
     return poolViews(this.service.pools(), this.people(), this.settings.pot(), this.sheets.current()?.today ?? '').map(
-      (v) => ({ ...v, periodCuts: periods.map((p) => ({ period: p.name, cuts: history[p.name]?.[v.pool.name] ?? {} })) }),
+      (v) => ({
+        ...v,
+        periodCuts: periods.map((p) => ({
+          period: p.name,
+          // a closed or soft-closed period shows the cuts fixed then; an open one, its cuts at the end of its last day
+          cuts: p.closed || p.soft ? (p.poolCuts?.[v.pool.name] ?? {}) : (history[p.name]?.[v.pool.name] ?? {}),
+        })),
+      }),
     );
   });
 
@@ -220,7 +228,7 @@ export class Pools {
       const pools = this.service.pools();
       this.people();
       this.settings.pot();
-      const ended = this.periods.periods().filter((p) => sheet && p.to <= sheet.today);
+      const ended = this.periods.periods().filter((p) => sheet && p.to <= sheet.today && !p.closed && !p.soft);
       const seq = ++this.historySeq;
       untracked(() => {
         if (!sheet || pools.length === 0 || ended.length === 0) {

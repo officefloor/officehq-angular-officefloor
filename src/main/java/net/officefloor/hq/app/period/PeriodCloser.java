@@ -13,6 +13,7 @@ import net.officefloor.hq.app.claim.ClaimStatus;
 import net.officefloor.hq.app.claim.Dues;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.pool.PoolCuts;
 import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.hq.app.sheet.SheetRepository;
@@ -33,9 +34,11 @@ public class PeriodCloser {
     private final SettingsRepository settings;
     private final SheetRepository sheets;
     private final Audit audit;
+    private final PoolCuts poolCuts;
 
     public PeriodCloser(PeriodRepository periods, ClaimRepository claims, PersonRepository people, RateRepository rates,
-            SettingsRepository settings, SheetRepository sheets, Audit audit) {
+            SettingsRepository settings, SheetRepository sheets, Audit audit, PoolCuts poolCuts) {
+        this.poolCuts = poolCuts;
         this.periods = periods;
         this.claims = claims;
         this.people = people;
@@ -135,6 +138,8 @@ public class PeriodCloser {
         if (!periods.close(sheetId, period.name(), total, personTotals, personCarried, soft)) {
             throw new InvalidPeriodException("The period " + period.name() + " is already closed");
         }
+        // Every pool member's cut for the period is fixed as it stands at this moment.
+        periods.fixPoolCuts(sheetId, period.name(), poolCuts.now(sheetId));
         Period closed = periods.find(sheetId, period.name()).orElseThrow();
         audit.record((soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + sheetId + " by=" + user
                 + " period=" + closed.name() + " total=" + closed.closedTotal().toPlainString() + (auto ? " auto=yes" : ""));

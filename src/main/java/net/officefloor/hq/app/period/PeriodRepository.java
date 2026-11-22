@@ -142,6 +142,33 @@ public class PeriodRepository {
         return true;
     }
 
+    /**
+     * Fix each pool member's cut for the period as it stands now, by pool name then member key (replacing any fixed
+     * before).
+     */
+    public void fixPoolCuts(String sheetId, String name, Map<String, Map<String, BigDecimal>> cuts) {
+        jdbc.update("DELETE FROM period_pool_cut WHERE sheet_id = ? AND period_name = ?", sheetId, name);
+        int position = 0;
+        for (Map.Entry<String, Map<String, BigDecimal>> pool : cuts.entrySet()) {
+            for (Map.Entry<String, BigDecimal> e : pool.getValue().entrySet()) {
+                jdbc.update("INSERT INTO period_pool_cut (sheet_id, period_name, pool_name, member_key, position, cut)"
+                        + " VALUES (?, ?, ?, ?, ?, ?)", sheetId, name, pool.getKey(), e.getKey(), position++, e.getValue());
+            }
+        }
+    }
+
+    /** Each fixed period's pool cuts: by period name, then pool name, then member key (empty while a period is open). */
+    public Map<String, Map<String, Map<String, BigDecimal>>> poolCuts(String sheetId) {
+        Map<String, Map<String, Map<String, BigDecimal>>> out = new LinkedHashMap<>();
+        jdbc.query("SELECT period_name, pool_name, member_key, cut FROM period_pool_cut WHERE sheet_id = ? ORDER BY position",
+                rs -> {
+                    out.computeIfAbsent(rs.getString(1), k -> new LinkedHashMap<>())
+                            .computeIfAbsent(rs.getString(2), k -> new LinkedHashMap<>())
+                            .put(rs.getString(3), rs.getBigDecimal(4));
+                }, sheetId);
+        return out;
+    }
+
     /** Reopen a closed or soft-closed period: its due-total is live again; false when it is not there or neither. */
     public boolean reopen(String sheetId, String name) {
         if (jdbc.update("UPDATE period SET closed = FALSE, soft_closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?"
@@ -151,6 +178,7 @@ public class PeriodRepository {
         }
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, name);
         jdbc.update("DELETE FROM period_person_carried WHERE sheet_id = ? AND period_name = ?", sheetId, name);
+        jdbc.update("DELETE FROM period_pool_cut WHERE sheet_id = ? AND period_name = ?", sheetId, name);
         return true;
     }
 

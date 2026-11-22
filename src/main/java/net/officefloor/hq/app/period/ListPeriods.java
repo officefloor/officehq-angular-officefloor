@@ -12,7 +12,9 @@ public class ListPeriods {
             ObjectResponse<List<PeriodResponse>> response) {
         String id = sheetId == null ? "" : sheetId.trim();
         Map<String, Map<Long, BigDecimal>> openings = repository.openings(id);
+        Map<String, Map<String, Map<String, BigDecimal>>> cuts = repository.poolCuts(id);
         response.send(repository.list(id).stream()
-                .map(p -> PeriodResponse.from(p, openings.getOrDefault(p.name(), Map.of()))).toList());
+                .map(p -> PeriodResponse.from(p, openings.getOrDefault(p.name(), Map.of()), cuts.getOrDefault(p.name(), Map.of())))
+                .toList());
     }
 }

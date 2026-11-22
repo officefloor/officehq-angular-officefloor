@@ -25,6 +25,11 @@ export interface Period {
   personOpening?: Record<string, string>;
   /** Locked by a steward: it cannot be reopened until unlocked. */
   locked?: boolean;
+  /**
+   * Every pool member's cut for it fixed when it was closed or soft-closed (two decimals), by pool name then member key;
+   * empty while open.
+   */
+  poolCuts?: Record<string, Record<string, string>>;
 }
 
 /** The fiscal year (FY<yyyy>, by the calendar year its first day falls in) that `date` (yyyy-mm-dd) falls in. */
