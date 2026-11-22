@@ -25,9 +25,19 @@ public class ApplyClaimStatus {
             throw new InvalidClaimException("A " + before.status() + " claim cannot be "
                     + action.name().toLowerCase(Locale.ROOT) + (action == ClaimStatus.Action.SETTLE ? "d" : "ed"));
         }
+        if (action == ClaimStatus.Action.OPEN) {
+            claims.assignNextNumber(change.sheetId(), id);
+        } else if (action == ClaimStatus.Action.VOID) {
+            claims.clearNumber(change.sheetId(), id);
+        }
         Claim claim = claims.find(change.sheetId(), id).orElseThrow();
+        // A voided claim's audit line carries the number it had.
+        Claim audited = action == ClaimStatus.Action.VOID
+                ? new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amount(), claim.date(),
+                        claim.note(), claim.status(), before.number())
+                : claim;
         audit.record(ClaimAudit.line(action.event(), change.user(),
-                people.find(change.sheetId(), claim.personId()).orElseThrow(), claim));
+                people.find(change.sheetId(), claim.personId()).orElseThrow(), audited));
         claimOut.set(claim);
     }
 }

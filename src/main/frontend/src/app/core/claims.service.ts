@@ -11,6 +11,8 @@ export interface Claim {
   date: string;
   note: string;
   status: ClaimStatus;
+  /** The number the claim got when opened; '' for a draft or a voided claim. */
+  number: string;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */

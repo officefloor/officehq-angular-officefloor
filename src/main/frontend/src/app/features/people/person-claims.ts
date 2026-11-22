@@ -45,6 +45,7 @@ import { Person } from '../../core/people.service';
     <ul class="claims" [attr.aria-label]="'Claims of ' + person().name">
       @for (c of claims(); track c.id) {
         <li [attr.data-testid]="'claim-row-' + c.id">
+          <span class="claim-number">no. <span data-testid="claim-number">{{ c.number }}</span></span>
           <span data-testid="claim-amount">{{ c.amount }}</span>
           <span data-testid="claim-date">{{ c.date }}</span>
           <span>due <span data-testid="claim-due">{{ due(c) }}</span></span>

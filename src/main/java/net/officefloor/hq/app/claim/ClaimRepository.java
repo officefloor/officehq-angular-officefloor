@@ -16,7 +16,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ClaimRepository {
 
-    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status";
+    private static final String COLUMNS = "id, sheet_id, person_id, amount, claim_date, note, status, claim_number";
 
     private final JdbcTemplate jdbc;
 
@@ -27,7 +27,8 @@ public class ClaimRepository {
     private static Claim map(ResultSet rs, int n) throws SQLException {
         return new Claim(rs.getLong("id"), rs.getString("sheet_id"), rs.getLong("person_id"),
                 rs.getBigDecimal("amount").setScale(2), rs.getObject("claim_date", LocalDate.class),
-                rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")));
+                rs.getString("note"), ClaimStatus.valueOf(rs.getString("status")),
+                rs.getObject("claim_number", Long.class));
     }
 
     /** Every claim on the sheet, newest first. */
@@ -54,7 +55,7 @@ public class ClaimRepository {
             ps.setString(5, note);
             return ps;
         }, keys);
-        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT);
+        return new Claim(keys.getKey().longValue(), sheetId, personId, amount, date, note, ClaimStatus.DRAFT, null);
     }
 
     /** Change a claim's amount, date and note; false when there is no such claim on the sheet. */
@@ -68,5 +69,17 @@ public class ClaimRepository {
         String in = String.join(", ", from.stream().map(s -> "'" + s.name() + "'").toList());
         return jdbc.update("UPDATE claim SET status = ? WHERE sheet_id = ? AND id = ? AND status IN (" + in + ")",
                 to.name(), sheetId, id) == 1;
+    }
+
+    /** Give the claim the sheet's next number, taken atomically so two claims never share one. */
+    public void assignNextNumber(String sheetId, long id) {
+        Long next = jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE ("
+                + "UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Long.class, sheetId);
+        jdbc.update("UPDATE claim SET claim_number = ? WHERE sheet_id = ? AND id = ?", next, sheetId, id);
+    }
+
+    /** Clear the claim's number; it is not handed out again. */
+    public void clearNumber(String sheetId, long id) {
+        jdbc.update("UPDATE claim SET claim_number = NULL WHERE sheet_id = ? AND id = ?", sheetId, id);
     }
 }
