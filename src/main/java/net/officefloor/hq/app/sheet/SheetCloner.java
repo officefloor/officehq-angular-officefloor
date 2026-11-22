@@ -55,6 +55,7 @@ public class SheetCloner {
         try {
             copy("sheet", "id = ?", List.of(from), "id", Map.of(
                     "ID", r -> to,
+                    "CLONED_FROM", r -> from,
                     "CREATED_BY", r -> user,
                     "ARCHIVED", r -> false,
                     "LAST_CLAIM_NUMBER", r -> 0L,

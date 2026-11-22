@@ -91,7 +91,8 @@ export class RatesService {
   readonly rates = signal<Rate[]>([]);
   /**
    * The rates in force on the loaded sheet, by grade then from-date: its own, with its parent sheets' (up to three
-   * levels up) filling every date it has none of its own for a grade.
+   * levels up) filling every date it has none of its own for a grade; after them, when the sheet is a clone, the
+   * sheet it was cloned from (and so on up that sheet's parents and source).
    */
   readonly effective = signal<Rate[]>([]);
   /** Each grade's rates in force (every from-date), parent sheets' included; a grade without one is absent. */

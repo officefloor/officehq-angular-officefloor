@@ -79,19 +79,38 @@ public class RateRepository {
     public static final String PARENT_KEY = "parent";
 
     /**
-     * The sheet's ancestors, nearest first, up to {@link #ANCESTORS} (stopping at a sheet seen already). The parent is
-     * not dated: it is read from the live store, also while the sheet is shown as of a date.
+     * The sheets a rate is looked for on after the sheet itself, in order: its parents, nearest first, up to
+     * {@link #ANCESTORS}; then, when it was cloned, the sheet it was cloned from followed by that sheet's own (its
+     * parents, then its source, and so on). A sheet seen already is not looked at again. The parent and source are not
+     * dated: they are read from the live store, also while the sheet is shown as of a date.
      */
     public List<String> ancestors(String sheetId) {
         List<String> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         seen.add(sheetId);
-        String next = parentOf(sheetId);
-        while (next != null && !next.isEmpty() && out.size() < ANCESTORS && seen.add(next)) {
-            out.add(next);
-            next = parentOf(next);
+        String sheet = sheetId;
+        while (sheet != null) {
+            int levels = 0;
+            String next = parentOf(sheet);
+            while (next != null && !next.isEmpty() && levels < ANCESTORS && seen.add(next)) {
+                out.add(next);
+                levels++;
+                next = parentOf(next);
+            }
+            String source = sourceOf(sheet);
+            sheet = source != null && !source.isEmpty() && seen.add(source) ? source : null;
+            if (sheet != null) {
+                out.add(sheet);
+            }
         }
         return out;
+    }
+
+    /** The sheet the sheet was cloned from, as the live store holds it (null: not a clone). */
+    public String sourceOf(String sheetId) {
+        List<String> found = jdbc.query("SELECT cloned_from FROM PUBLIC.sheet WHERE id = ?",
+                (rs, n) -> rs.getString(1), sheetId);
+        return found.isEmpty() ? null : found.get(0);
     }
 
     /** The sheet's parent sheet as the live store holds it (null: none). */
