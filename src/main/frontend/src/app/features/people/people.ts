@@ -164,6 +164,34 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
           <span role="alert" data-testid="bulk-settle-error">{{ err }}</span>
         }
       </p>
+      <form (submit)="bulkGrade($event)" aria-label="Grade selected people">
+        <label for="bulk-grade">Grade for selected people</label>
+        <select
+          id="bulk-grade"
+          data-testid="bulk-grade"
+          [value]="bulkGradeValue()"
+          (change)="bulkGradeValue.set(asGrade($event)); bulkGradeError.set(null)"
+        >
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === bulkGradeValue()">{{ g }}</option>
+          }
+        </select>
+        <label for="bulk-grade-from">From</label>
+        <input
+          id="bulk-grade-from"
+          type="date"
+          data-testid="bulk-grade-from"
+          [value]="bulkGradeFrom()"
+          (input)="bulkGradeFrom.set(value($event)); bulkGradeError.set(null)"
+        />
+        <button type="submit" data-testid="bulk-grade-apply" [disabled]="bulkGradeBusy()">Grade selected people</button>
+        @if (bulkGraded() !== null) {
+          <span role="status">Changed <strong data-testid="bulk-graded">{{ bulkGraded() }}</strong></span>
+        }
+        @if (bulkGradeError(); as err) {
+          <span role="alert" data-testid="person-error">{{ err }}</span>
+        }
+      </form>
       <p>Claimed in total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due in total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueTotals().count }}</strong></p>
@@ -218,6 +246,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
       <table data-testid="people-list">
         <thead>
           <tr>
+            <th scope="col"><span class="visually-hidden">Select</span></th>
             <th scope="col">Name</th>
             <th scope="col">Grade</th>
             <th scope="col">Terms</th>
@@ -246,6 +275,15 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
         <tbody>
           @for (p of shownPeople(); track p.id) {
             <tr [attr.data-testid]="'person-row-' + p.id">
+              <td>
+                <input
+                  type="checkbox"
+                  data-testid="person-select"
+                  [attr.aria-label]="'Select ' + p.name"
+                  [checked]="selectedPeople().has(p.id)"
+                  (change)="togglePerson(p.id, checked($event))"
+                />
+              </td>
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
               <td data-testid="person-terms">{{ p.terms }}</td>
@@ -814,7 +852,16 @@ export class People {
       this.bulkOpenError.set(null);
       this.bulkSettleResult.set(null);
       this.bulkSettleError.set(null);
+      this.selectedPeople.set(new Set());
+      this.bulkGradeValue.set('A');
+      this.bulkGradeFrom.set('');
+      this.bulkGraded.set(null);
+      this.bulkGradeError.set(null);
       if (sheet) void this.reload(sheet.id);
+    });
+    // a row's error replaces a bulk grade's: one person error shows at a time
+    effect(() => {
+      if (this.rowError() !== null) this.bulkGradeError.set(null);
     });
   }
 
@@ -1069,6 +1116,60 @@ export class People {
       this.bulkSettleError.set(msg ?? 'The claims could not be settled.');
     } finally {
       this.bulkSettleBusy.set(false);
+    }
+  }
+
+  /** The ids of the people ticked for a bulk grade. */
+  protected readonly selectedPeople = signal<ReadonlySet<string>>(new Set());
+  protected readonly bulkGradeValue = signal<Grade>('A');
+  /** The date the bulk grade is in force from; blank: the sheet's today. */
+  protected readonly bulkGradeFrom = signal('');
+  protected readonly bulkGradeBusy = signal(false);
+  /** How many people the last bulk grade changed; null while one runs or before one. */
+  protected readonly bulkGraded = signal<number | null>(null);
+  protected readonly bulkGradeError = signal<string | null>(null);
+
+  protected togglePerson(id: string, checked: boolean): void {
+    this.selectedPeople.update((s) => {
+      const next = new Set(s);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+    this.bulkGradeError.set(null);
+  }
+
+  /** Give every selected person the grade from the from-date (in list order), then show the people as stored. */
+  protected async bulkGrade(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.bulkGradeBusy()) return;
+    this.bulkGraded.set(null);
+    this.bulkGradeError.set(null);
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.bulkGradeError.set('Load a sheet first.');
+      return;
+    }
+    const ids = this.people().filter((p) => this.selectedPeople().has(p.id)).map((p) => p.id);
+    if (ids.length === 0) {
+      this.bulkGradeError.set('Select the people to grade first.');
+      return;
+    }
+    this.bulkGradeBusy.set(true);
+    try {
+      const result = await this.service.bulkGrade(sheet.id, user, ids, this.bulkGradeValue(), this.bulkGradeFrom().trim());
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.selectedPeople.set(new Set());
+      this.bulkGradeFrom.set('');
+      await this.reload(sheet.id);
+      this.bulkGraded.set(result.changed);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.bulkGradeError.set(msg ?? 'The people could not be graded.');
+    } finally {
+      this.bulkGradeBusy.set(false);
     }
   }
 

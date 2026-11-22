@@ -30,6 +30,15 @@ public class ApplyPerson {
         if (repository.nameTaken(change.sheetId(), change.name(), id)) {
             throw new InvalidPersonException("The name " + change.name() + " is already on this sheet");
         }
+        personOut.set(edit(change, id, current, repository, sheets, audit, rollup));
+    }
+
+    /**
+     * Save the change to the person read as {@code current}, as the person form does: the name, the
+     * grade from its from-date, the terms; then its PERSON_EDITED and rollup lines. The person as saved.
+     */
+    static Person edit(PersonChange change, long id, Person current, PersonRepository repository, SheetRepository sheets,
+            Audit audit, Rollup rollup) throws PersonConflictException {
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
         if (!repository.update(change.sheetId(), id, change.name(), change.version())) {
             throw new PersonConflictException();      // saved by someone else since it was read above
@@ -48,6 +57,6 @@ public class ApplyPerson {
                 + " name=" + person.name() + " grade=" + person.grade()
                 + (termsChanged ? " terms=" + (person.terms() == null ? "" : person.terms()) : ""));
         rollup.record(change.sheetId(), change.user(), before);
-        personOut.set(person);
+        return person;
     }
 }

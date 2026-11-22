@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/people/bulk-grade — give the selected people a grade from a date, in list order; report how many changed.
+validate:
+  class: net.officefloor.hq.app.person.ValidateBulkGrade
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.ApplyBulkGrade
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithBulkGrade
+  govern: [ transaction ]

@@ -183,4 +183,11 @@ export class PeopleService {
       this.http.put<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}`, { user, ...f, version }),
     );
   }
+
+  /** Give the selected people a grade from a date (blank: the sheet's today), in list order: how many changed. */
+  bulkGrade(sheetId: string, user: string, personIds: string[], grade: Grade, gradeFrom: string): Promise<{ changed: number }> {
+    return firstValueFrom(
+      this.http.post<{ changed: number }>(`${this.url(sheetId)}/bulk-grade`, { user, personIds, grade, gradeFrom }),
+    );
+  }
 }
