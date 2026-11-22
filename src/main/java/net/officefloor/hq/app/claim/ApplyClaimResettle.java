@@ -2,6 +2,7 @@ package net.officefloor.hq.app.claim;
 
 import java.math.BigDecimal;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.person.WatchRepository;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
@@ -22,7 +23,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class ApplyClaimResettle {
     public void apply(@PathVariable("claimId") String claimId, @Val ClaimResettleChange change,
             ClaimRepository claims, PersonRepository people, RateRepository rates, PeriodRepository periods,
-            SettingsRepository settings, SheetRepository sheets, Audit audit, Rollup rollup, Out<Claim> claimOut)
+            SettingsRepository settings, SheetRepository sheets, Audit audit, Rollup rollup, WatchRepository watches, Out<Claim> claimOut)
             throws ClaimNotFoundException, InvalidClaimException {
         long id;
         try {
@@ -56,6 +57,7 @@ public class ApplyClaimResettle {
         Claim claim = claims.find(sheetId, id).orElseThrow();
         audit.record(ClaimAudit.line("CLAIM_RESETTLED", change.user(), person, claim)
                 + " old=" + format(before.settledDue()) + " new=" + format(claim.settledDue()));
+        Notify.watchers(change.user(), person, claim, watches, audit);
         rollup.record(sheetId, change.user(), figures);
         claimOut.set(claim);
     }

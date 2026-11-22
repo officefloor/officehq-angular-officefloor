@@ -1,0 +1,11 @@
+# PUT /api/sheets/{sheetId}/people/{personId}/watch — start or stop watching the person as the acting user.
+validate:
+  class: net.officefloor.hq.app.person.ValidateWatch
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.ApplyWatch
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithWatch
+  govern: [ transaction ]

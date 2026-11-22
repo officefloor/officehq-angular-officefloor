@@ -130,6 +130,23 @@ export class PeopleService {
     );
   }
 
+  /** The ids of the people on the sheet the user watches. */
+  watched(sheetId: string, user: string): Promise<string[]> {
+    return firstValueFrom(
+      this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheetId)}/watches`, { params: { user } }),
+    );
+  }
+
+  /** Start (`on` true) or stop watching the person as the user. */
+  watch(sheetId: string, personId: string, user: string, on: boolean): Promise<{ personId: string; watched: boolean }> {
+    return firstValueFrom(
+      this.http.put<{ personId: string; watched: boolean }>(
+        `${this.url(sheetId)}/${encodeURIComponent(personId)}/watch`,
+        { user, on },
+      ),
+    );
+  }
+
   /** Name another person on the sheet (by id) as the person's patron. */
   addPatron(sheetId: string, personId: string, user: string, patronId: string): Promise<Person> {
     return firstValueFrom(

@@ -224,6 +224,7 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
             <th scope="col">Retired</th>
             <th scope="col">Retired from</th>
             <th scope="col">On hold</th>
+            <th scope="col">Watched</th>
             <th scope="col">Patrons</th>
             <th scope="col">Backing</th>
             <th scope="col">Excess</th>
@@ -259,6 +260,19 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
                     }
                   </ul>
                 }
+              </td>
+              <td>
+                <span data-testid="person-watched">{{ watched().has(p.id) ? 'yes' : 'no' }}</span>
+                <button
+                  type="button"
+                  data-testid="person-watch"
+                  [attr.aria-pressed]="watched().has(p.id)"
+                  [attr.aria-label]="(watched().has(p.id) ? 'Stop watching ' : 'Watch ') + p.name"
+                  [disabled]="watchBusy() === p.id"
+                  (click)="toggleWatch(p)"
+                >
+                  {{ watched().has(p.id) ? 'Unwatch' : 'Watch' }}
+                </button>
               </td>
               <td data-testid="person-patrons">{{ patronNames().get(p.id) ?? '' }}</td>
               <td data-testid="person-backing">{{ backing().get(p.id) ?? '0.00' }}</td>
@@ -404,6 +418,10 @@ export class People {
   protected readonly holdFroms = signal<ReadonlyMap<string, string>>(new Map());
   /** The hold to-date typed on each person's row (blank: no end). */
   protected readonly holdTos = signal<ReadonlyMap<string, string>>(new Map());
+  /** The ids of the people the signed-in user watches. */
+  protected readonly watched = signal<ReadonlySet<string>>(new Set());
+  /** The person being watched or unwatched. */
+  protected readonly watchBusy = signal<string | null>(null);
   /** Every claim on the sheet, newest first. */
   protected readonly claims = signal<Claim[]>([]);
   protected readonly claimsByPerson = computed(() => {
@@ -704,6 +722,7 @@ export class People {
       const sheet = this.sheets.current();
       this.reset();
       this.people.set([]);
+      this.watched.set(new Set());
       this.rowError.set(null);
       this.patronError.set(null);
       this.retireDates.set(new Map());
@@ -839,6 +858,35 @@ export class People {
     }
   }
 
+  /** Start or stop watching the person as the signed-in user. */
+  protected async toggleWatch(p: Person): Promise<void> {
+    if (this.watchBusy() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.watchBusy.set(p.id);
+    try {
+      const result = await this.service.watch(sheet.id, p.id, user, !this.watched().has(p.id));
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.watched.update((s) => {
+        const next = new Set(s);
+        if (result.watched) next.add(result.personId);
+        else next.delete(result.personId);
+        return next;
+      });
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: p.id, message: msg ?? 'The watch could not be changed.' });
+    } finally {
+      this.watchBusy.set(null);
+    }
+  }
+
   protected asGrade(event: Event): Grade {
     const v = (event.target as HTMLSelectElement).value;
     return (GRADES as readonly string[]).includes(v) ? (v as Grade) : 'A';
@@ -848,13 +896,16 @@ export class People {
     const seq = ++this.loadSeq;
     this.listError.set(null);
     try {
-      const [list, claims] = await Promise.all([
+      const user = this.session.user();
+      const [list, claims, watched] = await Promise.all([
         this.service.list(sheetId),
         this.claimsService.list(sheetId),
+        user ? this.service.watched(sheetId, user) : Promise.resolve([]),
       ]);
       if (seq === this.loadSeq) {
         this.people.set(list);
         this.claims.set(claims);
+        this.watched.set(new Set(watched));
       }
     } catch {
       if (seq === this.loadSeq) this.listError.set('The people could not be loaded.');

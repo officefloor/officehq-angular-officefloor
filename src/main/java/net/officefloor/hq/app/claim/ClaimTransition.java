@@ -8,6 +8,7 @@ import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.person.WatchRepository;
 import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.hq.app.setting.Role;
 import net.officefloor.hq.app.setting.SettingsRepository;
@@ -23,7 +24,7 @@ public final class ClaimTransition {
 
     public static Claim apply(String claimId, ClaimStatusChange change,
             ClaimRepository claims, PersonRepository people, RateRepository rates, PeriodRepository periods,
-            SettingsRepository settings, SheetRepository sheets, Audit audit, Rollup rollup)
+            SettingsRepository settings, SheetRepository sheets, Audit audit, Rollup rollup, WatchRepository watches)
             throws ClaimNotFoundException, InvalidClaimException {
         if (settings.isViewer(change.sheetId(), change.user())) {
             throw new InvalidClaimException(SettingsRepository.VIEWER_REFUSED);
@@ -111,14 +112,17 @@ public final class ClaimTransition {
         }
         ClaimLog.write(change.sheetId(), id, change.user(), claims, people, rates, settings, sheets);
         Claim claim = claims.find(change.sheetId(), id).orElseThrow();
-        String line = ClaimAudit.line(event, change.user(),
-                people.find(change.sheetId(), claim.personId()).orElseThrow(), claim);
+        Person owner = people.find(change.sheetId(), claim.personId()).orElseThrow();
+        String line = ClaimAudit.line(event, change.user(), owner, claim);
         if (settled) {
             line += " due=" + (claim.settledDue() == null ? "n/a" : claim.settledDue().toPlainString());
         } else if (action == ClaimStatus.Action.REJECT) {
             line += " reason=" + change.reason();
         }
         audit.record(line);
+        if (settled) {
+            Notify.watchers(change.user(), owner, claim, watches, audit);
+        }
         rollup.record(change.sheetId(), change.user(), figures);
         return claim;
     }

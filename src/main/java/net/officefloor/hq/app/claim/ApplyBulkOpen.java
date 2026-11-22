@@ -2,6 +2,7 @@ package net.officefloor.hq.app.claim;
 
 import java.util.List;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.person.WatchRepository;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rate.RateRepository;
@@ -19,7 +20,7 @@ import net.officefloor.plugin.variable.Val;
 public class ApplyBulkOpen {
     public void apply(@Val BulkOpenChange change, ClaimRepository claims, PersonRepository people,
             RateRepository rates, PeriodRepository periods, SettingsRepository settings, SheetRepository sheets,
-            Audit audit, Rollup rollup, Out<BulkOpenResponse> out) {
+            Audit audit, Rollup rollup, WatchRepository watches, Out<BulkOpenResponse> out) {
         BulkClaims.Selection selection = BulkClaims.inListOrder(change.sheetId(), change.claimIds(), claims);
         List<Claim> found = selection.found();
         int refused = selection.missing();
@@ -28,7 +29,7 @@ public class ApplyBulkOpen {
         for (Claim claim : found) {
             try {
                 ClaimTransition.apply(String.valueOf(claim.id()), open, claims, people, rates, periods, settings,
-                        sheets, audit, rollup);
+                        sheets, audit, rollup, watches);
                 opened++;
             } catch (ClaimNotFoundException | InvalidClaimException e) {
                 refused++;
