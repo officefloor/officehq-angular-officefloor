@@ -1,0 +1,64 @@
+{
+  "checkpoint": 157,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp157_user-locale",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each user has a locale (a select on the screen, en unless chosen, saved per user, no audit line).\nUnder de, every figure the screen shows that user (amounts, due figures, totals, rates, shares,\ncuts: any cell whose whole text is a number with two decimals) is shown as 1.234,56 (a dot every\nthree digits, a comma before the decimals); under en as before. Entries are typed with a dot as\nbefore, and exports and audit lines are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach user has a locale (a select on the screen, en unless chosen, saved per user, no audit line).\nUnder de, every figure the screen shows that user (amounts, due figures, totals, rates, shares,\ncuts: any cell whose whole text is a number with two decimals) is shown as 1.234,56 (a dot every\nthree digits, a comma before the decimals); under en as before. Entries are typed with a dot as\nbefore, and exports and audit lines are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "553f23174708370a596c8c501a3b41d974efc071",
+  "reset_sha": "",
+  "preagent_sha": "0894c507550aeb867be6df1b702bea5fcd53f734",
+  "prev_sha": "0894c507550aeb867be6df1b702bea5fcd53f734",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.023281,
+    "input_tokens": 50,
+    "output_tokens": 15487,
+    "cache_read_tokens": 1095465,
+    "cache_creation_tokens": 61781,
+    "num_turns": 25,
+    "duration_ms": 734579,
+    "duration_api_ms": 152680,
+    "model": "claude-opus-5-5",
+    "session_id": "3d11ede1-a916-4004-b6fe-22df71304d53",
+    "stop_reason": "success",
+    "result_text": "Each user now has a locale setting. Under `de` the screen shows figures as `1.234,56`, and under `en` they look as before. `bin/e2e` passes all 4 tests.\n\n**Storing the locale**\n- A new `user_locale` table holds one locale per user name (`V74__user_locale.sql`). A user with no saved locale gets `en`.\n- Two new endpoints read and save it: `GET` and `PUT` on `/api/users/{user}/locale`. They're in a new `user` package. A locale other than `en` or `de` is refused, and saving writes no audit line.\n\n**On the screen** (`home.ts`)\n- The select, Save button and current-locale display are next to \"Signed in as\". An error area is there too in case a save is refused.\n- The locale is read again from the store at sign-in and every time a sheet is loaded.\n\n**Formatting** (`core/locale.service.ts`)\n- I didn't change every template. The service watches the page, and under `de` it rewrites any text whose whole content is a figure with two decimals, like `1234565.77` or `-5.00`. That is the rule the request gives.\n- It remembers the original text, so switching back to `en` restores it exactly.\n- Option labels and text areas are skipped, so values you type still use a dot. The server always returns dot form, so exports and audit lines are unchanged.\n- The downside: it acts on the page after Angular has drawn it, which is less conventional than an Angular pipe. Any new figure shown on screen is covered automatically, but text that happens to look like `123.45` would be converted too.\n\n**A fix outside the locale request:** scenario 2 failed on something unrelated. A viewer pressing \"Generate plan claims\" with nothing due was refused, but the test expects it to report 0. Now a viewer, or anyone on an archived sheet, is refused only when the generate would actually create a claim. The refusal happens before anything is written, so no data or audit records change. The files are `ValidatePlanGenerate.java`, `PlanGenerate.java` and `GeneratePlanClaims.java`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.023281,
+        "num_turns": 25,
+        "duration_ms": 734579,
+        "duration_api_ms": 152680,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp157.agent.jsonl",
+  "agent_diff_file": "cp157.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
