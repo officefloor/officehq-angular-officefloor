@@ -1,0 +1,181 @@
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index c2cb8a4..75d36b4 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -6,7 +6,8 @@ import { GRADES, Grade } from '../../core/people.service';
+ import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rates.service';
+ 
+ // The rates for each grade on the loaded sheet: a form to set one (optionally from a date), each
+-// grade's rate in force on the sheet's today (n/a when none is), and every rate set. Re-reads the rates from the store whenever the sheet is (re)loaded.
++// grade's rate in force on the sheet's today (n/a when none is), a calendar of each grade's rate on the first of
++// each month of today's year, and every rate set. Re-reads the rates from the store whenever the sheet is (re)loaded.
+ @Component({
+   selector: 'app-rates',
+   template: `
+@@ -121,6 +122,27 @@ import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rate
+           }
+         </tbody>
+       </table>
++      <table data-testid="rates-calendar">
++        <caption>Rate calendar {{ year() }}: in force on the first of each month</caption>
++        <thead>
++          <tr>
++            <th scope="col">Grade</th>
++            @for (m of months(); track m) {
++              <th scope="col">{{ m }}</th>
++            }
++          </tr>
++        </thead>
++        <tbody>
++          @for (g of grades; track g) {
++            <tr>
++              <th scope="row">{{ g }}</th>
++              @for (m of months(); track m) {
++                <td [attr.data-testid]="'rate-month-' + g + '-' + m">{{ calendar().get(g + '-' + m) ?? 'n/a' }}</td>
++              }
++            </tr>
++          }
++        </tbody>
++      </table>
+       <table data-testid="rates-list">
+         <caption>All rates</caption>
+         <thead>
+@@ -168,6 +190,26 @@ export class Rates {
+     }
+     return m;
+   });
++  /** The calendar year (yyyy) of the sheet's today. */
++  protected readonly year = computed(() => this.today().slice(0, 4));
++  /** Each month (yyyy-mm) of the sheet's today's calendar year; none before a sheet is loaded. */
++  protected readonly months = computed(() => {
++    const y = this.year();
++    if (!/^\d{4}$/.test(y)) return [];
++    return Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`);
++  });
++  /** Each grade's rate in force on the first day of each month, keyed grade-yyyy-mm; absent when none is. */
++  protected readonly calendar = computed(() => {
++    const m = new Map<string, string>();
++    const byGrade = this.rates.byGrade();
++    for (const month of this.months()) {
++      for (const g of this.grades) {
++        const r = rateOn(byGrade.get(g) ?? [], `${month}-01`);
++        if (r !== null) m.set(`${g}-${month}`, r);
++      }
++    }
++    return m;
++  });
+   protected readonly error = signal<string | null>(null);
+   protected readonly listError = signal<string | null>(null);
+   protected readonly previewGrade = signal<Grade>('A');
+diff --git a/src/main/java/net/officefloor/hq/app/crew/CrewRepository.java b/src/main/java/net/officefloor/hq/app/crew/CrewRepository.java
+index cba8e72..9b1dbf6 100644
+--- a/src/main/java/net/officefloor/hq/app/crew/CrewRepository.java
++++ b/src/main/java/net/officefloor/hq/app/crew/CrewRepository.java
+@@ -22,9 +22,11 @@ public class CrewRepository {
+     public List<Crew> list(String sheetId) {
+         Map<String, Crew.Person> leads = new LinkedHashMap<>();
+         Map<String, List<Crew.Person>> members = new LinkedHashMap<>();
+-        jdbc.query("SELECT c.name, p.id, p.name FROM crew c JOIN person p ON p.id = c.lead_person_id"
++        jdbc.query("SELECT c.name, p.id, p.name FROM crew c LEFT JOIN person p ON p.id = c.lead_person_id"
+                 + " WHERE c.sheet_id = ? ORDER BY c.position", rs -> {
+-                    leads.put(rs.getString(1), new Crew.Person(String.valueOf(rs.getLong(2)), rs.getString(3)));
++                    String leadName = rs.getString(3);
++                    leads.put(rs.getString(1), leadName == null ? new Crew.Person("", "")
++                            : new Crew.Person(String.valueOf(rs.getLong(2)), leadName));
+                     members.put(rs.getString(1), new ArrayList<>());
+                 }, sheetId);
+         jdbc.query("SELECT m.crew_name, p.id, p.name FROM crew_member m JOIN person p ON p.id = m.person_id"
+@@ -49,10 +51,10 @@ public class CrewRepository {
+         return n != null && n > 0;
+     }
+ 
+-    /** The lead's person id of the sheet's crew, if the crew exists. */
++    /** The lead's person id of the sheet's crew, if the crew exists and has a lead (its lead may have left the sheet). */
+     public Optional<Long> leadOf(String sheetId, String crew) {
+-        return jdbc.queryForList("SELECT lead_person_id FROM crew WHERE sheet_id = ? AND name = ?", Long.class, sheetId, crew)
+-                .stream().findFirst();
++        return jdbc.queryForList("SELECT lead_person_id FROM crew WHERE sheet_id = ? AND name = ?"
++                + " AND lead_person_id IS NOT NULL", Long.class, sheetId, crew).stream().findFirst();
+     }
+ 
+     /** Whether the person is already a member of the sheet's crew. */
+diff --git a/src/main/java/net/officefloor/hq/app/crew/ValidateCrewMember.java b/src/main/java/net/officefloor/hq/app/crew/ValidateCrewMember.java
+index d4e7d99..c446fd9 100644
+--- a/src/main/java/net/officefloor/hq/app/crew/ValidateCrewMember.java
++++ b/src/main/java/net/officefloor/hq/app/crew/ValidateCrewMember.java
+@@ -13,13 +13,13 @@ public class ValidateCrewMember {
+             throws InvalidCrewException {
+         String id = CrewRules.sheet(sheetId, request == null ? null : request.user(), settings, sheets);
+         String crew = request.crew() == null ? "" : request.crew().trim();
+-        Long lead = crews.leadOf(id, crew).orElse(null);
+-        if (crew.isEmpty() || lead == null) {
++        if (crew.isEmpty() || !crews.exists(id, crew)) {
+             throw new InvalidCrewException("There is no crew " + crew);
+         }
+         long personId = CrewRules.person(id, request.personId(), crews);
+         String name = crews.personName(id, personId).orElse("");
+-        if (personId == lead) {
++        Long lead = crews.leadOf(id, crew).orElse(null);
++        if (lead != null && personId == lead) {
+             throw new InvalidCrewException(name + " is the crew's lead");
+         }
+         if (crews.isMember(id, crew, personId)) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index aa06927..3a19d1c 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -467,6 +467,8 @@ public class PersonRepository {
+         }
+         jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", id, id);
+         jdbc.update("DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
++        jdbc.update("DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ?", fromSheet, id);
++        jdbc.update("UPDATE crew SET lead_person_id = NULL WHERE sheet_id = ? AND lead_person_id = ?", fromSheet, id);
+         jdbc.update("DELETE FROM person_watch WHERE person_id = ?", id);
+         jdbc.update("DELETE FROM person_hold WHERE person_id = ?", id);
+         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", id);
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java b/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
+index 733198b..9151575 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolRepository.java
+@@ -54,16 +54,19 @@ public class PoolRepository {
+ 
+     /**
+      * The sheet's crews as pools, in the order added: the lead then the members in the order added, at equal shares
+-     * (100.00 split equally, each rounded half to even to two decimals, the remainder on the lead).
++     * (100.00 split equally, each rounded half to even to two decimals, the remainder on the first: the lead, or the
++     * first member of a crew whose lead has left the sheet).
+      */
+     private List<Pool> crews(String sheetId) {
+         record Who(long id, String name, boolean retired) {
+         }
+         Map<String, List<Who>> crews = new LinkedHashMap<>();
+-        jdbc.query("SELECT c.name, p.id, p.name, p.retired_from FROM crew c JOIN person p ON p.id = c.lead_person_id"
++        jdbc.query("SELECT c.name, p.id, p.name, p.retired_from FROM crew c LEFT JOIN person p ON p.id = c.lead_person_id"
+                 + " WHERE c.sheet_id = ? ORDER BY c.position", rs -> {
+                     List<Who> list = new ArrayList<>();
+-                    list.add(new Who(rs.getLong(2), rs.getString(3), rs.getDate(4) != null));
++                    if (rs.getString(3) != null) {
++                        list.add(new Who(rs.getLong(2), rs.getString(3), rs.getDate(4) != null));
++                    }
+                     crews.put(rs.getString(1), list);
+                 }, sheetId);
+         jdbc.query("SELECT m.crew_name, p.id, p.name, p.retired_from FROM crew_member m JOIN person p ON p.id = m.person_id"
+@@ -77,6 +80,10 @@ public class PoolRepository {
+         BigDecimal whole = new BigDecimal("100.00");
+         for (var e : crews.entrySet()) {
+             int n = e.getValue().size();
++            if (n == 0) {
++                out.add(new Pool(e.getKey(), List.of(), true));
++                continue;
++            }
+             BigDecimal each = whole.divide(BigDecimal.valueOf(n), 2, java.math.RoundingMode.HALF_EVEN);
+             BigDecimal lead = whole.subtract(each.multiply(BigDecimal.valueOf(n - 1)));
+             List<Pool.Member> list = new ArrayList<>();
+diff --git a/src/main/resources/db/migration/V80__crew_lead_optional.sql b/src/main/resources/db/migration/V80__crew_lead_optional.sql
+new file mode 100644
+index 0000000..7eb1f97
+--- /dev/null
++++ b/src/main/resources/db/migration/V80__crew_lead_optional.sql
+@@ -0,0 +1,2 @@
++-- A crew may be left without a lead: when its lead is transferred to another sheet the crew keeps its members.
++ALTER TABLE crew ALTER COLUMN lead_person_id SET NULL;
