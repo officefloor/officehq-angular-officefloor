@@ -61,6 +61,9 @@ public class SettingsRepository {
     /** The pot shared out among a balanced pool's members (two decimals); blank: none (undated). */
     public static final String POT = "pot";
 
+    /** The sheet whose rates fill the dates this sheet has no rate in force for (a sheet id); blank: none (undated). */
+    public static final String PARENT = net.officefloor.hq.app.rate.RateRepository.PARENT_KEY;
+
     /** The most a person's due-total can be (two decimals); blank: no cap. */
     public static final String CAP = "cap";
 
@@ -96,6 +99,12 @@ public class SettingsRepository {
     public Optional<String> get(String sheetId, String key) {
         return jdbc.query("SELECT setting_value FROM sheet_setting WHERE sheet_id = ? AND setting_key = ?",
                 (rs, n) -> rs.getString(1), sheetId, key).stream().findFirst();
+    }
+
+    /** The sheet's parent sheet ("" for none); not dated, so read from the live store also while shown as of a date. */
+    public String parent(String sheetId) {
+        return jdbc.query("SELECT setting_value FROM PUBLIC.sheet_setting WHERE sheet_id = ? AND setting_key = ?",
+                (rs, n) -> rs.getString(1), sheetId, PARENT).stream().findFirst().orElse("");
     }
 
     /** Set the setting (blank removes it). */

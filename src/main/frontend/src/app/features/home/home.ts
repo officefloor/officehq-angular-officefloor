@@ -1,3 +1,4 @@
+import { SettingsService } from '../../core/settings.service';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { AsOf } from '../../core/as-of';
@@ -68,6 +69,7 @@ import { Templates } from '../templates/templates';
             <button type="button" data-testid="asof-clear" (click)="clearAsOf()">Show now</button>
           </form>
           <p>As of: <strong data-testid="sheet-asof">{{ asOfShown() ?? '' }}</strong></p>
+          <p>Parent sheet: <strong data-testid="sheet-parent">{{ settings.settings()?.parent ?? '' }}</strong></p>
           @if (asOfError(); as err) {
             <p role="alert" data-testid="asof-error">{{ err }}</p>
           }
@@ -102,6 +104,7 @@ export class Home {
   protected readonly session = inject(Session);
   protected readonly sheets = inject(SheetService);
   protected readonly asOf = inject(AsOf);
+  protected readonly settings = inject(SettingsService);
 
   protected readonly nameInput = signal('');
   protected readonly signInError = signal<string | null>(null);

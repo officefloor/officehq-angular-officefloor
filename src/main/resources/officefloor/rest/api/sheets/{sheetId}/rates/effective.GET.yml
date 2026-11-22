@@ -1,0 +1,5 @@
+# GET /api/sheets/{sheetId}/rates/effective — the rates in force on a sheet, by grade then from-date: its own, with
+# its parent sheets' (up to three levels up) filling every date it has none of its own for a grade.
+list:
+  class: net.officefloor.hq.app.rate.ListEffectiveRates
+  govern: [ readonly-transaction ]

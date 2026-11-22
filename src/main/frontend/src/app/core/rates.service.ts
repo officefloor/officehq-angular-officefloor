@@ -63,13 +63,19 @@ export function dueCents(cents: number, rate: string, halfUp = false): number {
 export class RatesService {
   private readonly http = inject(HttpClient);
   private loadSeq = 0;
+  private effectiveSeq = 0;
 
   /** The rates on the loaded sheet, by grade then from-date; a grade without one is absent. */
   readonly rates = signal<Rate[]>([]);
-  /** Each grade's rates (every from-date); a grade without one is absent. */
+  /**
+   * The rates in force on the loaded sheet, by grade then from-date: its own, with its parent sheets' (up to three
+   * levels up) filling every date it has none of its own for a grade.
+   */
+  readonly effective = signal<Rate[]>([]);
+  /** Each grade's rates in force (every from-date), parent sheets' included; a grade without one is absent. */
   readonly byGrade = computed(() => {
     const m = new Map<Grade, Rate[]>();
-    for (const r of this.rates()) {
+    for (const r of this.effective()) {
       const list = m.get(r.grade);
       if (list) list.push(r);
       else m.set(r.grade, [r]);
@@ -85,8 +91,23 @@ export class RatesService {
   async reload(sheetId: string): Promise<void> {
     const seq = ++this.loadSeq;
     this.rates.set([]);
-    const list = await firstValueFrom(this.http.get<Rate[]>(this.base(sheetId)));
-    if (seq === this.loadSeq) this.rates.set([...list].sort(byGradeThenFrom));
+    this.effective.set([]);
+    ++this.effectiveSeq;
+    const [list, effective] = await Promise.all([
+      firstValueFrom(this.http.get<Rate[]>(this.base(sheetId))),
+      firstValueFrom(this.http.get<Rate[]>(`${this.base(sheetId)}/effective`)),
+    ]);
+    if (seq === this.loadSeq) {
+      this.rates.set([...list].sort(byGradeThenFrom));
+      this.effective.set([...effective].sort(byGradeThenFrom));
+    }
+  }
+
+  /** Re-read the rates in force on the sheet (its parent sheets' included). Only the latest read wins. */
+  private async reloadEffective(sheetId: string): Promise<void> {
+    const seq = ++this.effectiveSeq;
+    const effective = await firstValueFrom(this.http.get<Rate[]>(`${this.base(sheetId)}/effective`));
+    if (seq === this.effectiveSeq) this.effective.set([...effective].sort(byGradeThenFrom));
   }
 
   /** How many OPEN and PENDING claims on the grade would show a different due at `rate` on every date, and the sum of the differences. Stores nothing. */
@@ -107,6 +128,7 @@ export class RatesService {
         byGradeThenFrom,
       ),
     );
+    await this.reloadEffective(sheetId);
     return saved;
   }
 }

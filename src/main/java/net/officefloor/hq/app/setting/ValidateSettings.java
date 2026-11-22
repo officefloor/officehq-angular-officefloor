@@ -137,6 +137,22 @@ public class ValidateSettings {
             }
             pot = new BigDecimal(pot).setScale(2).toPlainString();
         }
+        String parent = request.parent() == null ? null : request.parent().trim();
+        if (parent != null && !parent.isEmpty()) {
+            if (parent.equals(id)) {
+                throw new InvalidSettingException("A sheet cannot be its own parent");
+            }
+            if (sheets.find(parent).isEmpty()) {
+                throw new InvalidSettingException("The parent must be a sheet that has been loaded");
+            }
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (String up = parent; up != null && !up.isEmpty() && seen.add(up);
+                    up = settings.parent(up)) {
+                if (up.equals(id)) {
+                    throw new InvalidSettingException("The parent cannot be a sheet that has this sheet as an ancestor");
+                }
+            }
+        }
         Map<String, String> gradeTerms = new LinkedHashMap<>();
         if (request.gradeTerms() != null) {
             for (Map.Entry<String, String> e : request.gradeTerms().entrySet()) {
@@ -234,9 +250,9 @@ public class ValidateSettings {
         }
         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
                 && gradeTerms.isEmpty() && gradeGrace.isEmpty() && gradeProof.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
-                && graceDays == null && noteThreshold == null && entryDate == null && pot == null) {
+                && graceDays == null && noteThreshold == null && entryDate == null && pot == null && parent == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent));
     }
 }

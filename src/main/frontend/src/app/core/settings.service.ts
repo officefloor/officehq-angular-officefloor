@@ -34,6 +34,8 @@ export interface Settings {
   graceDays: string;
   /** The pot shared out among a balanced pool's members (two decimals); '' for none. */
   pot: string;
+  /** The parent sheet's id, whose rates fill the dates this sheet has none for; '' for none. */
+  parent: string;
   /** The roles permitted each action (comma separated), by action; '' for the standing rule. */
   perms: Record<string, string>;
   /** Every dated setting's recorded values, by key, oldest from-date first (a value '' is blank). */
@@ -186,7 +188,7 @@ export class SettingsService {
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; gradeGrace?: Record<string, string>; gradeProof?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; graceDays?: string; pot?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
+  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; gradeGrace?: Record<string, string>; gradeProof?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; graceDays?: string; pot?: string; parent?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
     const saved = await firstValueFrom(
       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
     );

@@ -11,6 +11,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.officefloor.hq.app.rate.RateRepository;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -32,9 +33,11 @@ public class AsOfFilter extends OncePerRequestFilter {
     private static final Pattern SHEET = Pattern.compile("^/api/sheets/([^/]+)(/.*)?$");
 
     private final AsOfViews views;
+    private final RateRepository rates;
 
-    public AsOfFilter(AsOfViews views) {
+    public AsOfFilter(AsOfViews views, RateRepository rates) {
         this.views = views;
+        this.rates = rates;
     }
 
     @Override
@@ -61,11 +64,21 @@ public class AsOfFilter extends OncePerRequestFilter {
         }
         String sheetId = URLDecoder.decode(m.group(1), StandardCharsets.UTF_8).trim();
         String schema = views.schemaFor(sheetId, date);
+        // the parent sheets whose rates fill this sheet's, each as it stood then too
+        java.util.Map<String, String> ancestors = new java.util.HashMap<>();
+        for (String a : rates.ancestors(sheetId)) {
+            String s = views.schemaFor(a, date);
+            if (s != null) {
+                ancestors.put(a, s);
+            }
+        }
         AsOfSchema.use(schema);
+        AsOfSchema.useAncestors(ancestors);
         try {
             chain.doFilter(request, response);
         } finally {
             AsOfSchema.use(null);
+            AsOfSchema.useAncestors(null);
         }
     }
 

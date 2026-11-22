@@ -84,7 +84,7 @@ public class Rollup {
     /** The sheet's figures as the store holds them now. */
     public Snapshot snapshot(String sheetId) {
         LocalDate today = sheets.find(sheetId).map(Sheet::today).orElse(null);
-        List<Rate> sheetRates = rates.list(sheetId);
+        List<Rate> sheetRates = rates.effective(sheetId);
         List<Claim> sheetClaims = claims.list(sheetId);
         var floor = settings.floor(sheetId);
         Dues.Late late = settings.late(sheetId, today);
@@ -128,7 +128,7 @@ public class Rollup {
      */
     public Preview preview(String sheetId, String grade, BigDecimal pct) {
         LocalDate today = sheets.find(sheetId).map(Sheet::today).orElse(null);
-        List<Rate> sheetRates = rates.list(sheetId);
+        List<Rate> sheetRates = rates.effective(sheetId);
         List<Claim> sheetClaims = claims.list(sheetId);
         var floor = settings.floor(sheetId);
         Dues.Late late = settings.late(sheetId, today);

@@ -19,6 +19,34 @@ public class AsOfSchema implements BeanPostProcessor {
 
     private static final ThreadLocal<String> CURRENT = new ThreadLocal<>();
 
+    private static final ThreadLocal<java.util.Map<String, String>> ANCESTORS = new ThreadLocal<>();
+
+    /** Whether this thread's reads are served as of a date. */
+    public static boolean asOf() {
+        return CURRENT.get() != null;
+    }
+
+    /**
+     * While served as of a date: the schema holding the sheet's ancestor {@code sheetId} as it stood then (null when it
+     * did not exist then). Not served as of a date: the live store.
+     */
+    public static String ancestorSchema(String sheetId) {
+        if (CURRENT.get() == null) {
+            return LIVE;
+        }
+        java.util.Map<String, String> m = ANCESTORS.get();
+        return m == null ? null : m.get(sheetId);
+    }
+
+    /** The schemas holding the sheet's ancestors as they stood on the as-of date, by sheet id (null: none). */
+    public static void useAncestors(java.util.Map<String, String> schemas) {
+        if (schemas == null) {
+            ANCESTORS.remove();
+        } else {
+            ANCESTORS.set(schemas);
+        }
+    }
+
     /** Serve this thread's reads from the schema (null: the live store). */
     public static void use(String schema) {
         if (schema == null) {

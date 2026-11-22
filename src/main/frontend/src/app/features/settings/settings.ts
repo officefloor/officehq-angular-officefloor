@@ -1,3 +1,4 @@
+import { RatesService } from '../../core/rates.service';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
@@ -203,6 +204,15 @@ function messageOf(e: unknown): string | null {
           (keydown.delete)="potEdited = true; settingsError.set(null)"
           (keydown.backspace)="potEdited = true; settingsError.set(null)"
         />
+        <label for="setting-parent">Parent sheet (its rates apply on the dates this sheet has none; blank: none)</label>
+        <input
+          id="setting-parent"
+          data-testid="setting-parent"
+          [value]="parent()"
+          (input)="parent.set(value($event)); parentEdited = true; settingsError.set(null)"
+          (keydown.delete)="parentEdited = true; settingsError.set(null)"
+          (keydown.backspace)="parentEdited = true; settingsError.set(null)"
+        />
         <label for="setting-cap">Cap (the most a person's due-total can be; blank: no cap)</label>
         <input
           id="setting-cap"
@@ -332,6 +342,10 @@ function messageOf(e: unknown): string | null {
         <strong data-testid="setting-pot-current">{{ service.settings()?.pot ?? '' }}</strong>
       </p>
       <p>
+        Parent sheet (blank: none):
+        <strong data-testid="setting-parent-current">{{ service.settings()?.parent ?? '' }}</strong>
+      </p>
+      <p>
         Cap in force (blank: no cap):
         <strong data-testid="setting-cap-current">{{ service.settings()?.cap ?? '' }}</strong>
       </p>
@@ -413,6 +427,7 @@ export class Settings {
   private readonly session = inject(Session);
   private readonly sheets = inject(SheetService);
   protected readonly service = inject(SettingsService);
+  private readonly rates = inject(RatesService);
 
   protected readonly clerkLimit = signal('');
   protected readonly floor = signal('');
@@ -443,6 +458,7 @@ export class Settings {
   protected readonly cap = signal('');
   protected readonly graceDays = signal('');
   protected readonly pot = signal('');
+  protected readonly parent = signal('');
   protected readonly proofThreshold = signal('');
   protected readonly noteThreshold = signal('');
   /** The from-date typed for each dated setting, by key ('' or absent: the sheet's today). */
@@ -461,6 +477,7 @@ export class Settings {
   protected capEdited = false;
   protected graceDaysEdited = false;
   protected potEdited = false;
+  protected parentEdited = false;
   protected proofThresholdEdited = false;
   protected noteThresholdEdited = false;
   protected readonly roleUser = signal('');
@@ -509,6 +526,8 @@ export class Settings {
             this.graceDaysEdited = false;
             this.pot.set(this.service.settings()?.pot ?? '');
             this.potEdited = false;
+            this.parent.set(this.service.settings()?.parent ?? '');
+            this.parentEdited = false;
             this.proofThreshold.set(this.service.settings()?.proofThreshold ?? '');
             this.proofThresholdEdited = false;
             this.noteThreshold.set(this.service.settings()?.noteThreshold ?? '');
@@ -574,7 +593,7 @@ export class Settings {
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
-      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.potEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && this.gradeTermsEdited.size === 0
+      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.potEdited && !this.parentEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && this.gradeTermsEdited.size === 0
       && this.gradeGraceEdited.size === 0
       && this.gradeProofEdited.size === 0
       && this.permsEdited.size === 0;
@@ -640,6 +659,7 @@ export class Settings {
       cap: all || this.capEdited ? cap : undefined,
       graceDays: all || this.graceDaysEdited ? graceDays : undefined,
       pot: all || this.potEdited ? pot : undefined,
+      parent: this.parentEdited ? this.parent().trim() : undefined,
       proofThreshold: all || this.proofThresholdEdited ? proofThreshold : undefined,
       noteThreshold: all || this.noteThresholdEdited ? noteThreshold : undefined,
     };
@@ -737,6 +757,11 @@ export class Settings {
       this.graceDaysEdited = false;
       this.pot.set(saved.pot);
       this.potEdited = false;
+      this.parent.set(saved.parent);
+      this.parentEdited = false;
+      if (changes.parent !== undefined) {
+        this.rates.reload(sheet.id).catch(() => this.settingsError.set('The rates could not be loaded.'));
+      }
       this.proofThreshold.set(saved.proofThreshold);
       this.proofThresholdEdited = false;
       this.noteThreshold.set(saved.noteThreshold);

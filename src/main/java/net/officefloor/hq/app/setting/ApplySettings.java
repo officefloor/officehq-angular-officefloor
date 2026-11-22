@@ -79,6 +79,10 @@ public class ApplySettings {
             repository.set(change.sheetId(), SettingsRepository.POT, change.pot());
             record(audit, change, SettingsRepository.POT, change.pot(), null);
         }
+        if (change.parent() != null) {
+            repository.set(change.sheetId(), SettingsRepository.PARENT, change.parent());
+            record(audit, change, SettingsRepository.PARENT, change.parent(), null);
+        }
         if (change.perms() != null) {
             for (String action : SettingsRepository.PERM_ACTIONS) {
                 String roles = change.perms().get(action);
