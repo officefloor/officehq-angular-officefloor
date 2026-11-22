@@ -110,8 +110,12 @@ export class PersonClaims {
   ];
   private readonly idPrefix = computed(() => `claim-${this.person().id}-`);
 
-  /** What is due on a claim at this person's grade's rate, or n/a when the grade has no rate. */
+  /**
+   * What is due on a claim: the figure fixed when it was settled, otherwise at this person's
+   * grade's rate now, or n/a when the grade has no rate.
+   */
   protected due(c: Claim): string {
+    if (c.status === 'SETTLED' && c.settledDue) return c.settledDue;
     const rate = this.rate();
     return rate === null ? 'n/a' : formatCents(dueCents(toCents(c.amount), rate));
   }

@@ -1,8 +1,12 @@
 package net.officefloor.hq.app.claim;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Locale;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -10,7 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 /** Move the claim to its next status when the stored status allows it; otherwise refuse and change nothing. */
 public class ApplyClaimStatus {
     public void apply(@PathVariable("claimId") String claimId, @Val ClaimStatusChange change,
-            ClaimRepository claims, PersonRepository people, Audit audit, Out<Claim> claimOut)
+            ClaimRepository claims, PersonRepository people, RateRepository rates, Audit audit, Out<Claim> claimOut)
             throws ClaimNotFoundException, InvalidClaimException {
         long id;
         try {
@@ -29,15 +33,26 @@ public class ApplyClaimStatus {
             claims.assignNextNumber(change.sheetId(), id);
         } else if (action == ClaimStatus.Action.VOID) {
             claims.clearNumber(change.sheetId(), id);
+        } else if (action == ClaimStatus.Action.SETTLE) {
+            // The due is fixed at settling: amount times the person's grade's rate now (none when no rate).
+            Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
+            BigDecimal due = rates.find(change.sheetId(), person.grade())
+                    .map(r -> before.amount().multiply(r.pct()).movePointLeft(2).setScale(2, RoundingMode.HALF_UP))
+                    .orElse(null);
+            claims.setSettledDue(change.sheetId(), id, due);
         }
         Claim claim = claims.find(change.sheetId(), id).orElseThrow();
         // A voided claim's audit line carries the number it had.
         Claim audited = action == ClaimStatus.Action.VOID
                 ? new Claim(claim.id(), claim.sheetId(), claim.personId(), claim.amount(), claim.date(),
-                        claim.note(), claim.status(), before.number())
+                        claim.note(), claim.status(), before.number(), claim.settledDue())
                 : claim;
-        audit.record(ClaimAudit.line(action.event(), change.user(),
-                people.find(change.sheetId(), claim.personId()).orElseThrow(), audited));
+        String line = ClaimAudit.line(action.event(), change.user(),
+                people.find(change.sheetId(), claim.personId()).orElseThrow(), audited);
+        if (action == ClaimStatus.Action.SETTLE) {
+            line += " due=" + (claim.settledDue() == null ? "n/a" : claim.settledDue().toPlainString());
+        }
+        audit.record(line);
         claimOut.set(claim);
     }
 }

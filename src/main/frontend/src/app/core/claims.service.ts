@@ -13,6 +13,8 @@ export interface Claim {
   status: ClaimStatus;
   /** The number the claim got when opened; '' for a draft or a voided claim. */
   number: string;
+  /** The due fixed when settled (two decimals); '' when not settled or no rate applied then. */
+  settledDue: string;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, and DRAFT or OPEN -> VOID. */
