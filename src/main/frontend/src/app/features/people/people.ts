@@ -10,6 +10,11 @@ import { Periods } from '../periods/periods';
 import { PeriodsService, periodOf } from '../../core/periods.service';
 import { SettingsService } from '../../core/settings.service';
 
+/** A CSV value: wrapped in double quotes (inner quotes doubled) when it holds a comma, quote or line break. */
+function csvField(value: string): string {
+  return /[",\r\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
+}
+
 /** The claim statuses the summary counts, in order. */
 const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
 
@@ -92,6 +97,9 @@ const SUMMARY_STATUSES: readonly string[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLE
           (change)="showRetired.set(checked($event))"
         />
         <label for="show-retired">Show retired</label>
+      </p>
+      <p>
+        <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
       </p>
       <p>Claimed in total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due in total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
@@ -432,6 +440,30 @@ export class People {
     return { count, total: formatCents(cents) };
   });
   protected readonly formatCents = formatCents;
+
+  /** The people as CSV: every person in list order, retired included, with today's grade,
+   *  their retired-from date (or nothing) and their due-total as shown. */
+  protected peopleCsv(): string {
+    const due = this.due();
+    const lines = ['name,grade,retired-from,due-total'];
+    for (const p of this.people()) {
+      lines.push([p.name, this.gradeToday(p), p.retiredFrom, due.get(p.id) ?? 'n/a'].map(csvField).join(','));
+    }
+    return lines.map((l) => l + '\n').join('');
+  }
+
+  /** Download the people as a CSV file. */
+  protected exportCsv(): void {
+    const blob = new Blob([this.peopleCsv()], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'people.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   /**
    * Each period's due-total, with two decimals: the due figures of the claims that count dated in
    * it (a claim without a figure adds nothing).
