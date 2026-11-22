@@ -148,6 +148,13 @@ public class ValidateSettings {
             }
             escalateAfter = Integer.toString(Integer.parseInt(escalateAfter));
         }
+        String reviewSla = request.reviewSla() == null ? null : request.reviewSla().trim();
+        if (reviewSla != null && !reviewSla.isEmpty()) {
+            if (!TERMS.matcher(reviewSla).matches() || Integer.parseInt(reviewSla) > 3650) {
+                throw new InvalidSettingException("The review SLA must be a whole number of days, 0 to 3650, or blank for none");
+            }
+            reviewSla = Integer.toString(Integer.parseInt(reviewSla));
+        }
         String pot = request.pot() == null ? null : request.pot().trim();
         if (pot != null && !pot.isEmpty()) {
             if (!LIMIT.matcher(pot).matches()) {
@@ -283,9 +290,9 @@ public class ValidateSettings {
         if (limit == null && floor == null && terms == null && latePct == null && policyDate == null && numberingFrom == null
                 && gradeTerms.isEmpty() && gradeGrace.isEmpty() && gradeProof.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
                 && graceDays == null && noteThreshold == null && entryDate == null && pot == null && parent == null && fiscalStartMonth == null
-                && alertThreshold == null && rounding == null && reviewThreshold == null && escalateAfter == null) {
+                && alertThreshold == null && rounding == null && reviewThreshold == null && escalateAfter == null && reviewSla == null) {
             throw new InvalidSettingException("Change a setting first");
         }
-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter));
+        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter, reviewSla));
     }
 }

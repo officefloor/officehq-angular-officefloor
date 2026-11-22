@@ -6,7 +6,7 @@ import { SheetService } from '../../core/sheet.service';
 import { DescendantFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive } from '../../core/people.service';
 import { AsOf } from '../../core/as-of';
 import { StoreReads } from '../../core/reads';
-import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
+import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, isReviewLate, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 import { PersonPlans } from '../plans/person-plans';
@@ -425,6 +425,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
               </tr>
             }
           </tbody>
+        <p>Review late: <strong data-testid="summary-review-late-count">{{ reviewLateCount() }}</strong></p>
         </table>
         @if (voidReasonSummary().length) {
           <table>
@@ -1643,6 +1644,12 @@ export class People {
     // A DELETED claim counts nowhere, so it has no count of its own either.
     for (const c of this.claims()) if (c.status !== 'DELETED') by.set(c.status, (by.get(c.status) ?? 0) + 1);
     return [...by].map(([status, count]) => ({ status, count }));
+  });
+  /** How many REVIEW claims are review-late on the sheet's today. */
+  protected readonly reviewLateCount = computed(() => {
+    const today = this.sheets.current()?.today ?? '';
+    const sla = this.settings.settings()?.reviewSla ?? '';
+    return this.claims().filter((c) => isReviewLate(c, today, sla)).length;
   });
   /** Per reason on the sheet's void reasons: how many VOID claims were voided with it. */
   protected readonly voidReasonSummary = computed(() => {

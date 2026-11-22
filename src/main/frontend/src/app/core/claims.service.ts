@@ -54,6 +54,15 @@ export interface Claim {
   batch?: string;
   /** Its lines, in the order added: one "<label> <qty> x <unit>" each; with lines the amount is their total. */
   lines?: string[];
+  /** The sheet-today (yyyy-mm-dd) the claim last went to REVIEW; '' when never. */
+  reviewOn?: string;
+}
+
+/** Whether the claim is review-late: REVIEW, the sheet has a review SLA, and its review day plus the SLA days is before the sheet's today. */
+export function isReviewLate(c: Claim, today: string, sla: string): boolean {
+  if (c.status !== 'REVIEW' || !today || !c.reviewOn || !/^\d+$/.test(sla)) return false;
+  const due = new Date(Date.parse(c.reviewOn) + Number(sla) * 86_400_000).toISOString().slice(0, 10);
+  return due < today;
 }
 
 /** A claim's tags as a list, sorted; empty when it has none. */

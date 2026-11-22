@@ -204,6 +204,16 @@ function messageOf(e: unknown): string | null {
           (keydown.delete)="escalateAfterEdited = true; settingsError.set(null)"
           (keydown.backspace)="escalateAfterEdited = true; settingsError.set(null)"
         />
+        <label for="setting-review-sla">Review SLA (whole days a REVIEW claim may wait from its review day before it is review-late; blank: none)</label>
+        <input
+          id="setting-review-sla"
+          data-testid="setting-review-sla"
+          inputmode="numeric"
+          [value]="reviewSla()"
+          (input)="reviewSla.set(value($event)); reviewSlaEdited = true; settingsError.set(null)"
+          (keydown.delete)="reviewSlaEdited = true; settingsError.set(null)"
+          (keydown.backspace)="reviewSlaEdited = true; settingsError.set(null)"
+        />
         <label for="setting-pot">Pot (shared out among the members of each balanced pool that is in no other pool; blank: none)</label>
         <input
           id="setting-pot"
@@ -412,6 +422,10 @@ function messageOf(e: unknown): string | null {
         <strong data-testid="setting-escalate-after-current">{{ service.settings()?.escalateAfter ?? '' }}</strong>
       </p>
       <p>
+        Review SLA (blank: none):
+        <strong data-testid="setting-review-sla-current">{{ service.settings()?.reviewSla ?? '' }}</strong>
+      </p>
+      <p>
         Pot (blank: none):
         <strong data-testid="setting-pot-current">{{ service.settings()?.pot ?? '' }}</strong>
       </p>
@@ -548,6 +562,7 @@ export class Settings {
   protected readonly cap = signal('');
   protected readonly graceDays = signal('');
   protected readonly escalateAfter = signal('');
+  protected readonly reviewSla = signal('');
   protected readonly pot = signal('');
   protected readonly alertThreshold = signal('');
   protected readonly parent = signal('');
@@ -572,6 +587,7 @@ export class Settings {
   protected capEdited = false;
   protected graceDaysEdited = false;
   protected escalateAfterEdited = false;
+  protected reviewSlaEdited = false;
   protected potEdited = false;
   protected alertThresholdEdited = false;
   protected parentEdited = false;
@@ -626,6 +642,8 @@ export class Settings {
             this.graceDaysEdited = false;
             this.escalateAfter.set(this.service.settings()?.escalateAfter ?? '');
             this.escalateAfterEdited = false;
+            this.reviewSla.set(this.service.settings()?.reviewSla ?? '');
+            this.reviewSlaEdited = false;
             this.pot.set(this.service.settings()?.pot ?? '');
             this.potEdited = false;
             this.alertThreshold.set(this.service.settings()?.alertThreshold ?? '');
@@ -703,7 +721,7 @@ export class Settings {
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
-      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.escalateAfterEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
+      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.escalateAfterEdited && !this.reviewSlaEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
       && this.gradeGraceEdited.size === 0
       && this.gradeProofEdited.size === 0
       && this.permsEdited.size === 0;
@@ -716,6 +734,7 @@ export class Settings {
     const cap = this.cap().trim();
     const graceDays = this.graceDays().trim();
     const escalateAfter = this.escalateAfter().trim();
+    const reviewSla = this.reviewSla().trim();
     const pot = this.pot().trim();
     const alertThreshold = this.alertThreshold().trim();
     const proofThreshold = this.proofThreshold().trim();
@@ -780,6 +799,7 @@ export class Settings {
       rounding: this.roundingEdited ? this.rounding().trim() : undefined,
       reviewThreshold: this.reviewThresholdEdited ? reviewThreshold : undefined,
       escalateAfter: this.escalateAfterEdited ? escalateAfter : undefined,
+      reviewSla: this.reviewSlaEdited ? reviewSla : undefined,
     };
     if (changes.rounding && changes.rounding !== 'half-up' && changes.rounding !== 'half-even') {
       this.settingsError.set('The rounding mode must be half-up or half-even, or blank for none.');
@@ -820,6 +840,10 @@ export class Settings {
     }
     if (changes.escalateAfter && (!TERMS_PATTERN.test(escalateAfter) || Number(escalateAfter) > 3650)) {
       this.settingsError.set('Escalate after must be a whole number of days, 0 to 3650, or blank for off.');
+      return;
+    }
+    if (changes.reviewSla && (!TERMS_PATTERN.test(reviewSla) || Number(reviewSla) > 3650)) {
+      this.settingsError.set('The review SLA must be a whole number of days, 0 to 3650, or blank for none.');
       return;
     }
     if (changes.floor !== undefined && !LIMIT_PATTERN.test(floor)) {
@@ -897,6 +921,8 @@ export class Settings {
       this.graceDaysEdited = false;
       this.escalateAfter.set(saved.escalateAfter);
       this.escalateAfterEdited = false;
+      this.reviewSla.set(saved.reviewSla);
+      this.reviewSlaEdited = false;
       this.pot.set(saved.pot);
       this.potEdited = false;
       this.alertThreshold.set(saved.alertThreshold);

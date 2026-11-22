@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, claimDueCents, formatCents, tagsText, isDeferred, isOverdue, toCents } from '../../core/claims.service';
+import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, claimDueCents, formatCents, tagsText, isDeferred, isOverdue, isReviewLate, toCents } from '../../core/claims.service';
 import { Rate } from '../../core/rates.service';
 import { Person, gradeOn } from '../../core/people.service';
 import { PeriodsService, periodOf } from '../../core/periods.service';
@@ -98,6 +98,7 @@ import { TemplatesService } from '../../core/templates.service';
           <span>due <span data-testid="claim-due">{{ due(c) }}</span></span>
           <span class="claim-due-by">due by <span data-testid="claim-due-by">{{ c.dueBy }}</span></span>
           <span class="claim-overdue">overdue <span data-testid="claim-overdue">{{ overdue(c) ? 'yes' : 'no' }}</span></span>
+          <span class="claim-review-late">review late <span data-testid="claim-review-late">{{ reviewLate(c) ? 'yes' : 'no' }}</span></span>
           <span class="claim-late-entry">late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span></span>
           <span class="claim-period">period <span data-testid="claim-period">{{ periodName(c) }}</span></span>
           <span class="claim-corrects">corrects <span data-testid="claim-corrects">{{ c.corrects }}</span></span>
@@ -494,6 +495,11 @@ export class PersonClaims {
       grace: (claim) => this.grace(claim),
     });
     return cents === null ? 'n/a' : formatCents(cents);
+  }
+
+  /** REVIEW and its review day plus the sheet's review SLA is before the sheet's today. */
+  protected reviewLate(c: Claim): boolean {
+    return isReviewLate(c, this.sheets.current()?.today ?? '', this.settings.settings()?.reviewSla ?? '');
   }
 
   /** OPEN and due by a date before the sheet's today. */

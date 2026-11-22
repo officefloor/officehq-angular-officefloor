@@ -61,6 +61,9 @@ public class SettingsRepository {
     /** The whole days since a claim's previous reminder at which reminding it escalates it; blank: off (undated). */
     public static final String ESCALATE_AFTER = "escalate-after";
 
+    /** The whole days a REVIEW claim may wait from its review day before it is review-late; blank: none (undated). */
+    public static final String REVIEW_SLA = "review-sla";
+
     /** The pot shared out among a balanced pool's members (two decimals); blank: none (undated). */
     public static final String POT = "pot";
 

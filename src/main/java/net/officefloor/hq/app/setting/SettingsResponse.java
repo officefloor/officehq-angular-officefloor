@@ -17,7 +17,7 @@ import java.util.NavigableMap;
 public record SettingsResponse(String clerkLimit, String floor, String terms, String latePct, String policyDate, String periodNumberingFrom,
         Map<String, String> gradeTerms, String cap, Map<String, List<DatedValue>> history, String proofThreshold,
         Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
-        Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter) {
+        Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla) {
 
     /** A dated setting's value from a from-date ("" for blank). */
     public record DatedValue(String from, String value) {
@@ -68,6 +68,7 @@ public record SettingsResponse(String clerkLimit, String floor, String terms, St
                 repository.get(sheetId, SettingsRepository.ALERT_THRESHOLD).orElse(""),
                 SettingsRepository.on(h.get(SettingsRepository.ROUNDING), today).orElse(""),
                 SettingsRepository.on(h.get(SettingsRepository.REVIEW_THRESHOLD), today).orElse(""),
-                repository.get(sheetId, SettingsRepository.ESCALATE_AFTER).orElse(""));
+                repository.get(sheetId, SettingsRepository.ESCALATE_AFTER).orElse(""),
+                repository.get(sheetId, SettingsRepository.REVIEW_SLA).orElse(""));
     }
 }
