@@ -1,0 +1,153 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index 012c8d6..ad04bdf 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -1,6 +1,8 @@
+ package net.officefloor.hq.app.claim;
+ 
+ import java.time.LocalDate;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+@@ -9,7 +11,8 @@ import org.springframework.web.bind.annotation.PathVariable;
+ /** Change the claim's amount, date and note; a blank date takes the sheet's today. */
+ public class ApplyClaim {
+     public void apply(@PathVariable("claimId") String claimId, @Val ClaimChange change,
+-            SheetRepository sheets, ClaimRepository claims, Out<Claim> claimOut) throws ClaimNotFoundException {
++            SheetRepository sheets, ClaimRepository claims, PersonRepository people, Audit audit,
++            Out<Claim> claimOut) throws ClaimNotFoundException {
+         long id;
+         try {
+             id = Long.parseLong(claimId.trim());
+@@ -21,6 +24,9 @@ public class ApplyClaim {
+         if (!claims.update(change.sheetId(), id, change.amount(), date, change.note())) {
+             throw new ClaimNotFoundException(claimId);
+         }
+-        claimOut.set(claims.find(change.sheetId(), id).orElseThrow());
++        Claim claim = claims.find(change.sheetId(), id).orElseThrow();
++        audit.record(ClaimAudit.line("CLAIM_EDITED", change.user(),
++                people.find(change.sheetId(), claim.personId()).orElseThrow(), claim));
++        claimOut.set(claim);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+index acada16..15cab9f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+@@ -1,6 +1,8 @@
+ package net.officefloor.hq.app.claim;
+ 
+ import java.time.LocalDate;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonNotFoundException;
+ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+@@ -11,7 +13,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ /** Add the claim to the person; a claim without a date takes the sheet's today. */
+ public class BuildClaim {
+     public void build(@PathVariable("personId") String personId, @Val ClaimChange change,
+-            PersonRepository people, SheetRepository sheets, ClaimRepository claims, Out<Claim> claimOut)
++            PersonRepository people, SheetRepository sheets, ClaimRepository claims, Audit audit, Out<Claim> claimOut)
+             throws PersonNotFoundException {
+         long id;
+         try {
+@@ -19,11 +21,12 @@ public class BuildClaim {
+         } catch (NumberFormatException e) {
+             throw new PersonNotFoundException(personId);
+         }
+-        if (people.find(change.sheetId(), id).isEmpty()) {
+-            throw new PersonNotFoundException(personId);
+-        }
++        Person person = people.find(change.sheetId(), id)
++                .orElseThrow(() -> new PersonNotFoundException(personId));
+         LocalDate date = change.date() != null ? change.date()
+                 : sheets.find(change.sheetId()).orElseThrow().today();
+-        claimOut.set(claims.insert(change.sheetId(), id, change.amount(), date, change.note()));
++        Claim claim = claims.insert(change.sheetId(), id, change.amount(), date, change.note());
++        audit.record(ClaimAudit.line("CLAIM_ADDED", change.user(), person, claim));
++        claimOut.set(claim);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimAudit.java b/src/main/java/net/officefloor/hq/app/claim/ClaimAudit.java
+new file mode 100644
+index 0000000..62b83c8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimAudit.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.claim;
++
++import java.math.RoundingMode;
++import net.officefloor.hq.app.person.Person;
++
++/** The audit line for a claim added or changed: amount as shown (two decimals), date yyyy-mm-dd. */
++final class ClaimAudit {
++    private ClaimAudit() {
++    }
++
++    static String line(String event, String user, Person person, Claim claim) {
++        return event + " sheet=" + claim.sheetId() + " by=" + user
++                + " person=" + person.name()
++                + " amount=" + claim.amount().setScale(2, RoundingMode.HALF_UP).toPlainString()
++                + " date=" + claim.date();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index 04db862..df1a876 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -1,5 +1,6 @@
+ package net.officefloor.hq.app.person;
+ 
++import net.officefloor.hq.app.Audit;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ import org.springframework.web.bind.annotation.PathVariable;
+@@ -7,7 +8,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ /** Change the person's name and grade. */
+ public class ApplyPerson {
+     public void apply(@PathVariable("personId") String personId, @Val PersonChange change,
+-            PersonRepository repository, Out<Person> personOut) throws PersonNotFoundException, InvalidPersonException {
++            PersonRepository repository, Audit audit, Out<Person> personOut) throws PersonNotFoundException, InvalidPersonException {
+         long id;
+         try {
+             id = Long.parseLong(personId.trim());
+@@ -23,6 +24,9 @@ public class ApplyPerson {
+         if (!repository.update(change.sheetId(), id, change.name(), change.grade())) {
+             throw new PersonNotFoundException(personId);
+         }
+-        personOut.set(repository.find(change.sheetId(), id).orElseThrow());
++        Person person = repository.find(change.sheetId(), id).orElseThrow();
++        audit.record("PERSON_EDITED sheet=" + change.sheetId() + " by=" + change.user()
++                + " name=" + person.name() + " grade=" + person.grade());
++        personOut.set(person);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+index 6975a03..a4461ce 100644
+--- a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+@@ -1,15 +1,19 @@
+ package net.officefloor.hq.app.person;
+ 
++import net.officefloor.hq.app.Audit;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /** Add the person to the sheet. */
+ public class BuildPerson {
+-    public void build(@Val PersonChange change, PersonRepository repository, Out<Person> personOut)
++    public void build(@Val PersonChange change, PersonRepository repository, Audit audit, Out<Person> personOut)
+             throws InvalidPersonException {
+         if (repository.nameTaken(change.sheetId(), change.name(), PersonRepository.NO_PERSON)) {
+             throw new InvalidPersonException("The name " + change.name() + " is already on this sheet");
+         }
+-        personOut.set(repository.insert(change.sheetId(), change.name(), change.grade()));
++        Person person = repository.insert(change.sheetId(), change.name(), change.grade());
++        audit.record("PERSON_ADDED sheet=" + change.sheetId() + " by=" + change.user()
++                + " name=" + person.name() + " grade=" + person.grade());
++        personOut.set(person);
+     }
+ }

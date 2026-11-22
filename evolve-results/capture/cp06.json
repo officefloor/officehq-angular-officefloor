@@ -1,0 +1,64 @@
+{
+  "checkpoint": 6,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp06_audit",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Record every change to the sheet in the audit file, one line per change, appended in the order\nthe changes happen:\nPERSON_ADDED name=<name> grade=<grade>, PERSON_EDITED name=<name> grade=<grade>,\nCLAIM_ADDED person=<name> amount=<amount> date=<date>, and CLAIM_EDITED with the same fields.\nEvery line starts with the event, then sheet=<sheet id> and by=<signed-in user>, then the fields\nin the order given, separated by single spaces. Amounts are written exactly as the screen shows\nthem (two decimals) and dates as yyyy-mm-dd. A change that is refused, by any rule now or later,\nwrites no line and changes nothing.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nRecord every change to the sheet in the audit file, one line per change, appended in the order\nthe changes happen:\nPERSON_ADDED name=<name> grade=<grade>, PERSON_EDITED name=<name> grade=<grade>,\nCLAIM_ADDED person=<name> amount=<amount> date=<date>, and CLAIM_EDITED with the same fields.\nEvery line starts with the event, then sheet=<sheet id> and by=<signed-in user>, then the fields\nin the order given, separated by single spaces. Amounts are written exactly as the screen shows\nthem (two decimals) and dates as yyyy-mm-dd. A change that is refused, by any rule now or later,\nwrites no line and changes nothing.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "bc8e895bd4d547e13519fe3271a734748b07cc81",
+  "reset_sha": "",
+  "preagent_sha": "994bcc25053bddf5cb7c605267be9f533cfbf06a",
+  "prev_sha": "994bcc25053bddf5cb7c605267be9f533cfbf06a",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.34076039999999996,
+    "input_tokens": 16,
+    "output_tokens": 4391,
+    "cache_read_tokens": 201022,
+    "cache_creation_tokens": 26584,
+    "num_turns": 9,
+    "duration_ms": 104392,
+    "duration_api_ms": 37665,
+    "model": "claude-opus-5-5",
+    "session_id": "fba00260-5a85-46ff-b620-e31009f772d0",
+    "stop_reason": "success",
+    "result_text": "Every person and claim change on a sheet now writes one line to the audit file, and all 4 tests in `bin/e2e` pass.\n\n**What gets written:**\n- Adding a person writes `PERSON_ADDED sheet=<id> by=<user> name=<name> grade=<grade>`, and editing one writes `PERSON_EDITED` with the same fields.\n- Adding a claim writes `CLAIM_ADDED sheet=<id> by=<user> person=<name> amount=<0.00> date=<yyyy-mm-dd>`, and editing one writes `CLAIM_EDITED` with the same fields.\n\n**Where it happens:** only on the server. Each line is written in the step that saves the change (`BuildPerson`, `ApplyPerson`, `BuildClaim`, `ApplyClaim`), right after the save, using the app's existing `Audit` service. A new helper, `claim/ClaimAudit.java`, builds the claim line. The values come from the record as saved, so a blank date shows as the sheet's today. The user name is the one the screen already sends with each request, so the front end needed no changes.\n\n**Refused changes:** every current check (a duplicate name, an unknown person or claim, a bad amount or date) runs before the line is written, so a refused change writes nothing. A rule added later will behave the same way as long as it refuses before that point.\n\n**One gap:** the line is written inside the database transaction, not after it commits. If the commit itself failed after the line was written, the line would stay in the file. Nothing after the save in these requests is expected to fail, so I left it as is.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.34076039999999996,
+        "num_turns": 9,
+        "duration_ms": 104392,
+        "duration_api_ms": 37665,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp06.agent.jsonl",
+  "agent_diff_file": "cp06.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
