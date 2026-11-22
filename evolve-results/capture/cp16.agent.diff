@@ -1,0 +1,385 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index ad04bdf..2f0ae21 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -2,6 +2,7 @@ package net.officefloor.hq.app.claim;
+ 
+ import java.time.LocalDate;
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.rollup.Rollup;
+ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Out;
+@@ -11,7 +12,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ /** Change the claim's amount, date and note; a blank date takes the sheet's today. */
+ public class ApplyClaim {
+     public void apply(@PathVariable("claimId") String claimId, @Val ClaimChange change,
+-            SheetRepository sheets, ClaimRepository claims, PersonRepository people, Audit audit,
++            SheetRepository sheets, ClaimRepository claims, PersonRepository people, Audit audit, Rollup rollup,
+             Out<Claim> claimOut) throws ClaimNotFoundException {
+         long id;
+         try {
+@@ -21,12 +22,14 @@ public class ApplyClaim {
+         }
+         LocalDate date = change.date() != null ? change.date()
+                 : sheets.find(change.sheetId()).orElseThrow().today();
++        Rollup.Snapshot before = rollup.snapshot(change.sheetId());
+         if (!claims.update(change.sheetId(), id, change.amount(), date, change.note())) {
+             throw new ClaimNotFoundException(claimId);
+         }
+         Claim claim = claims.find(change.sheetId(), id).orElseThrow();
+         audit.record(ClaimAudit.line("CLAIM_EDITED", change.user(),
+                 people.find(change.sheetId(), claim.personId()).orElseThrow(), claim));
++        rollup.record(change.sheetId(), change.user(), before);
+         claimOut.set(claim);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+index efbd716..36f6da7 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimStatus.java
+@@ -3,6 +3,7 @@ package net.officefloor.hq.app.claim;
+ import java.math.BigDecimal;
+ import java.util.Locale;
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.rollup.Rollup;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.rate.RateRepository;
+@@ -13,7 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ /** Move the claim to its next status when the stored status allows it; otherwise refuse and change nothing. */
+ public class ApplyClaimStatus {
+     public void apply(@PathVariable("claimId") String claimId, @Val ClaimStatusChange change,
+-            ClaimRepository claims, PersonRepository people, RateRepository rates, Audit audit, Out<Claim> claimOut)
++            ClaimRepository claims, PersonRepository people, RateRepository rates, Audit audit, Rollup rollup, Out<Claim> claimOut)
+             throws ClaimNotFoundException, InvalidClaimException {
+         long id;
+         try {
+@@ -21,6 +22,7 @@ public class ApplyClaimStatus {
+         } catch (NumberFormatException e) {
+             throw new ClaimNotFoundException(claimId);
+         }
++        Rollup.Snapshot figures = rollup.snapshot(change.sheetId());
+         Claim before = claims.find(change.sheetId(), id).orElseThrow(() -> new ClaimNotFoundException(claimId));
+         ClaimStatus.Action action = change.action();
+         if (action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN
+@@ -57,6 +59,7 @@ public class ApplyClaimStatus {
+             line += " due=" + (claim.settledDue() == null ? "n/a" : claim.settledDue().toPlainString());
+         }
+         audit.record(line);
++        rollup.record(change.sheetId(), change.user(), figures);
+         claimOut.set(claim);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+index 15cab9f..5c137f3 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+@@ -2,6 +2,7 @@ package net.officefloor.hq.app.claim;
+ 
+ import java.time.LocalDate;
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.rollup.Rollup;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonNotFoundException;
+ import net.officefloor.hq.app.person.PersonRepository;
+@@ -13,7 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ /** Add the claim to the person; a claim without a date takes the sheet's today. */
+ public class BuildClaim {
+     public void build(@PathVariable("personId") String personId, @Val ClaimChange change,
+-            PersonRepository people, SheetRepository sheets, ClaimRepository claims, Audit audit, Out<Claim> claimOut)
++            PersonRepository people, SheetRepository sheets, ClaimRepository claims, Audit audit, Rollup rollup, Out<Claim> claimOut)
+             throws PersonNotFoundException {
+         long id;
+         try {
+@@ -25,8 +26,10 @@ public class BuildClaim {
+                 .orElseThrow(() -> new PersonNotFoundException(personId));
+         LocalDate date = change.date() != null ? change.date()
+                 : sheets.find(change.sheetId()).orElseThrow().today();
++        Rollup.Snapshot before = rollup.snapshot(change.sheetId());
+         Claim claim = claims.insert(change.sheetId(), id, change.amount(), date, change.note());
+         audit.record(ClaimAudit.line("CLAIM_ADDED", change.user(), person, claim));
++        rollup.record(change.sheetId(), change.user(), before);
+         claimOut.set(claim);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index fdf7aeb..488bcc6 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -1,6 +1,7 @@
+ package net.officefloor.hq.app.person;
+ 
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.rollup.Rollup;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ import org.springframework.web.bind.annotation.PathVariable;
+@@ -8,7 +9,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ /** Change the person's name and grade. */
+ public class ApplyPerson {
+     public void apply(@PathVariable("personId") String personId, @Val PersonChange change,
+-            PersonRepository repository, Audit audit, Out<Person> personOut) throws PersonNotFoundException, InvalidPersonException,
++            PersonRepository repository, Audit audit, Rollup rollup, Out<Person> personOut) throws PersonNotFoundException, InvalidPersonException,
+             PersonConflictException {
+         long id;
+         try {
+@@ -23,12 +24,14 @@ public class ApplyPerson {
+         if (repository.nameTaken(change.sheetId(), change.name(), id)) {
+             throw new InvalidPersonException("The name " + change.name() + " is already on this sheet");
+         }
++        Rollup.Snapshot before = rollup.snapshot(change.sheetId());
+         if (!repository.update(change.sheetId(), id, change.name(), change.grade(), change.version())) {
+             throw new PersonConflictException();      // saved by someone else since it was read above
+         }
+         Person person = repository.find(change.sheetId(), id).orElseThrow();
+         audit.record("PERSON_EDITED sheet=" + change.sheetId() + " by=" + change.user()
+                 + " name=" + person.name() + " grade=" + person.grade());
++        rollup.record(change.sheetId(), change.user(), before);
+         personOut.set(person);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java b/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java
+index 144f41e..e0cf822 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java
+@@ -4,6 +4,7 @@ import java.math.BigDecimal;
+ import java.time.LocalDate;
+ import java.util.List;
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.rollup.Rollup;
+ import net.officefloor.hq.app.claim.Claim;
+ import net.officefloor.hq.app.claim.ClaimRepository;
+ import net.officefloor.hq.app.claim.Dues;
+@@ -20,7 +21,7 @@ import org.springframework.web.bind.annotation.PathVariable;
+ public class ApplyStatement {
+     public void apply(@PathVariable("personId") String personId, @Val StatementChange change,
+             PersonRepository people, ClaimRepository claims, RateRepository rates, SheetRepository sheets,
+-            Audit audit, Out<Person> personOut) throws PersonNotFoundException {
++            Audit audit, Rollup rollup, Out<Person> personOut) throws PersonNotFoundException {
+         long id;
+         try {
+             id = Long.parseLong(personId.trim());
+@@ -32,6 +33,7 @@ public class ApplyStatement {
+         List<Claim> theirs = claims.listForPerson(change.sheetId(), id);
+         BigDecimal total = Dues.total(theirs, today,
+                 date -> rates.findOn(change.sheetId(), person.grade(), date).orElse(null));
++        Rollup.Snapshot before = rollup.snapshot(change.sheetId());
+         int counted = 0;
+         for (Claim c : theirs) {
+             if (Dues.counts(c)) {
+@@ -45,6 +47,7 @@ public class ApplyStatement {
+         people.recordStatement(change.sheetId(), id, total, today);
+         audit.record("STATEMENT sheet=" + change.sheetId() + " by=" + change.user() + " name=" + person.name()
+                 + " due-total=" + (total == null ? "n/a" : total.toPlainString()) + " claims=" + counted);
++        rollup.record(change.sheetId(), change.user(), before);
+         personOut.set(people.find(change.sheetId(), id).orElseThrow());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+index a4461ce..60ffbf7 100644
+--- a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+@@ -1,19 +1,22 @@
+ package net.officefloor.hq.app.person;
+ 
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.rollup.Rollup;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /** Add the person to the sheet. */
+ public class BuildPerson {
+-    public void build(@Val PersonChange change, PersonRepository repository, Audit audit, Out<Person> personOut)
++    public void build(@Val PersonChange change, PersonRepository repository, Audit audit, Rollup rollup, Out<Person> personOut)
+             throws InvalidPersonException {
+         if (repository.nameTaken(change.sheetId(), change.name(), PersonRepository.NO_PERSON)) {
+             throw new InvalidPersonException("The name " + change.name() + " is already on this sheet");
+         }
++        Rollup.Snapshot before = rollup.snapshot(change.sheetId());
+         Person person = repository.insert(change.sheetId(), change.name(), change.grade());
+         audit.record("PERSON_ADDED sheet=" + change.sheetId() + " by=" + change.user()
+                 + " name=" + person.name() + " grade=" + person.grade());
++        rollup.record(change.sheetId(), change.user(), before);
+         personOut.set(person);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ApplyRate.java b/src/main/java/net/officefloor/hq/app/rate/ApplyRate.java
+index bd8acca..4ba3b63 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/ApplyRate.java
++++ b/src/main/java/net/officefloor/hq/app/rate/ApplyRate.java
+@@ -1,17 +1,20 @@
+ package net.officefloor.hq.app.rate;
+ 
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.rollup.Rollup;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /** Store the grade's rate for its from-date (replacing one already there) and record it. */
+ public class ApplyRate {
+-    public void apply(@Val RateChange change, RateRepository repository, Audit audit, Out<Rate> rateOut) {
++    public void apply(@Val RateChange change, RateRepository repository, Audit audit, Rollup rollup, Out<Rate> rateOut) {
++        Rollup.Snapshot before = rollup.snapshot(change.sheetId());
+         repository.set(change.sheetId(), change.grade(), change.pct(), change.from());
+         Rate rate = repository.find(change.sheetId(), change.grade(), change.from()).orElseThrow();
+         audit.record("RATE_SET sheet=" + change.sheetId() + " by=" + change.user()
+                 + " grade=" + rate.grade() + " rate=" + rate.pct().toPlainString()
+                 + (rate.from() == null ? "" : " from=" + rate.from()));
++        rollup.record(change.sheetId(), change.user(), before);
+         rateOut.set(rate);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+new file mode 100644
+index 0000000..839dfa9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -0,0 +1,126 @@
++package net.officefloor.hq.app.rollup;
++
++import java.math.BigDecimal;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.Comparator;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Objects;
++import java.util.Optional;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.claim.Dues;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rate.Rate;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import org.springframework.stereotype.Service;
++
++/**
++ * The sheet's figures — each person's claimed and due-total, and the sheet's totals — as the screen
++ * shows them. A change takes a {@link Snapshot} before it alters the store and calls
++ * {@link #record} after its own audit line: one ROLLUP line per person whose figures moved (people
++ * in the order they were added; a new person counts as moved), then a TOTALS line when the sheet's
++ * totals moved.
++ */
++@Service
++public class Rollup {
++
++    /** One person's figures; {@code due} null is n/a. */
++    public record Figures(String name, BigDecimal claimed, BigDecimal due) {
++    }
++
++    /** The sheet's figures at one moment, people in the order they were added. */
++    public record Snapshot(Map<Long, Figures> people) {
++        BigDecimal claimedTotal() {
++            return people.values().stream().map(Figures::claimed).reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
++        }
++
++        BigDecimal dueTotal() {
++            return people.values().stream().map(Figures::due).filter(Objects::nonNull)
++                    .reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
++        }
++    }
++
++    private final PersonRepository people;
++    private final ClaimRepository claims;
++    private final RateRepository rates;
++    private final SheetRepository sheets;
++    private final Audit audit;
++
++    public Rollup(PersonRepository people, ClaimRepository claims, RateRepository rates, SheetRepository sheets,
++            Audit audit) {
++        this.people = people;
++        this.claims = claims;
++        this.rates = rates;
++        this.sheets = sheets;
++        this.audit = audit;
++    }
++
++    /** The sheet's figures as the store holds them now. */
++    public Snapshot snapshot(String sheetId) {
++        LocalDate today = sheets.find(sheetId).map(Sheet::today).orElse(null);
++        List<Rate> sheetRates = rates.list(sheetId);
++        List<Claim> sheetClaims = claims.list(sheetId);
++        Map<Long, Figures> out = new LinkedHashMap<>();
++        for (Person p : people.list(sheetId)) {
++            List<Claim> theirs = new ArrayList<>();
++            for (Claim c : sheetClaims) {
++                if (c.personId() == p.id()) {
++                    theirs.add(c);
++                }
++            }
++            BigDecimal claimed = BigDecimal.ZERO.setScale(2);
++            for (Claim c : theirs) {
++                if (Dues.counts(c)) {
++                    claimed = claimed.add(c.amount());
++                }
++            }
++            BigDecimal due = Dues.total(theirs, today, date -> rateOn(sheetRates, p.grade(), date));
++            out.put(p.id(), new Figures(p.name(), claimed.setScale(2), due));
++        }
++        return new Snapshot(out);
++    }
++
++    /** Write the ROLLUP and TOTALS lines for whatever moved since {@code before}. */
++    public void record(String sheetId, String user, Snapshot before) {
++        Snapshot after = snapshot(sheetId);
++        String prefix = " sheet=" + sheetId + " by=" + user;
++        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
++            Figures now = e.getValue();
++            Figures was = before.people().get(e.getKey());
++            if (was == null || !same(was.claimed(), now.claimed()) || !same(was.due(), now.due())) {
++                audit.record("ROLLUP" + prefix + " person=" + now.name() + " claimed=" + format(now.claimed())
++                        + " due-total=" + format(now.due()));
++            }
++        }
++        if (!same(before.claimedTotal(), after.claimedTotal()) || !same(before.dueTotal(), after.dueTotal())) {
++            audit.record("TOTALS" + prefix + " claimed-total=" + format(after.claimedTotal())
++                    + " due-total=" + format(after.dueTotal()));
++        }
++    }
++
++    private static boolean same(BigDecimal a, BigDecimal b) {
++        return a == null ? b == null : b != null && a.compareTo(b) == 0;
++    }
++
++    private static String format(BigDecimal v) {
++        return v == null ? "n/a" : v.setScale(2).toPlainString();
++    }
++
++    /** The grade's rate in force on a date: the latest from-date on or before it (none when every rate starts later). */
++    private static Rate rateOn(List<Rate> sheetRates, String grade, LocalDate date) {
++        if (date == null) {
++            return null;
++        }
++        Optional<Rate> rate = sheetRates.stream()
++                .filter(r -> r.grade().equals(grade) && (r.from() == null || !r.from().isAfter(date)))
++                .max(Comparator.comparing(Rate::from, Comparator.nullsFirst(Comparator.naturalOrder())));
++        return rate.orElse(null);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+index a5076d6..4d82a2b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySheetToday.java
+@@ -1,12 +1,15 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import net.officefloor.hq.app.rollup.Rollup;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /** Store the sheet's new today and publish the sheet as it now is. */
+ public class ApplySheetToday {
+-    public void apply(@Val SheetToday change, SheetRepository repository, Out<Sheet> sheetOut) {
++    public void apply(@Val SheetToday change, SheetRepository repository, Rollup rollup, Out<Sheet> sheetOut) {
++        Rollup.Snapshot before = rollup.snapshot(change.sheetId());
+         repository.setToday(change.sheetId(), change.today());
++        rollup.record(change.sheetId(), change.user(), before);
+         sheetOut.set(repository.find(change.sheetId()).orElseThrow());
+     }
+ }
