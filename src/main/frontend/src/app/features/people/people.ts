@@ -223,6 +223,18 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
         <button type="button" data-testid="export-claims" (click)="exportClaimsCsv()">Export claims (CSV)</button>
       </p>
+      <section aria-label="Duplicate claims">
+        <button type="button" data-testid="dups-show" (click)="dupsShown.set(true)">Show duplicate claims</button>
+        @if (dupsShown()) {
+          <ul>
+            @for (line of dupLines(); track $index) {
+              <li data-testid="dup-line">{{ line }}</li>
+            } @empty {
+              <li>No duplicate claims.</li>
+            }
+          </ul>
+        }
+      </section>
       <p>
         <button type="button" data-testid="bulk-open" [disabled]="bulkOpenBusy()" (click)="bulkOpen()">
           Open selected claims
@@ -1092,6 +1104,32 @@ export class People {
   protected readonly watchBusy = signal<string | null>(null);
   /** Every claim on the sheet, newest first. */
   protected readonly claims = signal<Claim[]>([]);
+  /** Whether the duplicate claims are shown. */
+  protected readonly dupsShown = signal(false);
+  /**
+   * The duplicate claims: per person, date and amount with two or more claims (VOID and DELETED left out),
+   * one "<name> <date> <amount> x<count>" line each; people in list order, then by date, then by amount.
+   */
+  protected readonly dupLines = computed(() => {
+    const byPerson = this.claimsByPerson();
+    const lines: string[] = [];
+    for (const p of this.people()) {
+      const groups = new Map<string, { date: string; cents: number; count: number }>();
+      for (const c of byPerson.get(p.id) ?? []) {
+        if (c.status === 'VOID' || c.status === 'DELETED') continue;
+        const cents = toCents(c.amount);
+        const key = `${c.date}|${cents}`;
+        const g = groups.get(key);
+        if (g) g.count++;
+        else groups.set(key, { date: c.date, cents, count: 1 });
+      }
+      [...groups.values()]
+        .filter((g) => g.count >= 2)
+        .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.cents - b.cents))
+        .forEach((g) => lines.push(`${p.name} ${g.date} ${formatCents(g.cents)} x${g.count}`));
+    }
+    return lines;
+  });
   protected readonly claimsByPerson = computed(() => {
     const by = new Map<string, Claim[]>();
     for (const c of this.claims()) {
