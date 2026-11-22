@@ -5,7 +5,7 @@ import { ColumnsService, PEOPLE_COLUMNS } from '../../core/columns.service';
 import { SheetService } from '../../core/sheet.service';
 import { DescendantFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive } from '../../core/people.service';
 import { AsOf } from '../../core/as-of';
-import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, tagsOf, toCents } from '../../core/claims.service';
+import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 import { PersonPlans } from '../plans/person-plans';
@@ -491,6 +491,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
             <th scope="col">Open</th>
             @for (pd of periods.periods(); track pd.name) {
               <th scope="col">Due in {{ pd.name }}</th>
+              <th scope="col">Carried into {{ pd.name }}</th>
             }
             <th scope="col">Aged 0–30</th>
             <th scope="col">Aged 31–60</th>
@@ -580,6 +581,9 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
               @for (pd of periods.periods(); track pd.name) {
                 <td [attr.data-testid]="'person-period-' + pd.name + '-due-total'">
                   {{ personPeriodDue().get(pd.name)?.get(p.id) ?? '0.00' }}
+                </td>
+                <td [attr.data-testid]="'person-period-' + pd.name + '-carried'">
+                  {{ personPeriodCarried().get(pd.name)?.get(p.id) ?? '0.00' }}
                 </td>
               }
               <td data-testid="person-aged-0-30">{{ formatCents(aged().get(p.id)?.[0] ?? 0) }}</td>
@@ -1440,6 +1444,36 @@ export class People {
       const byPerson = out.get(period.name)!;
       const due = claimDueCents(c, rates.get(gradeOn(person, c.date)) ?? [], floor, late) ?? 0;
       byPerson.set(person.id, (byPerson.get(person.id) ?? 0) + due);
+    }
+    return out;
+  });
+  /**
+   * Each person's carried figure for each period, with two decimals, by period name then person id: the
+   * due figures, as shown now, of their claims that count and belong to a period ending before it starts,
+   * still OPEN or PENDING by the status log at the end of its last day (0.00 when nothing is carried).
+   */
+  protected readonly personPeriodCarried = computed(() => {
+    const periods = this.periods.periods();
+    const rates = this.rates.byGrade();
+    const floor = this.settings.floorCentsOn();
+    const late = this.late();
+    const today = this.sheets.current()?.today ?? '';
+    const personOf = this.personById();
+    const claims = this.claims().map((c) => ({ c, period: periodOf(periods, c.dueBy || c.date) }));
+    const out = new Map<string, Map<string, string>>();
+    for (const period of periods) {
+      const byPerson = new Map<string, number>();
+      for (const { c, period: own } of claims) {
+        if (!own || own.to >= period.from) continue;
+        const person = personOf.get(c.personId);
+        if (person === undefined) continue;
+        const status = statusAsOf(c, period.to);
+        if (status !== 'OPEN' && status !== 'PENDING') continue;
+        if (!countsAsOf(c, period.to, (d) => this.leftOutLive(c.personId, d, today), today)) continue;
+        const due = claimDueCents(c, rates.get(gradeOn(person, c.date)) ?? [], floor, late) ?? 0;
+        byPerson.set(person.id, (byPerson.get(person.id) ?? 0) + due);
+      }
+      out.set(period.name, new Map([...byPerson].map(([id, cents]) => [id, formatCents(cents)])));
     }
     return out;
   });
