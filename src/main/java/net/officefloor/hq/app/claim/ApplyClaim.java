@@ -35,7 +35,7 @@ public class ApplyClaim {
             throw new InvalidClaimException("The claim's amount is the total of its lines, " + claims.linesTotal(id).toPlainString()
                     + "; add a line to change it");
         }
-        Corrections.refuse(claims, change.sheetId(), current.personId(), change);
+        Corrections.refuse(claims, change.sheetId(), current.personId(), change, id);
         Retirement.refuse(people.find(change.sheetId(), current.personId()).orElseThrow(), date);
         // The claim's period follows its due-by, which an edit leaves as it is.
         ClosedPeriods.refuse(periods, change.sheetId(), current.periodDate());
