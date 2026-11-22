@@ -90,7 +90,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               <td data-testid="period-due-total">
                 {{ dueTotals().get(p.name) ?? '0.00' }}
               </td>
-              <td data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</td>
+              <td data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</td>
               <td>
                 @if (!p.closed) {
                   <button
@@ -100,6 +100,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
                     (click)="close(p.name)"
                   >
                     Close
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="period-soft-close"
+                    [attr.aria-label]="'Soft-close period ' + p.name"
+                    (click)="softClose(p.name)"
+                  >
+                    Soft close
                   </button>
                 }
                 <button
@@ -176,6 +184,27 @@ export class Periods {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.rowError.set({ name, message: msg ?? 'The period could not be closed.' });
+    } finally {
+      this.closing = false;
+    }
+  }
+
+  /** Soft-close a period: its figures are fixed as they stand now, but its claims can still change. */
+  protected async softClose(name: string): Promise<void> {
+    if (this.closing) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ name, message: 'Load a sheet first.' });
+      return;
+    }
+    this.closing = true;
+    try {
+      await this.periods.softClose(sheet.id, user, name);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ name, message: msg ?? 'The period could not be soft-closed.' });
     } finally {
       this.closing = false;
     }

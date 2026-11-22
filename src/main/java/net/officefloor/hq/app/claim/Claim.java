@@ -15,10 +15,11 @@ import java.util.List;
  *  OPEN and the sheet's today is before {@code deferredUntil}.
  *  {@code proofs} is how many proofs it carries. {@code splitFrom} is the number of the claim it was split from, else null.
  *  {@code lockedBy} is the user whose open editor locks it for everyone else, else null.
+ *  {@code lateEntry} whether it was added while the period its date falls in was soft-closed.
  *  {@code roundDate} is the date that decides how its figures round: the date of the claim a correction corrects, else its own. */
 public record Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note, ClaimStatus status,
         String number, BigDecimal settledDue, String openedBy, boolean stated, BigDecimal statedDue, String corrects,
         LocalDate roundDate, long listed, LocalDate dueBy,
         List<String> log, LocalDate deferredUntil, boolean deferred, int proofs, String splitFrom,
-        String lockedBy) {
+        String lockedBy, boolean lateEntry) {
 }

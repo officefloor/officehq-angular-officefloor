@@ -15,6 +15,8 @@ export interface Period {
   closedTotal: string | null;
   /** Each person's due-total for it fixed when it was closed (two decimals), by person id; empty while open. */
   personTotals?: Record<string, string>;
+  /** Soft-closed: its figures are fixed as when closed, but claims dated in it can still change (closed is false). */
+  soft?: boolean;
 }
 
 /** The period whose dates (inclusive) contain `date` (yyyy-mm-dd); null when none does. Periods never overlap. */
@@ -64,6 +66,15 @@ export class PeriodsService {
   async close(sheetId: string, user: string, name: string): Promise<Period> {
     const saved = await firstValueFrom(
       this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/close`, { user }),
+    );
+    this.periods.update((list) => list.map((p) => (p.name === saved.name ? saved : p)));
+    return saved;
+  }
+
+  /** Soft-close a period, fixing its figures while its claims can still change; refused by the store when it is missing or already (soft-)closed. */
+  async softClose(sheetId: string, user: string, name: string): Promise<Period> {
+    const saved = await firstValueFrom(
+      this.http.post<Period>(`${this.base(sheetId)}/${encodeURIComponent(name)}/soft-close`, { user }),
     );
     this.periods.update((list) => list.map((p) => (p.name === saved.name ? saved : p)));
     return saved;

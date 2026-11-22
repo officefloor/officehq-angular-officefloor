@@ -23,7 +23,7 @@ public class ClaimRepository {
             + " || COALESCE(CAST(l.due AS VARCHAR), 'n/a'), CHAR(10)) WITHIN GROUP (ORDER BY l.id)"
             + " FROM claim_log l WHERE l.claim_id = claim.id) AS status_log, deferred_until, "
             + "CASE WHEN claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL AND claim.deferred_until >"
-            + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now, proofs, split_from, locked_by";
+            + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now, proofs, split_from, locked_by, late_entry";
 
     private final JdbcTemplate jdbc;
 
@@ -40,7 +40,8 @@ public class ClaimRepository {
                 rs.getObject("round_date", LocalDate.class), rs.getLong("listed"),
                 rs.getObject("due_by", LocalDate.class), lines(rs.getString("status_log")),
                 rs.getObject("deferred_until", LocalDate.class), rs.getBoolean("deferred_now"), rs.getInt("proofs"),
-                rs.getString("split_from"), rs.getString("locked_by"));
+                rs.getString("split_from"), rs.getString("locked_by"),
+                rs.getBoolean("late_entry"));
     }
 
     private static List<String> lines(String log) {
@@ -83,6 +84,11 @@ public class ClaimRepository {
             return ps;
         }, keys);
         return find(sheetId, keys.getKey().longValue()).orElseThrow();
+    }
+
+    /** Mark a claim as a late entry: added while the period its date falls in is soft-closed. */
+    public void markLateEntry(String sheetId, long id) {
+        jdbc.update("UPDATE claim SET late_entry = TRUE WHERE sheet_id = ? AND id = ?", sheetId, id);
     }
 
     /** Change a draft claim's amount, date and note; false when there is no such draft on the sheet. */

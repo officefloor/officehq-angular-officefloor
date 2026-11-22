@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class PeriodRepository {
 
-    private static final String COLUMNS = "SELECT sheet_id, name, from_date, to_date, closed, closed_total FROM period ";
+    private static final String COLUMNS = "SELECT sheet_id, name, from_date, to_date, closed, closed_total, soft_closed FROM period ";
 
     private final JdbcTemplate jdbc;
 
@@ -26,12 +26,13 @@ public class PeriodRepository {
     private static Period map(ResultSet rs, int n) throws SQLException {
         return new Period(rs.getString("sheet_id"), rs.getString("name"),
                 rs.getObject("from_date", LocalDate.class), rs.getObject("to_date", LocalDate.class),
-                rs.getBoolean("closed"), rs.getBigDecimal("closed_total"), Map.of());
+                rs.getBoolean("closed"), rs.getBigDecimal("closed_total"), Map.of(),
+                rs.getBoolean("soft_closed"));
     }
 
     /** Attach each closed period's fixed per-person due-totals. */
     private List<Period> withPersonTotals(String sheetId, List<Period> periods) {
-        if (periods.stream().noneMatch(Period::closed)) {
+        if (periods.stream().noneMatch(Period::fixed)) {
             return periods;
         }
         Map<String, Map<Long, BigDecimal>> byPeriod = new LinkedHashMap<>();
@@ -40,9 +41,9 @@ public class PeriodRepository {
                     byPeriod.computeIfAbsent(rs.getString("period_name"), k -> new LinkedHashMap<>())
                             .put(rs.getLong("person_id"), rs.getBigDecimal("total"));
                 }, sheetId);
-        return periods.stream().map(p -> p.closed()
-                ? new Period(p.sheetId(), p.name(), p.from(), p.to(), true, p.closedTotal(),
-                        Map.copyOf(byPeriod.getOrDefault(p.name(), Map.of())))
+        return periods.stream().map(p -> p.fixed()
+                ? new Period(p.sheetId(), p.name(), p.from(), p.to(), p.closed(), p.closedTotal(),
+                        Map.copyOf(byPeriod.getOrDefault(p.name(), Map.of())), p.soft())
                 : p).toList();
     }
 
@@ -86,10 +87,26 @@ public class PeriodRepository {
                 PeriodRepository::map, sheetId, date, date).stream().findFirst();
     }
 
-    /** Close an open period with its fixed due-total and each person's; false when it is not there or already closed. */
+    /** The soft-closed period on the sheet whose dates contain {@code date}, if any. */
+    public Optional<Period> softClosedOn(String sheetId, LocalDate date) {
+        return jdbc.query(COLUMNS + "WHERE sheet_id = ? AND soft_closed = TRUE AND from_date <= ? AND to_date >= ?",
+                PeriodRepository::map, sheetId, date, date).stream().findFirst();
+    }
+
+    /** Close an open (or soft-closed) period with its fixed due-total and each person's; false when it is not there or already closed. */
     public boolean close(String sheetId, String name, BigDecimal total, Map<Long, BigDecimal> personTotals) {
-        if (jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name = ? AND closed = FALSE",
-                total, sheetId, name) != 1) {
+        return close(sheetId, name, total, personTotals, false);
+    }
+
+    /**
+     * Close ({@code soft} false: an open or soft-closed period) or soft-close ({@code soft} true: an open period only)
+     * with its fixed due-total and each person's; false when it is not there or cannot be.
+     */
+    public boolean close(String sheetId, String name, BigDecimal total, Map<Long, BigDecimal> personTotals, boolean soft) {
+        String sql = soft
+                ? "UPDATE period SET soft_closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name = ? AND closed = FALSE AND soft_closed = FALSE"
+                : "UPDATE period SET closed = TRUE, soft_closed = FALSE, closed_total = ? WHERE sheet_id = ? AND name = ? AND closed = FALSE";
+        if (jdbc.update(sql, total, sheetId, name) != 1) {
             return false;
         }
         jdbc.update("DELETE FROM period_person_total WHERE sheet_id = ? AND period_name = ?", sheetId, name);
@@ -100,9 +117,10 @@ public class PeriodRepository {
         return true;
     }
 
-    /** Reopen a closed period: its due-total is live again; false when it is not there or not closed. */
+    /** Reopen a closed or soft-closed period: its due-total is live again; false when it is not there or neither. */
     public boolean reopen(String sheetId, String name) {
-        if (jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ? AND closed = TRUE",
+        if (jdbc.update("UPDATE period SET closed = FALSE, soft_closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?"
+                + " AND (closed = TRUE OR soft_closed = TRUE)",
                 sheetId, name) != 1) {
             return false;
         }

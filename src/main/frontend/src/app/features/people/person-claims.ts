@@ -68,6 +68,7 @@ import { SettingsService } from '../../core/settings.service';
           <span>due <span data-testid="claim-due">{{ due(c) }}</span></span>
           <span class="claim-due-by">due by <span data-testid="claim-due-by">{{ c.dueBy }}</span></span>
           <span class="claim-overdue">overdue <span data-testid="claim-overdue">{{ overdue(c) ? 'yes' : 'no' }}</span></span>
+          <span class="claim-late-entry">late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span></span>
           <span class="claim-period">period <span data-testid="claim-period">{{ periodName(c) }}</span></span>
           <span class="claim-corrects">corrects <span data-testid="claim-corrects">{{ c.corrects }}</span></span>
           <span data-testid="claim-note">{{ c.note }}</span>

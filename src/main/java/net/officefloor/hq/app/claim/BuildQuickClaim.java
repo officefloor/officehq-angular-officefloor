@@ -45,7 +45,9 @@ public class BuildQuickClaim {
                 settings.dueBy(sheetId, person.gradeOn(date), person.terms(), date));
         ClaimLog.write(sheetId, claim.id(), c.user(), claims, people, rates, settings, sheets);
         claim = claims.find(sheetId, claim.id()).orElseThrow();
+        claim = LateEntries.mark(sheetId, claim, periods, claims);
         audit.record(ClaimAudit.line("CLAIM_ADDED", c.user(), person, claim));
+        LateEntries.audit(claim, c.user(), person, audit);
         rollup.record(sheetId, c.user(), before);
         out.set(new QuickClaim(person, found.isEmpty(), claim));
     }

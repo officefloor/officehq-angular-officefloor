@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/periods/{name}/soft-close — soft-close a period, fixing its figures; claims dated in it can still change.
+validate:
+  class: net.officefloor.hq.app.period.ValidatePeriodClose
+  next: close
+close:
+  class: net.officefloor.hq.app.period.SoftClosePeriod
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithPeriod
+  govern: [ transaction ]

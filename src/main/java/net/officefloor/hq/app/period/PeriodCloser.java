@@ -50,6 +50,18 @@ public class PeriodCloser {
 
     /** Close the period; {@code auto} marks a close made by a change of the sheet's today. */
     public Period close(String sheetId, String user, String name, boolean auto) throws InvalidPeriodException {
+        return close(sheetId, user, name, auto, false);
+    }
+
+    /**
+     * Soft-close an open period by hand: its figures are fixed as a close fixes them, but claims dated in it can still change.
+     * Refused as a close is, and when it is already soft-closed.
+     */
+    public Period softClose(String sheetId, String user, String name) throws InvalidPeriodException {
+        return close(sheetId, user, name, false, true);
+    }
+
+    private Period close(String sheetId, String user, String name, boolean auto, boolean soft) throws InvalidPeriodException {
         periods.lockSheet(sheetId);
         if (!auto && !settings.permits(sheetId, "close", user)) {
             throw new InvalidPeriodException("Your role may not close a period on this sheet");
@@ -58,6 +70,9 @@ public class PeriodCloser {
                 .orElseThrow(() -> new InvalidPeriodException("No period named " + name + " is on the sheet"));
         if (period.closed()) {
             throw new InvalidPeriodException("The period " + period.name() + " is already closed");
+        }
+        if (soft && period.soft()) {
+            throw new InvalidPeriodException("The period " + period.name() + " is already soft-closed");
         }
         Map<Long, Person> personOf = new HashMap<>();
         Map<Long, BigDecimal> personTotals = new LinkedHashMap<>();
@@ -79,11 +94,11 @@ public class PeriodCloser {
                 personTotals.merge(person.id(), due, BigDecimal::add);
             }
         }
-        if (!periods.close(sheetId, period.name(), total, personTotals)) {
+        if (!periods.close(sheetId, period.name(), total, personTotals, soft)) {
             throw new InvalidPeriodException("The period " + period.name() + " is already closed");
         }
         Period closed = periods.find(sheetId, period.name()).orElseThrow();
-        audit.record("PERIOD_CLOSED sheet=" + sheetId + " by=" + user
+        audit.record((soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + sheetId + " by=" + user
                 + " period=" + closed.name() + " total=" + closed.closedTotal().toPlainString() + (auto ? " auto=yes" : ""));
         return closed;
     }

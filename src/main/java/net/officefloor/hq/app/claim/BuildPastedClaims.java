@@ -50,7 +50,9 @@ public class BuildPastedClaims {
                     settings.dueBy(sheetId, p.person().gradeOn(p.date()), p.person().terms(), p.date()));
             ClaimLog.write(sheetId, claim.id(), change.user(), claims, people, rates, settings, sheets);
             claim = claims.find(sheetId, claim.id()).orElseThrow();
+            claim = LateEntries.mark(sheetId, claim, periods, claims);
             audit.record(ClaimAudit.line("CLAIM_ADDED", change.user(), p.person(), claim));
+            LateEntries.audit(claim, change.user(), p.person(), audit);
             rollup.record(sheetId, change.user(), before);
             added.add(claim);
         }

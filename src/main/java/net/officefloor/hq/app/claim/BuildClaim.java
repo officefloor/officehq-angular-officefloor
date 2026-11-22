@@ -37,7 +37,9 @@ public class BuildClaim {
                 settings.dueBy(change.sheetId(), person.gradeOn(date), person.terms(), date));
         ClaimLog.write(change.sheetId(), claim.id(), change.user(), claims, people, rates, settings, sheets);
         claim = claims.find(change.sheetId(), claim.id()).orElseThrow();
+        claim = LateEntries.mark(change.sheetId(), claim, periods, claims);
         audit.record(ClaimAudit.line("CLAIM_ADDED", change.user(), person, claim));
+        LateEntries.audit(claim, change.user(), person, audit);
         rollup.record(change.sheetId(), change.user(), before);
         claimOut.set(claim);
     }

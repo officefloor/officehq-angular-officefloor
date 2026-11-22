@@ -633,7 +633,7 @@ export class People {
    * Each person's due-total for each period, in whole cents, by period name then person id: the due
    * figures, as shown now, of their claims dated in it that count by the status they had at the end of
    * its last day (a claim without a figure adds nothing). A closed
-   * period's figures are those fixed when it was closed (a person added since has none: 0).
+   * (or soft-closed) period's figures are those fixed when it was closed (a person added since has none: 0).
    */
   private readonly personPeriodCents = computed(() => {
     const periods = this.periods.periods();
@@ -645,7 +645,7 @@ export class People {
     const out = new Map<string, Map<string, number>>();
     for (const period of periods) {
       const byPerson = new Map<string, number>(people.map((p) => [p.id, 0]));
-      if (period.closed) {
+      if (period.closed || period.soft) {
         for (const [id, total] of Object.entries(period.personTotals ?? {})) {
           if (byPerson.has(id)) byPerson.set(id, toCents(total));
         }
@@ -654,7 +654,7 @@ export class People {
     }
     for (const c of this.claims()) {
       const period = periodOf(periods, c.date);
-      if (!period || period.closed) continue;
+      if (!period || period.closed || period.soft) continue;
       const person = personOf.get(c.personId);
       if (person === undefined) continue;
       if (!countsAsOf(c, period.to, (d) => this.heldOn(c.personId, d), this.sheets.current()?.today ?? '')) continue;
