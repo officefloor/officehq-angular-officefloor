@@ -26,6 +26,13 @@ export interface StatementResult {
   claims: Claim[];
 }
 
+/** A quick-added claim with its person; `personAdded` when the quick-add added the person. */
+export interface QuickAddResult {
+  person: Person;
+  personAdded: boolean;
+  claim: Claim;
+}
+
 export interface PersonFields {
   name: string;
   grade: Grade;
@@ -46,6 +53,13 @@ export class PeopleService {
 
   add(sheetId: string, user: string, f: PersonFields): Promise<Person> {
     return firstValueFrom(this.http.post<Person>(this.url(sheetId), { user, ...f }));
+  }
+
+  /** Quick-add a DRAFT claim dated the sheet's today for the named person, adding the person (grade A) when the name is not on the sheet. */
+  quickAdd(sheetId: string, user: string, name: string, amount: string): Promise<QuickAddResult> {
+    return firstValueFrom(
+      this.http.post<QuickAddResult>(`/api/sheets/${encodeURIComponent(sheetId)}/quick-claims`, { user, name, amount }),
+    );
   }
 
   /** Take the person's statement: records their due-total and binds their counting claims to their figures now. */

@@ -1,0 +1,12 @@
+# POST /api/sheets/{sheetId}/quick-claims — quick-add: a DRAFT claim dated the sheet's today, with an
+# empty note, for the named person; a name not on the sheet adds the person first, with grade A.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateQuickClaim
+  next: build
+build:
+  class: net.officefloor.hq.app.claim.BuildQuickClaim
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithQuickClaimCreated
+  govern: [ transaction ]

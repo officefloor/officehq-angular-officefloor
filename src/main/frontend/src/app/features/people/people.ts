@@ -47,6 +47,27 @@ import { PeriodsService, periodOf } from '../../core/periods.service';
       @if (error(); as err) {
         <p role="alert" data-testid="person-form-error">{{ err }}</p>
       }
+      <form (submit)="quickAdd($event)" aria-label="Quick add a claim">
+        <label for="quick-name">Name</label>
+        <input
+          id="quick-name"
+          data-testid="quick-name"
+          [value]="quickName()"
+          (input)="quickName.set(value($event)); quickError.set(null)"
+        />
+        <label for="quick-amount">Amount</label>
+        <input
+          id="quick-amount"
+          data-testid="quick-amount"
+          inputmode="decimal"
+          [value]="quickAmount()"
+          (input)="quickAmount.set(value($event)); quickError.set(null)"
+        />
+        <button type="submit" data-testid="quick-submit">Quick add claim</button>
+      </form>
+      @if (quickError(); as err) {
+        <p role="alert" data-testid="quick-error">{{ err }}</p>
+      }
       @if (listError(); as err) {
         <p role="alert" data-testid="people-error">{{ err }}</p>
       }
@@ -214,6 +235,11 @@ export class People {
   private submitting = false;
   protected readonly error = signal<string | null>(null);
   protected readonly listError = signal<string | null>(null);
+  protected readonly quickName = signal('');
+  protected readonly quickAmount = signal('');
+  protected readonly quickError = signal<string | null>(null);
+  /** A quick-add is waiting for the store: a second one is ignored. */
+  private quickBusy = false;
   /** The error of the last action taken on a person's row, shown on that row. */
   protected readonly rowError = signal<{ id: string; message: string } | null>(null);
   /** The person whose statement is being taken. */
@@ -225,6 +251,9 @@ export class People {
       this.reset();
       this.people.set([]);
       this.rowError.set(null);
+      this.quickName.set('');
+      this.quickAmount.set('');
+      this.quickError.set(null);
       this.claims.set([]);
       if (sheet) void this.reload(sheet.id);
     });
@@ -341,6 +370,40 @@ export class People {
       this.error.set(msg ?? (id ? 'The person could not be saved.' : 'The person could not be added.'));
     } finally {
       this.submitting = false;
+    }
+  }
+
+  /** Quick-add: a DRAFT claim dated the sheet's today for the named person, added (grade A) when new. */
+  protected async quickAdd(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.quickBusy) return;
+    this.quickError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    const name = this.quickName().trim();
+    if (!sheet || !user) {
+      this.quickError.set('Load a sheet first.');
+      return;
+    }
+    if (!name) {
+      this.quickError.set('Type a name.');
+      return;
+    }
+    this.quickBusy = true;
+    try {
+      const result = await this.service.quickAdd(sheet.id, user, name, this.quickAmount().trim());
+      if (this.sheets.current()?.id !== sheet.id) return;
+      if (!this.people().some((p) => p.id === result.person.id)) {
+        this.people.update((list) => [...list, result.person]);
+      }
+      this.claimSaved(result.claim);
+      this.quickName.set('');
+      this.quickAmount.set('');
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.quickError.set(msg ?? 'The claim could not be added.');
+    } finally {
+      this.quickBusy = false;
     }
   }
 

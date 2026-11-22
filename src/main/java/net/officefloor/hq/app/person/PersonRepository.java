@@ -40,6 +40,12 @@ public class PersonRepository {
                 PersonRepository::map, sheetId, id).stream().findFirst();
     }
 
+    /** The person on the sheet with this name, ignoring case and surrounding spaces. */
+    public Optional<Person> findByName(String sheetId, String name) {
+        return jdbc.query(SELECT + "FROM person WHERE sheet_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?)) ORDER BY id",
+                PersonRepository::map, sheetId, name).stream().findFirst();
+    }
+
     /** Pass as {@code exceptId} to {@link #nameTaken} when no existing person is being changed. */
     public static final long NO_PERSON = -1;
 

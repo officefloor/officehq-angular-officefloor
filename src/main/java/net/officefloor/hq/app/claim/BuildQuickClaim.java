@@ -1,0 +1,44 @@
+package net.officefloor.hq.app.claim;
+
+import java.time.LocalDate;
+import java.util.Optional;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.person.Person;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.rollup.Rollup;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.plugin.variable.Out;
+import net.officefloor.plugin.variable.Val;
+
+/**
+ * Quick-add as one change: every claim rule is checked before anything is written, so a refused
+ * claim leaves no new person behind and writes nothing to the audit file. Then the person is added
+ * (grade A) when the name is not on the sheet, and the DRAFT claim dated the sheet's today.
+ */
+public class BuildQuickClaim {
+    public void build(@Val QuickClaimChange change, PersonRepository people, SheetRepository sheets,
+            ClaimRepository claims, PeriodRepository periods, Audit audit, Rollup rollup, Out<QuickClaim> out)
+            throws InvalidClaimException {
+        ClaimChange c = change.claim();
+        String sheetId = c.sheetId();
+        LocalDate date = sheets.find(sheetId).orElseThrow().today();
+        ClosedPeriods.refuse(periods, sheetId, date); // also holds the sheet's row: one quick-add at a time
+        Optional<Person> found = people.findByName(sheetId, change.name());
+        Person person;
+        if (found.isPresent()) {
+            person = found.get();
+        } else {
+            Rollup.Snapshot before = rollup.snapshot(sheetId);
+            person = people.insert(sheetId, change.name(), "A");
+            audit.record("PERSON_ADDED sheet=" + sheetId + " by=" + c.user()
+                    + " name=" + person.name() + " grade=" + person.grade());
+            rollup.record(sheetId, c.user(), before);
+        }
+        Rollup.Snapshot before = rollup.snapshot(sheetId);
+        Claim claim = claims.insert(sheetId, person.id(), c.amount(), date, c.note());
+        audit.record(ClaimAudit.line("CLAIM_ADDED", c.user(), person, claim));
+        rollup.record(sheetId, c.user(), before);
+        out.set(new QuickClaim(person, found.isEmpty(), claim));
+    }
+}
