@@ -1,8 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, input, signal } from '@angular/core';
+import { Component, computed, inject, input, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { Person } from '../../core/people.service';
+import { Person, gradeOn } from '../../core/people.service';
 import { Crew, CrewsService } from '../../core/crews.service';
 
 function messageOf(e: unknown): string | null {
@@ -17,7 +17,7 @@ function messageOf(e: unknown): string | null {
     <article [attr.data-testid]="'crew-row-' + c.name" [attr.aria-label]="'Crew ' + c.name">
       <h3>{{ c.name }}</h3>
       <p>
-        Lead: <strong data-testid="crew-lead">{{ c.lead.name }}</strong>
+        Lead: <strong data-testid="crew-lead">{{ leadShown() }}</strong>
         · Due-total: <strong data-testid="crew-due-total">{{ dueTotal() }}</strong>
       </p>
       <ul [attr.aria-label]="'Members of ' + c.name">
@@ -51,6 +51,14 @@ export class CrewRow {
   readonly people = input<Person[]>([]);
   /** The crew's due-total as shown. */
   readonly dueTotal = input<string>('0.00');
+
+  /** The lead as <name> (<grade in force on the sheet's today>); the plain name when not among the people. */
+  protected readonly leadShown = computed(() => {
+    const lead = this.crew().lead;
+    if (!lead?.name) return '';
+    const p = this.people().find((x) => x.id === lead.personId);
+    return p ? `${lead.name} (${gradeOn(p, this.sheets.current()?.today ?? '')})` : lead.name;
+  });
 
   protected readonly personId = signal('');
   protected readonly error = signal<string | null>(null);

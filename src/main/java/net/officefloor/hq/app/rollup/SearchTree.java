@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 /**
  * Every person, over this sheet and every other sheet of its tree (the root found by following parents, and every
  * sheet below it), whose name or an alias contains the text (case ignored): this sheet's people first in list order,
- * then the other sheets' by sheet id. Read live.
+ * then the other sheets' by sheet id, each named as <name> (<grade in force on its sheet's today>). Read live.
  */
 public class SearchTree {
     public void search(@PathVariable("sheetId") String sheetId,
@@ -59,13 +59,14 @@ public class SearchTree {
         List<TreeSearchLine> out = new ArrayList<>();
         for (String id : order) {
             Map<Long, Rollup.Figures> figures = rollup.snapshot(id).people();
+            java.time.LocalDate today = settings.today(id);
             for (Person p : people.list(id)) {
                 if (!matches(p, text)) {
                     continue;
                 }
                 Rollup.Figures f = figures.get(p.id());
                 BigDecimal due = f == null ? null : f.due();
-                out.add(new TreeSearchLine(id, p.name(), due == null ? "n/a" : due.setScale(2).toPlainString()));
+                out.add(new TreeSearchLine(id, p.name() + " (" + p.gradeOn(today) + ")", due == null ? "n/a" : due.setScale(2).toPlainString()));
             }
         }
         response.send(out);

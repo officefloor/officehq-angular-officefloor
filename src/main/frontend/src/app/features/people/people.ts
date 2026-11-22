@@ -598,7 +598,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
                   (change)="togglePerson(p.id, checked($event))"
                 />
               </td>
-              <td data-testid="person-name">{{ p.name }}</td>
+              <td data-testid="person-name">{{ p.name }} ({{ gradeToday(p) }})</td>
               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
               @if (columns.shown('terms')) {
                 <td data-testid="person-terms">{{ p.terms }}</td>
@@ -1203,18 +1203,18 @@ export class People {
     }
     return out;
   });
-  /** Each person's patrons as <name> <share>, sorted by name, comma and space separated. */
+  /** Each person's patrons as <name> (<grade in force today>) <share>, sorted by name, comma and space separated. */
   protected readonly patronNames = computed(() => {
-    const names = new Map(this.people().map((p) => [p.id, p.name] as const));
+    const byId = new Map(this.people().map((p) => [p.id, p] as const));
     const out = new Map<string, string>();
     for (const p of this.people()) {
-      const list: { name: string; share: string }[] = [];
+      const list: { name: string; grade: Grade; share: string }[] = [];
       (p.patronIds ?? []).forEach((id, i) => {
-        const name = names.get(id);
-        if (name) list.push({ name, share: p.patronShares?.[i] ?? '' });
+        const patron = byId.get(id);
+        if (patron?.name) list.push({ name: patron.name, grade: this.gradeToday(patron), share: p.patronShares?.[i] ?? '' });
       });
       list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-      out.set(p.id, list.map((e) => `${e.name} ${e.share}`).join(', '));
+      out.set(p.id, list.map((e) => `${e.name} (${e.grade}) ${e.share}`).join(', '));
     }
     return out;
   });
