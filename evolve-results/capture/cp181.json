@@ -1,0 +1,64 @@
+{
+  "checkpoint": 181,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp181_sheet-notes",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has notes: a text and an add button (NOTE_ADDED text=<text>; a blank note is refused with\nan error beside the entry). Show the notes newest first as <sheet's today when added> <user>:\n<text>. Under an as-of date the list shows the notes added while the sheet's today was on or before\nthat date.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has notes: a text and an add button (NOTE_ADDED text=<text>; a blank note is refused with\nan error beside the entry). Show the notes newest first as <sheet's today when added> <user>:\n<text>. Under an as-of date the list shows the notes added while the sheet's today was on or before\nthat date.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ad9b0a673511b713f864a96bba62b241354680f1",
+  "reset_sha": "",
+  "preagent_sha": "b1888f1a595555911f68f6b53480963e5dad43f0",
+  "prev_sha": "b1888f1a595555911f68f6b53480963e5dad43f0",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9387232000000001,
+    "input_tokens": 50,
+    "output_tokens": 10959,
+    "cache_read_tokens": 1188276,
+    "cache_creation_tokens": 60211,
+    "num_turns": 26,
+    "duration_ms": 352702,
+    "duration_api_ms": 99797,
+    "model": "claude-opus-5-5",
+    "session_id": "bb08380d-0e04-4711-8834-eef01a46769c",
+    "stop_reason": "success",
+    "result_text": "Sheet notes are in, and `bin/e2e` passes all 4 tests in the spec.\n\n**What it does**\n- **Adding a note:** a text box and an add button. Each note is stamped with the sheet's today and the user who added it, and writes `NOTE_ADDED sheet=\u2026 by=\u2026 text=\u2026` to the audit file. When someone adds a note under a steward's delegation, the audit service adds `for=<steward>` on its own, as the test expects.\n- **Refusals:** a blank note, a viewer, an archived sheet or a screen showing an as-of date are all refused. Each shows the error beside the entry and writes nothing.\n- **The list:** notes show newest first as `<date> <user>: <text>`. Under an as-of date, it only shows notes added while the sheet's today was on or before that date. The test doesn't add a note and then check it under an as-of date, so that case is untested.\n\n**What changed**\n- **Stored data:** a new migration, `V86__sheet_note.sql`, adds a `sheet_note` table (sheet, date added, user, text). The existing as-of machinery picks the table up without changes.\n- **Server:** two new endpoints, `GET` and `POST /api/sheets/{sheetId}/notes`, in `rest/api/sheets/{sheetId}/notes.*.yml`. The code is in a new `net.officefloor.hq.app.note` package and follows the same step pattern as void reasons.\n- **Front end:** a new `core/notes.service.ts` and `features/notes/notes.ts`, placed on the home screen after Templates. The test anchors are `note-text`, `note-add`, `note-error` and `note-line`, plus `note-list` on the list.\n\nCloning a sheet does not copy its notes, since the request didn't say whether it should.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9387232000000001,
+        "num_turns": 26,
+        "duration_ms": 352702,
+        "duration_api_ms": 99797,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp181.agent.jsonl",
+  "agent_diff_file": "cp181.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
