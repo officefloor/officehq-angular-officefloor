@@ -20,11 +20,11 @@ public final class Dues {
     }
 
     /**
-     * Whether the claim counts in live totals: it counts, and is not an open (OPEN or PENDING) claim,
+     * Whether the claim counts in live totals: it counts, is not deferred now, and is not an open (OPEN or PENDING) claim,
      * unbound by a statement, dated within one of its person's holds ({@code heldOn}).
      */
     public static boolean countsLive(Claim c, Predicate<LocalDate> heldOn) {
-        return counts(c) && !(c.status().isOpen() && !bound(c) && heldOn.test(c.date()));
+        return counts(c) && !c.deferred() && !(c.status().isOpen() && !bound(c) && heldOn.test(c.date()));
     }
 
     /** Whether a statement binds the claim's figure now: it was bound, and is not PENDING (a PENDING claim shows its live figure). */
@@ -82,7 +82,7 @@ public final class Dues {
 
     /** Whether the claim is overdue: open (OPEN or PENDING) and its due-by (fixed when it was created) is before today. */
     public static boolean overdue(Claim c, Late late) {
-        return c.status().isOpen() && late.today() != null && c.dueBy() != null
+        return c.status().isOpen() && !c.deferred() && late.today() != null && c.dueBy() != null
                 && c.dueBy().isBefore(late.today());
     }
 

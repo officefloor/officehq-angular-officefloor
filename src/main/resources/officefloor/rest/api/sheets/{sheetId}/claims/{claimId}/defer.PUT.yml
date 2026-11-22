@@ -1,0 +1,11 @@
+# PUT /api/sheets/{sheetId}/claims/{claimId}/defer — defer an OPEN claim to a date after the sheet's today.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaimDefer
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyClaimDefer
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]

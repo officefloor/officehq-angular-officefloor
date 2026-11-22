@@ -424,7 +424,7 @@ export class People {
   }
   private readonly claimedCents = computed(() => {
     const by = new Map<string, number>();
-    for (const c of this.claims()) if (countsLive(c, (d) => this.heldOn(c.personId, d))) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
+    for (const c of this.claims()) if (countsLive(c, (d) => this.heldOn(c.personId, d), this.sheets.current()?.today ?? '')) by.set(c.personId, (by.get(c.personId) ?? 0) + toCents(c.amount));
     return by;
   });
   /** Each person's claimed, with two decimals. */
@@ -459,7 +459,7 @@ export class People {
     const by = new Map<string, number>();
     for (const p of this.people()) {
       const on = (date: string) => rates.get(gradeOn(p, date)) ?? [];
-      const counted = (claims.get(p.id) ?? []).filter((c) => countsLive(c, (d) => heldOn(p, d)));
+      const counted = (claims.get(p.id) ?? []).filter((c) => countsLive(c, (d) => heldOn(p, d), today));
       // n/a when the grade in force today has no rate today, unless a claim keeps a fixed figure or
       // was priced at another grade the person held on its date, or (dated by today) at a rate that has since ended
       const todayGrade = gradeOn(p, today);
@@ -545,7 +545,7 @@ export class People {
       let count = 0;
       let cents = 0;
       for (const c of claims.get(p.id) ?? []) {
-        if (!countsLive(c, (d) => heldOn(p, d)) || !isOverdue(c, today)) continue;
+        if (!countsLive(c, (d) => heldOn(p, d), today) || !isOverdue(c, today)) continue;
         count++;
         cents += claimDueCents(c, rates.get(gradeOn(p, c.date)) ?? [], floor, late) ?? 0;
       }
@@ -615,7 +615,7 @@ export class People {
       if (!period || period.closed) continue;
       const person = personOf.get(c.personId);
       if (person === undefined) continue;
-      if (!countsLive(c, (d) => this.heldOn(c.personId, d))) continue;
+      if (!countsLive(c, (d) => this.heldOn(c.personId, d), this.sheets.current()?.today ?? '')) continue;
       const byPerson = out.get(period.name)!;
       const due = claimDueCents(c, rates.get(gradeOn(person, c.date)) ?? [], floor, late) ?? 0;
       byPerson.set(person.id, (byPerson.get(person.id) ?? 0) + due);

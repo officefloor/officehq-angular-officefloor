@@ -40,6 +40,9 @@ public final class ClaimTransition {
         // The status the claim goes to and the audit event: a clerk settling above the clerk limit sends it to PENDING.
         ClaimStatus to = action.to();
         String event = action.event();
+        if (action == ClaimStatus.Action.SETTLE && before.deferred()) {
+            throw new InvalidClaimException("A deferred claim cannot be settled until " + before.deferredUntil());
+        }
         if (action == ClaimStatus.Action.SETTLE && before.status() == ClaimStatus.OPEN
                 && change.user().equals(before.openedBy())) {
             throw new InvalidClaimException("The user who opened a claim cannot settle it");

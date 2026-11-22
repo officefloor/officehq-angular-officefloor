@@ -30,6 +30,13 @@ export interface Claim {
   dueBy: string;
   /** Its status log, oldest first: one "<STATUS> by <user> on <date> due=<due>" line per status it has had. */
   log: string[];
+  /** The date (yyyy-mm-dd) the claim was last deferred until; '' when never deferred. */
+  deferredUntil: string;
+}
+
+/** Whether the claim is deferred now: OPEN and the sheet's today has not reached its deferred-until date. */
+export function isDeferred(c: Claim, today: string): boolean {
+  return c.status === 'OPEN' && !!c.deferredUntil && !!today && today < c.deferredUntil;
 }
 
 /**
@@ -50,11 +57,11 @@ export function counts(c: Claim): boolean {
 }
 
 /**
- * Whether the claim counts in live totals: it counts, and is not an open (OPEN or PENDING) claim,
+ * Whether the claim counts in live totals: it counts, is not deferred as of the sheet's `today`, and is not an open (OPEN or PENDING) claim,
  * unbound by a statement, dated within one of its person's holds (`heldOn`).
  */
-export function countsLive(c: Claim, heldOn: (date: string) => boolean): boolean {
-  return counts(c) && !(isOpen(c) && !isBound(c) && heldOn(c.date));
+export function countsLive(c: Claim, heldOn: (date: string) => boolean, today: string): boolean {
+  return counts(c) && !isDeferred(c, today) && !(isOpen(c) && !isBound(c) && heldOn(c.date));
 }
 
 /** Whether a statement binds the claim's figure now: it was bound and is not PENDING (which shows its live figure). */
@@ -143,9 +150,9 @@ export function lateCents(c: Claim, figureCents: number, late: Late): number {
   return periods > 0 ? dueCents(figureCents * periods, pct, roundsHalfUp(c, late)) : 0;
 }
 
-/** Whether the claim is overdue: open (OPEN or PENDING) and its due-by (fixed when created) is before the sheet's today. */
+/** Whether the claim is overdue: open (OPEN or PENDING), not deferred, and its due-by (fixed when created) is before the sheet's today. */
 export function isOverdue(c: Claim, today: string): boolean {
-  return isOpen(c) && !!today && !!c.dueBy && c.dueBy < today;
+  return isOpen(c) && !isDeferred(c, today) && !!today && !!c.dueBy && c.dueBy < today;
 }
 
 /** Whether the claim keeps a figure that does not follow the rates: fixed when settled, or bound by a statement. */
@@ -183,6 +190,13 @@ export class ClaimsService {
   changeStatus(sheetId: string, claimId: string, user: string, action: ClaimAction, reason?: string): Promise<Claim> {
     return firstValueFrom(
       this.http.put<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/status`, { user, action, reason }),
+    );
+  }
+
+  /** Defer an OPEN claim until a date after the sheet's today; the store refuses anything else. */
+  defer(sheetId: string, claimId: string, user: string, until: string): Promise<Claim> {
+    return firstValueFrom(
+      this.http.put<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/defer`, { user, until }),
     );
   }
 

@@ -11,9 +11,11 @@ import java.util.List;
  *  {@code listed} orders the claims newest first (taken when added, and again when reassigned to another person).
  *  {@code dueBy} is fixed when it is created: its date plus the terms of its person's grade in force on that date.
  *  {@code log} is its status log, oldest first: one "<STATUS> by <user> on <date> due=<due>" line per status it has had.
+ *  {@code deferredUntil} is the date it was last deferred until (null: never); {@code deferred} is whether it is deferred now:
+ *  OPEN and the sheet's today is before {@code deferredUntil}.
  *  {@code roundDate} is the date that decides how its figures round: the date of the claim a correction corrects, else its own. */
 public record Claim(long id, String sheetId, long personId, BigDecimal amount, LocalDate date, String note, ClaimStatus status,
         String number, BigDecimal settledDue, String openedBy, boolean stated, BigDecimal statedDue, String corrects,
         LocalDate roundDate, long listed, LocalDate dueBy,
-        List<String> log) {
+        List<String> log, LocalDate deferredUntil, boolean deferred) {
 }

@@ -21,7 +21,9 @@ public class ClaimRepository {
             + " AND k.claim_number = claim.corrects), claim_date) AS round_date, "
             + "(SELECT LISTAGG(l.status || ' by ' || l.by_user || ' on ' || CAST(l.log_date AS VARCHAR) || ' due='"
             + " || COALESCE(CAST(l.due AS VARCHAR), 'n/a'), CHAR(10)) WITHIN GROUP (ORDER BY l.id)"
-            + " FROM claim_log l WHERE l.claim_id = claim.id) AS status_log";
+            + " FROM claim_log l WHERE l.claim_id = claim.id) AS status_log, deferred_until, "
+            + "CASE WHEN claim.status = 'OPEN' AND claim.deferred_until IS NOT NULL AND claim.deferred_until >"
+            + " (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id) THEN TRUE ELSE FALSE END AS deferred_now";
 
     private final JdbcTemplate jdbc;
 
@@ -36,7 +38,8 @@ public class ClaimRepository {
                 rs.getString("claim_number"), rs.getBigDecimal("settled_due"), rs.getString("opened_by"),
                 rs.getBoolean("stated"), rs.getBigDecimal("stated_due"), rs.getString("corrects"),
                 rs.getObject("round_date", LocalDate.class), rs.getLong("listed"),
-                rs.getObject("due_by", LocalDate.class), lines(rs.getString("status_log")));
+                rs.getObject("due_by", LocalDate.class), lines(rs.getString("status_log")),
+                rs.getObject("deferred_until", LocalDate.class), rs.getBoolean("deferred_now"));
     }
 
     private static List<String> lines(String log) {
@@ -153,6 +156,12 @@ public class ClaimRepository {
         return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
                 + " listed = NEXT VALUE FOR claim_listed_seq WHERE sheet_id = ? AND id = ? AND status IN (?, ?, ?)",
                 personId, sheetId, id, ClaimStatus.DRAFT.name(), ClaimStatus.OPEN.name(), ClaimStatus.PENDING.name()) == 1;
+    }
+
+    /** Defer an OPEN claim until a date; false when it is not OPEN (nothing changes). */
+    public boolean defer(String sheetId, long id, LocalDate until) {
+        return jdbc.update("UPDATE claim SET deferred_until = ? WHERE sheet_id = ? AND id = ? AND status = ?",
+                until, sheetId, id, ClaimStatus.OPEN.name()) == 1;
     }
 
     /** Append a line to the claim's status log: its status now, by whom, on the sheet's today, and its due then (null: n/a). */
