@@ -12,6 +12,7 @@ import { PersonClaims } from './person-claims';
 import { PersonPlans } from '../plans/person-plans';
 import { PlansService } from '../../core/plans.service';
 import { Periods } from '../periods/periods';
+import { Crews } from '../crews/crews';
 import { Pools, poolViews } from '../pools/pools';
 import { PoolsService } from '../../core/pools.service';
 import { PeriodsService, periodOf } from '../../core/periods.service';
@@ -31,7 +32,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
 
 @Component({
   selector: 'app-people',
-  imports: [PersonClaims, PersonPlans, Periods, Pools],
+  imports: [PersonClaims, PersonPlans, Periods, Pools, Crews],
   template: `
     <header aria-label="Sheet counters" data-testid="header">
       <p>
@@ -54,6 +55,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
     </header>
     <app-periods [dueTotals]="periodDue()" />
     <app-pools [people]="people()" />
+    <app-crews [people]="people()" [due]="due()" />
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <form (submit)="submit($event)" aria-label="Person">

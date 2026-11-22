@@ -93,6 +93,10 @@ public class SheetCloner {
         copy("pool_member", "sheet_id = ?", List.of(from), "position",
                 Map.of("SHEET_ID", r -> to, "PERSON_ID", person), Set.of());
         copy("pool_member_pool", "sheet_id = ?", List.of(from), "position", onSheet, Set.of());
+        copy("crew", "sheet_id = ?", List.of(from), "position", Map.of("SHEET_ID", r -> to,
+                "LEAD_PERSON_ID", r -> people.get(number(r.get("LEAD_PERSON_ID")))), Set.of());
+        copy("crew_member", "sheet_id = ?", List.of(from), "position",
+                Map.of("SHEET_ID", r -> to, "PERSON_ID", person), Set.of());
 
         // Claims, in the order they are listed (so the clone lists them the same way), unnumbered for now.
         Map<Long, Long> claimIds = new HashMap<>();

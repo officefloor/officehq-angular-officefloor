@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/crew-members — add a person (not the lead, not already in it) to a crew.
+validate:
+  class: net.officefloor.hq.app.crew.ValidateCrewMember
+  next: save
+save:
+  class: net.officefloor.hq.app.crew.SaveCrewMember
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.crew.RespondWithCrewsAfterMember
+  govern: [ transaction ]
