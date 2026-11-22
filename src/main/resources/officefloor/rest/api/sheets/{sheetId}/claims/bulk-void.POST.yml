@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/claims/bulk-void — void the selected claims in list order, as the row's void does; report voided and refused.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateBulkVoid
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyBulkVoid
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithBulkVoid
+  govern: [ transaction ]

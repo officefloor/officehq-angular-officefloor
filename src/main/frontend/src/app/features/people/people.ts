@@ -300,6 +300,34 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
           <span role="alert" data-testid="bulk-redate-error">{{ err }}</span>
         }
       </p>
+      <p>
+        @if (voidReasonChoices().length) {
+          <label for="bulk-void-reason">Void reason for selected claims</label>
+          <select
+            id="bulk-void-reason"
+            data-testid="bulk-void-reason"
+            [value]="bulkVoidReason()"
+            (change)="bulkVoidReason.set(value($event)); bulkVoidError.set(null)"
+          >
+            <option value="">No reason</option>
+            @for (r of voidReasonChoices(); track r) {
+              <option [value]="r" [selected]="bulkVoidReason() === r">{{ r }}</option>
+            }
+          </select>
+        }
+        <button type="button" data-testid="bulk-void" [disabled]="bulkVoidBusy()" (click)="bulkVoid()">
+          Void selected claims
+        </button>
+        @if (bulkVoidResult(); as r) {
+          <span role="status">
+            Voided <strong data-testid="bulk-voided">{{ r.voided }}</strong>,
+            refused <strong data-testid="bulk-void-refused">{{ r.refused }}</strong>
+          </span>
+        }
+        @if (bulkVoidError(); as err) {
+          <span role="alert" data-testid="bulk-void-error">{{ err }}</span>
+        }
+      </p>
       <form (submit)="bulkGrade($event)" aria-label="Grade selected people">
         <label for="bulk-grade">Grade for selected people</label>
         <select
@@ -1831,6 +1859,9 @@ export class People {
       this.bulkRedateDate.set('');
       this.bulkRedateResult.set(null);
       this.bulkRedateError.set(null);
+      this.bulkVoidReason.set('');
+      this.bulkVoidResult.set(null);
+      this.bulkVoidError.set(null);
       this.selectedPeople.set(new Set());
       this.bulkGradeValue.set('A');
       this.bulkGradeFrom.set('');
@@ -2478,6 +2509,46 @@ export class People {
       this.bulkRedateError.set(msg ?? 'The claims could not be re-dated.');
     } finally {
       this.bulkRedateBusy.set(false);
+    }
+  }
+
+  /** The sheet's void reasons, offered for a bulk void. */
+  protected readonly voidReasonChoices = computed(() => this.settings.voidReasons());
+  /** The reason chosen for the next bulk void; blank: none. */
+  protected readonly bulkVoidReason = signal('');
+  protected readonly bulkVoidBusy = signal(false);
+  protected readonly bulkVoidResult = signal<{ voided: number; refused: number } | null>(null);
+  protected readonly bulkVoidError = signal<string | null>(null);
+
+  /** Void every selected claim that can be voided (in list order, as the row's void does), then show the claims as stored. */
+  protected async bulkVoid(): Promise<void> {
+    if (this.bulkVoidBusy()) return;
+    this.bulkVoidResult.set(null);
+    this.bulkVoidError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.bulkVoidError.set('Load a sheet first.');
+      return;
+    }
+    const ids = [...this.selectedClaims()];
+    if (ids.length === 0) {
+      this.bulkVoidError.set('Select the claims to void first.');
+      return;
+    }
+    this.bulkVoidBusy.set(true);
+    try {
+      const result = await this.claimsService.bulkVoid(sheet.id, user, this.bulkVoidReason(), ids);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.selectedClaims.set(new Set());
+      this.bulkVoidReason.set('');
+      await this.reload(sheet.id);
+      this.bulkVoidResult.set(result);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.bulkVoidError.set(msg ?? 'The claims could not be voided.');
+    } finally {
+      this.bulkVoidBusy.set(false);
     }
   }
 

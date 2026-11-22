@@ -492,4 +492,14 @@ export class ClaimsService {
       }),
     );
   }
+
+  bulkVoid(sheetId: string, user: string, reason: string, claimIds: string[]): Promise<{ voided: number; refused: number }> {
+    return firstValueFrom(
+      this.http.post<{ voided: number; refused: number }>(`${this.base(sheetId)}/claims/bulk-void`, {
+        user,
+        reason,
+        claimIds,
+      }),
+    );
+  }
 }
