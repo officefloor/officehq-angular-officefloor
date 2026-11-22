@@ -23,6 +23,8 @@ export interface Plan {
   paused: string;
   /** The plan's amount changes, oldest first, each as "<date> amount=<amount>". */
   changes: string[];
+  /** The descendant sheet the plan makes its claims on (for the person of the same name there); blank: this sheet. */
+  sheet: string;
 }
 
 /** What a generate made: how many claims, the claims in the order made, and the sheet's plans now. */
@@ -63,7 +65,7 @@ export class PlansService {
     sheetId: string,
     personId: string,
     user: string,
-    f: { amount: string; start: string; every: string; day: string; end: string },
+    f: { amount: string; start: string; every: string; day: string; end: string; sheet: string },
   ): Promise<void> {
     this.take(
       await firstValueFrom(

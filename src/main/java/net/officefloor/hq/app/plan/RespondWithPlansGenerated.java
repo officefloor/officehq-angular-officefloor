@@ -13,7 +13,7 @@ public class RespondWithPlansGenerated {
             ObjectResponse<PlansGeneratedResponse> response) {
         LocalDate today = sheets.find(change.sheetId()).map(Sheet::today).orElse(null);
         response.send(new PlansGeneratedResponse(made.claims().size(),
-                made.claims().stream().map(ClaimResponse::from).toList(),
+                made.claims().stream().filter(c -> c.sheetId().equals(change.sheetId())).map(ClaimResponse::from).toList(),
                 plans.list(change.sheetId()).stream().map(p -> PlanResponse.from(p, today)).toList()));
     }
 }

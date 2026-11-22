@@ -13,7 +13,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * Bind and validate a plan on a sheet that exists: an amount (0.00 or more, at most two decimals), a start date (blank:
  * the sheet's today), every N days (a whole number, at least 1) or
- * monthly on a day of the month (1 to 31), and an end date not before the start.
+ * monthly on a day of the month (1 to 31), an end date not before the start, and optionally
+ * a sheet that is one of this sheet's descendants to make its claims on.
  */
 public class ValidatePlan {
     private static final Pattern AMOUNT = Pattern.compile("^(\\d{1,12}(\\.\\d{0,2})?|\\.\\d{1,2})$");
@@ -69,7 +70,26 @@ public class ValidatePlan {
         if (end.isBefore(from)) {
             throw new InvalidPlanException("The end date cannot be before the start date");
         }
-        out.set(new PlanChange(id, request.user().trim(), new BigDecimal(amount).setScale(2), from, everyDays, day, end));
+        String target = request.sheet() == null ? "" : request.sheet().trim();
+        if (target.isEmpty()) {
+            target = null;
+        } else if (!descendants(id, settings).contains(target) || sheets.find(target).isEmpty()) {
+            throw new InvalidPlanException("The sheet must be one of this sheet's descendants");
+        }
+        out.set(new PlanChange(id, request.user().trim(), new BigDecimal(amount).setScale(2), from, everyDays, day, end, target));
+    }
+
+    /** The sheets below this one (children naming it as parent, and theirs); never the sheet itself. */
+    static java.util.Set<String> descendants(String root, SettingsRepository settings) {
+        java.util.Set<String> found = new java.util.HashSet<>();
+        java.util.Deque<String> queue = new java.util.ArrayDeque<>(settings.children(root));
+        while (!queue.isEmpty()) {
+            String next = queue.poll();
+            if (!next.equals(root) && found.add(next)) {
+                queue.addAll(settings.children(next));
+            }
+        }
+        return found;
     }
 
     private static LocalDate date(String raw, String what) throws InvalidPlanException {

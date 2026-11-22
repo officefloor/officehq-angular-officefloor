@@ -26,6 +26,9 @@ function messageOf(e: unknown): string | null {
               every <span data-testid="plan-every">{{ pl.every }}</span> days
             }
             to <span data-testid="plan-end">{{ pl.end }}</span>
+            @if (pl.sheet) {
+              on sheet <span data-testid="plan-sheet">{{ pl.sheet }}</span>
+            }
             · Made: <span data-testid="plan-generated">{{ pl.generated }}</span>
             · Next: <span data-testid="plan-next-dates">{{ pl.nextDates }}</span>
             · Paused: <span data-testid="plan-paused">{{ pl.paused }}</span>
@@ -68,6 +71,9 @@ function messageOf(e: unknown): string | null {
       <label [for]="id('day')">Or monthly on day (1–31)</label>
       <input [id]="id('day')" data-testid="plan-form-day" inputmode="numeric" [value]="day()"
         (input)="day.set(value($event)); error.set(null)" />
+      <label [for]="id('sheet')">On descendant sheet (optional)</label>
+      <input [id]="id('sheet')" data-testid="plan-form-sheet" [value]="sheet()"
+        (input)="sheet.set(value($event)); error.set(null)" />
       <label [for]="id('end')">End</label>
       <input [id]="id('end')" type="date" data-testid="plan-form-end" [value]="end()"
         (input)="end.set(value($event)); error.set(null)" />
@@ -91,6 +97,7 @@ export class PersonPlans {
   protected readonly every = signal('');
   protected readonly day = signal('');
   protected readonly end = signal('');
+  protected readonly sheet = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   /** Each plan row's error from its last pause or resume, by plan id. */
@@ -180,12 +187,14 @@ export class PersonPlans {
         every: this.every(),
         day: this.day(),
         end: this.end(),
+        sheet: this.sheet(),
       });
       this.amount.set('');
       this.start.set('');
       this.every.set('');
       this.day.set('');
       this.end.set('');
+      this.sheet.set('');
     } catch (e) {
       this.error.set(messageOf(e) ?? 'The plan could not be added.');
     } finally {
