@@ -124,6 +124,8 @@ export interface PersonDto {
   contact: string;
   /** The person's aliases, sorted as names are compared, comma and space separated ('' when none). */
   aliases: string;
+  /** The id of the sheet the person was transferred from ('' for a person never transferred). */
+  origin: string;
   /** 'yes' when they have an OPEN or PENDING claim that counts dated within the 30 days up to and
    *  including the sheet's today. */
   active: 'yes' | 'no';

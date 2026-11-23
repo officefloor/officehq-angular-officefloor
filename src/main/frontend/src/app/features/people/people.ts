@@ -127,6 +127,7 @@ import { ImportPeople } from './import-people';
               — grade <span data-testid="person-grade">{{ p.grade }}</span>
               — own terms <span data-testid="person-terms">{{ p.terms }}</span>
               — contact <span data-testid="person-contact">{{ p.contact }}</span>
+              — from sheet <span data-testid="person-origin">{{ p.origin }}</span>
               <button
                 type="button"
                 [attr.data-testid]="'person-edit-' + p.id"

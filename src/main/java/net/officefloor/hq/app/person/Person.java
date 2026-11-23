@@ -82,7 +82,17 @@ public class Person {
     @org.hibernate.annotations.OptimisticLock(excluded = true)
     private long position;
 
+    /** The id of the sheet the person was last transferred from; null for a person never transferred. */
+    @Column(name = "origin")
+    @org.hibernate.annotations.OptimisticLock(excluded = true)
+    private String origin;
+
     protected Person() {
+    }
+
+    /** The id of the sheet the person was last transferred from; null when never transferred. */
+    public String getOrigin() {
+        return origin;
     }
 
     public long getPosition() {
@@ -237,6 +247,7 @@ public class Person {
 
     /** Move the person to another sheet: their aliases go with them, their holds are dropped. */
     public void transferTo(String toSheetId) {
+        this.origin = this.sheetId;
         this.sheetId = toSheetId;
         List<String> names = aliases.stream().map(PersonAlias::getAlias).toList();
         aliases.clear();

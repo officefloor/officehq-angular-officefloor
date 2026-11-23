@@ -2,7 +2,8 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
 import { SheetStore } from '../../core/sheet-store';
 
 // The audit viewer: the sheet's audit lines as the audit file holds them, newest first, optionally only
-// the lines about one person. It reads the file; it records nothing.
+// the lines about one person (for a person transferred here, followed by the lines about them from the
+// sheet they came from, newest first). It reads the file; it records nothing.
 @Component({
   selector: 'app-audit-viewer',
   template: `
