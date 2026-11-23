@@ -1,4 +1,5 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Grade, PersonDto, SheetStore } from '../../core/sheet-store';
 
 // The sheet's people: a form that adds a person, or edits one whose editor is open, and the list
@@ -105,7 +106,7 @@ export class People {
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
     this.error.set('');
-    const person = { name: this.name(), grade: this.grade() };
+    const person = { name: this.name().trim(), grade: this.grade() };
     if (person.name.trim() === '') {
       this.error.set('Type a name for the person.');
       return;
@@ -118,9 +119,14 @@ export class People {
         await this.sheets.editPerson(id, person);
       }
       this.reset();
-    } catch {
+    } catch (err) {
+      // A refusal (400) carries its reason, e.g. a name already in use on the sheet.
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
       this.error.set(
-        id === null ? 'The person could not be added.' : 'The person could not be saved.',
+        reason || (id === null ? 'The person could not be added.' : 'The person could not be saved.'),
       );
     }
   }

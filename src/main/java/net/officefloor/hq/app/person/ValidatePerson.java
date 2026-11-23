@@ -10,8 +10,8 @@ public class ValidatePerson {
     static final Set<String> GRADES = Set.of("A", "B", "C");
 
     public void validate(@RequestBody PersonRequest request, Out<PersonRequest> body) throws InvalidPersonException {
-        String name = request == null || request.name() == null ? "" : request.name();
-        if (name.trim().isEmpty()) {
+        String name = request == null || request.name() == null ? "" : request.name().trim();
+        if (name.isEmpty()) {
             throw new InvalidPersonException("Give the person a name.");
         }
         String grade = request.grade() == null ? "" : request.grade().trim();

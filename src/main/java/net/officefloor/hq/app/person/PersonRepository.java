@@ -9,5 +9,8 @@ public interface PersonRepository extends JpaRepository<Person, Long> {
     /** A sheet's people in the order they were added. */
     List<Person> findBySheetIdOrderByIdAsc(String sheetId);
 
+    /** The person on the sheet with this name key (see {@link Person#nameKey}), if any. */
+    Optional<Person> findBySheetIdAndNameKey(String sheetId, String nameKey);
+
     Optional<Person> findByIdAndSheetId(Long id, String sheetId);
 }

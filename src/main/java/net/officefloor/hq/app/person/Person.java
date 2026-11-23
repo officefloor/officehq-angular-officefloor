@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.util.Locale;
 
 /** A person on a sheet: a name and a grade (A, B or C). */
 @Entity
@@ -22,6 +23,10 @@ public class Person {
     @Column(nullable = false)
     private String name;
 
+    /** The name as compared for uniqueness on the sheet: trimmed and lower-cased. */
+    @Column(name = "name_key", nullable = false)
+    private String nameKey;
+
     @Column(nullable = false)
     private String grade;
 
@@ -30,7 +35,7 @@ public class Person {
 
     public Person(String sheetId, String name, String grade) {
         this.sheetId = sheetId;
-        this.name = name;
+        setName(name);
         this.grade = grade;
     }
 
@@ -47,7 +52,13 @@ public class Person {
     }
 
     public void setName(String name) {
-        this.name = name;
+        this.name = name.trim();
+        this.nameKey = nameKey(name);
+    }
+
+    /** The key two names are compared by: trimmed and lower-cased. */
+    public static String nameKey(String name) {
+        return name.trim().toLowerCase(Locale.ROOT);
     }
 
     public String getGrade() {
