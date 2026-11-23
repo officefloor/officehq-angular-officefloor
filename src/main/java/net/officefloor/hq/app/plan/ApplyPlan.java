@@ -16,6 +16,6 @@ public class ApplyPlan {
         if (input.end().isBefore(start)) {
             throw new InvalidPlanException("The end date must be on or after the start date.");
         }
-        planOut.set(sheet.addPlan(person.getId(), input.amount(), start, input.every(), input.end()));
+        planOut.set(sheet.addPlan(person.getId(), input.amount(), start, input.every(), input.day(), input.end()));
     }
 }

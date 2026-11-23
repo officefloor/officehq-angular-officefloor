@@ -16,6 +16,6 @@ public class AuditPlanAdded {
         sheets.flush(); // a refused write fails here, before anything is audited
         audit.change("PLAN_ADDED", sheet.getId(), Audit.user(http), "name=" + person.getName(),
                 "amount=" + plan.getAmount().setScale(2).toPlainString(), "start=" + plan.getStart(),
-                "every=" + plan.getEvery(), "end=" + plan.getEnd());
+                plan.getDay() != null ? "day=" + plan.getDay() : "every=" + plan.getEvery(), "end=" + plan.getEnd());
     }
 }

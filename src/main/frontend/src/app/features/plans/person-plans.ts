@@ -13,7 +13,11 @@ import { PersonDto, SheetStore } from '../../core/sheet-store';
             <li [attr.data-testid]="'plan-row-' + pl.id">
               Plan <span data-testid="plan-amount-shown">{{ pl.amount }}</span>
               from <span data-testid="plan-start">{{ pl.start }}</span>
-              every <span data-testid="plan-every">{{ pl.every }}</span> days
+              @if (pl.day !== null) {
+                monthly on day <span data-testid="plan-day">{{ pl.day }}</span>
+              } @else {
+                every <span data-testid="plan-every">{{ pl.every }}</span> days
+              }
               to <span data-testid="plan-end">{{ pl.end }}</span>
               — made <span data-testid="plan-generated">{{ pl.generated }}</span>
             </li>
@@ -45,6 +49,14 @@ import { PersonDto, SheetStore } from '../../core/sheet-store';
           [value]="every()"
           (input)="onField(every, $event)"
         />
+        <label [for]="'plan-form-day-' + person().id">Or monthly on day (1–31)</label>
+        <input
+          [id]="'plan-form-day-' + person().id"
+          data-testid="plan-form-day"
+          inputmode="numeric"
+          [value]="day()"
+          (input)="onField(day, $event)"
+        />
         <label [for]="'plan-form-end-' + person().id">End</label>
         <input
           [id]="'plan-form-end-' + person().id"
@@ -70,6 +82,7 @@ export class PersonPlans {
   protected readonly amount = signal('');
   protected readonly start = signal('');
   protected readonly every = signal('');
+  protected readonly day = signal('');
   protected readonly end = signal('');
   protected readonly error = signal('');
   /** An add is waiting for its answer: another submit meanwhile is ignored. */
@@ -84,6 +97,7 @@ export class PersonPlans {
         this.amount.set('');
         this.start.set('');
         this.every.set('');
+        this.day.set('');
         this.end.set('');
         this.error.set('');
       });
@@ -105,11 +119,13 @@ export class PersonPlans {
         amount: this.amount().trim(),
         start: this.start().trim(),
         every: this.every().trim(),
+        day: this.day().trim(),
         end: this.end().trim(),
       });
       this.amount.set('');
       this.start.set('');
       this.every.set('');
+      this.day.set('');
       this.end.set('');
     } catch (err) {
       const reason =

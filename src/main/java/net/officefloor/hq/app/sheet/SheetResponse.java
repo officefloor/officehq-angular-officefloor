@@ -47,8 +47,10 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<Long> clashing, List<PlanRow> plans) {
 
     /** A person's plan: its id (its place in the order plans were added), the person's id, amount (two
-     *  decimals), start, every (days), end and how many claims it has made so far. */
-    public record PlanRow(int id, long personId, String amount, String start, int every, String end, int generated) {
+     *  decimals), start, every (days; 0 for a monthly plan), end, how many claims it has made so far and
+     *  the day of the month a monthly plan runs on (null for a plan every N days). */
+    public record PlanRow(int id, long personId, String amount, String start, int every, String end, int generated,
+            Integer day) {
     }
 
     /** The sheet with the ids of the people the signed-in user watches. */
@@ -212,7 +214,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sheet.getParent() == null ? "" : sheet.getParent(), List.of(),
                 sheet.getPlans().stream().map(pl -> new PlanRow(pl.getSeq(), pl.getPersonId(),
                         pl.getAmount().setScale(2).toPlainString(), pl.getStart().toString(), pl.getEvery(),
-                        pl.getEnd().toString(), pl.madeCount())).toList());
+                        pl.getEnd().toString(), pl.madeCount(), pl.getDay())).toList());
     }
 
     /** A member of a pool: the person's id and name (for a pool as the member: 0 and the pool's name, with

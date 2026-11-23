@@ -76,12 +76,12 @@ public class Sheet {
     }
 
     /** Add a plan for the person of {@code personId}; the plan added. */
-    public Plan addPlan(Long personId, BigDecimal amount, LocalDate start, int every, LocalDate end) {
+    public Plan addPlan(Long personId, BigDecimal amount, LocalDate start, int every, Integer day, LocalDate end) {
         if (plans == null) {
             plans = new ArrayList<>();
         }
         Plan plan = new Plan(plans.stream().mapToInt(Plan::getSeq).max().orElse(0) + 1, personId, amount, start,
-                every, end);
+                every, day, end);
         plans.add(plan);
         return plan;
     }

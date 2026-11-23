@@ -10,7 +10,8 @@ import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /** Bind the plan's values and check them before anything is loaded or written: an amount as the claim
- *  form takes it (up to two decimals, not negative), real dates, every a whole number of days at least 1,
+ *  form takes it (up to two decimals, not negative), real dates, every a whole number of days at least 1
+ *  or (for a monthly plan, instead) a day of the month from 1 to 31,
  *  and an end not before the start (checked against the sheet's today later when the start is blank). */
 public class ValidatePlan {
 
@@ -31,7 +32,18 @@ public class ValidatePlan {
         }
         LocalDate start = date(request.start(), "start");
         String every = request.every() == null ? "" : request.every().trim();
-        if (!EVERY.matcher(every).matches() || Integer.parseInt(every) < 1) {
+        String dayText = request.day() == null ? "" : request.day().trim();
+        Integer day = null;
+        if (!dayText.isEmpty()) {
+            if (!every.isEmpty()) {
+                throw new InvalidPlanException("Give the plan either every (days) or a day of the month, not both.");
+            }
+            if (!EVERY.matcher(dayText).matches() || Integer.parseInt(dayText) < 1
+                    || Integer.parseInt(dayText) > 31) {
+                throw new InvalidPlanException("The day of the month must be a whole number from 1 to 31.");
+            }
+            day = Integer.parseInt(dayText);
+        } else if (!EVERY.matcher(every).matches() || Integer.parseInt(every) < 1) {
             throw new InvalidPlanException("Every must be a whole number of days, at least 1.");
         }
         LocalDate end = date(request.end(), "end");
@@ -41,7 +53,7 @@ public class ValidatePlan {
         if (start != null && end.isBefore(start)) {
             throw new InvalidPlanException("The end date must be on or after the start date.");
         }
-        body.set(new PlanInput(new BigDecimal(amount).setScale(2), start, Integer.parseInt(every), end));
+        body.set(new PlanInput(new BigDecimal(amount).setScale(2), start, day != null ? 0 : Integer.parseInt(every), day, end));
     }
 
     private static LocalDate date(String text, String what) throws InvalidPlanException {

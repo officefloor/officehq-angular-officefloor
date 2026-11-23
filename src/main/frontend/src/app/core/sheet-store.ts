@@ -328,8 +328,9 @@ export interface SheetDto {
   plans: PlanDto[];
 }
 
-/** A person's plan: its id, the person's id, amount (two decimals), start, every (days), end and how
- *  many claims it has made so far. */
+/** A person's plan: its id, the person's id, amount (two decimals), start, every (days; 0 for a monthly
+ *  plan), end, how many claims it has made so far and the day of the month a monthly plan runs on (null
+ *  for a plan every N days). */
 export interface PlanDto {
   id: number;
   personId: number;
@@ -338,13 +339,16 @@ export interface PlanDto {
   every: number;
   end: string;
   generated: number;
+  day: number | null;
 }
 
-/** The plan form's values as typed ('' start: the sheet's today). */
+/** The plan form's values as typed ('' start: the sheet's today; a day of the month instead of every
+ *  for a monthly plan, '' otherwise). */
 export interface PlanInput {
   amount: string;
   start: string;
   every: string;
+  day: string;
   end: string;
 }
 
