@@ -229,6 +229,21 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             >
               Remind
             </button>
+            <button
+              type="button"
+              data-testid="claim-timeline"
+              [attr.aria-label]="'Timeline of claim of ' + c.amount + ' on ' + c.date"
+              (click)="timeline(c)"
+            >
+              Timeline
+            </button>
+            @if (timelines()[c.id]; as lines) {
+              <ol aria-label="Timeline">
+                @for (line of lines; track $index) {
+                  <li data-testid="claim-timeline-line">{{ line }}</li>
+                }
+              </ol>
+            }
             <label [for]="'claim-date-new-' + c.id">Re-date to</label>
             <input
               [id]="'claim-date-new-' + c.id"
@@ -382,6 +397,9 @@ export class Claims {
   );
   /** Each claim row's typed date to defer it until, by claim id. */
   protected readonly deferDates = signal<Record<number, string>>({});
+  /** Each claim's timeline as last shown: its audit lines, newest first. */
+  protected readonly timelines = signal<Record<number, string[]>>({});
+  private readonly timelineSeq: Record<number, number> = {};
   /** Each claim row's typed new date to re-date it to, by claim id. */
   protected readonly redates = signal<Record<number, string>>({});
   /** Each claim row's typed amount to split off it, by claim id. */
@@ -645,6 +663,19 @@ export class Claims {
           ? err.error
           : '';
       this.setRowError(c.id, reason || 'The claim could not be reminded.');
+    }
+  }
+
+  /** Show the claim's timeline afresh: the old lines go at once, the new ones once read. */
+  protected async timeline(c: ClaimDto): Promise<void> {
+    this.setRowError(c.id, '');
+    const mine = (this.timelineSeq[c.id] = (this.timelineSeq[c.id] ?? 0) + 1);
+    this.timelines.update((all) => ({ ...all, [c.id]: [] }));
+    try {
+      const lines = await this.sheets.claimTimeline(c.id);
+      if (mine === this.timelineSeq[c.id]) this.timelines.update((all) => ({ ...all, [c.id]: lines }));
+    } catch {
+      if (mine === this.timelineSeq[c.id]) this.setRowError(c.id, 'The timeline could not be read.');
     }
   }
 

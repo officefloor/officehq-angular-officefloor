@@ -1142,6 +1142,17 @@ export class SheetStore {
 
   /** The active sheet's audit lines as the audit file holds them, newest first; with a name, only the
    *  lines about that person (name=… or person=…). Saves nothing. */
+  /** A claim's timeline: the audit lines about it, newest first, as the audit file holds them. A read. */
+  async claimTimeline(claimId: number): Promise<string[]> {
+    const sheet = this.requireSheet();
+    const res = await firstValueFrom(
+      this.http.get<{ lines: string[] }>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(String(claimId))}/timeline`,
+      ),
+    );
+    return res.lines;
+  }
+
   async auditLines(name: string): Promise<string[]> {
     const sheet = this.requireSheet();
     const res = await firstValueFrom(

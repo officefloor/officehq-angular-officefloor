@@ -1,0 +1,7 @@
+# A claim's timeline: the sheet's audit lines about the claim, newest first, as the audit file holds
+# them — the lines carrying its number (number=<its number>), or, for a claim with no number, the lines
+# without a number naming its person, amount and date together. A read: nothing is saved and nothing
+# is audited. An unknown claim is 404.
+respond:
+  class: net.officefloor.hq.app.audit.ViewClaimTimeline
+  govern: [ readonly-transaction ]
