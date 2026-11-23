@@ -1365,13 +1365,16 @@ export class People {
     }
     return by;
   });
-  /** Each person's excess: how far the sum of their figures (due-total plus cut total) is above the cap; 0.00 otherwise. */
+  /**
+   * Each person's excess: how much of their due-total the cap held back (the cap covers the due-total plus the cut
+   * total, so the due-total's room is the cap less the cut total, not below 0.00); 0.00 otherwise.
+   */
   protected readonly excess = computed(() => {
     const cap = this.capCents();
     const cuts = this.cutTotals();
     const out = new Map<string, string>();
     for (const [id, cents] of this.uncappedCentsByPerson()) {
-      const over = cap === null ? 0 : cents + (cuts.get(id) ?? 0) - cap;
+      const over = cap === null ? 0 : cents - Math.max(0, cap - (cuts.get(id) ?? 0));
       out.set(id, formatCents(Math.max(0, over)));
     }
     return out;

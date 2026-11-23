@@ -1,0 +1,12 @@
+# POST /api/sheets/{sheetId}/grade-merges — a steward merges one grade into another: everyone on the merged grade today
+# is given the other from the sheet's today, in list order; reports how many changed.
+validate:
+  class: net.officefloor.hq.app.person.ValidateGradeMerge
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.ApplyGradeMerge
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithGradeMerge
+  govern: [ transaction ]
