@@ -1,0 +1,476 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 1cf20e6..73ee9a8 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -331,6 +331,8 @@ export interface SheetDto {
+   pot: string;
+   /** The alert threshold, two decimals ('' when off). Not dated. */
+   alertThreshold: string;
++  /** The rounding mode in force on the sheet's today: half-up or half-even, '' when none. */
++  rounding: string;
+   /** The parent sheet's id ('' when none): its rates stand in where this sheet has none. Not dated. */
+   parent: string;
+   /** The ids of the people whose name or an alias another sheet of the sheet's tree uses. */
+@@ -455,6 +457,8 @@ export interface SettingsChange {
+   graceDays?: string;
+   pot?: string;
+   alertThreshold?: string;
++  rounding?: string;
++  roundingFrom?: string;
+   parent?: string;
+   fiscalStartMonth?: string;
+   graceA?: string;
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 2aa7c93..2c4dc0e 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -12,7 +12,7 @@ const ASSIGNABLE_ROLES = ['clerk', 'steward', 'viewer'];
+ const GRADES = ['A', 'B', 'C'] as const;
+ type GradeKey = (typeof GRADES)[number];
+ /** The settings that carry a figure: each is saved from a from-date (blank: the sheet's today). */
+-const DATED = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C'] as const;
++const DATED = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'rounding'] as const;
+ type DatedKey = (typeof DATED)[number];
+ /** The request field carrying each dated setting's from-date. */
+ const FROM_FIELD: Record<DatedKey, keyof SettingsChange> = {
+@@ -32,6 +32,7 @@ const FROM_FIELD: Record<DatedKey, keyof SettingsChange> = {
+   'proof-threshold-A': 'proofThresholdAFrom',
+   'proof-threshold-B': 'proofThresholdBFrom',
+   'proof-threshold-C': 'proofThresholdCFrom',
++  rounding: 'roundingFrom',
+ };
+ /** The actions of the permission matrix, the request field carrying each, and its standing rule. */
+ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+@@ -58,6 +59,7 @@ const NO_FROM: Record<DatedKey, string> = {
+   'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '',
+   'grace-A': '', 'grace-B': '', 'grace-C': '',
+   'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '',
++  rounding: '',
+ };
+ 
+ /** The reason a 400 gave, or `fallback`. */
+@@ -174,6 +176,13 @@ function reasonOf(err: unknown, fallback: string): string {
+           <span>(none)</span>
+         }
+       </p>
++      <p>
++        Rounding mode (half-up or half-even; none: by the policy date):
++        <strong data-testid="setting-rounding-current">{{ rounding() }}</strong>
++        @if (rounding() === '') {
++          <span>(none)</span>
++        }
++      </p>
+       <p>
+         Alert threshold:
+         <strong data-testid="setting-alert-threshold-current">{{ alertThreshold() }}</strong>
+@@ -406,6 +415,21 @@ function reasonOf(err: unknown, fallback: string): string {
+           [value]="fromField()['note-threshold']"
+           (input)="onFrom('note-threshold', $event)"
+         />
++        <label for="setting-rounding">Rounding mode, half-up or half-even (blank: none)</label>
++        <input
++          id="setting-rounding"
++          data-testid="setting-rounding"
++          [value]="roundingField()"
++          (input)="onRounding($event)"
++          (focus)="roundingTouched = true"
++        />
++        <label for="setting-rounding-from">Rounding mode from, yyyy-MM-dd (blank: the sheet's today)</label>
++        <input
++          id="setting-rounding-from"
++          data-testid="setting-rounding-from"
++          [value]="fromField()['rounding']"
++          (input)="onFrom('rounding', $event)"
++        />
+         <label for="setting-grace-days">Grace days (blank: off)</label>
+         <input
+           id="setting-grace-days"
+@@ -556,6 +580,9 @@ export class Settings {
+   protected readonly noteThreshold = computed(() => this.sheets.current()?.noteThreshold ?? '');
+   protected readonly noteThresholdField = signal('');
+   protected noteThresholdTouched = false;
++  protected readonly rounding = computed(() => this.sheets.current()?.rounding ?? '');
++  protected readonly roundingField = signal('');
++  protected roundingTouched = false;
+   protected readonly graceDays = computed(() => this.sheets.current()?.graceDays ?? '');
+   protected readonly graceDaysField = signal('');
+   protected graceDaysTouched = false;
+@@ -628,6 +655,8 @@ export class Settings {
+         this.proofThresholdTouched = false;
+         this.noteThresholdField.set(this.noteThreshold());
+         this.noteThresholdTouched = false;
++        this.roundingField.set(this.rounding());
++        this.roundingTouched = false;
+         this.graceDaysField.set(this.graceDays());
+         this.graceDaysTouched = false;
+         this.potField.set(this.pot());
+@@ -730,6 +759,12 @@ export class Settings {
+     this.settingsError.set('');
+   }
+ 
++  protected onRounding(e: Event): void {
++    this.roundingField.set((e.target as HTMLInputElement).value);
++    this.roundingTouched = true;
++    this.settingsError.set('');
++  }
++
+   protected onGraceDays(e: Event): void {
+     this.graceDaysField.set((e.target as HTMLInputElement).value);
+     this.graceDaysTouched = true;
+@@ -870,6 +905,11 @@ export class Settings {
+         this.settingsError.set('The note threshold must be a number of 0.00 or more, with up to two decimals, or blank.');
+         return;
+       }
++      const rounding = this.roundingField().trim();
++      if (this.roundingTouched && rounding !== '' && rounding !== 'half-up' && rounding !== 'half-even') {
++        this.settingsError.set('The rounding mode must be half-up or half-even, or blank for none.');
++        return;
++      }
+       const graceDays = this.graceDaysField().trim();
+       if (this.graceDaysTouched && graceDays !== '' && !DAYS.test(graceDays)) {
+         this.settingsError.set('The grace days must be a whole number of days, 0 or more, or blank for off.');
+@@ -906,7 +946,7 @@ export class Settings {
+         this.limitTouched ||
+         (!this.floorTouched && !this.termsTouched && !this.latePctTouched && !this.policyDateTouched &&
+           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
+-          !this.proofThresholdTouched && !this.noteThresholdTouched && this.permTouched.size === 0 &&
++          !this.proofThresholdTouched && !this.noteThresholdTouched && !this.roundingTouched && this.permTouched.size === 0 &&
+           !this.graceDaysTouched && !this.entryDateTouched && this.gradeGraceTouched.size === 0 &&
+           this.gradeProofTouched.size === 0 && !this.potTouched && !this.alertThresholdTouched && !this.parentTouched &&
+           !this.fiscalStartMonthTouched)
+@@ -917,6 +957,7 @@ export class Settings {
+       if (this.capTouched) settings.cap = cap;
+       if (this.proofThresholdTouched) settings.proofThreshold = proofThreshold;
+       if (this.noteThresholdTouched) settings.noteThreshold = noteThreshold;
++      if (this.roundingTouched) settings.rounding = rounding;
+       if (this.termsTouched) settings.terms = terms;
+       if (this.latePctTouched) settings.latePct = latePct;
+       if (this.policyDateTouched) settings.policyDate = policyDate;
+@@ -957,6 +998,7 @@ export class Settings {
+         'proof-threshold-A': settings.proofThresholdA !== undefined,
+         'proof-threshold-B': settings.proofThresholdB !== undefined,
+         'proof-threshold-C': settings.proofThresholdC !== undefined,
++        rounding: settings.rounding !== undefined,
+       };
+       for (const key of DATED) {
+         const from = this.fromField()[key].trim();
+@@ -978,6 +1020,8 @@ export class Settings {
+         this.proofThresholdField.set(this.proofThreshold());
+         this.noteThresholdTouched = false;
+         this.noteThresholdField.set(this.noteThreshold());
++        this.roundingTouched = false;
++        this.roundingField.set(this.rounding());
+         this.latePctTouched = false;
+         this.policyDateTouched = false;
+         this.periodNumberingFromTouched = false;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyResettle.java b/src/main/java/net/officefloor/hq/app/claim/ApplyResettle.java
+index 756ba4e..e167385 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyResettle.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyResettle.java
+@@ -49,7 +49,7 @@ public class ApplyResettle {
+ 
+     /** The due the claim would show today as an open claim bound by no statement; null with no rate. */
+     static BigDecimal openDue(Claim claim, BigDecimal pct, Sheet sheet, String grade) {
+-        java.math.RoundingMode mode = claim.roundingMode(sheet.policyDateInForce());
++        java.math.RoundingMode mode = claim.roundingMode(sheet);
+         BigDecimal figure = ClaimResponse.liveDue(claim.getAmount(), pct, null, mode);
+         if (figure == null || claim.isCorrection()) {
+             return figure;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index fe891aa..4c1b599 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -363,8 +363,15 @@ public class Claim {
+         return correctsDate != null ? correctsDate : date;
+     }
+ 
+-    /** How the claim's live figures round under the sheet's {@code policyDate} (in force: the
+-     *  sheet's today when none is set): half up when dated before it, else half to even. */
++    /** How the claim's live figures round: by the sheet's rounding mode in force on its rounding
++     *  date when one is; else under the sheet's policy date (in force: the sheet's today when none is
++     *  set): half up when dated before it, else half to even. */
++    public java.math.RoundingMode roundingMode(net.officefloor.hq.app.sheet.Sheet sheet) {
++        java.math.RoundingMode set = sheet.roundingModeOn(roundingDate());
++        return set != null ? set : roundingMode(sheet.policyDateInForce());
++    }
++
++    /** How the claim's live figures round under the sheet's {@code policyDate} alone. */
+     public java.math.RoundingMode roundingMode(LocalDate policyDate) {
+         return policyDate != null && roundingDate().isBefore(policyDate) ? java.math.RoundingMode.HALF_UP
+                 : java.math.RoundingMode.HALF_EVEN;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 9f90731..8767410 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -110,7 +110,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
+         if (figure == null || claim.isCorrection() || !isOverdue(claim, sheet, grade)) {
+             return BigDecimal.ZERO.setScale(2);
+         }
+-        return chargeByBoundary(figure, graceDueBy(claim, sheet, grade), sheet, claim.roundingMode(sheet.policyDateInForce()));
++        return chargeByBoundary(figure, graceDueBy(claim, sheet, grade), sheet, claim.roundingMode(sheet));
+     }
+ 
+     /** The late charges at each full-30-day boundary after {@code dueBy} up to the sheet's today, each
+@@ -143,7 +143,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
+         if (claim.isBound()) {
+             return claim.getStatedDue() == null ? null : claim.getStatedDue().setScale(2);
+         }
+-        return liveDue(claim.getAmount(), pct, null, claim.roundingMode(sheet.policyDateInForce()));
++        return liveDue(claim.getAmount(), pct, null, claim.roundingMode(sheet));
+     }
+ 
+     /** The live due of {@code amount}: its amount at {@code pct} rounded by {@code mode}, raised to
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java b/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
+index 6f6430e..86b4232 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
+@@ -57,6 +57,9 @@ public class ApplySettings {
+                 days.map(String::valueOf).orElse(null)));
+         input.gradeProof().forEach((grade, value) -> record(sheet, input, Sheet.gradeProofKey(grade),
+                 value.map(ApplySettings::money).orElse(null)));
++        if (input.roundingGiven()) {
++            record(sheet, input, Sheet.ROUNDING, input.rounding());
++        }
+         if (input.potGiven()) {
+             sheet.setPot(input.pot());
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/AuditSettingChanged.java b/src/main/java/net/officefloor/hq/app/setting/AuditSettingChanged.java
+index c626c83..ec9d6ac 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/AuditSettingChanged.java
++++ b/src/main/java/net/officefloor/hq/app/setting/AuditSettingChanged.java
+@@ -66,6 +66,9 @@ public class AuditSettingChanged {
+                 days.map(String::valueOf).orElse("")));
+         input.gradeProof().forEach((grade, value) -> dated(audit, sheet, user, input, Sheet.gradeProofKey(grade),
+                 value.map(BigDecimal::toPlainString).orElse("")));
++        if (input.roundingGiven()) {
++            dated(audit, sheet, user, input, Sheet.ROUNDING, input.rounding() == null ? "" : input.rounding());
++        }
+         if (input.potGiven()) {
+             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=pot",
+                     "value=" + (input.pot() == null ? "" : input.pot().toPlainString()));
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsInput.java b/src/main/java/net/officefloor/hq/app/setting/SettingsInput.java
+index 5e2863e..55f9a35 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsInput.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsInput.java
+@@ -16,7 +16,8 @@ import java.math.BigDecimal;
+  *  whether the pot is saved and its value with two decimals (null: none);
+  *  whether the parent sheet is saved and its id, trimmed (null: none);
+  *  the fiscal year start month, 1 to 12 (null: not saved);
+- *  whether the alert threshold is saved and its value with two decimals (null: off). */
++ *  whether the alert threshold is saved and its value with two decimals (null: off);
++ *  whether the rounding mode is saved and its value, half-up or half-even (null: none). */
+ public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigDecimal floor, Integer terms, BigDecimal latePct,
+         boolean policyDateGiven, java.time.LocalDate policyDate,
+         boolean periodNumberingFromGiven, java.time.LocalDate periodNumberingFrom,
+@@ -29,7 +30,8 @@ public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigD
+         java.util.SortedMap<String, java.util.Optional<Integer>> gradeGrace,
+         java.util.SortedMap<String, java.util.Optional<BigDecimal>> gradeProof,
+         boolean potGiven, BigDecimal pot, boolean parentGiven, String parent, Integer fiscalStartMonth,
+-        boolean alertThresholdGiven, BigDecimal alertThreshold) {
++        boolean alertThresholdGiven, BigDecimal alertThreshold,
++        boolean roundingGiven, String rounding) {
+ 
+     /** The from-date given for {@code key}, or null when none was (the sheet's today). */
+     public java.time.LocalDate fromOf(String key) {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+index 0748659..00ba8d7 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+@@ -20,7 +20,8 @@ package net.officefloor.hq.app.setting;
+  *  pot: up to two decimals, blank for none. Not dated.
+  *  alertThreshold: up to two decimals, blank for off. Not dated.
+  *  fiscalStartMonth: a whole month, 1 to 12; anything else (blank too) is refused. Not dated.
+- *  parent: the id of a sheet already loaded, blank for none; its rates stand in where this sheet has none. Not dated. */
++ *  parent: the id of a sheet already loaded, blank for none; its rates stand in where this sheet has none. Not dated.
++ *  rounding: half-up or half-even, blank for none (rounding by the policy date); dated by roundingFrom like the rest. */
+ public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+         String periodNumberingFrom, String termsA, String termsB, String termsC, String cap,
+         String clerkLimitFrom, String floorFrom, String termsFrom, String latePctFrom, String termsAFrom,
+@@ -30,7 +31,7 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
+         String entryDate, String graceA, String graceB, String graceC, String graceAFrom, String graceBFrom,
+         String graceCFrom, String proofThresholdA, String proofThresholdB, String proofThresholdC,
+         String proofThresholdAFrom, String proofThresholdBFrom, String proofThresholdCFrom, String pot, String parent, String fiscalStartMonth,
+-        String alertThreshold) {
++        String alertThreshold, String rounding, String roundingFrom) {
+ 
+     /** The permission matrix entries given, by action (an entry left out is absent). */
+     public java.util.Map<String, String> perms() {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+index d85384d..27b6402 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+@@ -33,6 +33,7 @@ public class ValidateSettings {
+         String rawParent = request == null ? null : request.parent();
+         String rawFiscal = request == null ? null : request.fiscalStartMonth();
+         String rawAlert = request == null ? null : request.alertThreshold();
++        String rawRounding = request == null ? null : request.rounding();
+         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
+         if (request != null) {
+             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
+@@ -57,7 +58,7 @@ public class ValidateSettings {
+                         && rawGradeTerms.isEmpty() && rawCap == null && rawProof == null && rawPerms.isEmpty()
+                         && rawGrace == null && rawNote == null && rawEntry == null && rawGradeGrace.isEmpty()
+                         && rawGradeProof.isEmpty() && rawPot == null && rawParent == null && rawFiscal == null
+-                        && rawAlert == null);
++                        && rawAlert == null && rawRounding == null);
+         BigDecimal limit = null;
+         if (limitGiven) {
+             String text = rawLimit == null ? "" : rawLimit.trim();
+@@ -232,6 +233,17 @@ public class ValidateSettings {
+                 alertThreshold = new BigDecimal(text).setScale(2);
+             }
+         }
++        String rounding = null;
++        if (rawRounding != null) {
++            String text = rawRounding.trim();
++            if (!text.isEmpty()) {
++                if (!Sheet.HALF_UP.equals(text) && !Sheet.HALF_EVEN.equals(text)) {
++                    throw new InvalidSettingException(
++                            "The rounding mode must be half-up or half-even, or blank for none.");
++                }
++                rounding = text;
++            }
++        }
+         Integer fiscalStartMonth = null;
+         if (rawFiscal != null) {
+             String text = rawFiscal.trim();
+@@ -290,6 +302,7 @@ public class ValidateSettings {
+             if (gradeProof.containsKey("A")) fromDate(from, Sheet.gradeProofKey("A"), request.proofThresholdAFrom());
+             if (gradeProof.containsKey("B")) fromDate(from, Sheet.gradeProofKey("B"), request.proofThresholdBFrom());
+             if (gradeProof.containsKey("C")) fromDate(from, Sheet.gradeProofKey("C"), request.proofThresholdCFrom());
++            if (rawRounding != null) fromDate(from, Sheet.ROUNDING, request.roundingFrom());
+         }
+         body.set(new SettingsInput(limitGiven, limit, floor, terms, latePct, rawPolicy != null, policyDate,
+                 rawNumbering != null, numberingFrom, gradeTerms,
+@@ -297,7 +310,7 @@ public class ValidateSettings {
+                 rawGrace != null, graceDays, rawNote != null, noteThreshold,
+                 rawEntry != null, entryDate, gradeGrace, gradeProof, rawPot != null, pot,
+                 rawParent != null, rawParent == null || rawParent.trim().isEmpty() ? null : rawParent.trim(), fiscalStartMonth,
+-                rawAlert != null, alertThreshold));
++                rawAlert != null, alertThreshold, rawRounding != null, rounding));
+     }
+ 
+     /** Put {@code key}'s from-date into {@code from} when one is given (blank: none, the sheet's today). */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+index 86bb968..9dc53c8 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+@@ -20,6 +20,7 @@ public class ApplyToday {
+             net.officefloor.hq.app.person.PersonRepository people) {
+         if (!today.equals(sheet.getToday())) {
+             String user = Audit.user(http);
++            history.hold(sheet); // the state as it stood at the end of the day left, before its snapshot lines
+             for (java.util.Map.Entry<Long, RollupSnapshot.Figures> entry : before.people().entrySet()) {
+                 RollupSnapshot.Figures person = entry.getValue();
+                 people.findById(entry.getKey()).ifPresent(p -> {
+@@ -29,7 +30,6 @@ public class ApplyToday {
+                 audit.change("SNAPSHOT", sheet.getId(), user, "name=" + person.name(),
+                         "due-total=" + person.dueTotal());
+             }
+-            history.hold(sheet);
+             for (Claim claim : claims.findBySheetIdOrderByIdDesc(sheet.getId())) {
+                 if (claim.getLockedBy() != null) {
+                     claim.setLockedBy(null);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index e1584a3..2b52625 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -322,6 +322,9 @@ public class Sheet {
+     public static final String CAP = "cap";
+     public static final String PROOF_THRESHOLD = "proof-threshold";
+     public static final String NOTE_THRESHOLD = "note-threshold";
++    public static final String ROUNDING = "rounding";
++    public static final String HALF_UP = "half-up";
++    public static final String HALF_EVEN = "half-even";
+ 
+     /** The actions the permission matrix covers, in the order they are saved and shown. */
+     public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+@@ -604,6 +607,30 @@ public class Sheet {
+         return noteThresholdOn(today);
+     }
+ 
++    /** The rounding mode in force on {@code date}, half-up or half-even (null: none, rounding by the
++     *  policy date). */
++    public String roundingOn(LocalDate date) {
++        String v = valueOn(ROUNDING, date);
++        return v == null || v.isBlank() ? null : v.trim();
++    }
++
++    /** The rounding mode in force on the sheet's today (null: none). */
++    public String getRounding() {
++        return roundingOn(today);
++    }
++
++    /** The rounding mode in force on {@code date} as a {@link java.math.RoundingMode} (null: none). */
++    public java.math.RoundingMode roundingModeOn(LocalDate date) {
++        String v = roundingOn(date);
++        if (HALF_UP.equals(v)) {
++            return java.math.RoundingMode.HALF_UP;
++        }
++        if (HALF_EVEN.equals(v)) {
++            return java.math.RoundingMode.HALF_EVEN;
++        }
++        return null;
++    }
++
+     /** The floor in force on {@code date} (the starting 1.00 before any is recorded). */
+     public BigDecimal floorOn(LocalDate date) {
+         BigDecimal v = moneyOn(FLOOR, date);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 91676ee..c54772f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -33,7 +33,7 @@ import net.officefloor.hq.app.statement.Statement;
+  *  when it has none and uses the sheet's terms), cap (two decimals, "" when none: each person's due-total
+  *  is at most it, and every sum of due-totals uses the capped figure), proofThreshold (two decimals, "" when none,
+  *  the value in force on the sheet's today), perms (the permission matrix: each action's roles, comma
+- *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals simply added up, not trimmed), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags), gradeProof (each grade's own proof threshold in force on the sheet's today, two decimals, "" when none), voidReasons (the sheet's list of void reasons, sorted, each with the count of VOID claims voided with it), lastBatch (the number of the sheet's last bulk-settle batch, "" when none), templates (the sheet's claim templates, sorted by name), pools (the sheet's pools in the order added, each with its total share and balanced, see {@link PoolRow}), pot (two decimals, "" when none), alertThreshold (two decimals, "" when off), parent (the parent sheet's id, "" when none), clashing (the ids of its people whose name or an alias another sheet of its tree uses, see {@link #withClashing}), monthTotals (for every calendar month, yyyy-MM, any claim on the sheet is dated in, earliest first: the due of the claims dated in it that count, skipping n/a, two decimals). Each person shows their
++ *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals simply added up, not trimmed), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags), gradeProof (each grade's own proof threshold in force on the sheet's today, two decimals, "" when none), voidReasons (the sheet's list of void reasons, sorted, each with the count of VOID claims voided with it), lastBatch (the number of the sheet's last bulk-settle batch, "" when none), templates (the sheet's claim templates, sorted by name), pools (the sheet's pools in the order added, each with its total share and balanced, see {@link PoolRow}), pot (two decimals, "" when none), alertThreshold (two decimals, "" when off), parent (the parent sheet's id, "" when none), clashing (the ids of its people whose name or an alias another sheet of its tree uses, see {@link #withClashing}), monthTotals (for every calendar month, yyyy-MM, any claim on the sheet is dated in, earliest first: the due of the claims dated in it that count, skipping n/a, two decimals), rounding (the rounding mode in force on the sheet's today, half-up or half-even, "" when none). Each person shows their
+  *  patrons and backing (see {@link PersonResponse#withPatrons}). */
+ public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
+         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
+@@ -44,7 +44,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         List<String> holidays, Map<String, String> gradeGrace, Map<String, String> tagTotals,
+         List<VoidReasonRow> voidReasons, Map<String, String> gradeProof, Map<String, String> monthTotals,
+         String lastBatch, List<TemplateRow> templates, List<PoolRow> pools, String pot, String parent,
+-        List<Long> clashing, List<PlanRow> plans, String fiscalStartMonth, String alertThreshold) {
++        List<Long> clashing, List<PlanRow> plans, String fiscalStartMonth, String alertThreshold, String rounding) {
+ 
+     /** A person's plan: its id (its place in the order plans were added), the person's id, amount (two
+      *  decimals), start, every (days; 0 for a monthly plan), end, how many claims it has made so far and
+@@ -58,7 +58,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+     public SheetResponse withWatched(List<Long> ids) {
+         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
+                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+-                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold);
++                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding);
+     }
+ 
+     /** The sheet with the ids of its people whose name or an alias is used on another sheet of its tree
+@@ -66,14 +66,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+     public SheetResponse withClashing(List<Long> ids) {
+         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
+                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+-                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth, alertThreshold);
++                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth, alertThreshold, rounding);
+     }
+ 
+     /** The sheet with its delegations, in the order they were made. */
+     public SheetResponse withDelegations(List<DelegationRow> rows) {
+         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
+                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+-                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold);
++                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding);
+     }
+ 
+     /** The sheet with the people {@code user} watches and the sheet's delegations. */
+@@ -219,7 +219,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                         pl.getEnd().toString(), pl.madeCount(), pl.getDay(),
+                         pl.nextDates(sheet.getToday(), 5).stream().map(LocalDate::toString).toList())).toList(),
+                 String.valueOf(sheet.getFiscalStartMonth()),
+-                sheet.getAlertThreshold() == null ? "" : sheet.getAlertThreshold().setScale(2).toPlainString());
++                sheet.getAlertThreshold() == null ? "" : sheet.getAlertThreshold().setScale(2).toPlainString(),
++                sheet.getRounding() == null ? "" : sheet.getRounding());
+     }
+ 
+     /** A member of a pool: the person's id and name (for a pool as the member: 0 and the pool's name, with
