@@ -1,0 +1,68 @@
+{
+  "checkpoint": 4,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp04_name-uniqueness",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    3
+  ],
+  "replaced_tests": [
+    "cp03_people.spec.ts::people"
+  ],
+  "request": {
+    "spec": "A person's name must be unique on the sheet, comparing without regard to case and ignoring\nspaces before and after the name. Names are stored with those surrounding spaces removed and\nshown that way. Adding or editing a person to a name already in use is refused with an error on\nthe form, and nothing is saved.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person's name must be unique on the sheet, comparing without regard to case and ignoring\nspaces before and after the name. Names are stored with those surrounding spaces removed and\nshown that way. Adding or editing a person to a name already in use is refused with an error on\nthe form, and nothing is saved.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ec485c7bf226575b1ea7e7ebaa21c915ea2ef8b4",
+  "reset_sha": "",
+  "preagent_sha": "f6ad83a808af22db16b50307a2f937c7e7ed5b95",
+  "prev_sha": "f6ad83a808af22db16b50307a2f937c7e7ed5b95",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3397104,
+    "input_tokens": 12,
+    "output_tokens": 4254,
+    "cache_read_tokens": 163752,
+    "cache_creation_tokens": 27729,
+    "num_turns": 6,
+    "duration_ms": 115244,
+    "duration_api_ms": 36774,
+    "model": "claude-opus-5-5",
+    "session_id": "db2b927d-4f7a-44c4-8f73-50d4ffa4eb56",
+    "stop_reason": "success",
+    "result_text": "Person names are now unique on each sheet, ignoring case and spaces before or after the name, and `bin/e2e` passes.\n\n**How it works:**\n- **Storing names:** the server trims names before saving, so \" Cam \" is stored and shown as \"Cam\". The browser also trims the name before sending it.\n- **Refusing duplicates:** adding a person whose name is already on the sheet (for example \"ADA\" or \" Ada \" when \"Ada\" exists) is refused. So is renaming someone to another person's name. The form shows \"That name is already in use on this sheet.\" and nothing is saved. Saving a person under their own name, even with different capitals, is allowed.\n- **Stored data:** a new migration, `V4__person_name_unique.sql`, trims names already stored. It adds a `name_key` column holding the lower-cased name, with a unique index on sheet plus `name_key`. That index means two users adding the same name at once can't both get it into the database.\n\n**Changes:**\n- **Server:** `Person.java` keeps the name and `name_key` in step. `PersonRepository.java` gets a lookup by name key. `ValidatePerson.java` trims the name. `BuildPerson.java` and `ApplyPerson.java` refuse a name already in use, using the existing \"invalid person\" error, which returns a 400.\n- **Front end:** `people.ts` now shows the server's reason when it refuses with a 400. Other failures still show the old generic message.\n\n**Limitations:**\n- **Concurrent adds:** if two users add the same name at the same moment, the second one is stopped by the database index, not the usual check. It gets a 500 and the generic \"could not be added\" message, not the \"already in use\" one.\n- **Existing duplicates:** if stored data already had two names that differ only by case or spaces, the migration would fail. The database is in-memory and starts empty, so this can't happen now.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3397104,
+        "num_turns": 6,
+        "duration_ms": 115244,
+        "duration_api_ms": 36774,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp04.agent.jsonl",
+  "agent_diff_file": "cp04.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

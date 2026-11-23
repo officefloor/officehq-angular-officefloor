@@ -1,0 +1,171 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 8416f66..c782e69 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1,4 +1,5 @@
+ import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
++import { HttpErrorResponse } from '@angular/common/http';
+ import { Grade, PersonDto, SheetStore } from '../../core/sheet-store';
+ 
+ // The sheet's people: a form that adds a person, or edits one whose editor is open, and the list
+@@ -105,7 +106,7 @@ export class People {
+   protected async submit(e: Event): Promise<void> {
+     e.preventDefault();
+     this.error.set('');
+-    const person = { name: this.name(), grade: this.grade() };
++    const person = { name: this.name().trim(), grade: this.grade() };
+     if (person.name.trim() === '') {
+       this.error.set('Type a name for the person.');
+       return;
+@@ -118,9 +119,14 @@ export class People {
+         await this.sheets.editPerson(id, person);
+       }
+       this.reset();
+-    } catch {
++    } catch (err) {
++      // A refusal (400) carries its reason, e.g. a name already in use on the sheet.
++      const reason =
++        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
++          ? err.error
++          : '';
+       this.error.set(
+-        id === null ? 'The person could not be added.' : 'The person could not be saved.',
++        reason || (id === null ? 'The person could not be added.' : 'The person could not be saved.'),
+       );
+     }
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index c0f12c9..b012aa1 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -2,10 +2,19 @@ package net.officefloor.hq.app.person;
+ 
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Change a person's name and grade. */
++/** Change a person's name and grade, refusing a name another person on the sheet already has. */
+ public class ApplyPerson {
+ 
+-    public void apply(@Val PersonRequest request, @Val Person person, PersonRepository repository) {
++    static final String NAME_IN_USE = "That name is already in use on this sheet.";
++
++    public void apply(@Val PersonRequest request, @Val Person person, PersonRepository repository)
++            throws InvalidPersonException {
++        boolean taken = repository.findBySheetIdAndNameKey(person.getSheetId(), Person.nameKey(request.name()))
++                .filter(other -> !other.getId().equals(person.getId()))
++                .isPresent();
++        if (taken) {
++            throw new InvalidPersonException(NAME_IN_USE);
++        }
+         person.setName(request.name());
+         person.setGrade(request.grade());
+         repository.save(person);
+diff --git a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+index 5abaf95..c812866 100644
+--- a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+@@ -3,10 +3,14 @@ package net.officefloor.hq.app.person;
+ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Add a new person to the sheet. */
++/** Add a new person to the sheet, refusing a name already in use on it. */
+ public class BuildPerson {
+ 
+-    public void build(@Val PersonRequest request, @Val Sheet sheet, PersonRepository repository) {
++    public void build(@Val PersonRequest request, @Val Sheet sheet, PersonRepository repository)
++            throws InvalidPersonException {
++        if (repository.findBySheetIdAndNameKey(sheet.getId(), Person.nameKey(request.name())).isPresent()) {
++            throw new InvalidPersonException(ApplyPerson.NAME_IN_USE);
++        }
+         repository.save(new Person(sheet.getId(), request.name(), request.grade()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 965a84b..0789868 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
+ import jakarta.persistence.GenerationType;
+ import jakarta.persistence.Id;
+ import jakarta.persistence.Table;
++import java.util.Locale;
+ 
+ /** A person on a sheet: a name and a grade (A, B or C). */
+ @Entity
+@@ -22,6 +23,10 @@ public class Person {
+     @Column(nullable = false)
+     private String name;
+ 
++    /** The name as compared for uniqueness on the sheet: trimmed and lower-cased. */
++    @Column(name = "name_key", nullable = false)
++    private String nameKey;
++
+     @Column(nullable = false)
+     private String grade;
+ 
+@@ -30,7 +35,7 @@ public class Person {
+ 
+     public Person(String sheetId, String name, String grade) {
+         this.sheetId = sheetId;
+-        this.name = name;
++        setName(name);
+         this.grade = grade;
+     }
+ 
+@@ -47,7 +52,13 @@ public class Person {
+     }
+ 
+     public void setName(String name) {
+-        this.name = name;
++        this.name = name.trim();
++        this.nameKey = nameKey(name);
++    }
++
++    /** The key two names are compared by: trimmed and lower-cased. */
++    public static String nameKey(String name) {
++        return name.trim().toLowerCase(Locale.ROOT);
+     }
+ 
+     public String getGrade() {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 815124b..540b496 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -9,5 +9,8 @@ public interface PersonRepository extends JpaRepository<Person, Long> {
+     /** A sheet's people in the order they were added. */
+     List<Person> findBySheetIdOrderByIdAsc(String sheetId);
+ 
++    /** The person on the sheet with this name key (see {@link Person#nameKey}), if any. */
++    Optional<Person> findBySheetIdAndNameKey(String sheetId, String nameKey);
++
+     Optional<Person> findByIdAndSheetId(Long id, String sheetId);
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+index 1741d94..49de083 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+@@ -10,8 +10,8 @@ public class ValidatePerson {
+     static final Set<String> GRADES = Set.of("A", "B", "C");
+ 
+     public void validate(@RequestBody PersonRequest request, Out<PersonRequest> body) throws InvalidPersonException {
+-        String name = request == null || request.name() == null ? "" : request.name();
+-        if (name.trim().isEmpty()) {
++        String name = request == null || request.name() == null ? "" : request.name().trim();
++        if (name.isEmpty()) {
+             throw new InvalidPersonException("Give the person a name.");
+         }
+         String grade = request.grade() == null ? "" : request.grade().trim();
+diff --git a/src/main/resources/db/migration/V4__person_name_unique.sql b/src/main/resources/db/migration/V4__person_name_unique.sql
+new file mode 100644
+index 0000000..0642e86
+--- /dev/null
++++ b/src/main/resources/db/migration/V4__person_name_unique.sql
+@@ -0,0 +1,7 @@
++-- A person's name is unique on its sheet, compared without regard to case and ignoring spaces
++-- before and after it. Names are stored trimmed; name_key holds the trimmed, lower-cased name.
++UPDATE person SET name = TRIM(name);
++ALTER TABLE person ADD COLUMN name_key VARCHAR(500);
++UPDATE person SET name_key = LOWER(name);
++ALTER TABLE person ALTER COLUMN name_key SET NOT NULL;
++CREATE UNIQUE INDEX person_sheet_name_key ON person(sheet_id, name_key);
