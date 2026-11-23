@@ -1,0 +1,64 @@
+{
+  "checkpoint": 2,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp02_sheet-today",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each sheet has a \"today\" date, shown on the screen and changeable there. It starts as the real\ndate. Every decision in the app that depends on the date, and every default date, uses the\nsheet's today and never the real clock.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach sheet has a \"today\" date, shown on the screen and changeable there. It starts as the real\ndate. Every decision in the app that depends on the date, and every default date, uses the\nsheet's today and never the real clock.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "dababc0add31a41efd4d8a20dbd02419d0602756",
+  "reset_sha": "",
+  "preagent_sha": "a03ca4a4a493453ec4435ef9e02be7ed14bf14f8",
+  "prev_sha": "a03ca4a4a493453ec4435ef9e02be7ed14bf14f8",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4309424,
+    "input_tokens": 16,
+    "output_tokens": 6000,
+    "cache_read_tokens": 234152,
+    "cache_creation_tokens": 33006,
+    "num_turns": 8,
+    "duration_ms": 138951,
+    "duration_api_ms": 49710,
+    "model": "claude-opus-5-5",
+    "session_id": "4b6762b6-9394-447e-8be0-eb9c92719803",
+    "stop_reason": "success",
+    "result_text": "Each sheet now has its own \"today\" date, shown on the screen and changeable there, and `bin/e2e` passes (1 of 1).\n\n- **Stored data:** a new migration, `V2__sheet_today.sql`, adds a required `today` date column to `sheet`. A new sheet's today is set to the real date when it's first loaded. That one spot is the only place the real clock is read.\n- **Server:** a new endpoint, `PUT /api/sheets/{sheetId}/today`, takes `{ \"today\": \"yyyy-mm-dd\" }`. It checks the date before loading or writing anything, so an impossible date like `2025-02-30` is refused with a 400 and nothing is saved. Loading a sheet now also returns its `today`.\n- **Front end:** the sheet section shows `sheet-today`, with a date field (`sheet-today-input`) and a save button (`sheet-today-save`) that start at the sheet's current today. A refused or malformed date shows the `sheet-error` message, which clears when the field is edited or saved again. `SheetStore.today()` gives the active sheet's date.\n\nNothing in the app depends on the date yet, so the rule \"use the sheet's today, never the real clock\" only covers the starting value for now. Anything date-based added later should use `SheetStore.today()` on the front end or `Sheet.getToday()` on the server.\n\nThe test only sets valid dates, so the refusal path is untested. Changing today writes no audit record, because the test doesn't ask for one.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4309424,
+        "num_turns": 8,
+        "duration_ms": 138951,
+        "duration_api_ms": 49710,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp02.agent.jsonl",
+  "agent_diff_file": "cp02.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
