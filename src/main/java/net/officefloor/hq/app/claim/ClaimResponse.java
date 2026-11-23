@@ -13,11 +13,12 @@ import net.officefloor.hq.app.sheet.Sheet;
  *  totalled instead of the live figure), else "no"; period is the name of the sheet's period whose
  *  dates contain the claim's date, or "" when none does; dueBy is the due-by fixed when the claim
  *  was created: its date plus the terms of its person's grade in force on that date (yyyy-MM-dd); overdue is "yes" when the claim is OPEN or PENDING and its due-by is before the sheet's
- *  today, else "no"; corrects is, for a correction, the number of the claim it corrects, else "".
+ *  today, else "no"; corrects is, for a correction, the number of the claim it corrects, else "";
+ *  log is the claim's status log, oldest first.
  *  A correction (a negative amount) has its amount times the rate, with no floor and no late charge. */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
         String status, String number, String openedBy, String stated, String period, String dueBy,
-        String overdue, String corrects) {
+        String overdue, String corrects, java.util.List<String> log) {
 
     /** {@code pct} is the rate for the claim's person's grade on the claim's date, or null when none. */
     public static ClaimResponse from(Claim claim, BigDecimal pct, BigDecimal floor) {
@@ -54,7 +55,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
                 claim.getOpenedBy() == null ? "" : claim.getOpenedBy(),
                 claim.isStated() ? "yes" : "no", period, dueBy(claim, terms).toString(),
                 isOverdue(claim, terms, today) ? "yes" : "no",
-                claim.getCorrects() == null ? "" : claim.getCorrects().toString());
+                claim.getCorrects() == null ? "" : claim.getCorrects().toString(), claim.getStatusLog());
     }
 
     /** The claim's due-by: the one fixed when it was created (or, for a claim without one, its date

@@ -57,6 +57,7 @@ public class BulkOpenClaims {
             claim.setNumber(numbering.next(sheet, claim.getDate()));
             claim.setOpenedBy(user);
             claim.setStatus(ClaimAction.OPEN.to());
+            ClaimLog.record(claim, sheet, people, rates, user);
             claims.save(claim);
             claims.flush();
             audit.change(ClaimAction.OPEN.event(), sheet.getId(), user,

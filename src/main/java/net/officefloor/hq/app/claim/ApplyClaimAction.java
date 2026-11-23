@@ -83,6 +83,7 @@ public class ApplyClaimAction {
             }
         }
         claim.setStatus(pending ? ClaimStatus.PENDING : action.to());
+        ClaimLog.record(claim, sheet, people, rates, user);
         repository.save(claim);
         numberOut.set(new ClaimNumber(claim.getNumber()));
     }

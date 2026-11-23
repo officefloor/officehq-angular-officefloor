@@ -11,7 +11,8 @@ import net.officefloor.plugin.variable.Val;
 public class BuildClaim {
 
     public void build(@Val ClaimInput input, @Val Sheet sheet, @Val Person person, ClaimRepository repository,
-            PeriodRepository periods) throws InvalidClaimException {
+            PeriodRepository periods,
+            net.officefloor.hq.app.rate.RateRepository rates, jakarta.servlet.http.HttpServletRequest http) throws InvalidClaimException {
         ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "added", input.dateOn(sheet));
         RetiredPeople.refuseIfAfterRetirement(person, input.dateOn(sheet));
         Corrections.refuseIfNotCorrecting(repository, sheet.getId(), person.getId(), input);
@@ -20,6 +21,7 @@ public class BuildClaim {
         LocalDate date = input.dateOn(sheet);
         claim.setDueBy(date.plusDays(sheet.termsFor(person.gradeOn(date))));
         claim.setCorrectsDate(Corrections.correctedDate(repository, sheet.getId(), person.getId(), input));
+        ClaimLog.record(claim, sheet, person, rates, net.officefloor.hq.app.Audit.user(http));
         repository.save(claim);
     }
 }

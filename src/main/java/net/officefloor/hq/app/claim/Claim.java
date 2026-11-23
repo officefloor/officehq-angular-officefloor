@@ -75,6 +75,10 @@ public class Claim {
     @Column(name = "due_by")
     private LocalDate dueBy;
 
+    /** The claim's status log: one line per status it has had, oldest first (see {@link ClaimLog}). */
+    @Column(name = "status_log", nullable = false, length = 1000000)
+    private String statusLog = "";
+
     protected Claim() {
     }
 
@@ -86,6 +90,16 @@ public class Claim {
         this.date = date;
         this.note = note;
         this.status = ClaimStatus.DRAFT.name();
+    }
+
+    /** The claim's status log lines, oldest first. */
+    public java.util.List<String> getStatusLog() {
+        return statusLog == null || statusLog.isEmpty() ? java.util.List.of() : java.util.List.of(statusLog.split("\n"));
+    }
+
+    /** Add a line to the end of the claim's status log. */
+    public void appendStatusLog(String line) {
+        statusLog = statusLog == null || statusLog.isEmpty() ? line : statusLog + "\n" + line;
     }
 
     public LocalDate getDueBy() {

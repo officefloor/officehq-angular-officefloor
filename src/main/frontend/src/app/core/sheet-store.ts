@@ -29,6 +29,8 @@ export interface ClaimDto {
   overdue: 'yes' | 'no';
   /** For a correction (a negative amount), the number of the settled claim it corrects; else ''. */
   corrects: string;
+  /** The claim's status log, oldest first: "<STATUS> by <user> on <date> due=<due>". */
+  log: string[];
 }
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.

@@ -73,6 +73,11 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             @if (c.period) {— period }<span data-testid="claim-period">{{ c.period }}</span>
             — due by <span data-testid="claim-due-by">{{ c.dueBy }}</span>
             — overdue <span data-testid="claim-overdue">{{ c.overdue }}</span>
+            <ol aria-label="Status log">
+              @for (line of c.log; track $index) {
+                <li data-testid="claim-log-line">{{ line }}</li>
+              }
+            </ol>
             <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
             <input
               [id]="'claim-reject-reason-' + c.id"
