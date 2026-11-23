@@ -1,0 +1,46 @@
+diff --git a/src/main/frontend/src/app/features/summary/summary.ts b/src/main/frontend/src/app/features/summary/summary.ts
+index 47788a8..aad62b9 100644
+--- a/src/main/frontend/src/app/features/summary/summary.ts
++++ b/src/main/frontend/src/app/features/summary/summary.ts
+@@ -32,7 +32,7 @@ function text(c: number): string {
+ // A summary of the loaded sheet, derived from the same figures the lists show: per grade, the
+ // people on it today (retired people excluded), their due-totals added up (skipping n/a) and how
+ // many of them are active; per
+-// period, its due-total; per status, how many claims have it.
++// period, its due-total and its change from the period before it by start date; per status, how many claims have it.
+ @Component({
+   selector: 'app-summary',
+   template: `
+@@ -65,6 +65,7 @@ function text(c: number): string {
+           <tr>
+             <th scope="col">Period</th>
+             <th scope="col">Due-total</th>
++            <th scope="col">Change</th>
+           </tr>
+         </thead>
+         <tbody>
+@@ -72,6 +73,7 @@ function text(c: number): string {
+             <tr>
+               <th scope="row">{{ p.name }}</th>
+               <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.dueTotal }}</td>
++              <td [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ p.change }}</td>
+             </tr>
+           }
+         </tbody>
+@@ -132,7 +134,15 @@ export class Summary {
+     });
+   });
+ 
+-  protected readonly periods = computed(() => this.sheets.current()?.periods ?? []);
++  protected readonly periods = computed(() => {
++    const periods = this.sheets.current()?.periods ?? [];
++    const byStart = [...periods].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
++    const change = new Map<string, string>();
++    byStart.forEach((p, i) =>
++      change.set(p.name, i === 0 ? '' : text(cents(p.dueTotal) - cents(byStart[i - 1].dueTotal))),
++    );
++    return periods.map((p) => ({ ...p, change: change.get(p.name) ?? '' }));
++  });
+ 
+   protected readonly statuses = computed(() => statusCounts(this.people()));
+ 
