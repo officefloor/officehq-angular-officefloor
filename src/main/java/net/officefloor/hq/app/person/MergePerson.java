@@ -21,13 +21,16 @@ import net.officefloor.plugin.variable.Val;
  *  themselves, or when either is retired, is refused.
  *  <ul>
  *  <li>The merged person's claims move to the other (numbers and dates kept), listed after the other's
- *  claims in the order they were added, each losing any figure a statement bound it to.</li>
+ *  claims in the order they were added, each keeping any figure a statement bound it to.</li>
+ *  <li>The merged person's statements go to the other: the other's statement count becomes their own plus
+ *  the merged person's, and the other's last statement stays theirs (or, having none, becomes the merged
+ *  person's).</li>
  *  <li>The merged person's name and aliases become aliases of the other.</li>
  *  <li>The merged person's patrons are added to the other's (never the other themselves, no repeats);
  *  anyone naming the merged person as patron names the other instead (no repeats).</li>
  *  <li>The merged person's pool memberships move to the other (shares added when the other is already
  *  a member).</li>
- *  <li>Their statements, holds, watchers and contact are dropped, and the merged person is removed.</li>
+ *  <li>Their holds, watchers and contact are dropped, and the merged person is removed.</li>
  *  </ul> */
 public class MergePerson {
 
@@ -57,7 +60,6 @@ public class MergePerson {
                 .thenComparing(Claim::getId));
         for (Claim claim : moving) {
             claim.setPersonId(intoId);
-            claim.unbind();
             claims.save(claim);
             claims.relist(claim.getId());
         }
@@ -90,9 +92,8 @@ public class MergePerson {
         sheet.mergePlans(fromId, intoId);
         sheets.saveAndFlush(sheet);
 
-        // Statements and watchers are dropped; holds, grades, aliases and contact go with the person.
-        statements.deleteAll(statements.findBySheetIdOrderByIdAsc(sheetId).stream()
-                .filter(s -> s.getPersonId().equals(fromId)).toList());
+        // Statements join the other's; watchers are dropped; holds, grades, aliases and contact go with the person.
+        statements.joinInto(sheetId, fromId, sheetId, intoId);
         watches.deleteAll(watches.findByPersonIdOrderByIdAsc(fromId));
         List<String> names = new ArrayList<>();
         names.add(person.getName());

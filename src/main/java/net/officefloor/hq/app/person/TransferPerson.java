@@ -29,7 +29,7 @@ import net.officefloor.plugin.variable.Val;
  *  sheet's own id, or a contact of the person already on the other sheet is refused.
  *  <p>When a name or alias of the person (compared as names are) is already someone's name or alias on
  *  the other sheet, the person arrives and is merged into them, as a merge does: their claims are
- *  listed after the other's (numbered on the other sheet as below, bound figures lost), their name and
+ *  listed after the other's (numbered on the other sheet as below, bound figures kept), their statements join the other's (the other's last stays theirs, or having none becomes the arriving person's), their name and
  *  aliases join the other's aliases, and they are removed. Matching more than one person, or a retired
  *  one, is refused.
  *  <ul>
@@ -38,8 +38,8 @@ import net.officefloor.plugin.variable.Val;
  *  <li>Their claims go with them (status, dates, notes, tags, frozen figures and logs kept); each claim
  *  that had a number takes the other sheet's next number, in the order the claims were opened (the
  *  sheet's today when each was opened, then the order they were added). Figures a statement bound are
- *  lost; references are not carried.</li>
- *  <li>Their statements, patron links, pool memberships and watches are dropped.</li>
+ *  kept; references are not carried.</li>
+ *  <li>Their statements go with them; their patron links, pool memberships and watches are dropped.</li>
  *  </ul> */
 public class TransferPerson {
 
@@ -99,7 +99,7 @@ public class TransferPerson {
         String fromId = sheet.getId();
         Long personId = person.getId();
 
-        // Claims: numbered on the other sheet in the order they were opened; bound figures and refs lost.
+        // Claims: numbered on the other sheet in the order they were opened; bound figures kept, refs lost.
         List<Claim> moving = new ArrayList<>(claims.findBySheetIdAndPersonIdOrderByIdDesc(fromId, personId));
         List<Claim> numbered = new ArrayList<>(moving.stream().filter(c -> c.getNumber() != null).toList());
         numbered.sort(Comparator.comparing(TransferPerson::openedOn).thenComparing(Claim::getId));
@@ -118,7 +118,6 @@ public class TransferPerson {
             if (claim.getSplitFrom() != null) {
                 claim.setSplitFrom(renumbered.get(claim.getSplitFrom()));
             }
-            claim.unbind();
             claim.setRef(null);
             claim.setBatch(null);
             claim.setLockedBy(null);
@@ -146,8 +145,7 @@ public class TransferPerson {
                 .filter(p -> p.getPersonId().equals(personId) || p.getPatronId().equals(personId)).toList());
         sheet.removePoolMembers(personId);
         sheets.save(sheet);
-        statements.deleteAll(statements.findBySheetIdOrderByIdAsc(fromId).stream()
-                .filter(s -> s.getPersonId().equals(personId)).toList());
+        statements.joinInto(fromId, personId, toId, into != null ? into.getId() : personId);
         watches.deleteAll(watches.findByPersonIdOrderByIdAsc(personId));
         String name = person.getName();
         if (into != null) {

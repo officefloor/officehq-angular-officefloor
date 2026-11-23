@@ -45,6 +45,11 @@ public class Statement {
         this.claims = claims;
     }
 
+    /** A copy of this statement, for the person on the sheet (a new statement, taken after any existing). */
+    public Statement copyFor(String sheetId, Long personId) {
+        return new Statement(sheetId, personId, takenOn, dueTotal, claims);
+    }
+
     public Long getId() {
         return id;
     }
