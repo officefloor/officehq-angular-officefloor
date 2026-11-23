@@ -187,6 +187,20 @@ public class Claim {
         proofs++;
     }
 
+    /** The claim's comments, oldest first, one per line: "<user> on <date>: <text>"; '' when none. */
+    @Column(name = "comments", nullable = false, length = 1000000)
+    private String comments = "";
+
+    /** The claim's comments, oldest first: "<user> on <date>: <text>". */
+    public java.util.List<String> getComments() {
+        return comments == null || comments.isEmpty() ? java.util.List.of() : java.util.List.of(comments.split("\n"));
+    }
+
+    /** Add a comment line ("<user> on <date>: <text>") to the end of the claim's comments. */
+    public void addComment(String line) {
+        comments = comments == null || comments.isEmpty() ? line : comments + "\n" + line;
+    }
+
     protected Claim() {
     }
 

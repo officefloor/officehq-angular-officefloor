@@ -101,6 +101,26 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
                 <li data-testid="claim-log-line">{{ line }}</li>
               }
             </ol>
+            <ol aria-label="Comments">
+              @for (line of c.comments; track $index) {
+                <li data-testid="claim-comments-line">{{ line }}</li>
+              }
+            </ol>
+            <label [for]="'claim-comment-text-' + c.id">Comment</label>
+            <input
+              [id]="'claim-comment-text-' + c.id"
+              data-testid="claim-comment-text"
+              [value]="commentTexts()[c.id] ?? ''"
+              (input)="onCommentText(c, $event)"
+            />
+            <button
+              type="button"
+              data-testid="claim-comment-add"
+              [attr.aria-label]="'Add comment to claim of ' + c.amount + ' on ' + c.date"
+              (click)="addComment(c)"
+            >
+              Add comment
+            </button>
             <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
             <input
               [id]="'claim-reject-reason-' + c.id"
@@ -293,6 +313,8 @@ export class Claims {
   protected readonly error = signal('');
   /** Each claim row's error from its last refused status change, by claim id. */
   protected readonly rowErrors = signal<Record<number, string>>({});
+  /** Each claim row's typed comment, by claim id. */
+  protected readonly commentTexts = signal<Record<number, string>>({});
   /** Each claim row's typed reason for rejecting it, by claim id. */
   protected readonly rejectReasons = signal<Record<number, string>>({});
   /** Each claim row's chosen reason for voiding it, from the sheet's list, by claim id. */
@@ -589,6 +611,35 @@ export class Claims {
           ? err.error
           : '';
       this.setRowError(c.id, reason || 'The claim could not be split.');
+    }
+  }
+
+  protected onCommentText(c: ClaimDto, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.commentTexts.update((texts) => ({ ...texts, [c.id]: value }));
+    this.setRowError(c.id, '');
+  }
+
+  protected async addComment(c: ClaimDto): Promise<void> {
+    this.setRowError(c.id, '');
+    const text = (this.commentTexts()[c.id] ?? '').trim();
+    if (!text) {
+      this.setRowError(c.id, 'A comment cannot be empty.');
+      return;
+    }
+    try {
+      await this.sheets.addComment(c.id, text);
+      this.commentTexts.update((texts) => {
+        const next = { ...texts };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(c.id, reason || 'The comment could not be added.');
     }
   }
 

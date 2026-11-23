@@ -50,6 +50,8 @@ export interface ClaimDto {
   ref: string;
   /** The claim's tags, sorted, comma and space separated; '' when none. */
   tags: string;
+  /** The claim's comments, oldest first: "<user> on <date>: <text>". */
+  comments: string[];
 }
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
@@ -672,6 +674,17 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/proof`,
         {},
+      ),
+    );
+  }
+
+  /** Comment a claim (the text must not be empty). Rejects (HTTP 400) when refused. */
+  async addComment(claimId: number, text: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/comment`,
+        { text },
       ),
     );
   }
