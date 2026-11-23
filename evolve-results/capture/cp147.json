@@ -1,0 +1,64 @@
+{
+  "checkpoint": 147,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp147_snapshot-lines",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their snapshot lines: one per SNAPSHOT written for them, oldest first, as\n<the day being left> <due-total>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their snapshot lines: one per SNAPSHOT written for them, oldest first, as\n<the day being left> <due-total>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e9dc501b182c46356550236b4b1b365e1f44d60c",
+  "reset_sha": "",
+  "preagent_sha": "4f710d86e6df896138e0574c0622e12cec0a3be2",
+  "prev_sha": "4f710d86e6df896138e0574c0622e12cec0a3be2",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7404766000000002,
+    "input_tokens": 10,
+    "output_tokens": 1095,
+    "cache_read_tokens": 251134,
+    "cache_creation_tokens": 2211,
+    "num_turns": 4,
+    "duration_ms": 230318,
+    "duration_api_ms": 77044,
+    "model": "claude-opus-5-5",
+    "session_id": "7adbcee1-74c3-4d68-9b0e-3ed4102bb6d8",
+    "stop_reason": "success",
+    "result_text": "Each person's row now lists their snapshot lines, oldest first, as `<the day being left> <due-total>` (for example `2026-03-10 1.00`). `bin/e2e` passes all 4 tests in the spec.\n\n**How it works:** the app already wrote one `SNAPSHOT` audit record per person whenever the sheet's today changes. At that same moment it now also stores a matching line on the person, so the lines on screen always match the audit records.\n\n**Changes:**\n- **Stored data:** a new table, `person_snapshot`, created by migration `V76__person_snapshot.sql`. It holds the day being left and the due-total, numbered so the lines stay in order.\n- **Server:**\n  - `PersonSnapshot.java` is new and builds the line text.\n  - `Person.java` keeps the list of snapshots.\n  - `ApplyToday.java` adds a line next to each `SNAPSHOT` audit record.\n  - `PersonResponse.java` sends the lines to the front end as a new `snapshots` field.\n- **Front end:** the type in `sheet-store.ts` has the new field, and `people.ts` shows each line under the `person-snapshot-line` test id, styled like the past-retirement lines.\n\n**Choices you may want to revisit:**\n- **Editing isn't blocked by snapshots.** Storing a snapshot doesn't count as a change to the person's version number. Otherwise, changing today would make someone's already-open edit of that person fail as out of date.\n- **Cloned and transferred people start with no lines.** The request didn't say whether snapshots should copy over, and nothing in the tests depends on it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7404766000000002,
+        "num_turns": 4,
+        "duration_ms": 230318,
+        "duration_api_ms": 77044,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp147.agent.jsonl",
+  "agent_diff_file": "cp147.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

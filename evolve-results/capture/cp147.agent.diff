@@ -1,0 +1,198 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 46eb679..24b1c7b 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -132,6 +132,9 @@ export interface PersonDto {
+   origin: string;
+   /** The person's past retirements, one "<from> to <the day unretired>" line each. */
+   retirements: string[];
++  /** The person's snapshot lines, "<the day being left> <due-total>", one per SNAPSHOT written for
++   *  them, oldest first. */
++  snapshots: string[];
+   /** 'yes' when they have an OPEN or PENDING claim that counts dated within the 30 days up to and
+    *  including the sheet's today. */
+   active: 'yes' | 'no';
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index b4ea9c1..81c5078 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -249,6 +249,13 @@ import { PersonPlans } from '../plans/person-plans';
+                   }
+                 </ul>
+               }
++              @if (p.snapshots.length > 0) {
++                <ul class="snapshots" [attr.aria-label]="'Snapshots of ' + p.name">
++                  @for (line of p.snapshots; track $index) {
++                    <li data-testid="person-snapshot-line">{{ line }}</li>
++                  }
++                </ul>
++              }
+               <button
+                 type="button"
+                 data-testid="person-move-up"
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 4f3e849..ac77d45 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -59,6 +59,14 @@ public class Person {
+     @CollectionTable(name = "person_past_retirement", joinColumns = @JoinColumn(name = "person_id"))
+     private List<PastRetirement> pastRetirements = new ArrayList<>();
+ 
++    /** The person's snapshots, oldest first: one per SNAPSHOT written for them. Not an edit, so the
++     *  version is not raised. */
++    @ElementCollection(fetch = FetchType.EAGER)
++    @CollectionTable(name = "person_snapshot", joinColumns = @JoinColumn(name = "person_id"))
++    @jakarta.persistence.OrderColumn(name = "seq")
++    @org.hibernate.annotations.OptimisticLock(excluded = true)
++    private List<PersonSnapshot> snapshots = new ArrayList<>();
++
+     /** The retired single on-hold flag; kept for the column, never read (see {@link #holds}). */
+     @Column(nullable = false)
+     private boolean held;
+@@ -247,6 +255,16 @@ public class Person {
+         retiredFrom = null;
+     }
+ 
++    /** Keep a snapshot of the person's {@code dueTotal} on {@code dayLeft}, the day the sheet's today leaves. */
++    public void snapshot(LocalDate dayLeft, String dueTotal) {
++        snapshots.add(new PersonSnapshot(dayLeft, dueTotal));
++    }
++
++    /** The person's snapshot lines, oldest first. */
++    public List<String> snapshotLines() {
++        return snapshots.stream().map(PersonSnapshot::line).toList();
++    }
++
+     /** The person's past retirements, in the order they ended. */
+     public List<PastRetirement> getPastRetirements() {
+         return List.copyOf(pastRetirements);
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 4f92bf5..db392bd 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -37,13 +37,14 @@ import net.officefloor.hq.app.statement.Statement;
+  *  person's aliases, sorted as names are compared, comma and space separated ("" when none). origin is
+  *  the id of the sheet the person was transferred from ("" for a person never transferred). retirements are
+  *  the person's past retirements, one "from to to" line each, in the order they were unretired. tags are the
+- *  person's tags sorted, comma and space separated ("" when none). */
++ *  person's tags sorted, comma and space separated ("" when none). snapshots are the person's snapshot
++ *  lines, "<the day being left> <due-total>", one per SNAPSHOT written for them, oldest first. */
+ public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
+         String dueTotal, int statementCount, String statedTotal, String statementDate,
+         String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal,
+         String patrons, String backing, List<HoldRow> holds, String excess, List<PeriodTotal> periodTotals, String terms, String active,
+         String aged0to30, String aged31to60, String aged61, String settledTotal, String openTotal, String contact, String aliases,
+-        String origin, List<String> retirements, String tags) {
++        String origin, List<String> retirements, String tags, List<String> snapshots) {
+ 
+     /** The person's due-total for one of the sheet's periods: the period's name and the due of their
+      *  claims that count whose due-by falls in it, skipping n/a (two decimals; the figure fixed when the period was
+@@ -55,7 +56,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+     public PersonResponse withPeriodTotals(List<PeriodTotal> totals) {
+         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, patrons, backing, holds, excess,
+-                totals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags);
++                totals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots);
+     }
+ 
+     /** One of the person's holds: from (yyyy-MM-dd, "" for the beginning of time) to (yyyy-MM-dd,
+@@ -157,7 +158,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         BigDecimal backingTotal = backingSum.setScale(2, java.math.RoundingMode.HALF_EVEN);
+         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, names,
+-                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags);
++                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots);
+     }
+ 
+     /** Shares of 100.00 among {@code n} patrons in the order they were named: each the equal split
+@@ -190,7 +191,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         }
+         return new PersonResponse(id, name, grade, version, claimed, claims, cap.setScale(2).toPlainString(),
+                 statementCount, statedTotal, statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal,
+-                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags);
++                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots);
+     }
+ 
+     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
+@@ -230,7 +231,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+                 person.getContact() == null ? "" : person.getContact(), person.aliasesShown(),
+                 person.getOrigin() == null ? "" : person.getOrigin(),
+                 person.getPastRetirements().stream().map(PastRetirement::line).toList(),
+-                net.officefloor.hq.app.claim.ClaimTags.shown(person.getTags()));
++                net.officefloor.hq.app.claim.ClaimTags.shown(person.getTags()), person.snapshotLines());
+     }
+ 
+     /** The sum of the due figures (skipping n/a, two decimals) of the person's OPEN and PENDING claims
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonSnapshot.java b/src/main/java/net/officefloor/hq/app/person/PersonSnapshot.java
+new file mode 100644
+index 0000000..9fbd2e5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/PersonSnapshot.java
+@@ -0,0 +1,29 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.persistence.Column;
++import jakarta.persistence.Embeddable;
++import java.time.LocalDate;
++
++/** One of a person's snapshots: their due-total as it stood on the day the sheet's today left. */
++@Embeddable
++public class PersonSnapshot {
++
++    @Column(name = "day_left")
++    private LocalDate dayLeft;
++
++    @Column(name = "due_total", nullable = false)
++    private String dueTotal;
++
++    protected PersonSnapshot() {
++    }
++
++    public PersonSnapshot(LocalDate dayLeft, String dueTotal) {
++        this.dayLeft = dayLeft;
++        this.dueTotal = dueTotal;
++    }
++
++    /** The line shown on the person's row: "<the day being left> <due-total>". */
++    public String line() {
++        return (dayLeft == null ? "" : dayLeft.toString()) + " " + dueTotal;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+index 949de81..86bb968 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+@@ -16,10 +16,16 @@ import net.officefloor.plugin.variable.Val;
+ public class ApplyToday {
+ 
+     public void apply(@Val LocalDate today, @Val Sheet sheet, SheetRepository repository, ClaimRepository claims,
+-            SheetHistories history, @Val RollupSnapshot before, Audit audit, HttpServletRequest http) {
++            SheetHistories history, @Val RollupSnapshot before, Audit audit, HttpServletRequest http,
++            net.officefloor.hq.app.person.PersonRepository people) {
+         if (!today.equals(sheet.getToday())) {
+             String user = Audit.user(http);
+-            for (RollupSnapshot.Figures person : before.people().values()) {
++            for (java.util.Map.Entry<Long, RollupSnapshot.Figures> entry : before.people().entrySet()) {
++                RollupSnapshot.Figures person = entry.getValue();
++                people.findById(entry.getKey()).ifPresent(p -> {
++                    p.snapshot(sheet.getToday(), person.dueTotal());
++                    people.save(p);
++                });
+                 audit.change("SNAPSHOT", sheet.getId(), user, "name=" + person.name(),
+                         "due-total=" + person.dueTotal());
+             }
+diff --git a/src/main/resources/db/migration/V76__person_snapshot.sql b/src/main/resources/db/migration/V76__person_snapshot.sql
+new file mode 100644
+index 0000000..6674334
+--- /dev/null
++++ b/src/main/resources/db/migration/V76__person_snapshot.sql
+@@ -0,0 +1,9 @@
++-- A person's snapshot lines: one kept each time the sheet's today changes (with its SNAPSHOT audit
++-- record), holding the day being left and the person's due-total as it stood on that day.
++CREATE TABLE person_snapshot (
++    person_id BIGINT NOT NULL REFERENCES person(id),
++    seq INT NOT NULL,
++    day_left DATE,
++    due_total VARCHAR(32) NOT NULL,
++    PRIMARY KEY (person_id, seq)
++);
