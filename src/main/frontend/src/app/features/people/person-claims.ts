@@ -1365,6 +1365,11 @@ export class PersonClaims {
       this.reset();
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      if (id && this.editingId() === id) {
+        // The store refused the editor's save: the editor closes (its lock released), the form is back to adding.
+        this.reset();
+        this.release(id);
+      }
       this.error.set(msg ?? (id ? 'The claim could not be saved.' : 'The claim could not be added.'));
     } finally {
       this.submitting = false;
