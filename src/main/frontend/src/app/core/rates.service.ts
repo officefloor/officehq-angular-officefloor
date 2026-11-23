@@ -149,6 +149,20 @@ export class RatesService {
     return res.set;
   }
 
+  /**
+   * Withdraw the newest version of the grade's rate for `from` (null: the one without a from-date): the version
+   * before it applies again, or with none the rate is gone. Re-reads the rates.
+   */
+  async withdraw(sheetId: string, user: string, grade: Grade, from: string | null): Promise<void> {
+    await firstValueFrom(
+      this.http.post(`${this.base(sheetId)}/${encodeURIComponent(grade)}/withdraw`, { user, from: from ?? '' }),
+    );
+    const seq = ++this.loadSeq;
+    const list = await firstValueFrom(this.http.get<Rate[]>(this.base(sheetId)));
+    if (seq === this.loadSeq) this.rates.set([...list].sort(byGradeThenFrom));
+    await this.reloadEffective(sheetId);
+  }
+
   /** Set the grade's rate from `from` (blank: from the beginning of time), replacing one with that from-date. */
   async set(sheetId: string, user: string, grade: Grade, rate: string, from: string, to = ''): Promise<Rate> {
     const saved = await firstValueFrom(

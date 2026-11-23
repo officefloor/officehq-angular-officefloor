@@ -153,6 +153,7 @@ import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rate
             <th scope="col">To</th>
             <th scope="col">Rate (%)</th>
             <th scope="col">Versions</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -163,6 +164,16 @@ import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rate
               <td data-testid="rate-to">{{ r.to ?? '' }}</td>
               <td data-testid="rate-pct">{{ r.rate }}</td>
               <td data-testid="rate-version">{{ r.version ?? 1 }}</td>
+              <td>
+                <button
+                  type="button"
+                  data-testid="rate-withdraw"
+                  [attr.aria-label]="'Withdraw rate ' + r.grade + ' from ' + (r.from ?? 'start')"
+                  (click)="withdraw(r.grade, r.from)"
+                >
+                  Withdraw
+                </button>
+              </td>
             </tr>
           }
         </tbody>
@@ -303,6 +314,27 @@ export class Rates {
       if (seq !== this.previewSeq) return;
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.previewError.set(msg ?? 'The preview could not be made.');
+    }
+  }
+
+  /** Withdraw the rate's newest version (stewards only): a refusal shows on the rate form's error. */
+  protected async withdraw(grade: Grade, from: string | null): Promise<void> {
+    if (this.submitting) return;
+    this.error.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.error.set('Load a sheet first.');
+      return;
+    }
+    this.submitting = true;
+    try {
+      await this.rates.withdraw(sheet.id, user, grade, from);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.error.set(msg ?? 'The rate could not be withdrawn.');
+    } finally {
+      this.submitting = false;
     }
   }
 

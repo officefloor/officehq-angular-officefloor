@@ -350,6 +350,24 @@ public class RateRepository {
                 + " VALUES (?, ?, ?, ?, ?, ?, ?)", sheetId, grade, pct, from, to, version, afterClaim);
     }
 
+    /**
+     * Withdraw the newest version of the grade's rate for this from-date: the version before it (the newest kept in
+     * rate_version) becomes the one in force again; with none, the rate is removed.
+     */
+    public void withdraw(String sheetId, String grade, LocalDate from) {
+        String match = from == null ? "from_date IS NULL" : "from_date = ?";
+        Object[] args = from == null ? new Object[] { sheetId, grade } : new Object[] { sheetId, grade, from };
+        jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND " + match, args);
+        List<Long> previous = jdbc.query("SELECT id FROM rate_version WHERE sheet_id = ? AND grade = ? AND " + match
+                + " ORDER BY version DESC, id DESC LIMIT 1", (rs, n) -> rs.getLong(1), args);
+        if (!previous.isEmpty()) {
+            long id = previous.get(0);
+            jdbc.update("INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version, after_claim)"
+                    + " SELECT sheet_id, grade, pct, from_date, to_date, version, after_claim FROM rate_version WHERE id = ?", id);
+            jdbc.update("DELETE FROM rate_version WHERE id = ?", id);
+        }
+    }
+
     /** The version number of each of the sheet's rates (the newest, in force), keyed by grade and from-key. */
     public Map<String, Integer> versions(String sheetId) {
         Map<String, Integer> out = new HashMap<>();
