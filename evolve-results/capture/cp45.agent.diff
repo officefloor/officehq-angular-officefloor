@@ -1,0 +1,384 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index cd725a6..fc87545 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -104,6 +104,12 @@ export interface BulkOpenResult {
+   refused: number;
+ }
+ 
++/** The answer to a bulk settle: how many of the selected claims were settled (PENDING counts) and how many refused. */
++export interface BulkSettleResult {
++  settled: number;
++  refused: number;
++}
++
+ export interface PersonInput {
+   name: string;
+   grade: Grade;
+@@ -393,6 +399,23 @@ export class SheetStore {
+     return { opened: answer.opened, refused: answer.refused };
+   }
+ 
++  /** Settle the selected claims together: each in list order by the rules of settling one claim; each
++   *  that cannot be settled is left as it is. Clears the selection once answered. Rejects (HTTP 400)
++   *  when nothing is selected. */
++  async bulkSettle(claimIds: number[]): Promise<BulkSettleResult> {
++    const sheet = this.requireSheet();
++    const mine = ++this.seq;
++    const answer = await firstValueFrom(
++      this.http.post<{ sheet: SheetDto } & BulkSettleResult>(
++        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-settle`,
++        { claimIds },
++      ),
++    );
++    if (mine === this.seq) this.current.set(answer.sheet);
++    this.selectedClaims.set(new Set());
++    return { settled: answer.settled, refused: answer.refused };
++  }
++
+   /** Set the rate (a percent) for a grade from a from-date ('' for none) through a to-date ('' for none), replacing the grade's rate
+    *  with that from-date. Rejects (HTTP 400) when the percent or the date is not acceptable. */
+   async setRate(grade: Grade, pct: string, from: string, to = ''): Promise<void> {
+diff --git a/src/main/frontend/src/app/features/claims/bulk-settle.ts b/src/main/frontend/src/app/features/claims/bulk-settle.ts
+new file mode 100644
+index 0000000..a5c9663
+--- /dev/null
++++ b/src/main/frontend/src/app/features/claims/bulk-settle.ts
+@@ -0,0 +1,53 @@
++import { Component, inject, signal } from '@angular/core';
++import { HttpErrorResponse } from '@angular/common/http';
++import { BulkSettleResult, SheetStore } from '../../core/sheet-store';
++
++// Settle the ticked claims together, then show how many were settled and how many refused.
++@Component({
++  selector: 'app-bulk-settle',
++  template: `
++    <section aria-label="Bulk settle claims">
++      <button type="button" data-testid="bulk-settle" (click)="settle()">Settle selected claims</button>
++      @if (result(); as r) {
++        <p role="status">
++          Settled <span data-testid="bulk-settled">{{ r.settled }}</span>,
++          refused <span data-testid="bulk-settle-refused">{{ r.refused }}</span>
++        </p>
++      }
++      @if (error()) {
++        <p role="alert" data-testid="bulk-settle-error">{{ error() }}</p>
++      }
++    </section>
++  `,
++})
++export class BulkSettle {
++  private readonly sheets = inject(SheetStore);
++  protected readonly result = signal<BulkSettleResult | null>(null);
++  protected readonly error = signal('');
++  /** A bulk settle is waiting for its answer: another press meanwhile is ignored. */
++  private busy = false;
++
++  protected async settle(): Promise<void> {
++    if (this.busy) return;
++    this.busy = true;
++    // the old counts go as soon as the button is pressed, so two equal results are told apart
++    this.result.set(null);
++    this.error.set('');
++    try {
++      const ids = [...this.sheets.selectedClaims()];
++      if (ids.length === 0) {
++        this.error.set('Select the claims to settle.');
++        return;
++      }
++      this.result.set(await this.sheets.bulkSettle(ids));
++    } catch (err) {
++      const reason =
++        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
++          ? err.error
++          : '';
++      this.error.set(reason || 'The claims could not be settled.');
++    } finally {
++      this.busy = false;
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 4267921..db9adcb 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -2,6 +2,7 @@ import { Component, effect, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { SheetStore } from '../../core/sheet-store';
+ import { BulkOpen } from '../claims/bulk-open';
++import { BulkSettle } from '../claims/bulk-settle';
+ import { Header } from '../header/header';
+ import { People } from '../people/people';
+ import { Periods } from '../periods/periods';
+@@ -12,7 +13,7 @@ import { Summary } from '../summary/summary';
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [BulkOpen, Header, People, Periods, Rates, Settings, Summary],
++  imports: [BulkOpen, BulkSettle, Header, People, Periods, Rates, Settings, Summary],
+   template: `
+     @if (session.user(); as user) {
+       <app-header />
+@@ -52,6 +53,7 @@ import { Summary } from '../summary/summary';
+           <app-rates />
+           <app-periods />
+           <app-bulk-open />
++          <app-bulk-settle />
+           <app-people />
+         } @else {
+           <p data-testid="home-empty">No sheet loaded.</p>
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+index 23b75bc..2b6dc58 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+@@ -29,6 +29,14 @@ public class ApplyClaimAction {
+     public void apply(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
+             SheetRepository sheets, PersonRepository people, RateRepository rates, Out<ClaimNumber> numberOut, HttpServletRequest http,
+             PeriodRepository periods, SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
++        numberOut.set(change(action, claim, sheet, repository, people, rates, Audit.user(http), periods, roles,
++                numbering));
++    }
++
++    /** Make the change to the claim by {@code user} (or refuse it, changing nothing); the number to audit. */
++    static ClaimNumber change(ClaimAction action, Claim claim, Sheet sheet, ClaimRepository repository,
++            PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
++            SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
+         ClosedPeriods.refuseIfClosed(periods, sheet.getId(), switch (action) {
+             case OPEN -> "opened";
+             case SETTLE -> "settled";
+@@ -41,7 +49,6 @@ public class ApplyClaimAction {
+             throw new InvalidClaimException("A " + status + " claim cannot be "
+                     + action.to().name().toLowerCase(Locale.ROOT) + ".");
+         }
+-        String user = Audit.user(http);
+         if (action == ClaimAction.SETTLE && claim.getOpenedBy() != null && claim.getOpenedBy().equals(user)) {
+             throw new InvalidClaimException("The user who opened a claim cannot settle it.");
+         }
+@@ -85,6 +92,6 @@ public class ApplyClaimAction {
+         claim.setStatus(pending ? ClaimStatus.PENDING : action.to());
+         ClaimLog.record(claim, sheet, people, rates, user);
+         repository.save(claim);
+-        numberOut.set(new ClaimNumber(claim.getNumber()));
++        return new ClaimNumber(claim.getNumber());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
+index 5cec60a..53af3f3 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
+@@ -18,6 +18,12 @@ public class AuditClaimAction {
+             @Val Sheet sheet,
+             ClaimRepository repository, PersonRepository people, Audit audit, HttpServletRequest http) {
+         repository.flush(); // a refused write fails here, before anything is audited
++        record(action, claim, number, reason, sheet, people, audit, Audit.user(http));
++    }
++
++    /** Write the claim's status-change line, by {@code user}. */
++    static void record(ClaimAction action, Claim claim, ClaimNumber number, ClaimReason reason, Sheet sheet,
++            PersonRepository people, Audit audit, String user) {
+         String person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
+         List<String> fields = new ArrayList<>(List.of("person=" + person,
+                 "amount=" + claim.getAmount().setScale(2).toPlainString(), "date=" + claim.getDate()));
+@@ -31,6 +37,6 @@ public class AuditClaimAction {
+         if (action == ClaimAction.REJECT) {
+             fields.add("reason=" + reason.value());
+         }
+-        audit.change(pending && action == ClaimAction.SETTLE ? ClaimAction.PENDING_EVENT : action.event(), sheet.getId(), Audit.user(http), fields.toArray(String[]::new));
++        audit.change(pending && action == ClaimAction.SETTLE ? ClaimAction.PENDING_EVENT : action.event(), sheet.getId(), user, fields.toArray(String[]::new));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+new file mode 100644
+index 0000000..1be2270
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+@@ -0,0 +1,62 @@
++package net.officefloor.hq.app.claim;
++
++import jakarta.servlet.http.HttpServletRequest;
++import java.util.ArrayList;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import java.util.stream.Collectors;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.rollup.RollupLines;
++import net.officefloor.hq.app.rollup.RollupSnapshot;
++import net.officefloor.hq.app.setting.SheetRoleRepository;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.statement.StatementRepository;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/** Settle each selected claim in list order (people in the order they were added, each person's claims
++ *  newest first), each as its own change by exactly the rules of settling one claim (see
++ *  {@link ApplyClaimAction}), by the signed-in user: it writes its CLAIM_SETTLED (or CLAIM_PENDING) line and
++ *  the ROLLUP and TOTALS lines it moved. A claim that goes PENDING counts as settled; a selected claim that
++ *  cannot be settled (or is not on the sheet) is left as it is and counted as refused. */
++public class BulkSettleClaims {
++
++    public void settle(@Val BulkSettleRequest selected, @Val Sheet sheet, ClaimRepository claims,
++            PersonRepository people, RateRepository rates, StatementRepository statements, PeriodRepository periods,
++            SheetRoleRepository roles, Audit audit, HttpServletRequest http, Out<BulkSettleResult> resultOut,
++            ClaimNumbering numbering) {
++        String user = Audit.user(http);
++        Set<Long> ids = new HashSet<>(selected.claimIds());
++        List<Person> persons = people.findBySheetIdOrderByIdAsc(sheet.getId());
++        Map<Long, List<Claim>> byPerson = claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()).stream()
++                .filter(c -> ids.contains(c.getId()))
++                .collect(Collectors.groupingBy(Claim::getPersonId));
++        List<Claim> ordered = new ArrayList<>();
++        for (Person p : persons) {
++            ordered.addAll(byPerson.getOrDefault(p.getId(), List.of()));
++        }
++        int settled = 0;
++        for (Claim claim : ordered) {
++            RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
++            ClaimNumber number;
++            try {
++                number = ApplyClaimAction.change(ClaimAction.SETTLE, claim, sheet, claims, people, rates, user,
++                        periods, roles, numbering);
++            } catch (InvalidClaimException e) {
++                continue;
++            }
++            claims.flush();
++            AuditClaimAction.record(ClaimAction.SETTLE, claim, number, new ClaimReason(""), sheet, people, audit,
++                    user);
++            RollupLines.record(before, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit, user);
++            settled++;
++        }
++        resultOut.set(new BulkSettleResult(settled, selected.claimIds().size() - settled));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkSettleRequest.java b/src/main/java/net/officefloor/hq/app/claim/BulkSettleRequest.java
+new file mode 100644
+index 0000000..0c34ba6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkSettleRequest.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.claim;
++
++import java.util.List;
++
++/** Body of a bulk settle: the ids of the selected claims. */
++public record BulkSettleRequest(List<Long> claimIds) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkSettleResponse.java b/src/main/java/net/officefloor/hq/app/claim/BulkSettleResponse.java
+new file mode 100644
+index 0000000..7b194fd
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkSettleResponse.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.sheet.SheetResponse;
++
++/** The answer to a bulk settle: the sheet as it is now and the counts of claims settled and refused. */
++public record BulkSettleResponse(SheetResponse sheet, int settled, int refused) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkSettleResult.java b/src/main/java/net/officefloor/hq/app/claim/BulkSettleResult.java
+new file mode 100644
+index 0000000..d7573d7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkSettleResult.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.claim;
++
++/** How many of the selected claims a bulk settle settled (a claim left PENDING counts) and how many it refused. */
++public record BulkSettleResult(int settled, int refused) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java
+new file mode 100644
+index 0000000..21df77c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java
+@@ -0,0 +1,28 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.PatronRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.setting.SheetRoleRepository;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.sheet.SheetResponse;
++import net.officefloor.hq.app.statement.StatementRepository;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++/** Respond with the sheet as the store holds it now and how many claims the bulk settle settled and refused. */
++public class RespondWithBulkSettle {
++
++    public void respond(@Val BulkSettleResult result, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
++            RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
++            PatronRepository patrons, ObjectResponse<BulkSettleResponse> response) {
++        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
++                claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
++                statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
++                roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
++                        .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
++                patrons.findBySheetIdOrderByIdAsc(sheet.getId()));
++        response.send(new BulkSettleResponse(shown, result.settled(), result.refused()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateBulkSettle.java b/src/main/java/net/officefloor/hq/app/claim/ValidateBulkSettle.java
+new file mode 100644
+index 0000000..9ee5aa2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateBulkSettle.java
+@@ -0,0 +1,26 @@
++package net.officefloor.hq.app.claim;
++
++import java.util.LinkedHashSet;
++import java.util.Set;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Bind the selected claim ids; refuse an empty selection before anything is loaded. */
++public class ValidateBulkSettle {
++
++    public void validate(@RequestBody BulkSettleRequest request, Out<BulkSettleRequest> selected)
++            throws InvalidClaimException {
++        Set<Long> ids = new LinkedHashSet<>();
++        if (request != null && request.claimIds() != null) {
++            for (Long id : request.claimIds()) {
++                if (id != null) {
++                    ids.add(id);
++                }
++            }
++        }
++        if (ids.isEmpty()) {
++            throw new InvalidClaimException("Select the claims to settle.");
++        }
++        selected.set(new BulkSettleRequest(ids.stream().toList()));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-settle.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-settle.POST.yml
+new file mode 100644
+index 0000000..a2e6467
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-settle.POST.yml
+@@ -0,0 +1,18 @@
++# Settle the selected claims together (body: claimIds), each in list order (people in the order they were
++# added, newest claim first within a person) by exactly the rules of settling one claim, by the signed-in
++# user. A claim that goes PENDING counts as settled; one that cannot be settled is left as it is.
++# Answers with the sheet and how many were settled and refused.
++validate:
++  class: net.officefloor.hq.app.claim.ValidateBulkSettle
++  next: load
++load:
++  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
++  govern: [ transaction ]
++  next: settle
++settle:
++  class: net.officefloor.hq.app.claim.BulkSettleClaims
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.claim.RespondWithBulkSettle
++  govern: [ transaction ]
