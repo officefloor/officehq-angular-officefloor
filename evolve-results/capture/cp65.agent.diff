@@ -1,0 +1,109 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+index 63ec81d..1a2bc1c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+@@ -24,9 +24,13 @@ import net.officefloor.hq.app.Audit;
+  *  claim whose due is at or below the sheet's clerk limit in force on its today (no limit: any; a due of n/a is within any);
+  *  a claim above it goes PENDING instead. A steward other than its opener approves a PENDING claim (SETTLED,
+  *  its live due fixed then); a steward rejects it (OPEN again). Opening, settling and voiding are
+- *  only for the roles the sheet's permission matrix allows. */
++ *  only for the roles the sheet's permission matrix allows. A steward may void a SETTLED claim within 7 days of
++ *  its settlement (the status log's last SETTLED date) by the sheet's today; its frozen due leaves every total. */
+ public class ApplyClaimAction {
+ 
++    /** How many days after its settlement (by the sheet's today) a steward may still void a SETTLED claim. */
++    static final int VOID_SETTLED_DAYS = 7;
++
+     public void apply(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
+             SheetRepository sheets, PersonRepository people, RateRepository rates, Out<ClaimNumber> numberOut, HttpServletRequest http,
+             PeriodRepository periods, SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
+@@ -68,6 +72,16 @@ public class ApplyClaimAction {
+         if (perm != null && !sheet.allows(perm, role)) {
+             throw new InvalidClaimException("A " + role + " may not " + perm + " a claim on this sheet.");
+         }
++        if (action == ClaimAction.VOID && status == ClaimStatus.SETTLED) {
++            if (!steward) {
++                throw new InvalidClaimException("Only a steward can void a settled claim.");
++            }
++            java.time.LocalDate settled = claim.settledOn();
++            if (settled == null || sheet.getToday().isAfter(settled.plusDays(VOID_SETTLED_DAYS))) {
++                throw new InvalidClaimException("A settled claim can be voided only within " + VOID_SETTLED_DAYS
++                        + " days of its settlement.");
++            }
++        }
+         if ((action == ClaimAction.APPROVE || action == ClaimAction.REJECT) && !steward) {
+             throw new InvalidClaimException("Only a steward can " + action.name().toLowerCase(Locale.ROOT)
+                     + " a pending claim.");
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
+index 6c656a8..25bcabb 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
+@@ -52,6 +52,9 @@ public class AuditClaimAction {
+         if ((action == ClaimAction.SETTLE && !pending) || action == ClaimAction.APPROVE) {
+             fields.add("due=" + (claim.getSettledDue() == null ? "n/a" : claim.getSettledDue().toPlainString()));
+         }
++        if (action == ClaimAction.VOID && claim.voidedFromSettled()) {
++            fields.add("reversed=" + (claim.getSettledDue() == null ? "n/a" : claim.getSettledDue().setScale(2).toPlainString()));
++        }
+         if (action == ClaimAction.REJECT) {
+             fields.add("reason=" + reason.value());
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index cbf3f67..4b8b3af 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -127,6 +127,27 @@ public class Claim {
+         return statusLog == null || statusLog.isEmpty() ? java.util.List.of() : java.util.List.of(statusLog.split("\n"));
+     }
+ 
++    /** The sheet's today on which the claim was last settled (its status log's last SETTLED line), or null. */
++    public java.time.LocalDate settledOn() {
++        java.util.List<String> log = getStatusLog();
++        for (int i = log.size() - 1; i >= 0; i--) {
++            java.util.regex.Matcher m = LOG_LINE.matcher(log.get(i));
++            if (m.matches() && "SETTLED".equals(m.group(1))) {
++                return java.time.LocalDate.parse(m.group(2));
++            }
++        }
++        return null;
++    }
++
++    /** Whether the claim is VOID and was SETTLED just before it was voided (per its status log). */
++    public boolean voidedFromSettled() {
++        java.util.List<String> log = getStatusLog();
++        return getStatus() == ClaimStatus.VOID && log.size() >= 2 && log.get(log.size() - 2).startsWith("SETTLED ");
++    }
++
++    private static final java.util.regex.Pattern LOG_LINE = java.util.regex.Pattern
++            .compile("(\\S+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=.*");
++
+     /** Add a line to the end of the claim's status log. */
+     public void appendStatusLog(String line) {
+         statusLog = statusLog == null || statusLog.isEmpty() ? line : statusLog + "\n" + line;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/ClaimAction.java
+index 067ef53..8120111 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimAction.java
+@@ -10,7 +10,7 @@ public enum ClaimAction {
+     SETTLE(Set.of(ClaimStatus.OPEN), ClaimStatus.SETTLED, "CLAIM_SETTLED"),
+     APPROVE(Set.of(ClaimStatus.PENDING), ClaimStatus.SETTLED, "CLAIM_APPROVED"),
+     REJECT(Set.of(ClaimStatus.PENDING), ClaimStatus.OPEN, "CLAIM_REJECTED"),
+-    VOID(Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING), ClaimStatus.VOID, "CLAIM_VOIDED");
++    VOID(Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING, ClaimStatus.SETTLED), ClaimStatus.VOID, "CLAIM_VOIDED");
+ 
+     /** The event recorded when a clerk's settle leaves the claim PENDING. */
+     public static final String PENDING_EVENT = "CLAIM_PENDING";
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+index 861ff60..cf5de20 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatus.java
+@@ -2,7 +2,8 @@ package net.officefloor.hq.app.claim;
+ 
+ /** A claim's status. A claim starts DRAFT; it can be opened, then settled; a clerk settling it above
+  *  the clerk limit makes it PENDING, which a steward approves (SETTLED) or rejects (back to OPEN). A
+- *  DRAFT, OPEN or PENDING claim can be voided. SETTLED and VOID are final. Only OPEN, PENDING and
++ *  DRAFT, OPEN or PENDING claim can be voided; a steward may void a SETTLED claim within 7 days of its
++ *  settlement (see {@link Claim#settledOn()}). VOID is final. Only OPEN, PENDING and
+  *  SETTLED claims count toward totals. */
+ public enum ClaimStatus {
+     DRAFT, OPEN, PENDING, SETTLED, VOID;

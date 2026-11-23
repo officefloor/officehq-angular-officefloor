@@ -1,0 +1,64 @@
+{
+  "checkpoint": 65,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp65_void-settled",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward may void a SETTLED claim within 7 days of its settlement by the sheet's today (the\nstatus log's SETTLED date). The frozen figure leaves every total, the claim keeps its number, and\nCLAIM_VOIDED ends with reversed=<the frozen figure>. Anyone else, a later day, or a claim in a\nclosed period is refused with an error on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward may void a SETTLED claim within 7 days of its settlement by the sheet's today (the\nstatus log's SETTLED date). The frozen figure leaves every total, the claim keeps its number, and\nCLAIM_VOIDED ends with reversed=<the frozen figure>. Anyone else, a later day, or a claim in a\nclosed period is refused with an error on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f4cbc1bf056278a951db4db1666cffdded5c5754",
+  "reset_sha": "",
+  "preagent_sha": "c64069c1d8c17eb371aedeb8905029c168bb5c25",
+  "prev_sha": "c64069c1d8c17eb371aedeb8905029c168bb5c25",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6564777999999999,
+    "input_tokens": 34,
+    "output_tokens": 6839,
+    "cache_read_tokens": 685409,
+    "cache_creation_tokens": 47810,
+    "num_turns": 18,
+    "duration_ms": 293431,
+    "duration_api_ms": 68922,
+    "model": "claude-opus-5-5",
+    "session_id": "53ed9b3c-8c5f-47ed-bb2d-e7802fa17189",
+    "stop_reason": "success",
+    "result_text": "A steward can now void a settled claim within 7 days of when it was settled. `bin/e2e` passes all 4 tests.\n\nAll the changes are on the server; the front end needed nothing, because the Void button already appears on every claim row and the server decides whether to allow it.\n\n- **`ClaimAction.java`**: `VOID` can now start from `SETTLED` as well as DRAFT, OPEN and PENDING.\n- **`ApplyClaimAction.java`**: voiding a settled claim is refused, with the error shown on the claim, when:\n  - the user is not a steward, or\n  - the sheet's today is more than 7 days after the claim was settled.\n\n  The existing closed-period check still runs first, so a claim dated in a closed period is refused too. A refused void writes nothing to the store or the audit file.\n- **`Claim.java`**: two new helpers.\n  - `settledOn()` reads the settlement date from the most recent SETTLED line in the claim's status log.\n  - `voidedFromSettled()` checks whether the claim was SETTLED just before it was voided.\n- **`AuditClaimAction.java`**: when a settled claim is voided, `CLAIM_VOIDED` ends with `reversed=<frozen due>`, or `reversed=n/a` if it was settled without a rate.\n\nThe voided claim keeps its number and still shows its frozen due on its row. Because VOID claims don't count toward totals, that figure drops out of the person, rollup, header and period totals, and the existing ROLLUP and TOTALS audit lines follow on their own.\n\nDecision for you: a re-settled claim has more than one SETTLED line in its log, and I count the 7 days from the latest one. The request doesn't say which, and the tests don't re-settle before voiding. If the window should run from the first settlement instead, it's a one-line change in `settledOn()`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6564777999999999,
+        "num_turns": 18,
+        "duration_ms": 293431,
+        "duration_api_ms": 68922,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp65.agent.jsonl",
+  "agent_diff_file": "cp65.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
