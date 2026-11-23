@@ -1,0 +1,116 @@
+diff --git a/src/main/frontend/src/app/core/csv.ts b/src/main/frontend/src/app/core/csv.ts
+new file mode 100644
+index 0000000..440e2b8
+--- /dev/null
++++ b/src/main/frontend/src/app/core/csv.ts
+@@ -0,0 +1,17 @@
++/** A CSV field: wrapped in double quotes, inner quotes doubled, when it holds a comma, quote or line break. */
++export function csvField(value: string): string {
++  return /[",\r\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
++}
++
++/** Downloads `lines` (each a row of fields) as a CSV file named `filename`, each line ending in a newline. */
++export function downloadCsv(lines: string[][], filename: string): void {
++  const csv = lines.map((row) => row.map(csvField).join(',') + '\n').join('');
++  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
++  const link = document.createElement('a');
++  link.href = url;
++  link.download = filename;
++  document.body.appendChild(link);
++  link.click();
++  link.remove();
++  setTimeout(() => URL.revokeObjectURL(url), 1000);
++}
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 86554ed..498a495 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1,6 +1,7 @@
+ import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+ import { HttpErrorResponse } from '@angular/common/http';
+ import { Grade, PersonDto, SheetStore } from '../../core/sheet-store';
++import { downloadCsv } from '../../core/csv';
+ import { Claims } from '../claims/claims';
+ import { QuickAdd } from './quick-add';
+ import { BulkGrade } from './bulk-grade';
+@@ -644,7 +645,7 @@ export class People {
+     const lines = [['name', 'grade', 'retired-from', 'due-total']].concat(
+       all.map((p) => [p.name, p.grade, p.retiredFrom, p.dueTotal]),
+     );
+-    this.download(lines, 'people-' + (this.sheetId() || 'sheet') + '.csv');
++    downloadCsv(lines, 'people-' + (this.sheetId() || 'sheet') + '.csv');
+   }
+ 
+   /** Downloads every claim (retired people included; people in list order, each person's claims
+@@ -657,19 +658,7 @@ export class People {
+         lines.push([p.name, c.number, c.date, c.amount, c.due, c.status, c.period]);
+       }
+     }
+-    this.download(lines, 'claims-' + (this.sheetId() || 'sheet') + '.csv');
+-  }
+-
+-  private download(lines: string[][], filename: string): void {
+-    const csv = lines.map((row) => row.map(csvField).join(',') + '\n').join('');
+-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+-    const link = document.createElement('a');
+-    link.href = url;
+-    link.download = filename;
+-    document.body.appendChild(link);
+-    link.click();
+-    link.remove();
+-    setTimeout(() => URL.revokeObjectURL(url), 1000);
++    downloadCsv(lines, 'claims-' + (this.sheetId() || 'sheet') + '.csv');
+   }
+ 
+   protected onSortBy(e: Event): void {
+@@ -976,11 +965,6 @@ export class People {
+   }
+ }
+ 
+-/** A CSV field: wrapped in double quotes, inner quotes doubled, when it holds a comma, quote or line break. */
+-function csvField(value: string): string {
+-  return /[",\r\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
+-}
+-
+ /** The orders the screen can list people in. */
+ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+ 
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index f4ea959..75e275e 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -1,6 +1,7 @@
+ import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+ import { HttpErrorResponse } from '@angular/common/http';
+ import { PersonDto, PoolDto, PoolMemberDto, SheetStore } from '../../core/sheet-store';
++import { downloadCsv } from '../../core/csv';
+ 
+ const SHARE = /^\d{1,3}(\.\d{1,2})?$/;
+ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+@@ -182,6 +183,7 @@ export class PoolRow {
+   template: `
+     <section aria-label="Pools">
+       <h2>Pools</h2>
++      <button type="button" data-testid="export-pools" (click)="exportPools()">Export pools (CSV)</button>
+       @for (p of pools(); track p.name) {
+         <app-pool-row [attr.data-testid]="'pool-row-' + p.name" [pool]="p" [people]="people()" [pools]="pools()" />
+       } @empty {
+@@ -223,6 +225,18 @@ export class Pools {
+     this.error.set('');
+   }
+ 
++  /** Downloads the pools (in the order added, each one's members in the order added) as a CSV file:
++   *  one line per member, a pool member as pool:<name>, the cut as shown ('' when none). */
++  protected exportPools(): void {
++    const lines = [['pool', 'member', 'share', 'cut']];
++    for (const p of this.pools()) {
++      for (const m of p.members) {
++        lines.push([p.name, m.memberPool ? 'pool:' + m.memberPool : m.name, m.share, m.cut]);
++      }
++    }
++    downloadCsv(lines, 'pools-' + (this.sheetId() || 'sheet') + '.csv');
++  }
++
+   protected async add(e: Event): Promise<void> {
+     e.preventDefault();
+     if (this.busy) return;
