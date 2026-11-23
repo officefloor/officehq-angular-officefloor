@@ -427,6 +427,15 @@ export interface RateRowDto {
   to: string;
 }
 
+/** A sheet's consolidated figures over itself and all its descendants. */
+export interface ConsolidatedDto {
+  peopleCount: number;
+  /** Two decimals. */
+  dueTotal: string;
+  /** Two decimals. */
+  overdueTotal: string;
+}
+
 // The active sheet. A sheet is chosen by id and re-read from the server each time it is loaded;
 // a sheet never loaded before starts empty.
 @Injectable({ providedIn: 'root' })
@@ -885,6 +894,12 @@ export class SheetStore {
         { params: { grade, pct } },
       ),
     );
+  }
+
+  /** A sheet's consolidated figures over itself and all its descendants (the sheets naming it as
+   *  their parent, and theirs): people, due-total and overdue-total, each sheet's as it shows them, added up. */
+  async consolidated(id: string): Promise<ConsolidatedDto> {
+    return firstValueFrom(this.http.get<ConsolidatedDto>(`/api/sheets/${encodeURIComponent(id)}/consolidated`));
   }
 
   /** The active sheet's audit lines as the audit file holds them, newest first; with a name, only the

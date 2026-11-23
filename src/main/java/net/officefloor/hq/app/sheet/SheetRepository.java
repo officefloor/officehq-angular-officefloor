@@ -7,6 +7,9 @@ import org.springframework.data.repository.query.Param;
 
 public interface SheetRepository extends JpaRepository<Sheet, String> {
 
+    /** The sheets naming {@code parent} as their parent: its children. */
+    java.util.List<Sheet> findByParentOrderByIdAsc(String parent);
+
     /** Increment the sheet's last claim number. The row stays locked until the transaction ends, so
      *  concurrent openings on the sheet take their numbers one after the other. */
     @Modifying
