@@ -43,6 +43,8 @@ public class ApplyPerson {
         contactChange.set(new ContactChange(!java.util.Objects.equals(person.getContact(), request.contact()),
                 request.contact()));
         person.setContact(request.contact());
+        person.setTags(request.tags());
+        sheet.useTags(request.tags());
         // terms differing from those the row showed are recorded (for the audit, see AuditPersonEdited)
         termsChange.set(new TermsChange(!java.util.Objects.equals(person.getTerms(), request.termDays()),
                 request.termDays()));

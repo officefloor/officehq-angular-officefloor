@@ -89,6 +89,14 @@ import { PersonPlans } from '../plans/person-plans';
           [value]="contact()"
           (input)="onContact($event)"
         />
+        <label for="person-form-tags">Tags, comma separated (blank: none)</label>
+        <input
+          id="person-form-tags"
+          type="text"
+          data-testid="person-form-tags"
+          [value]="tags()"
+          (input)="onTags($event)"
+        />
         <button type="submit" data-testid="person-form-submit">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -131,6 +139,7 @@ import { PersonPlans } from '../plans/person-plans';
               — grade <span data-testid="person-grade">{{ p.grade }}</span>
               — own terms <span data-testid="person-terms">{{ p.terms }}</span>
               — contact <span data-testid="person-contact">{{ p.contact }}</span>
+              — tags <span data-testid="person-tags">{{ p.tags }}</span>
               — from sheet <span data-testid="person-origin">{{ p.origin }}</span>
               <button
                 type="button"
@@ -424,6 +433,8 @@ export class People {
   protected readonly terms = signal('');
   /** The person's contact ('' for none). */
   protected readonly contact = signal('');
+  /** The person's tags, comma separated ('' for none). */
+  protected readonly tags = signal('');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal('');
   /** Each person row's error from its last refused action, by person id. */
@@ -836,6 +847,11 @@ export class People {
     this.error.set('');
   }
 
+  protected onTags(e: Event): void {
+    this.tags.set((e.target as HTMLInputElement).value);
+    this.error.set('');
+  }
+
   protected onContact(e: Event): void {
     this.contact.set((e.target as HTMLInputElement).value);
     this.error.set('');
@@ -843,6 +859,7 @@ export class People {
 
   protected openEditor(p: PersonDto): void {
     this.contact.set(p.contact ?? '');
+    this.tags.set(p.tags ?? '');
     this.gradeFrom.set('');
     this.terms.set(p.terms ?? '');
     this.editingId.set(p.id);
@@ -867,6 +884,7 @@ export class People {
       this.grade.set(p.grade);
       this.terms.set(p.terms ?? '');
       this.contact.set(p.contact ?? '');
+    this.tags.set(p.tags ?? '');
       this.version.set(p.version);
     }
   }
@@ -878,6 +896,7 @@ export class People {
     this.gradeFrom.set('');
     this.terms.set('');
     this.contact.set('');
+    this.tags.set('');
     this.error.set('');
   }
 
@@ -895,7 +914,7 @@ export class People {
   private async save(): Promise<void> {
     this.error.set('');
     const person = { name: this.name().trim(), grade: this.grade(), gradeFrom: this.gradeFrom(),
-      terms: this.terms().trim(), contact: this.contact().trim() };
+      terms: this.terms().trim(), contact: this.contact().trim(), tags: this.tags() };
     if (person.name.trim() === '') {
       this.error.set('Type a name for the person.');
       return;

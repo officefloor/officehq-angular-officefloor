@@ -37,7 +37,7 @@ public class Sheet {
     @Column(name = "holiday", nullable = false)
     private java.util.Set<LocalDate> holidays = new java.util.HashSet<>();
 
-    /** Every tag ever used on the sheet's claims. */
+    /** Every tag ever used on the sheet's claims and people. */
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "sheet_tag", joinColumns = @JoinColumn(name = "sheet_id"))
     @Column(name = "tag", nullable = false)
@@ -267,7 +267,7 @@ public class Sheet {
         return voidReasons.add(reason);
     }
 
-    /** Every tag ever used on the sheet's claims, sorted. */
+    /** Every tag ever used on the sheet's claims and people, sorted. */
     public List<String> getTags() {
         return tags == null ? List.of() : tags.stream().sorted().toList();
     }

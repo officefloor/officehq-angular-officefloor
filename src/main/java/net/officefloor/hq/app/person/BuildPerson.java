@@ -20,6 +20,8 @@ public class BuildPerson {
         Person person = new Person(sheet.getId(), request.name(), request.grade());
         person.setTerms(request.termDays());
         person.setContact(request.contact());
+        person.setTags(request.tags());
+        sheet.useTags(request.tags());
         person.setPosition(repository.nextPosition(sheet.getId()));
         repository.save(person);
     }

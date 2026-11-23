@@ -136,6 +136,9 @@ public class TransferPerson {
                 claims.save(claim);
                 claims.relist(claim.getId());
             }
+        } else {
+            // arriving as themselves, the person's tags come with them
+            to.useTags(person.getTags());
         }
 
         // The person leaves this sheet entirely.

@@ -386,7 +386,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     }
 
     /** For every tag ever used on the sheet (those it records and those its claims carry), sorted: the due
-     *  of the claims that count (see {@link PersonResponse#counts}) carrying it, skipping n/a (two decimals). */
+     *  of the claims that count (see {@link PersonResponse#counts}) carrying it, or whose person carries it
+     *  (a claim counted once per tag), skipping n/a (two decimals). */
     static Map<String, String> tagTotals(Sheet sheet, List<Claim> claims, List<PersonResponse> people) {
         Map<String, BigDecimal> totals = new TreeMap<>();
         sheet.getTags().forEach(t -> totals.put(t, BigDecimal.ZERO));
@@ -395,11 +396,19 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         LocalDate today = sheet.getToday();
         for (PersonResponse p : people) {
             for (ClaimResponse c : p.claims()) {
-                if (c.tags().isEmpty() || "n/a".equals(c.due()) || !p.counts(c, today)) {
+                // a claim counts once for each tag it or its person carries
+                java.util.Set<String> tags = new java.util.TreeSet<>();
+                if (!c.tags().isEmpty()) {
+                    tags.addAll(List.of(c.tags().split(", ")));
+                }
+                if (!p.tags().isEmpty()) {
+                    tags.addAll(List.of(p.tags().split(", ")));
+                }
+                if (tags.isEmpty() || "n/a".equals(c.due()) || !p.counts(c, today)) {
                     continue;
                 }
                 BigDecimal due = new BigDecimal(c.due());
-                for (String t : c.tags().split(", ")) {
+                for (String t : tags) {
                     totals.merge(t, due, BigDecimal::add);
                 }
             }

@@ -82,6 +82,18 @@ public class Person {
     @Column(name = "contact")
     private String contact;
 
+    /** The person's tags, sorted and comma separated (see {@link net.officefloor.hq.app.claim.ClaimTags}); null when none. */
+    @Column(name = "tags")
+    private String tags;
+
+    public String getTags() {
+        return tags;
+    }
+
+    public void setTags(String tags) {
+        this.tags = tags;
+    }
+
     /** The person's place in the sheet's list (lower first); not part of an edit's version. */
     @Column(nullable = false)
     @org.hibernate.annotations.OptimisticLock(excluded = true)
@@ -301,7 +313,7 @@ public class Person {
     }
 
     /** A copy of this person on the sheet {@code sheetId}, for a clone: their name, grades, terms,
-     *  contact, aliases, holds, retirements, place in the list and origin. */
+     *  contact, tags, aliases, holds, retirements, place in the list and origin. */
     public Person cloneTo(String sheetId) {
         Person copy = new Person();
         copy.sheetId = sheetId;
@@ -316,6 +328,7 @@ public class Person {
         aliases.forEach(a -> copy.aliases.add(new PersonAlias(sheetId, a.getAlias())));
         copy.terms = terms;
         copy.contact = contact;
+        copy.tags = tags;
         copy.position = position;
         copy.origin = origin;
         return copy;

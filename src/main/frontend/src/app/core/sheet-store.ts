@@ -122,6 +122,8 @@ export interface PersonDto {
   terms: string;
   /** The person's contact, trimmed and lower-cased ('' when none). */
   contact: string;
+  /** The person's tags, sorted, comma and space separated ('' when none). */
+  tags: string;
   /** The person's aliases, sorted as names are compared, comma and space separated ('' when none). */
   aliases: string;
   /** The id of the sheet the person was transferred from ('' for a person never transferred). */
@@ -219,6 +221,8 @@ export interface PersonInput {
   terms?: string;
   /** The person's contact ('' for none); one another person on the sheet has is refused. */
   contact?: string;
+  /** The person's tags, comma separated ('' for none): trimmed, lower-cased, repeats dropped. */
+  tags?: string;
 }
 
 /** An edit of a person: the new values and the version of the person the editor loaded. */
