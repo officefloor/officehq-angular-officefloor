@@ -24,7 +24,7 @@ import net.officefloor.hq.app.statement.Statement;
  *  many of their claims that count are overdue, overdueTotal the sum of those claims' due figures,
  *  skipping those that are n/a (two decimals). A claim's due includes its late charge while
  *  it is overdue. patrons are the names of the people they named as patrons (sorted, comma and
- *  space separated) and backing those patrons' due-totals added up, skipping n/a (see
+ *  space separated) and backing the sum of those patrons' recent SETTLED claims' frozen figures (see
  *  {@link #withPatrons}). excess is how far the sum of their due figures is above the sheet's
  *  cap in force on its today (0.00 when not, see {@link #withCap}). terms are the person's own terms in days ("" when none). periodTotals are their due-totals for each of the
  *  sheet's periods (see {@link #withPeriodTotals}). active is yes when they have an OPEN or PENDING
@@ -107,14 +107,22 @@ public record PersonResponse(long id, String name, String grade, long version, S
     }
 
     /** The person with their {@code patrons}' names (sorted, comma and space separated) and backing:
-     *  those patrons' due-totals added up, skipping n/a (0.00 with no patrons). */
-    public PersonResponse withPatrons(List<PersonResponse> patronsOf) {
+     *  the sum of those patrons' SETTLED claims dated within the 90 days up to and including the
+     *  sheet's {@code today}, each at its frozen (settled) figure, skipping n/a (0.00 with none). */
+    public PersonResponse withPatrons(List<PersonResponse> patronsOf, LocalDate today) {
         String names = patronsOf.stream().map(PersonResponse::name)
                 .sorted(java.util.Comparator.comparing((String n) -> n.toLowerCase(java.util.Locale.ROOT))
                         .thenComparing(java.util.Comparator.naturalOrder()))
                 .collect(java.util.stream.Collectors.joining(", "));
-        BigDecimal backingTotal = patronsOf.stream().map(PersonResponse::dueTotal).filter(d -> !"n/a".equals(d))
-                .map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+        LocalDate from = today == null ? null : today.minusDays(89);
+        BigDecimal backingTotal = today == null ? BigDecimal.ZERO.setScale(2) : patronsOf.stream()
+                .flatMap(p -> p.claims().stream())
+                .filter(c -> "SETTLED".equals(c.status()) && !"n/a".equals(c.due()))
+                .filter(c -> {
+                    LocalDate d = LocalDate.parse(c.date());
+                    return !d.isBefore(from) && !d.isAfter(today);
+                })
+                .map(c -> new BigDecimal(c.due())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, names,
                 backingTotal.toPlainString(), holds, excess, periodTotals, terms, active);

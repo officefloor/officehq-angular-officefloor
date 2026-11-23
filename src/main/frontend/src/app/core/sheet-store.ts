@@ -92,7 +92,7 @@ export interface PersonDto {
   overdueTotal: string;
   /** The names of the people this person named as patrons, sorted, comma and space separated. */
   patrons: string;
-  /** The patrons' due-totals added up, skipping n/a (0.00 with no patrons). */
+  /** The patrons' settled figures over their SETTLED claims dated within the 90 days up to the sheet's today (0.00 with none). */
   backing: string;
   /** How far the sum of their due figures is above the sheet's cap (0.00 when not). */
   excess: string;

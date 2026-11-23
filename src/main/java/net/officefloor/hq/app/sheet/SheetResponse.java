@@ -119,7 +119,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 .filter(pt -> byId.containsKey(pt.getPatronId()))
                 .collect(Collectors.groupingBy(Patron::getPersonId,
                         Collectors.mapping(pt -> byId.get(pt.getPatronId()), Collectors.toList())));
-        shown = shown.stream().map(p -> p.withPatrons(patronsOf.getOrDefault(p.id(), List.of()))).toList();
+        shown = shown.stream().map(p -> p.withPatrons(patronsOf.getOrDefault(p.id(), List.of()), today)).toList();
         BigDecimal dueTotal = trimmedSum(shown.stream().map(PersonResponse::dueTotal).filter(d -> !"n/a".equals(d))
                 .map(BigDecimal::new).toList());
         Map<String, String> rateText = new TreeMap<>();
