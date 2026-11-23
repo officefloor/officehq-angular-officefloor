@@ -104,6 +104,12 @@ export interface BulkOpenResult {
   refused: number;
 }
 
+/** The answer to a bulk settle: how many of the selected claims were settled (PENDING counts) and how many refused. */
+export interface BulkSettleResult {
+  settled: number;
+  refused: number;
+}
+
 export interface PersonInput {
   name: string;
   grade: Grade;
@@ -391,6 +397,23 @@ export class SheetStore {
     if (mine === this.seq) this.current.set(answer.sheet);
     this.selectedClaims.set(new Set());
     return { opened: answer.opened, refused: answer.refused };
+  }
+
+  /** Settle the selected claims together: each in list order by the rules of settling one claim; each
+   *  that cannot be settled is left as it is. Clears the selection once answered. Rejects (HTTP 400)
+   *  when nothing is selected. */
+  async bulkSettle(claimIds: number[]): Promise<BulkSettleResult> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const answer = await firstValueFrom(
+      this.http.post<{ sheet: SheetDto } & BulkSettleResult>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-settle`,
+        { claimIds },
+      ),
+    );
+    if (mine === this.seq) this.current.set(answer.sheet);
+    this.selectedClaims.set(new Set());
+    return { settled: answer.settled, refused: answer.refused };
   }
 
   /** Set the rate (a percent) for a grade from a from-date ('' for none) through a to-date ('' for none), replacing the grade's rate

@@ -2,6 +2,7 @@ import { Component, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetStore } from '../../core/sheet-store';
 import { BulkOpen } from '../claims/bulk-open';
+import { BulkSettle } from '../claims/bulk-settle';
 import { Header } from '../header/header';
 import { People } from '../people/people';
 import { Periods } from '../periods/periods';
@@ -12,7 +13,7 @@ import { Summary } from '../summary/summary';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [BulkOpen, Header, People, Periods, Rates, Settings, Summary],
+  imports: [BulkOpen, BulkSettle, Header, People, Periods, Rates, Settings, Summary],
   template: `
     @if (session.user(); as user) {
       <app-header />
@@ -52,6 +53,7 @@ import { Summary } from '../summary/summary';
           <app-rates />
           <app-periods />
           <app-bulk-open />
+          <app-bulk-settle />
           <app-people />
         } @else {
           <p data-testid="home-empty">No sheet loaded.</p>

@@ -29,6 +29,14 @@ public class ApplyClaimAction {
     public void apply(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
             SheetRepository sheets, PersonRepository people, RateRepository rates, Out<ClaimNumber> numberOut, HttpServletRequest http,
             PeriodRepository periods, SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
+        numberOut.set(change(action, claim, sheet, repository, people, rates, Audit.user(http), periods, roles,
+                numbering));
+    }
+
+    /** Make the change to the claim by {@code user} (or refuse it, changing nothing); the number to audit. */
+    static ClaimNumber change(ClaimAction action, Claim claim, Sheet sheet, ClaimRepository repository,
+            PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
+            SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
         ClosedPeriods.refuseIfClosed(periods, sheet.getId(), switch (action) {
             case OPEN -> "opened";
             case SETTLE -> "settled";
@@ -41,7 +49,6 @@ public class ApplyClaimAction {
             throw new InvalidClaimException("A " + status + " claim cannot be "
                     + action.to().name().toLowerCase(Locale.ROOT) + ".");
         }
-        String user = Audit.user(http);
         if (action == ClaimAction.SETTLE && claim.getOpenedBy() != null && claim.getOpenedBy().equals(user)) {
             throw new InvalidClaimException("The user who opened a claim cannot settle it.");
         }
@@ -85,6 +92,6 @@ public class ApplyClaimAction {
         claim.setStatus(pending ? ClaimStatus.PENDING : action.to());
         ClaimLog.record(claim, sheet, people, rates, user);
         repository.save(claim);
-        numberOut.set(new ClaimNumber(claim.getNumber()));
+        return new ClaimNumber(claim.getNumber());
     }
 }

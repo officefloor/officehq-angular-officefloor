@@ -18,6 +18,12 @@ public class AuditClaimAction {
             @Val Sheet sheet,
             ClaimRepository repository, PersonRepository people, Audit audit, HttpServletRequest http) {
         repository.flush(); // a refused write fails here, before anything is audited
+        record(action, claim, number, reason, sheet, people, audit, Audit.user(http));
+    }
+
+    /** Write the claim's status-change line, by {@code user}. */
+    static void record(ClaimAction action, Claim claim, ClaimNumber number, ClaimReason reason, Sheet sheet,
+            PersonRepository people, Audit audit, String user) {
         String person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
         List<String> fields = new ArrayList<>(List.of("person=" + person,
                 "amount=" + claim.getAmount().setScale(2).toPlainString(), "date=" + claim.getDate()));
@@ -31,6 +37,6 @@ public class AuditClaimAction {
         if (action == ClaimAction.REJECT) {
             fields.add("reason=" + reason.value());
         }
-        audit.change(pending && action == ClaimAction.SETTLE ? ClaimAction.PENDING_EVENT : action.event(), sheet.getId(), Audit.user(http), fields.toArray(String[]::new));
+        audit.change(pending && action == ClaimAction.SETTLE ? ClaimAction.PENDING_EVENT : action.event(), sheet.getId(), user, fields.toArray(String[]::new));
     }
 }

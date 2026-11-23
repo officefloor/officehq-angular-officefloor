@@ -1,0 +1,18 @@
+# Settle the selected claims together (body: claimIds), each in list order (people in the order they were
+# added, newest claim first within a person) by exactly the rules of settling one claim, by the signed-in
+# user. A claim that goes PENDING counts as settled; one that cannot be settled is left as it is.
+# Answers with the sheet and how many were settled and refused.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateBulkSettle
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: settle
+settle:
+  class: net.officefloor.hq.app.claim.BulkSettleClaims
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithBulkSettle
+  govern: [ transaction ]
