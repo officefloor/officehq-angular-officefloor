@@ -340,6 +340,8 @@ export interface PlanDto {
   end: string;
   generated: number;
   day: number | null;
+  /** The first five plan dates after the sheet's today, on or before the end, earliest first. */
+  nextDates: string[];
 }
 
 /** The plan form's values as typed ('' start: the sheet's today; a day of the month instead of every

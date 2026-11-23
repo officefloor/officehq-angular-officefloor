@@ -108,6 +108,11 @@ public class Plan {
         return dates;
     }
 
+    /** The plan's first {@code count} dates after {@code today} (and on or before its end), earliest first. */
+    public List<LocalDate> nextDates(LocalDate today, int count) {
+        return datesUpTo(end).stream().filter(d -> d.isAfter(today)).limit(count).toList();
+    }
+
     private List<String> madeDates() {
         return made == null || made.isEmpty() ? List.of() : Arrays.asList(made.split(","));
     }

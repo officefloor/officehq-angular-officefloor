@@ -48,9 +48,10 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
 
     /** A person's plan: its id (its place in the order plans were added), the person's id, amount (two
      *  decimals), start, every (days; 0 for a monthly plan), end, how many claims it has made so far and
-     *  the day of the month a monthly plan runs on (null for a plan every N days). */
+     *  the day of the month a monthly plan runs on (null for a plan every N days), and its next dates: the
+     *  first five plan dates after the sheet's today, on or before its end. */
     public record PlanRow(int id, long personId, String amount, String start, int every, String end, int generated,
-            Integer day) {
+            Integer day, List<String> nextDates) {
     }
 
     /** The sheet with the ids of the people the signed-in user watches. */
@@ -214,7 +215,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sheet.getParent() == null ? "" : sheet.getParent(), List.of(),
                 sheet.getPlans().stream().map(pl -> new PlanRow(pl.getSeq(), pl.getPersonId(),
                         pl.getAmount().setScale(2).toPlainString(), pl.getStart().toString(), pl.getEvery(),
-                        pl.getEnd().toString(), pl.madeCount(), pl.getDay())).toList());
+                        pl.getEnd().toString(), pl.madeCount(), pl.getDay(),
+                        pl.nextDates(sheet.getToday(), 5).stream().map(LocalDate::toString).toList())).toList());
     }
 
     /** A member of a pool: the person's id and name (for a pool as the member: 0 and the pool's name, with
