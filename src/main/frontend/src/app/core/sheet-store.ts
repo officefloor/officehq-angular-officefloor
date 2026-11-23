@@ -59,6 +59,8 @@ export interface PersonDto {
   retired: 'yes' | 'no';
   /** The date the person is retired from (yyyy-MM-dd); '' when not retired. */
   retiredFrom: string;
+  /** 'yes' while the person is on hold: their OPEN claims then count in no live total. */
+  hold: 'yes' | 'no';
 }
 
 export interface PersonInput {
@@ -183,6 +185,17 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/retire`,
         { from },
+      ),
+    );
+  }
+
+  /** Put a person on hold (true) or take them off it (false). Rejects (HTTP 400) when they already are. */
+  async hold(personId: number, hold: boolean): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/hold`,
+        { hold },
       ),
     );
   }

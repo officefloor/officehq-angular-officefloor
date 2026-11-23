@@ -101,6 +101,15 @@ import { QuickAdd } from './quick-add';
               >
                 Retire
               </button>
+              — on hold <span data-testid="person-hold">{{ p.hold }}</span>
+              <button
+                type="button"
+                data-testid="person-hold-toggle"
+                [attr.aria-label]="(p.hold === 'yes' ? 'Release ' : 'Hold ') + p.name"
+                (click)="toggleHold(p)"
+              >
+                {{ p.hold === 'yes' ? 'Release' : 'Hold' }}
+              </button>
               @if (rowErrors()[p.id]; as rowError) {
                 <p role="alert" data-testid="person-error">{{ rowError }}</p>
               }
@@ -184,6 +193,19 @@ export class People {
           ? err.error
           : '';
       this.setRowError(p.id, reason || 'The person could not be retired.');
+    }
+  }
+
+  protected async toggleHold(p: PersonDto): Promise<void> {
+    this.setRowError(p.id, '');
+    try {
+      await this.sheets.hold(p.id, p.hold !== 'yes');
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(p.id, reason || (p.hold === 'yes' ? 'The person could not be released.' : 'The person could not be put on hold.'));
     }
   }
 

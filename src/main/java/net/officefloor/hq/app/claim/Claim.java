@@ -160,4 +160,10 @@ public class Claim {
     public boolean counts() {
         return getStatus().counts();
     }
+
+    /** Whether the claim counts toward live totals when its person is {@code held} or not: a held
+     *  person's OPEN claims count in none. */
+    public boolean countsFor(boolean held) {
+        return getStatus().countsFor(held);
+    }
 }

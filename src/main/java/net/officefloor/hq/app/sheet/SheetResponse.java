@@ -22,7 +22,7 @@ import net.officefloor.hq.app.statement.Statement;
  *  decimals; a grade with none in force is absent), dueTotal (everyone's due-total added up,
  *  skipping those that are n/a), rateRows (every rate set, by grade then from-date) and periods
  *  (the sheet's periods by from-date, each with its due-total: the due figures of the claims that
- *  count whose date falls in it, skipping those that are n/a). */
+ *  count (a held person's OPEN claims do not) whose date falls in it, skipping those that are n/a). */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods) {
 
@@ -65,7 +65,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         Map<String, BigDecimal> periodDue = new HashMap<>();
         for (PersonResponse p : shown) {
             for (ClaimResponse c : p.claims()) {
-                if (!c.period().isEmpty() && ClaimStatus.valueOf(c.status()).counts() && !"n/a".equals(c.due())) {
+                if (!c.period().isEmpty() && ClaimStatus.valueOf(c.status()).countsFor("yes".equals(p.hold())) && !"n/a".equals(c.due())) {
                     periodDue.merge(c.period(), new BigDecimal(c.due()), BigDecimal::add);
                 }
             }
@@ -78,7 +78,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                         p.isClosed() ? "yes" : "no"))
                 .toList();
         return new SheetResponse(sheet.getId(), sheet.getToday().toString(), shown,
-                PersonResponse.claimed(claims).toPlainString(), rateText, dueTotal.toPlainString(), rateRows,
+                shown.stream().map(p -> new BigDecimal(p.claimed())).reduce(BigDecimal.ZERO, BigDecimal::add)
+                        .setScale(2).toPlainString(), rateText, dueTotal.toPlainString(), rateRows,
                 periodRows);
     }
 }

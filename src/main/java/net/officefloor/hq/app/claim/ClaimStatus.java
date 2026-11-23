@@ -8,4 +8,9 @@ public enum ClaimStatus {
     public boolean counts() {
         return this == OPEN || this == SETTLED;
     }
+
+    /** Whether a claim of this status counts when its person is {@code held} (OPEN claims then do not). */
+    public boolean countsFor(boolean held) {
+        return held ? this == SETTLED : counts();
+    }
 }

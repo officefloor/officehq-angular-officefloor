@@ -17,10 +17,11 @@ import net.officefloor.hq.app.statement.Statement;
  *  force on the claim's date. statementCount is how many statements were taken of the person;
  *  statedTotal and statementDate are the last statement's due-total and the sheet's today when it
  *  was taken ("" when none was). retired is yes once a retirement date is set (whatever the date),
- *  retiredFrom that date ("" when none). */
+ *  retiredFrom that date ("" when none). hold is yes while the person is on hold: their OPEN claims
+ *  then count in neither claimed nor dueTotal (their SETTLED claims still do). */
 public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
         String dueTotal, int statementCount, String statedTotal, String statementDate,
-        String retired, String retiredFrom) {
+        String retired, String retiredFrom, String hold) {
 
     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
      *  {@code statements} are the person's statements in the order they were taken. */
@@ -33,7 +34,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
     public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
             List<Statement> statements, List<Period> periods) {
         Statement last = statements.isEmpty() ? null : statements.get(statements.size() - 1);
-        BigDecimal claimed = claimed(claims);
+        BigDecimal claimed = claimed(person, claims);
         BigDecimal pct = Rate.pctOn(rates, person.getGrade(), today);
         return new PersonResponse(person.getId(), person.getName(), person.getGrade(), person.getVersion(),
                 claimed.toPlainString(),
@@ -42,11 +43,12 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 dueTotal(person, claims, rates, pct), statements.size(),
                 last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString(),
                 person.isRetired() ? "yes" : "no",
-                person.isRetired() ? person.getRetiredFrom().toString() : "");
+                person.isRetired() ? person.getRetiredFrom().toString() : "",
+                person.isHeld() ? "yes" : "no");
     }
 
     private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday) {
-        List<Claim> counting = claims.stream().filter(Claim::counts).toList();
+        List<Claim> counting = claims.stream().filter(c -> c.countsFor(person.isHeld())).toList();
         if (pctToday == null && counting.stream()
                 .noneMatch(c -> c.getSettledDue() != null || (c.isStated() && c.getStatedDue() != null))) {
             return "n/a";
@@ -57,8 +59,9 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
     }
 
-    /** The sum of the amounts of the claims that count (OPEN and SETTLED), with two decimals. */
-    public static BigDecimal claimed(List<Claim> claims) {
-        return claims.stream().filter(Claim::counts).map(Claim::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+    /** The sum of the amounts of the person's claims that count (OPEN and SETTLED; SETTLED only
+     *  while the person is held), with two decimals. */
+    public static BigDecimal claimed(Person person, List<Claim> claims) {
+        return claims.stream().filter(c -> c.countsFor(person.isHeld())).map(Claim::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
     }
 }

@@ -23,7 +23,7 @@ public class TakeStatement {
         String dueTotal = PersonResponse.from(person, theirs, sheetRates, sheet.getToday(), List.of()).dueTotal();
         int counting = 0;
         for (Claim claim : theirs) {
-            if (claim.counts()) {
+            if (claim.countsFor(person.isHeld())) {
                 counting++;
                 claim.bind(ClaimResponse.figure(claim, Rate.pctOn(sheetRates, person.getGrade(), claim.getDate())));
             } else {
