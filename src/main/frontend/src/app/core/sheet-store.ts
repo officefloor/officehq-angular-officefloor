@@ -44,6 +44,8 @@ export interface ClaimDto {
   lockedBy: string;
   /** 'yes' when the claim was added while the period of its due-by was soft-closed; else 'no'. */
   lateEntry: 'yes' | 'no';
+  /** The last sheet-today a reminder was written for the claim; '' when never reminded. */
+  reminded: string;
 }
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
@@ -588,6 +590,17 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/defer`,
         { until },
+      ),
+    );
+  }
+
+  /** Remind an OPEN or PENDING claim, once per sheet-today. Rejects (HTTP 400) when refused. */
+  async remindClaim(claimId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/remind`,
+        {},
       ),
     );
   }

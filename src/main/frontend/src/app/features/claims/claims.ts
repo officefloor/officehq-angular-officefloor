@@ -79,6 +79,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             — proofs <span data-testid="claim-proofs">{{ c.proofs }}</span>
             @if (c.splitFrom) {— split from No. }<span data-testid="claim-split-from">{{ c.splitFrom }}</span>
             — late entry <span data-testid="claim-late-entry">{{ c.lateEntry }}</span>
+            @if (c.reminded) {— reminded }<span data-testid="claim-reminded">{{ c.reminded }}</span>
             <ol aria-label="Status log">
               @for (line of c.log; track $index) {
                 <li data-testid="claim-log-line">{{ line }}</li>
@@ -116,6 +117,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               (click)="defer(c)"
             >
               Defer
+            </button>
+            <button
+              type="button"
+              data-testid="claim-remind"
+              [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date"
+              (click)="remind(c)"
+            >
+              Remind
             </button>
             <label [for]="'claim-date-new-' + c.id">Re-date to</label>
             <input
@@ -392,6 +401,19 @@ export class Claims {
           ? err.error
           : '';
       this.setRowError(c.id, reason || 'The claim could not be deferred.');
+    }
+  }
+
+  protected async remind(c: ClaimDto): Promise<void> {
+    this.setRowError(c.id, '');
+    try {
+      await this.sheets.remindClaim(c.id);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(c.id, reason || 'The claim could not be reminded.');
     }
   }
 

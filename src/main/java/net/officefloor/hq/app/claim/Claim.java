@@ -84,6 +84,18 @@ public class Claim {
     @Column(name = "deferred_until")
     private LocalDate deferredUntil;
 
+    /** The last sheet-today a reminder was written for the claim; null when never reminded. */
+    @Column(name = "reminded_on")
+    private LocalDate remindedOn;
+
+    public LocalDate getRemindedOn() {
+        return remindedOn;
+    }
+
+    public void setRemindedOn(LocalDate remindedOn) {
+        this.remindedOn = remindedOn;
+    }
+
     /** True when the claim was added while the period containing its due-by was soft-closed. */
     @Column(name = "late_entry", nullable = false)
     private boolean lateEntry;
