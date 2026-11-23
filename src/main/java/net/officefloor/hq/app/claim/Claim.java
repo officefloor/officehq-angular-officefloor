@@ -36,9 +36,9 @@ public class Claim {
     @Column(nullable = false)
     private String status;
 
-    /** Given when the claim is opened (the sheet's next number); null for a draft (a voided claim keeps it). */
+    /** Given when the claim is opened (the sheet's next number, or under period numbering <period>-<n> / X-<n>); null for a draft (a voided claim keeps it). */
     @Column(name = "claim_number")
-    private Long number;
+    private String number;
 
     /** The due fixed when the claim was settled; null when not settled or settled with no rate. */
     @Column(name = "settled_due", precision = 14, scale = 2)
@@ -59,7 +59,7 @@ public class Claim {
     /** For a correction (a negative amount): the number of the SETTLED claim of the same person it
      *  corrects; null for any other claim. */
     @Column(name = "corrects")
-    private Long corrects;
+    private String corrects;
 
     /** For a correction: the date of the claim it corrects (it rounds by that date); null otherwise. */
     @Column(name = "corrects_date")
@@ -68,7 +68,7 @@ public class Claim {
     protected Claim() {
     }
 
-    public Claim(String sheetId, Long personId, BigDecimal amount, LocalDate date, String note, Long corrects) {
+    public Claim(String sheetId, Long personId, BigDecimal amount, LocalDate date, String note, String corrects) {
         this.sheetId = sheetId;
         this.corrects = corrects;
         this.personId = personId;
@@ -98,11 +98,11 @@ public class Claim {
         this.amount = amount;
     }
 
-    public Long getCorrects() {
+    public String getCorrects() {
         return corrects;
     }
 
-    public void setCorrects(Long corrects) {
+    public void setCorrects(String corrects) {
         this.corrects = corrects;
     }
 
@@ -156,11 +156,11 @@ public class Claim {
         this.status = status.name();
     }
 
-    public Long getNumber() {
+    public String getNumber() {
         return number;
     }
 
-    public void setNumber(Long number) {
+    public void setNumber(String number) {
         this.number = number;
     }
 

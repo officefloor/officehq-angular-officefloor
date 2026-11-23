@@ -7,5 +7,6 @@ import java.math.BigDecimal;
  *  they are kept; the late percent with two decimals, or null when it is kept; whether the policy
  *  date is saved and its value (null: blank, the sheet's today). */
 public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigDecimal floor, Integer terms, BigDecimal latePct,
-        boolean policyDateGiven, java.time.LocalDate policyDate) {
+        boolean policyDateGiven, java.time.LocalDate policyDate,
+        boolean periodNumberingFromGiven, java.time.LocalDate periodNumberingFrom) {
 }

@@ -23,8 +23,9 @@ public class ValidateSettings {
         String rawTerms = request == null ? null : request.terms();
         String rawLate = request == null ? null : request.latePct();
         String rawPolicy = request == null ? null : request.policyDate();
+        String rawNumbering = request == null ? null : request.periodNumberingFrom();
         boolean limitGiven = rawLimit != null
-                || (rawFloor == null && rawTerms == null && rawLate == null && rawPolicy == null);
+                || (rawFloor == null && rawTerms == null && rawLate == null && rawPolicy == null && rawNumbering == null);
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -84,6 +85,19 @@ public class ValidateSettings {
                 throw new InvalidSettingException("The policy date must be a date (yyyy-MM-dd), or blank for the sheet's today.");
             }
         }
-        body.set(new SettingsInput(limitGiven, limit, floor, terms, latePct, rawPolicy != null, policyDate));
+        java.time.LocalDate numberingFrom = null;
+        if (rawNumbering != null && !rawNumbering.trim().isEmpty()) {
+            String text = rawNumbering.trim();
+            try {
+                if (!DATE.matcher(text).matches()) {
+                    throw new java.time.format.DateTimeParseException(text, text, 0);
+                }
+                numberingFrom = java.time.LocalDate.parse(text);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidSettingException("Period numbering from must be a date (yyyy-MM-dd), or blank for off.");
+            }
+        }
+        body.set(new SettingsInput(limitGiven, limit, floor, terms, latePct, rawPolicy != null, policyDate,
+                rawNumbering != null, numberingFrom));
     }
 }

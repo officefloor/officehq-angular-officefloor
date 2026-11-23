@@ -138,6 +138,7 @@ export interface SheetDto {
   /** The policy date (yyyy-MM-dd; '' when blank, the sheet's today then): a claim dated before it
    *  rounds half up, one on or after it half to even. */
   policyDate: string;
+  periodNumberingFrom: string;
 }
 
 /** A user's role on the sheet: a steward settles any claim, a clerk only up to the clerk limit. */
@@ -387,7 +388,7 @@ export class SheetStore {
    *  the terms in days ('' for 14)
    *  and/or the late percent ('' for 0.00) and/or the policy date ('' for the sheet's today); a setting left out is kept. Rejects (HTTP 400) when one
    *  is not valid. */
-  async saveSettings(settings: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string }): Promise<void> {
+  async saveSettings(settings: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string }): Promise<void> {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, settings),

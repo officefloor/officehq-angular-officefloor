@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ClaimAction, ClaimDto, PersonDto, SheetStore } from '../../core/sheet-store';
 
 const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
-const CORRECTS = /^\d+$/;
+const CORRECTS = /^(\d+|.+-\d+)$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // A person's claims: a form that adds a claim, or edits one whose editor is open, and the list of

@@ -51,6 +51,13 @@ function reasonOf(err: unknown, fallback: string): string {
           <span>(the sheet's today)</span>
         }
       </p>
+      <p>
+        Period numbering from (claims opened on or after it are numbered within their period):
+        <strong data-testid="setting-period-numbering-from-current">{{ periodNumberingFrom() }}</strong>
+        @if (periodNumberingFrom() === '') {
+          <span>(off)</span>
+        }
+      </p>
       <form (submit)="saveSettings($event)" aria-label="Save settings">
         <label for="setting-clerk-limit">Clerk limit (blank: no limit)</label>
         <input
@@ -90,6 +97,13 @@ function reasonOf(err: unknown, fallback: string): string {
           data-testid="setting-policy-date"
           [value]="policyDateField()"
           (input)="onPolicyDate($event)"
+        />
+        <label for="setting-period-numbering-from">Period numbering from, yyyy-MM-dd (blank: off)</label>
+        <input
+          id="setting-period-numbering-from"
+          data-testid="setting-period-numbering-from"
+          [value]="periodNumberingFromField()"
+          (input)="onPeriodNumberingFrom($event)"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError()) {
@@ -148,6 +162,9 @@ export class Settings {
   protected readonly policyDate = computed(() => this.sheets.current()?.policyDate ?? '');
   protected readonly policyDateField = signal('');
   private policyDateTouched = false;
+  protected readonly periodNumberingFrom = computed(() => this.sheets.current()?.periodNumberingFrom ?? '');
+  protected readonly periodNumberingFromField = signal('');
+  private periodNumberingFromTouched = false;
   private termsTouched = false;
   protected readonly limit = signal('');
   protected readonly floorField = signal('');
@@ -174,6 +191,8 @@ export class Settings {
         this.latePctTouched = false;
         this.policyDateField.set(this.policyDate());
         this.policyDateTouched = false;
+        this.periodNumberingFromField.set(this.periodNumberingFrom());
+        this.periodNumberingFromTouched = false;
         this.limitTouched = false;
         this.floorTouched = false;
         this.termsTouched = false;
@@ -212,6 +231,12 @@ export class Settings {
   protected onPolicyDate(e: Event): void {
     this.policyDateField.set((e.target as HTMLInputElement).value);
     this.policyDateTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onPeriodNumberingFrom(e: Event): void {
+    this.periodNumberingFromField.set((e.target as HTMLInputElement).value);
+    this.periodNumberingFromTouched = true;
     this.settingsError.set('');
   }
 
@@ -254,11 +279,17 @@ export class Settings {
         this.settingsError.set("The policy date must be a date (yyyy-MM-dd), or blank for the sheet's today.");
         return;
       }
+      const periodNumberingFrom = this.periodNumberingFromField().trim();
+      if (this.periodNumberingFromTouched && periodNumberingFrom !== '' && !DATE.test(periodNumberingFrom)) {
+        this.settingsError.set('Period numbering from must be a date (yyyy-MM-dd), or blank for off.');
+        return;
+      }
       // Save the settings typed into; with none, the clerk limit as shown.
-      const settings: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string } = {};
+      const settings: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string } = {};
       if (
         this.limitTouched ||
-        (!this.floorTouched && !this.termsTouched && !this.latePctTouched && !this.policyDateTouched)
+        (!this.floorTouched && !this.termsTouched && !this.latePctTouched && !this.policyDateTouched &&
+          !this.periodNumberingFromTouched)
       ) {
         settings.clerkLimit = limit;
       }
@@ -266,6 +297,7 @@ export class Settings {
       if (this.termsTouched) settings.terms = terms;
       if (this.latePctTouched) settings.latePct = latePct;
       if (this.policyDateTouched) settings.policyDate = policyDate;
+      if (this.periodNumberingFromTouched) settings.periodNumberingFrom = periodNumberingFrom;
       try {
         await this.sheets.saveSettings(settings);
         this.limitTouched = false;
@@ -273,6 +305,8 @@ export class Settings {
         this.termsTouched = false;
         this.latePctTouched = false;
         this.policyDateTouched = false;
+        this.periodNumberingFromTouched = false;
+        this.periodNumberingFromField.set(this.periodNumberingFrom());
         this.latePctField.set(this.latePct());
         this.policyDateField.set(this.policyDate());
         this.limit.set(this.clerkLimit());

@@ -24,6 +24,9 @@ public class ApplySettings {
         if (input.policyDateGiven()) {
             sheet.setPolicyDate(input.policyDate());
         }
+        if (input.periodNumberingFromGiven()) {
+            sheet.setPeriodNumberingFrom(input.periodNumberingFrom());
+        }
         repository.save(sheet);
     }
 }

@@ -26,7 +26,7 @@ public class ApplyClaimAction {
 
     public void apply(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
             SheetRepository sheets, PersonRepository people, RateRepository rates, Out<ClaimNumber> numberOut, HttpServletRequest http,
-            PeriodRepository periods, SheetRoleRepository roles) throws InvalidClaimException {
+            PeriodRepository periods, SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
         ClosedPeriods.refuseIfClosed(periods, sheet.getId(), switch (action) {
             case OPEN -> "opened";
             case SETTLE -> "settled";
@@ -57,7 +57,7 @@ public class ApplyClaimAction {
         }
         switch (action) {
             case OPEN -> {
-                claim.setNumber(sheets.nextClaimNumber(sheet.getId()));
+                claim.setNumber(numbering.next(sheet, claim.getDate()));
                 claim.setOpenedBy(user);
             }
             case VOID -> {

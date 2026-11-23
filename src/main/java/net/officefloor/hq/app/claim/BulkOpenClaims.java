@@ -30,7 +30,7 @@ public class BulkOpenClaims {
 
     public void open(@Val BulkOpenRequest selected, @Val Sheet sheet, ClaimRepository claims, SheetRepository sheets,
             PersonRepository people, RateRepository rates, StatementRepository statements, PeriodRepository periods,
-            Audit audit, HttpServletRequest http, Out<BulkOpenResult> resultOut) {
+            Audit audit, HttpServletRequest http, Out<BulkOpenResult> resultOut, ClaimNumbering numbering) {
         String user = Audit.user(http);
         Set<Long> ids = new HashSet<>(selected.claimIds());
         List<Person> persons = people.findBySheetIdOrderByIdAsc(sheet.getId());
@@ -54,7 +54,7 @@ public class BulkOpenClaims {
                 continue;
             }
             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
-            claim.setNumber(sheets.nextClaimNumber(sheet.getId()));
+            claim.setNumber(numbering.next(sheet, claim.getDate()));
             claim.setOpenedBy(user);
             claim.setStatus(ClaimAction.OPEN.to());
             claims.save(claim);

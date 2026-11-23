@@ -41,6 +41,11 @@ public class Sheet {
     @Column(name = "policy_date")
     private LocalDate policyDate;
 
+    /** Period numbering: from this date (null: off), while the sheet's today is on or after it, a
+     *  claim opened is numbered within its period. */
+    @Column(name = "period_numbering_from")
+    private LocalDate periodNumberingFrom;
+
     /** The late percent a sheet starts with. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
 
@@ -113,6 +118,20 @@ public class Sheet {
     }
 
     /** The policy date in force: the one set, else the sheet's today. */
+    public LocalDate getPeriodNumberingFrom() {
+        return periodNumberingFrom;
+    }
+
+    public void setPeriodNumberingFrom(LocalDate periodNumberingFrom) {
+        this.periodNumberingFrom = periodNumberingFrom;
+    }
+
+    /** Whether a claim opened now is numbered within its period: the setting is a date and the
+     *  sheet's today is on or after it. */
+    public boolean periodNumberingOn() {
+        return periodNumberingFrom != null && !today.isBefore(periodNumberingFrom);
+    }
+
     public LocalDate policyDateInForce() {
         return policyDate != null ? policyDate : today;
     }

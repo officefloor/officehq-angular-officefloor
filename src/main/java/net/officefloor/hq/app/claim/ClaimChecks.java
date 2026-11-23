@@ -12,7 +12,7 @@ public final class ClaimChecks {
 
     private static final Pattern AMOUNT = Pattern.compile("-?\\d+(\\.\\d{1,2})?");
 
-    private static final Pattern CORRECTS = Pattern.compile("\\d{1,18}");
+    private static final Pattern CORRECTS = Pattern.compile("(\\d{1,18})|(.+-\\d{1,18})");
 
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);
@@ -41,16 +41,12 @@ public final class ClaimChecks {
         String note = request.note() == null ? "" : request.note().trim();
         BigDecimal value = new BigDecimal(amount).setScale(2);
         String correctsText = request.corrects() == null ? "" : request.corrects().trim();
-        Long corrects = null;
+        String corrects = null;
         if (!correctsText.isEmpty()) {
             if (!CORRECTS.matcher(correctsText).matches()) {
                 throw new InvalidClaimException("The claim corrected must be given by its number.");
             }
-            try {
-                corrects = Long.valueOf(correctsText);
-            } catch (NumberFormatException e) {
-                throw new InvalidClaimException("The claim corrected must be given by its number.");
-            }
+            corrects = correctsText.matches("\\d+") ? String.valueOf(Long.parseLong(correctsText)) : correctsText;
         }
         if (value.signum() < 0 && corrects == null) {
             throw new InvalidClaimException(

@@ -13,7 +13,7 @@ public interface ClaimRepository extends JpaRepository<Claim, Long> {
     List<Claim> findBySheetIdAndPersonIdOrderByIdDesc(String sheetId, Long personId);
 
     /** The sheet's claims given {@code number} (a number is never reused, so at most one). */
-    List<Claim> findBySheetIdAndNumber(String sheetId, Long number);
+    List<Claim> findBySheetIdAndNumber(String sheetId, String number);
 
     Optional<Claim> findByIdAndSheetId(Long id, String sheetId);
 }

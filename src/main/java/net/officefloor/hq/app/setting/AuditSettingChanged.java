@@ -33,5 +33,9 @@ public class AuditSettingChanged {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=policy-date",
                     "value=" + (input.policyDate() == null ? "" : input.policyDate().toString()));
         }
+        if (input.periodNumberingFromGiven()) {
+            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=period-numbering-from",
+                    "value=" + (input.periodNumberingFrom() == null ? "" : input.periodNumberingFrom().toString()));
+        }
     }
 }
