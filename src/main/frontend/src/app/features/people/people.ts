@@ -44,6 +44,15 @@ import { QuickAdd } from './quick-add';
         }
       </form>
       <app-quick-add />
+      <label>
+        <input
+          type="checkbox"
+          data-testid="show-retired"
+          [checked]="showRetired()"
+          (change)="onShowRetired($event)"
+        />
+        Show retired
+      </label>
       @if (people().length === 0) {
         <p data-testid="people-empty">No people yet.</p>
       } @else {
@@ -73,6 +82,25 @@ import { QuickAdd } from './quick-add';
               >
                 Statement
               </button>
+              — retired <span data-testid="person-retired">{{ p.retired }}</span>
+              @if (p.retired === 'yes') {from }<span data-testid="person-retired-from">{{ p.retiredFrom }}</span>
+              <label [for]="'person-retire-date-' + p.id">Retire from</label>
+              <input
+                type="text"
+                placeholder="yyyy-mm-dd"
+                [id]="'person-retire-date-' + p.id"
+                data-testid="person-retire-date"
+                [value]="retireDates()[p.id] ?? ''"
+                (input)="onRetireDate(p.id, $event)"
+              />
+              <button
+                type="button"
+                data-testid="person-retire"
+                [attr.aria-label]="'Retire ' + p.name"
+                (click)="retire(p)"
+              >
+                Retire
+              </button>
               @if (rowErrors()[p.id]; as rowError) {
                 <p role="alert" data-testid="person-error">{{ rowError }}</p>
               }
@@ -87,7 +115,14 @@ import { QuickAdd } from './quick-add';
 export class People {
   private readonly sheets = inject(SheetStore);
   protected readonly grades: Grade[] = ['A', 'B', 'C'];
-  protected readonly people = computed(() => this.sheets.current()?.people ?? []);
+  /** Whether retired people are listed; off when the screen opens, kept across sheet loads. */
+  protected readonly showRetired = signal(false);
+  protected readonly people = computed(() => {
+    const all = this.sheets.current()?.people ?? [];
+    return this.showRetired() ? all : all.filter((p) => p.retired !== 'yes');
+  });
+  /** Each person row's typed retirement date, by person id. */
+  protected readonly retireDates = signal<Record<number, string>>({});
   protected readonly claimedTotal = computed(() => this.sheets.current()?.claimedTotal ?? '0.00');
   protected readonly dueTotal = computed(() => this.sheets.current()?.dueTotal ?? '0.00');
   protected readonly name = signal('');
@@ -117,6 +152,39 @@ export class People {
       else delete next[id];
       return next;
     });
+  }
+
+  protected onShowRetired(e: Event): void {
+    this.showRetired.set((e.target as HTMLInputElement).checked);
+  }
+
+  protected onRetireDate(id: number, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.retireDates.update((dates) => ({ ...dates, [id]: value }));
+    this.setRowError(id, '');
+  }
+
+  protected async retire(p: PersonDto): Promise<void> {
+    this.setRowError(p.id, '');
+    const from = (this.retireDates()[p.id] ?? '').trim();
+    if (from !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+      this.setRowError(p.id, 'The retirement date must be a real date (yyyy-mm-dd).');
+      return;
+    }
+    try {
+      await this.sheets.retire(p.id, from);
+      this.retireDates.update((dates) => {
+        const next = { ...dates };
+        delete next[p.id];
+        return next;
+      });
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(p.id, reason || 'The person could not be retired.');
+    }
   }
 
   protected async takeStatement(p: PersonDto): Promise<void> {
@@ -159,7 +227,7 @@ export class People {
     } catch {
       return;
     }
-    const p = this.people().find((x) => x.id === id);
+    const p = (this.sheets.current()?.people ?? []).find((x) => x.id === id);
     if (p && this.editingId() === id) {
       this.name.set(p.name);
       this.grade.set(p.grade);

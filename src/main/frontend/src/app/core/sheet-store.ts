@@ -55,6 +55,10 @@ export interface PersonDto {
   statedTotal: string;
   /** The sheet's today when the last statement was taken (yyyy-MM-dd); '' when none was. */
   statementDate: string;
+  /** 'yes' once a retirement date is set, whatever the date. */
+  retired: 'yes' | 'no';
+  /** The date the person is retired from (yyyy-MM-dd); '' when not retired. */
+  retiredFrom: string;
 }
 
 export interface PersonInput {
@@ -168,6 +172,17 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/statements`,
         {},
+      ),
+    );
+  }
+
+  /** Retire a person from a date ('' for the sheet's today). Rejects (HTTP 400) when the date is not real. */
+  async retire(personId: number, from: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/retire`,
+        { from },
       ),
     );
   }

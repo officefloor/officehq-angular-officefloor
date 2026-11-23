@@ -16,9 +16,11 @@ import net.officefloor.hq.app.statement.Statement;
  *  unless a counting settled or stated claim keeps a fixed figure. Each claim's due uses the rate in
  *  force on the claim's date. statementCount is how many statements were taken of the person;
  *  statedTotal and statementDate are the last statement's due-total and the sheet's today when it
- *  was taken ("" when none was). */
+ *  was taken ("" when none was). retired is yes once a retirement date is set (whatever the date),
+ *  retiredFrom that date ("" when none). */
 public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
-        String dueTotal, int statementCount, String statedTotal, String statementDate) {
+        String dueTotal, int statementCount, String statedTotal, String statementDate,
+        String retired, String retiredFrom) {
 
     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
      *  {@code statements} are the person's statements in the order they were taken. */
@@ -38,7 +40,9 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.getGrade(), c.getDate()),
                         Period.nameOn(periods, c.getDate()))).toList(),
                 dueTotal(person, claims, rates, pct), statements.size(),
-                last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString());
+                last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString(),
+                person.isRetired() ? "yes" : "no",
+                person.isRetired() ? person.getRetiredFrom().toString() : "");
     }
 
     private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday) {

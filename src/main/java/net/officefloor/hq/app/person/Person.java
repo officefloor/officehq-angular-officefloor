@@ -7,6 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.time.LocalDate;
 import java.util.Locale;
 
 /** A person on a sheet: a name and a grade (A, B or C). */
@@ -35,6 +36,10 @@ public class Person {
     @Version
     @Column(nullable = false)
     private long version;
+
+    /** The date the person is retired from; null while not retired. Set at all, they count as retired. */
+    @Column(name = "retired_from")
+    private LocalDate retiredFrom;
 
     protected Person() {
     }
@@ -77,5 +82,23 @@ public class Person {
 
     public void setGrade(String grade) {
         this.grade = grade;
+    }
+
+    public LocalDate getRetiredFrom() {
+        return retiredFrom;
+    }
+
+    public void setRetiredFrom(LocalDate retiredFrom) {
+        this.retiredFrom = retiredFrom;
+    }
+
+    /** A person with a retirement date counts as retired, whatever the date. */
+    public boolean isRetired() {
+        return retiredFrom != null;
+    }
+
+    /** Whether a claim on {@code date} is after the person's retirement date (and so refused). */
+    public boolean retiredBefore(LocalDate date) {
+        return retiredFrom != null && date.isAfter(retiredFrom);
     }
 }
