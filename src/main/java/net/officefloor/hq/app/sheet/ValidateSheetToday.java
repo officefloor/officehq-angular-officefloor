@@ -20,6 +20,9 @@ public class ValidateSheetToday {
         if (settings.isViewer(sheetId, request.user())) {
             throw new InvalidSheetRequestException(SettingsRepository.VIEWER_REFUSED);
         }
+        if (!settings.permits(id, "today", request.user().trim())) {
+            throw new InvalidSheetRequestException("Your role may not change the sheet's today");
+        }
         if (settings.isArchived(sheetId)) {
             throw new InvalidSheetRequestException(SettingsRepository.ARCHIVED_REFUSED);
         }

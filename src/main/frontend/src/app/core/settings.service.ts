@@ -84,12 +84,13 @@ export function valueOn(history: readonly DatedValue[] | undefined, date: string
 }
 
 /** The actions whose permitted roles are set (setting perm-<action>, undated). */
-export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
 
 /** The standing rule for an action whose permission entry is blank. */
 export const PERM_DEFAULTS: Record<string, string> = {
   open: 'clerk and steward', settle: 'clerk and steward', void: 'clerk and steward',
   reassign: 'steward', close: 'clerk and steward', reopen: 'steward',
+  today: 'anyone but a viewer',
 };
 
 /** A permission entry: roles (clerk, steward) separated by commas, or blank. */

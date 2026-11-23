@@ -136,7 +136,7 @@ public class SettingsRepository {
     public static final List<String> ROUNDING_MODES = List.of("half-up", "half-even");
 
     /** The actions whose permitted roles are set (setting perm-<action>, undated). */
-    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
 
     /** The key of an action's permitted roles. */
     public static String permKey(String action) {
