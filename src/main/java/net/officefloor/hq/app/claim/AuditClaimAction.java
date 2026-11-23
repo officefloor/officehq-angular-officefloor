@@ -10,7 +10,7 @@ import net.officefloor.plugin.variable.Val;
 import jakarta.servlet.http.HttpServletRequest;
 
 /** Record the claim's status change in the audit file (once the change is written), with the claim's
- *  number at the end when it has (or, voided, had) one, and, when settled, the due it was fixed at
+ *  number at the end when it has one (a voided claim keeps it), and, when settled, the due it was fixed at
  *  (n/a when its grade had no rate). */
 public class AuditClaimAction {
 

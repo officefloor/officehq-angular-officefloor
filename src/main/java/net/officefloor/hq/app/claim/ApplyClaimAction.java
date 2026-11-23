@@ -13,7 +13,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import net.officefloor.hq.app.Audit;
 
 /** Change the claim's status, refusing a change its current status does not allow. Opening gives the
- *  claim the sheet's next number; voiding clears it. Settling fixes the claim's due at what its
+ *  claim the sheet's next number; voiding keeps it (a number is never reused). Settling fixes the claim's due at what its
  *  person's grade's rate in force on the claim's date gives (left unfixed when none is). Opening
  *  records who opened the claim; that user cannot settle it (four eyes). Voiding keeps who opened it. A claim dated
  *  inside a closed period cannot change status. */
@@ -36,13 +36,14 @@ public class ApplyClaimAction {
         if (action == ClaimAction.SETTLE && claim.getOpenedBy() != null && claim.getOpenedBy().equals(user)) {
             throw new InvalidClaimException("The user who opened a claim cannot settle it.");
         }
-        Long had = claim.getNumber();
         switch (action) {
             case OPEN -> {
                 claim.setNumber(sheets.nextClaimNumber(sheet.getId()));
                 claim.setOpenedBy(user);
             }
-            case VOID -> claim.setNumber(null); // who opened it is kept
+            case VOID -> {
+                // its number and who opened it are kept
+            }
             case SETTLE -> claim.setSettledDue(people.findByIdAndSheetId(claim.getPersonId(), sheet.getId())
                     .map(p -> Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), p.getGrade()), p.getGrade(),
                             claim.getDate()))
@@ -50,6 +51,6 @@ public class ApplyClaimAction {
         }
         claim.setStatus(action.to());
         repository.save(claim);
-        numberOut.set(new ClaimNumber(action == ClaimAction.VOID ? had : claim.getNumber()));
+        numberOut.set(new ClaimNumber(claim.getNumber()));
     }
 }

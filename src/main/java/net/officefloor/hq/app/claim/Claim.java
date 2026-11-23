@@ -36,7 +36,7 @@ public class Claim {
     @Column(nullable = false)
     private String status;
 
-    /** Given when the claim is opened (the sheet's next number); null for a draft or a voided claim. */
+    /** Given when the claim is opened (the sheet's next number); null for a draft (a voided claim keeps it). */
     @Column(name = "claim_number")
     private Long number;
 
