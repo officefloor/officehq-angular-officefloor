@@ -1,0 +1,64 @@
+{
+  "checkpoint": 169,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp169_person-terms-dated",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person's own terms can be dated: the person form gains a terms from-date. A save with terms and\na from-date records those terms from that date, keeping the ones already recorded (a save for a\nfrom-date already recorded replaces it); a save with terms and no from-date records them, or clears\nthem when blank, from the beginning of time, as before. A claim's due-by uses the person's terms in\nforce on the claim's date (the latest from-date on or before it; none in force means the grade's or\nthe sheet's terms); the row shows the terms in force on the sheet's today.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person's own terms can be dated: the person form gains a terms from-date. A save with terms and\na from-date records those terms from that date, keeping the ones already recorded (a save for a\nfrom-date already recorded replaces it); a save with terms and no from-date records them, or clears\nthem when blank, from the beginning of time, as before. A claim's due-by uses the person's terms in\nforce on the claim's date (the latest from-date on or before it; none in force means the grade's or\nthe sheet's terms); the row shows the terms in force on the sheet's today.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5742eda4d2996d30e520caf9eefd8fd40d74f04e",
+  "reset_sha": "",
+  "preagent_sha": "aacaf59e079b27dd7450c07ada4525eccde76d0b",
+  "prev_sha": "aacaf59e079b27dd7450c07ada4525eccde76d0b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0027382,
+    "input_tokens": 42,
+    "output_tokens": 11060,
+    "cache_read_tokens": 1148491,
+    "cache_creation_tokens": 68959,
+    "num_turns": 22,
+    "duration_ms": 367850,
+    "duration_api_ms": 104927,
+    "model": "claude-opus-5-5",
+    "session_id": "a7f7a1c0-b501-4e44-b1dd-7fe65f925ed4",
+    "stop_reason": "success",
+    "result_text": "People's own terms can now be dated, and all 4 tests in the e2e spec pass (`bin/e2e`).\n\n**How it behaves**\n- The person form has a new **Terms from** date field (`person-form-terms-from`). It is blank each time the editor opens.\n- **Saving with a from-date** records the terms from that date and keeps the terms already recorded. Saving again for the same from-date replaces it. Blank terms with a from-date means the person has no terms of their own from that date, so the grade's or the sheet's terms apply.\n- **Saving without a from-date** sets or clears the terms that apply from the beginning of time, as before.\n- **A claim's due-by** uses the person's terms in force on the claim's date: the latest from-date on or before it, otherwise the beginning-of-time terms, otherwise the grade's or the sheet's terms.\n- **The row** (`person-terms`) shows the terms in force on the sheet's today. The `PERSON_EDITED` audit line's `terms=` field also gives the terms in force on today, as the test expects.\n\n**Choices I made that the request didn't spell out**\n- A save with no from-date only records anything if the terms differ from what the row shows. This stops a name-only edit (or the inline grade save) from overwriting the beginning-of-time terms with the dated terms in force today. The downside: when dated terms are in force, you can't set the beginning-of-time terms to that same value.\n- Adding a new person with a from-date records dated terms. Cloning a sheet copies the dated terms.\n- Importing people still sets only the beginning-of-time terms.\n\n**What changed**\n- **Data:** migration `V84__person_terms_dated.sql` adds a `person_terms` table (person, from-date, terms), stored through a new `PersonTerms` class on `Person`.\n- **Server:** the person request carries the from-date and checks it's a valid date. The add, edit, audit and row display were updated to use it.\n- **Front end:** the new field in `people.ts` and the matching field in `sheet-store.ts`.\n\nThe sheet history snapshot (`SheetState`) doesn't appear to store person terms beyond a comment. I didn't extend it to dated terms, so check that if history restore needs to bring them back.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0027382,
+        "num_turns": 22,
+        "duration_ms": 367850,
+        "duration_api_ms": 104927,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp169.agent.jsonl",
+  "agent_diff_file": "cp169.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
