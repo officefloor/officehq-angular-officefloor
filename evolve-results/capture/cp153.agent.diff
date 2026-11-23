@@ -1,0 +1,303 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 11045f0..b027a53 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -517,6 +517,8 @@ export interface RateRowDto {
+   pct: string;
+   /** The last date it applies through (yyyy-MM-dd; '' open-ended). */
+   to: string;
++  /** How many versions it has had; the values shown are the newest, the one in force. */
++  version: number;
+ }
+ 
+ /** A sheet's consolidated figures over itself and all its descendants. */
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 0947352..3aa4f87 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -15,7 +15,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+       <table>
+         <caption>In force on {{ today() }}</caption>
+         <thead>
+-          <tr><th scope="col">Grade</th><th scope="col">Rate (%)</th></tr>
++          <tr><th scope="col">Grade</th><th scope="col">Rate (%)</th><th scope="col">Versions</th></tr>
+         </thead>
+         <tbody>
+           @for (g of grades; track g) {
+@@ -38,6 +38,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+               <td data-testid="rate-from">{{ r.from || 'start' }}</td>
+               <td data-testid="rate-to">{{ r.to }}</td>
+               <td data-testid="rate-pct">{{ r.pct }}</td>
++              <td data-testid="rate-version">{{ r.version }}</td>
+             </tr>
+           }
+         </tbody>
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ApplyRate.java b/src/main/java/net/officefloor/hq/app/rate/ApplyRate.java
+index 76806c2..4c8aebc 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/ApplyRate.java
++++ b/src/main/java/net/officefloor/hq/app/rate/ApplyRate.java
+@@ -3,10 +3,12 @@ package net.officefloor.hq.app.rate;
+ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Set the grade's rate for its from-date on the sheet, replacing any rate it had for that from-date. */
++/** Set the grade's rate for its from-date on the sheet, keeping any rate it had for that
++ *  from-date as an older version. */
+ public class ApplyRate {
+ 
+-    public void apply(@Val RateInput input, @Val Sheet sheet, RateRepository repository) {
+-        RateRules.set(input, sheet, repository);
++    public void apply(@Val RateInput input, @Val Sheet sheet, RateRepository repository,
++            RateVersionRepository versions) {
++        RateRules.set(input, sheet, repository, versions);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ImportRates.java b/src/main/java/net/officefloor/hq/app/rate/ImportRates.java
+index 6912c93..ec9c634 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/ImportRates.java
++++ b/src/main/java/net/officefloor/hq/app/rate/ImportRates.java
+@@ -11,17 +11,18 @@ import net.officefloor.hq.app.statement.StatementRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Set every imported rate in order exactly as the rate form would: each replaces the grade's rate
+- *  for its from-date, is written as RATE_SET, then followed by the figures it moved. */
++/** Set every imported rate in order exactly as the rate form would: each adds a new version of the
++ *  grade's rate for its from-date, is written as RATE_SET, then followed by the figures it moved. */
+ public class ImportRates {
+ 
+-    public void importRates(@Val ImportedRates imported, @Val Sheet sheet, RateRepository rates, PersonRepository people,
++    public void importRates(@Val ImportedRates imported, @Val Sheet sheet, RateRepository rates,
++            RateVersionRepository versions, PersonRepository people,
+             ClaimRepository claims, StatementRepository statements, Audit audit, HttpServletRequest http,
+             Out<ImportRatesResult> resultOut) {
+         String user = Audit.user(http);
+         for (RateInput input : imported.lines()) {
+             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
+-            RateRules.set(input, sheet, rates);
++            RateRules.set(input, sheet, rates, versions);
+             rates.flush();
+             RateRules.record(input, sheet, audit, user);
+             RollupLines.record(before, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit, user);
+diff --git a/src/main/java/net/officefloor/hq/app/rate/Rate.java b/src/main/java/net/officefloor/hq/app/rate/Rate.java
+index dd496d4..601e983 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/Rate.java
++++ b/src/main/java/net/officefloor/hq/app/rate/Rate.java
+@@ -37,6 +37,11 @@ public class Rate {
+     @Column(nullable = false, precision = 7, scale = 2)
+     private BigDecimal pct;
+ 
++    /** How many versions the rate has had (its older values are kept as {@link RateVersion}s); the
++     *  values on this row are always the newest version, the one in force. */
++    @Column(nullable = false)
++    private int version = 1;
++
+     /** How many sheets up the rate comes from: 0 this sheet's own, 1 its parent's, and so on. Never stored. */
+     private transient int level;
+ 
+@@ -82,6 +87,14 @@ public class Rate {
+         this.pct = pct;
+     }
+ 
++    public int getVersion() {
++        return version < 1 ? 1 : version;
++    }
++
++    public void setVersion(int version) {
++        this.version = version;
++    }
++
+     /** Whether this rate is inherited from a sheet further up rather than the sheet's own. */
+     public boolean isInherited() {
+         return level > 0;
+@@ -91,6 +104,7 @@ public class Rate {
+     public Rate inherited(int level) {
+         Rate copy = new Rate(sheetId, grade, from, pct);
+         copy.to = to;
++        copy.version = version;
+         copy.level = level;
+         return copy;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateRules.java b/src/main/java/net/officefloor/hq/app/rate/RateRules.java
+index 68a3895..d055875 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateRules.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateRules.java
+@@ -58,10 +58,18 @@ public final class RateRules {
+         return new RateInput(grade, new BigDecimal(pct).setScale(2), from, to);
+     }
+ 
+-    /** Set the rate as the rate form does. */
+-    public static void set(RateInput input, Sheet sheet, RateRepository repository) {
+-        Rate rate = repository.findRate(sheet.getId(), input.grade(), input.from())
+-                .orElseGet(() -> new Rate(sheet.getId(), input.grade(), input.from(), input.pct()));
++    /** Set the rate as the rate form does: a grade and from-date that already have a rate keep the value
++     *  it replaces as an older version, and the new value becomes the rate's newest version. */
++    public static void set(RateInput input, Sheet sheet, RateRepository repository, RateVersionRepository versions) {
++        java.util.Optional<Rate> existing = repository.findRate(sheet.getId(), input.grade(), input.from());
++        Rate rate;
++        if (existing.isPresent()) {
++            rate = existing.get();
++            versions.save(new RateVersion(rate.getId(), rate.getVersion(), rate.getPct(), rate.getTo()));
++            rate.setVersion(rate.getVersion() + 1);
++        } else {
++            rate = new Rate(sheet.getId(), input.grade(), input.from(), input.pct());
++        }
+         rate.setPct(input.pct());
+         rate.setTo(input.to());
+         repository.save(rate);
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateVersion.java b/src/main/java/net/officefloor/hq/app/rate/RateVersion.java
+new file mode 100644
+index 0000000..4ddf06f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/RateVersion.java
+@@ -0,0 +1,58 @@
++package net.officefloor.hq.app.rate;
++
++import jakarta.persistence.Column;
++import jakarta.persistence.Entity;
++import jakarta.persistence.GeneratedValue;
++import jakarta.persistence.GenerationType;
++import jakarta.persistence.Id;
++import jakarta.persistence.Table;
++import java.math.BigDecimal;
++import java.time.LocalDate;
++
++/** An older version of a rate: the value a later setting of the same grade and from-date replaced. */
++@Entity
++@Table(name = "rate_version")
++public class RateVersion {
++
++    @Id
++    @GeneratedValue(strategy = GenerationType.IDENTITY)
++    private Long id;
++
++    @Column(name = "rate_id", nullable = false)
++    private Long rateId;
++
++    @Column(nullable = false)
++    private int version;
++
++    @Column(nullable = false, precision = 7, scale = 2)
++    private BigDecimal pct;
++
++    @Column(name = "to_date")
++    private LocalDate to;
++
++    protected RateVersion() {
++    }
++
++    public RateVersion(Long rateId, int version, BigDecimal pct, LocalDate to) {
++        this.rateId = rateId;
++        this.version = version;
++        this.pct = pct;
++        this.to = to;
++    }
++
++    public Long getRateId() {
++        return rateId;
++    }
++
++    public int getVersion() {
++        return version;
++    }
++
++    public BigDecimal getPct() {
++        return pct;
++    }
++
++    public LocalDate getTo() {
++        return to;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateVersionRepository.java b/src/main/java/net/officefloor/hq/app/rate/RateVersionRepository.java
+new file mode 100644
+index 0000000..78c806a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/RateVersionRepository.java
+@@ -0,0 +1,9 @@
++package net.officefloor.hq.app.rate;
++
++import java.util.List;
++import org.springframework.data.jpa.repository.JpaRepository;
++
++public interface RateVersionRepository extends JpaRepository<RateVersion, Long> {
++
++    List<RateVersion> findByRateIdOrderByVersionAsc(Long rateId);
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/CloneSheet.java b/src/main/java/net/officefloor/hq/app/sheet/CloneSheet.java
+index f716251..f7315dc 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/CloneSheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/CloneSheet.java
+@@ -21,6 +21,8 @@ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.rate.Rate;
+ import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.rate.RateVersion;
++import net.officefloor.hq.app.rate.RateVersionRepository;
+ import net.officefloor.hq.app.rollup.RollupSnapshot;
+ import net.officefloor.hq.app.setting.SheetRole;
+ import net.officefloor.hq.app.setting.SheetRoleRepository;
+@@ -47,6 +49,7 @@ public class CloneSheet {
+ 
+     public void cloneSheet(@Val CloneInput input, @Val Sheet sheet, SheetRepository sheets, SheetRoleRepository roles,
+             PersonRepository people, ClaimRepository claims, PatronRepository patrons, RateRepository rates,
++            RateVersionRepository rateVersions,
+             PeriodRepository periods, StatementRepository statements, ClaimNumbering numbering, Audit audit,
+             HttpServletRequest http) throws CloneRefusedException {
+         String user = Audit.user(http);
+@@ -67,7 +70,11 @@ public class CloneSheet {
+         for (Rate rate : rates.findBySheetId(fromId)) {
+             Rate copy = new Rate(toId, rate.getGrade(), rate.getFrom(), rate.getPct());
+             copy.setTo(rate.getTo());
+-            rates.save(copy);
++            copy.setVersion(rate.getVersion());
++            copy = rates.save(copy);
++            for (RateVersion older : rateVersions.findByRateIdOrderByVersionAsc(rate.getId())) {
++                rateVersions.save(new RateVersion(copy.getId(), older.getVersion(), older.getPct(), older.getTo()));
++            }
+         }
+         for (Period period : periods.findBySheetIdOrderByFromAsc(fromId)) {
+             periods.save(new Period(toId, period.getName(), period.getFrom(), period.getTo(), period.getCap()));
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index c54772f..4c6166d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -130,8 +130,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+     public record PeriodRow(String name, String from, String to, String dueTotal, String closed, String fy, String cap) {
+     }
+ 
+-    /** One of the sheet's rates: its grade, from-date ("" when none) and percent with two decimals and to-date ("" when none). */
+-    public record RateRow(String grade, String from, String pct, String to) {
++    /** One of the sheet's rates: its grade, from-date ("" when none) and percent with two decimals and to-date ("" when none), and how many
++     *  versions it has had (the values shown are the newest, the one in force). */
++    public record RateRow(String grade, String from, String pct, String to, int version) {
+     }
+ 
+     /** As {@link #from(Sheet, List, List, List, List, List, List, List)} with no patrons. */
+@@ -173,7 +174,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 .sorted(Comparator.comparing(Rate::getGrade)
+                         .thenComparing(Rate::getFrom, Comparator.nullsFirst(Comparator.naturalOrder())))
+                 .map(r -> new RateRow(r.getGrade(), r.getFrom() == null ? "" : r.getFrom().toString(),
+-                        r.getPct().setScale(2).toPlainString(), r.getTo() == null ? "" : r.getTo().toString()))
++                        r.getPct().setScale(2).toPlainString(), r.getTo() == null ? "" : r.getTo().toString(), r.getVersion()))
+                 .toList();
+         List<Period> sortedPeriods = periods.stream().sorted(Comparator.comparing(Period::getFrom)).toList();
+         shown = shown.stream().map(p -> p.withPeriodTotals(sortedPeriods.stream()
+diff --git a/src/main/resources/db/migration/V78__rate_versions.sql b/src/main/resources/db/migration/V78__rate_versions.sql
+new file mode 100644
+index 0000000..8ff3706
+--- /dev/null
++++ b/src/main/resources/db/migration/V78__rate_versions.sql
+@@ -0,0 +1,12 @@
++-- A rate is kept as versions: setting a rate for a grade and from-date that already exist keeps the
++-- value it replaces as an older version (rate_version) and makes the new value the rate's newest
++-- version. The rate row always holds the newest version, the one in force; version counts them.
++ALTER TABLE rate ADD COLUMN version INT NOT NULL DEFAULT 1;
++CREATE TABLE rate_version (
++    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    rate_id BIGINT NOT NULL REFERENCES rate(id),
++    version INT NOT NULL,
++    pct DECIMAL(7, 2) NOT NULL,
++    to_date DATE
++);
++CREATE INDEX rate_version_rate ON rate_version (rate_id);
