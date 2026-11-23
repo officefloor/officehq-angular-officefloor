@@ -1,0 +1,286 @@
+diff --git a/src/main/frontend/src/app/core/crews.service.ts b/src/main/frontend/src/app/core/crews.service.ts
+index a2bbc2a..dbe6abc 100644
+--- a/src/main/frontend/src/app/core/crews.service.ts
++++ b/src/main/frontend/src/app/core/crews.service.ts
+@@ -40,14 +40,15 @@ export class CrewsService {
+   /** Add a crew with its lead. */
+   async add(sheetId: string, user: string, name: string, leadId: string): Promise<void> {
+     this.take(await firstValueFrom(this.http.post<Crew[]>(`${this.base(sheetId)}/crews`, { user, name, leadId })));
+-    // A crew is also a pool: re-read the pools so it shows among them.
+-    await this.pools.reload(sheetId).catch(() => undefined);
++    // A crew is also a pool: re-read the pools so it shows among them. Not awaited: the crew is added once the store
++    // answers, so its form is free for the next add while the pools catch up.
++    void this.pools.reload(sheetId).catch(() => undefined);
+   }
+ 
+   /** Add a person to a crew. */
+   async addMember(sheetId: string, user: string, crew: string, personId: string): Promise<void> {
+     this.take(await firstValueFrom(this.http.post<Crew[]>(`${this.base(sheetId)}/crew-members`, { user, crew, personId })));
+-    await this.pools.reload(sheetId).catch(() => undefined);
++    void this.pools.reload(sheetId).catch(() => undefined);
+   }
+ 
+   private take(list: Crew[]): void {
+diff --git a/src/main/frontend/src/app/core/plans.service.ts b/src/main/frontend/src/app/core/plans.service.ts
+index 36ced65..f5c928a 100644
+--- a/src/main/frontend/src/app/core/plans.service.ts
++++ b/src/main/frontend/src/app/core/plans.service.ts
+@@ -83,7 +83,7 @@ export class PlansService {
+     );
+   }
+ 
+-  /** Change a plan's amount from the sheet's today: claims generated from then on take it. */
++  /** Change a plan's amount from the sheet's today: claims generated from then on take it, and its claims still DRAFT are edited to it. */
+   async changeAmount(sheetId: string, planId: string, user: string, amount: string): Promise<void> {
+     this.take(
+       await firstValueFrom(
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 3025f79..70303ae 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -773,7 +773,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+               }
+               <td data-testid="person-cut-total">{{ formatCents(cutTotals().get(p.id) ?? 0) }}</td>
+               <td>
+-                <app-person-plans [person]="p" />
++                <app-person-plans [person]="p" (amountChanged)="planAmountChanged()" />
+               </td>
+               <td>
+                 <app-person-claims
+@@ -3029,6 +3029,19 @@ export class People {
+     );
+   }
+ 
++  /** A plan's amount changed: re-read the claims, its drafts having taken the new amount. */
++  protected async planAmountChanged(): Promise<void> {
++    const sheet = this.sheets.current();
++    if (!sheet) return;
++    const seq = this.loadSeq;
++    try {
++      const claims = await this.claimsService.list(sheet.id);
++      if (seq === this.loadSeq && this.sheets.current()?.id === sheet.id) this.claims.set(claims);
++    } catch {
++      // The claims show as they were until the sheet is next loaded.
++    }
++  }
++
+   /** A claim moved to another person: listed first, as that person's newest claim. */
+   protected claimMoved(claim: Claim): void {
+     this.claims.update((list) => [claim, ...list.filter((c) => c.id !== claim.id)]);
+diff --git a/src/main/frontend/src/app/features/plans/person-plans.ts b/src/main/frontend/src/app/features/plans/person-plans.ts
+index 92372f2..fd3d293 100644
+--- a/src/main/frontend/src/app/features/plans/person-plans.ts
++++ b/src/main/frontend/src/app/features/plans/person-plans.ts
+@@ -1,5 +1,5 @@
+ import { HttpErrorResponse } from '@angular/common/http';
+-import { Component, computed, inject, input, signal } from '@angular/core';
++import { Component, computed, inject, input, output, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+ import { Person } from '../../core/people.service';
+@@ -90,6 +90,8 @@ export class PersonPlans {
+   private readonly service = inject(PlansService);
+ 
+   readonly person = input.required<Person>();
++  /** A plan's amount changed: its claims still DRAFT were edited to it. */
++  readonly amountChanged = output<void>();
+ 
+   protected readonly plans = computed(() => this.service.plans().filter((pl) => pl.personId === this.person().id));
+   protected readonly amount = signal('');
+@@ -153,6 +155,7 @@ export class PersonPlans {
+     try {
+       await this.service.changeAmount(sheet.id, planId, user, this.newAmounts()[planId] ?? '');
+       this.newAmounts.update((all) => ({ ...all, [planId]: '' }));
++      this.amountChanged.emit();
+     } catch (e) {
+       this.setRowError(planId, messageOf(e) ?? 'The amount could not be changed.');
+     } finally {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index c344fc9..a622f3d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -24,32 +24,7 @@ public class ApplyClaim {
+         }
+         LocalDate date = change.date() != null ? change.date()
+                 : sheets.find(change.sheetId()).orElseThrow().today();
+-        Claim current = claims.find(change.sheetId(), id).orElseThrow(() -> new ClaimNotFoundException(claimId));
+-        if (current.status() != ClaimStatus.DRAFT) {
+-            throw new InvalidClaimException("A " + current.status() + " claim cannot be edited; void it and add a new one");
+-        }
+-        if (current.lockedBy() != null && !current.lockedBy().equals(change.user())) {
+-            throw new InvalidClaimException("The claim is being edited by " + current.lockedBy());
+-        }
+-        if (claims.hasLines(id) && claims.linesTotal(id).compareTo(change.amount()) != 0) {
+-            throw new InvalidClaimException("The claim's amount is the total of its lines, " + claims.linesTotal(id).toPlainString()
+-                    + "; add a line to change it");
+-        }
+-        Corrections.refuse(claims, change.sheetId(), current.personId(), change, id);
+-        Retirement.refuse(people.find(change.sheetId(), current.personId()).orElseThrow(), date);
+-        // The claim's period follows its due-by, which an edit leaves as it is.
+-        ClosedPeriods.refuse(periods, change.sheetId(), current.periodDate());
+-        ClaimRules.refuseUsedRef(claims, change.sheetId(), change.ref(), id);
+-        Rollup.Snapshot before = rollup.snapshot(change.sheetId());
+-        if (!claims.update(change.sheetId(), id, change.amount(), date, change.note(), change.corrects(), change.ref(), change.tags())) {
+-            throw new InvalidClaimException("Only a DRAFT claim can be edited; void it and add a new one");
+-        }
+-        claims.setEditedBy(change.sheetId(), id, change.user());
+-        claims.unlock(change.sheetId(), id, change.user());
+-        Claim claim = claims.find(change.sheetId(), id).orElseThrow();
+-        audit.record(ClaimAudit.line("CLAIM_EDITED", change.user(),
+-                people.find(change.sheetId(), claim.personId()).orElseThrow(), claim));
+-        rollup.record(change.sheetId(), change.user(), before);
++        Claim claim = ClaimEdit.edit(id, change, date, claims, people, periods, audit, rollup);
+         claimOut.set(claim);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimEdit.java b/src/main/java/net/officefloor/hq/app/claim/ClaimEdit.java
+new file mode 100644
+index 0000000..30b0217
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimEdit.java
+@@ -0,0 +1,47 @@
++package net.officefloor.hq.app.claim;
++
++import java.time.LocalDate;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rollup.Rollup;
++
++/** A draft claim's edit as the claim form makes it: refused unless DRAFT, while another user's editor locks it, when its
++ *  lines total another amount, or by the corrections, retirement, closed-period and reference rules; else it is changed,
++ *  marked edited by the user, the user's lock released, and CLAIM_EDITED written. */
++public final class ClaimEdit {
++    private ClaimEdit() {
++    }
++
++    /** Edit the claim {@code id} on the change's sheet as {@code change} says, its date {@code date}; the edited claim. */
++    public static Claim edit(long id, ClaimChange change, LocalDate date, ClaimRepository claims, PersonRepository people,
++            PeriodRepository periods, Audit audit, Rollup rollup) throws ClaimNotFoundException, InvalidClaimException {
++        Claim current = claims.find(change.sheetId(), id).orElseThrow(() -> new ClaimNotFoundException(String.valueOf(id)));
++        if (current.status() != ClaimStatus.DRAFT) {
++            throw new InvalidClaimException("A " + current.status() + " claim cannot be edited; void it and add a new one");
++        }
++        if (current.lockedBy() != null && !current.lockedBy().equals(change.user())) {
++            throw new InvalidClaimException("The claim is being edited by " + current.lockedBy());
++        }
++        if (claims.hasLines(id) && claims.linesTotal(id).compareTo(change.amount()) != 0) {
++            throw new InvalidClaimException("The claim's amount is the total of its lines, " + claims.linesTotal(id).toPlainString()
++                    + "; add a line to change it");
++        }
++        Corrections.refuse(claims, change.sheetId(), current.personId(), change, id);
++        Retirement.refuse(people.find(change.sheetId(), current.personId()).orElseThrow(), date);
++        // The claim's period follows its due-by, which an edit leaves as it is.
++        ClosedPeriods.refuse(periods, change.sheetId(), current.periodDate());
++        ClaimRules.refuseUsedRef(claims, change.sheetId(), change.ref(), id);
++        Rollup.Snapshot before = rollup.snapshot(change.sheetId());
++        if (!claims.update(change.sheetId(), id, change.amount(), date, change.note(), change.corrects(), change.ref(), change.tags())) {
++            throw new InvalidClaimException("Only a DRAFT claim can be edited; void it and add a new one");
++        }
++        claims.setEditedBy(change.sheetId(), id, change.user());
++        claims.unlock(change.sheetId(), id, change.user());
++        Claim claim = claims.find(change.sheetId(), id).orElseThrow();
++        audit.record(ClaimAudit.line("CLAIM_EDITED", change.user(),
++                people.find(change.sheetId(), claim.personId()).orElseThrow(), claim));
++        rollup.record(change.sheetId(), change.user(), before);
++        return claim;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/EditPlanDrafts.java b/src/main/java/net/officefloor/hq/app/claim/EditPlanDrafts.java
+new file mode 100644
+index 0000000..f05c6b9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/EditPlanDrafts.java
+@@ -0,0 +1,44 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.plan.Plan;
++import net.officefloor.hq.app.plan.PlanAmountChange;
++import net.officefloor.hq.app.plan.PlanRepository;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.plugin.variable.Val;
++
++/**
++ * After a plan's amount changes, each claim it generated that is still DRAFT takes the new amount, by plan date, edited as
++ * the claim form edits it (keeping its date, note, reference and tags; on the sheet it was made on, by that sheet's rules
++ * and in its audit). A claim in any other status keeps its amount, as does a draft the claim form would refuse to edit.
++ */
++public class EditPlanDrafts {
++    public void edit(@Val PlanAmountChange change, PlanRepository plans, ClaimRepository claims, PersonRepository people,
++            PeriodRepository periods, SettingsRepository settings, Audit audit, Rollup rollup) {
++        Plan plan = plans.find(change.sheetId(), change.planId()).orElse(null);
++        if (plan == null) {
++            return;
++        }
++        String on = plan.targetSheet() != null ? plan.targetSheet() : change.sheetId();
++        if (!on.equals(change.sheetId()) && (settings.isViewer(on, change.user()) || settings.isArchived(on))) {
++            return;
++        }
++        periods.lockSheet(on);
++        for (long id : plans.claimIds(plan.id())) {
++            Claim claim = claims.find(on, id).orElse(null);
++            if (claim == null || claim.status() != ClaimStatus.DRAFT) {
++                continue;
++            }
++            ClaimChange edit = new ClaimChange(on, change.user(), change.amount(), claim.date(), claim.note(),
++                    claim.corrects(), claim.ref(), claim.tags());
++            try {
++                ClaimEdit.edit(id, edit, claim.date(), claims, people, periods, audit, rollup);
++            } catch (ClaimNotFoundException | InvalidClaimException refused) {
++                // The claim form would refuse this edit: the claim keeps its amount.
++            }
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/ApplyPlanAmount.java b/src/main/java/net/officefloor/hq/app/plan/ApplyPlanAmount.java
+index a9f658e..af21ddb 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/ApplyPlanAmount.java
++++ b/src/main/java/net/officefloor/hq/app/plan/ApplyPlanAmount.java
+@@ -6,7 +6,7 @@ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Change the plan's amount from the sheet's today: claims generated from then on take it. */
++/** Change the plan's amount from the sheet's today: claims generated from then on take it (its claims still DRAFT are edited to it by the next step). */
+ public class ApplyPlanAmount {
+     public void apply(@Val PlanAmountChange change, PlanRepository plans, PersonRepository people, SheetRepository sheets,
+             Audit audit) throws InvalidPlanException {
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java b/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
+index fe1160f..61fea0a 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanRepository.java
+@@ -91,4 +91,9 @@ public class PlanRepository {
+             return false;
+         }
+     }
++
++    /** The ids of the claims the plan has made, by plan date. */
++    public List<Long> claimIds(long planId) {
++        return jdbc.queryForList("SELECT claim_id FROM plan_claim WHERE plan_id = ? ORDER BY plan_date", Long.class, planId);
++    }
+ }
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}.PUT.yml
+index a1655a0..8256e61 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/{planId}.PUT.yml
+@@ -1,11 +1,15 @@
+ # PUT /api/sheets/{sheetId}/plans/{planId} — change a plan's amount from the sheet's today (claims generated from then on
+-# take it); responds with the sheet's plans.
++# take it, and its claims still DRAFT are edited to it); responds with the sheet's plans.
+ validate:
+   class: net.officefloor.hq.app.plan.ValidatePlanAmount
+   next: apply
+ apply:
+   class: net.officefloor.hq.app.plan.ApplyPlanAmount
+   govern: [ transaction ]
++  next: drafts
++drafts:
++  class: net.officefloor.hq.app.claim.EditPlanDrafts
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.plan.RespondWithPlansAmended
