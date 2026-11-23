@@ -431,6 +431,26 @@ public class Sheet {
         this.graceDays = graceDays;
     }
 
+    /** The fiscal year start month, 1 to 12 (null: 1). Not dated. */
+    @Column(name = "fiscal_start_month")
+    private Integer fiscalStartMonth;
+
+    /** The fiscal year start month, 1 to 12 (1 unless set). */
+    public int getFiscalStartMonth() {
+        return fiscalStartMonth == null ? 1 : fiscalStartMonth;
+    }
+
+    public void setFiscalStartMonth(Integer fiscalStartMonth) {
+        this.fiscalStartMonth = fiscalStartMonth;
+    }
+
+    /** The name, FY&lt;yyyy&gt;, of the fiscal year {@code date} falls in: named by the calendar year its first day falls in. */
+    public String fiscalYearOf(LocalDate date) {
+        int start = getFiscalStartMonth();
+        int year = date.getMonthValue() >= start ? date.getYear() : date.getYear() - 1;
+        return "FY" + year;
+    }
+
     /** The pot: split among a balanced pool's members by share as their cuts (null: none). Not dated. */
     @Column(name = "pot")
     private BigDecimal pot;
@@ -687,6 +707,7 @@ public class Sheet {
         copy.entryDate = entryDate;
         copy.graceDays = graceDays;
         copy.pot = pot;
+        copy.fiscalStartMonth = fiscalStartMonth;
         copy.parent = parent;
         copy.lastBatch = lastBatch;
         return copy;

@@ -44,7 +44,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<String> holidays, Map<String, String> gradeGrace, Map<String, String> tagTotals,
         List<VoidReasonRow> voidReasons, Map<String, String> gradeProof, Map<String, String> monthTotals,
         String lastBatch, List<TemplateRow> templates, List<PoolRow> pools, String pot, String parent,
-        List<Long> clashing, List<PlanRow> plans) {
+        List<Long> clashing, List<PlanRow> plans, String fiscalStartMonth) {
 
     /** A person's plan: its id (its place in the order plans were added), the person's id, amount (two
      *  decimals), start, every (days; 0 for a monthly plan), end, how many claims it has made so far and
@@ -58,7 +58,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withWatched(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans);
+                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth);
     }
 
     /** The sheet with the ids of its people whose name or an alias is used on another sheet of its tree
@@ -66,14 +66,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withClashing(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans);
+                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth);
     }
 
     /** The sheet with its delegations, in the order they were made. */
     public SheetResponse withDelegations(List<DelegationRow> rows) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans);
+                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth);
     }
 
     /** The sheet with the people {@code user} watches and the sheet's delegations. */
@@ -126,8 +126,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     }
 
     /** One of the sheet's periods: its name, from and to dates, due-total with two decimals (the sum of
-     *  its people's figures for it, fixed when it was closed, once closed) and closed (yes/no, or soft while soft-closed). */
-    public record PeriodRow(String name, String from, String to, String dueTotal, String closed) {
+     *  its people's figures for it, fixed when it was closed, once closed) and closed (yes/no, or soft while soft-closed) and fy (FY<yyyy>, the fiscal year its from-date falls in). */
+    public record PeriodRow(String name, String from, String to, String dueTotal, String closed, String fy) {
     }
 
     /** One of the sheet's rates: its grade, from-date ("" when none) and percent with two decimals and to-date ("" when none). */
@@ -186,7 +186,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                                         .filter(t -> t.period().equals(pd.getName()))
                                         .map(t -> new BigDecimal(t.dueTotal()))
                                         .reduce(BigDecimal.ZERO, BigDecimal::add)).setScale(2).toPlainString(),
-                        pd.isSoftClosed() ? "soft" : pd.isClosed() ? "yes" : "no"))
+                        pd.isSoftClosed() ? "soft" : pd.isClosed() ? "yes" : "no", sheet.fiscalYearOf(pd.getFrom())))
                 .toList();
         return new SheetResponse(sheet.getId(), sheet.getToday().toString(), shown,
                 shown.stream().map(p -> new BigDecimal(p.claimed())).reduce(BigDecimal.ZERO, BigDecimal::add)
@@ -216,7 +216,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sheet.getPlans().stream().map(pl -> new PlanRow(pl.getSeq(), pl.getPersonId(),
                         pl.getAmount().setScale(2).toPlainString(), pl.getStart().toString(), pl.getEvery(),
                         pl.getEnd().toString(), pl.madeCount(), pl.getDay(),
-                        pl.nextDates(sheet.getToday(), 5).stream().map(LocalDate::toString).toList())).toList());
+                        pl.nextDates(sheet.getToday(), 5).stream().map(LocalDate::toString).toList())).toList(),
+                String.valueOf(sheet.getFiscalStartMonth()));
     }
 
     /** A member of a pool: the person's id and name (for a pool as the member: 0 and the pool's name, with

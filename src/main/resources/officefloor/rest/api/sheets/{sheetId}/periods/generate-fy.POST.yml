@@ -1,0 +1,22 @@
+# Generate a fiscal year's twelve monthly periods (body: year). Validate first so a year that is not
+# yyyy is refused (400) and nothing is written. The months run from the first of the sheet's fiscal
+# year start month in that year, made exactly as the period generator makes them; the answer carries
+# the sheet and how many periods were made.
+validate:
+  class: net.officefloor.hq.app.period.ValidateGenerateFiscalYear
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: resolve
+resolve:
+  class: net.officefloor.hq.app.period.ResolveFiscalYear
+  govern: [ transaction ]
+  next: generate
+generate:
+  class: net.officefloor.hq.app.period.GeneratePeriods
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithGeneratePeriods
+  govern: [ transaction ]

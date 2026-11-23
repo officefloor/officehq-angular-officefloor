@@ -20,6 +20,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <th scope="col">To</th>
             <th scope="col">Due-total</th>
             <th scope="col">Closed</th>
+            <th scope="col">Fiscal year</th>
             <th scope="col">Actions</th>
           </tr>
         </thead>
@@ -31,6 +32,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               <td data-testid="period-to">{{ p.to }}</td>
               <td data-testid="period-due-total">{{ p.dueTotal }}</td>
               <td data-testid="period-closed">{{ p.closed }}</td>
+              <td data-testid="period-fy">{{ p.fy }}</td>
               <td>
                 @if (p.closed !== 'yes') {
                   <button
@@ -113,6 +115,17 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
           (input)="onGenTo($event)"
         />
         <button type="submit" data-testid="period-generate">Generate monthly periods</button>
+        <label for="period-generate-fy-year">Fiscal year (yyyy)</label>
+        <input
+          id="period-generate-fy-year"
+          data-testid="period-generate-fy-year"
+          inputmode="numeric"
+          [value]="genYear()"
+          (input)="onGenYear($event)"
+        />
+        <button type="button" data-testid="period-generate-fy" (click)="generateFy()">
+          Generate fiscal year
+        </button>
         @if (generated() !== null) {
           <p role="status">Made <span data-testid="period-generated">{{ generated() }}</span></p>
         }
@@ -132,6 +145,7 @@ export class Periods {
   protected readonly error = signal('');
   protected readonly genFrom = signal('');
   protected readonly genTo = signal('');
+  protected readonly genYear = signal('');
   /** How many periods the last generate made; null while one runs or before any. */
   protected readonly generated = signal<number | null>(null);
   protected readonly genError = signal('');
@@ -154,6 +168,7 @@ export class Periods {
         this.rowErrors.set({});
         this.genFrom.set('');
         this.genTo.set('');
+        this.genYear.set('');
         this.generated.set(null);
         this.genError.set('');
       });
@@ -183,6 +198,36 @@ export class Periods {
   protected onGenTo(e: Event): void {
     this.genTo.set((e.target as HTMLInputElement).value);
     this.genError.set('');
+  }
+
+  protected onGenYear(e: Event): void {
+    this.genYear.set((e.target as HTMLInputElement).value);
+    this.genError.set('');
+  }
+
+  /** Generate the fiscal year's twelve monthly periods; the count shows in the same place as a generate's. */
+  protected async generateFy(): Promise<void> {
+    if (this.genBusy) return;
+    this.genBusy = true;
+    this.generated.set(null);
+    this.genError.set('');
+    try {
+      const year = this.genYear().trim();
+      if (!/^\d{4}$/.test(year)) {
+        this.genError.set('The fiscal year must be a year (yyyy).');
+        return;
+      }
+      const result = await this.sheets.generateFiscalYear(year);
+      this.generated.set(result.made);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.genError.set(reason || 'The fiscal year could not be generated.');
+    } finally {
+      this.genBusy = false;
+    }
   }
 
   protected async generate(e: Event): Promise<void> {

@@ -326,6 +326,8 @@ export interface SheetDto {
   clashing: number[];
   /** The sheet's plans, in the order they were added. */
   plans: PlanDto[];
+  /** The fiscal year start month, 1 to 12 (1 unless set). Not dated. */
+  fiscalStartMonth: string;
 }
 
 /** A person's plan: its id, the person's id, amount (two decimals), start, every (days; 0 for a monthly
@@ -442,6 +444,7 @@ export interface SettingsChange {
   graceDays?: string;
   pot?: string;
   parent?: string;
+  fiscalStartMonth?: string;
   graceA?: string;
   graceB?: string;
   graceC?: string;
@@ -476,6 +479,8 @@ export interface PeriodDto {
   /** 'yes' once the period was closed: no claim dated in it can then be changed; 'soft' once it was
    *  soft-closed: its figures are fixed but claims dated in it can still be changed. */
   closed: 'yes' | 'no' | 'soft';
+  /** The fiscal year its from-date falls in, FY<yyyy>. */
+  fy: string;
 }
 
 export interface PeriodInput {
@@ -1112,6 +1117,21 @@ export class SheetStore {
       this.http.post<{ sheet: SheetDto } & GeneratePeriodsResult>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/periods/generate`,
         { from, to },
+      ),
+    );
+    if (mine === this.seq) this.current.set(answer.sheet);
+    return { made: answer.made };
+  }
+
+  /** Generate the twelve monthly periods of fiscal year FY<year> exactly as {@link generatePeriods}
+   *  does. Rejects (HTTP 400) when the year is not yyyy. */
+  async generateFiscalYear(year: string): Promise<GeneratePeriodsResult> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const answer = await firstValueFrom(
+      this.http.post<{ sheet: SheetDto } & GeneratePeriodsResult>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/periods/generate-fy`,
+        { year },
       ),
     );
     if (mine === this.seq) this.current.set(answer.sheet);

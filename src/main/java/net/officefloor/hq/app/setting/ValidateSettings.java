@@ -31,6 +31,7 @@ public class ValidateSettings {
         String rawEntry = request == null ? null : request.entryDate();
         String rawPot = request == null ? null : request.pot();
         String rawParent = request == null ? null : request.parent();
+        String rawFiscal = request == null ? null : request.fiscalStartMonth();
         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
         if (request != null) {
             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
@@ -54,7 +55,7 @@ public class ValidateSettings {
                 || (rawFloor == null && rawTerms == null && rawLate == null && rawPolicy == null && rawNumbering == null
                         && rawGradeTerms.isEmpty() && rawCap == null && rawProof == null && rawPerms.isEmpty()
                         && rawGrace == null && rawNote == null && rawEntry == null && rawGradeGrace.isEmpty()
-                        && rawGradeProof.isEmpty() && rawPot == null && rawParent == null);
+                        && rawGradeProof.isEmpty() && rawPot == null && rawParent == null && rawFiscal == null);
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -218,6 +219,14 @@ public class ValidateSettings {
                 pot = new BigDecimal(text).setScale(2);
             }
         }
+        Integer fiscalStartMonth = null;
+        if (rawFiscal != null) {
+            String text = rawFiscal.trim();
+            if (!text.matches("[0-9]{1,2}") || Integer.parseInt(text) < 1 || Integer.parseInt(text) > 12) {
+                throw new InvalidSettingException("The fiscal year start month must be a whole month, 1 to 12.");
+            }
+            fiscalStartMonth = Integer.valueOf(text);
+        }
         Integer graceDays = null;
         if (rawGrace != null) {
             String text = rawGrace.trim();
@@ -274,7 +283,7 @@ public class ValidateSettings {
                 rawCap != null, cap, from, rawProof != null, proofThreshold, perms,
                 rawGrace != null, graceDays, rawNote != null, noteThreshold,
                 rawEntry != null, entryDate, gradeGrace, gradeProof, rawPot != null, pot,
-                rawParent != null, rawParent == null || rawParent.trim().isEmpty() ? null : rawParent.trim()));
+                rawParent != null, rawParent == null || rawParent.trim().isEmpty() ? null : rawParent.trim(), fiscalStartMonth));
     }
 
     /** Put {@code key}'s from-date into {@code from} when one is given (blank: none, the sheet's today). */

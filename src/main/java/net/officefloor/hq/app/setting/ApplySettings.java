@@ -60,6 +60,9 @@ public class ApplySettings {
         if (input.potGiven()) {
             sheet.setPot(input.pot());
         }
+        if (input.fiscalStartMonth() != null) {
+            sheet.setFiscalStartMonth(input.fiscalStartMonth());
+        }
         if (input.parentGiven()) {
             sheet.setParent(input.parent());
         }

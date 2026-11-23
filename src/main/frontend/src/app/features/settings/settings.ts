@@ -175,6 +175,10 @@ function reasonOf(err: unknown, fallback: string): string {
         }
       </p>
       <p>
+        Fiscal year start month (1 to 12):
+        <strong data-testid="setting-fiscal-start-month-current">{{ fiscalStartMonth() }}</strong>
+      </p>
+      <p>
         Parent sheet (its rates stand in where this sheet has none):
         <strong data-testid="setting-parent-current">{{ parent() }}</strong>
         @if (parent() === '') {
@@ -413,6 +417,15 @@ function reasonOf(err: unknown, fallback: string): string {
           (input)="onPot($event)"
           (focus)="potTouched = true"
         />
+        <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12)</label>
+        <input
+          id="setting-fiscal-start-month"
+          data-testid="setting-fiscal-start-month"
+          inputmode="numeric"
+          [value]="fiscalStartMonthField()"
+          (input)="onFiscalStartMonth($event)"
+          (focus)="fiscalStartMonthTouched = true"
+        />
         <label for="setting-parent">Parent sheet id (blank: none)</label>
         <input
           id="setting-parent"
@@ -533,6 +546,9 @@ export class Settings {
   protected readonly pot = computed(() => this.sheets.current()?.pot ?? '');
   protected readonly potField = signal('');
   protected potTouched = false;
+  protected readonly fiscalStartMonth = computed(() => this.sheets.current()?.fiscalStartMonth ?? '1');
+  protected readonly fiscalStartMonthField = signal('');
+  protected fiscalStartMonthTouched = false;
   protected readonly parent = computed(() => this.sheets.current()?.parent ?? '');
   protected readonly parentField = signal('');
   protected parentTouched = false;
@@ -597,6 +613,8 @@ export class Settings {
         this.graceDaysTouched = false;
         this.potField.set(this.pot());
         this.potTouched = false;
+        this.fiscalStartMonthField.set(this.fiscalStartMonth());
+        this.fiscalStartMonthTouched = false;
         this.parentField.set(this.parent());
         this.parentTouched = false;
         this.fromField.set({ ...NO_FROM });
@@ -700,6 +718,12 @@ export class Settings {
   protected onPot(e: Event): void {
     this.potField.set((e.target as HTMLInputElement).value);
     this.potTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onFiscalStartMonth(e: Event): void {
+    this.fiscalStartMonthField.set((e.target as HTMLInputElement).value);
+    this.fiscalStartMonthTouched = true;
     this.settingsError.set('');
   }
 
@@ -829,6 +853,14 @@ export class Settings {
         this.settingsError.set('The pot must be a number of 0.00 or more, with up to two decimals, or blank for none.');
         return;
       }
+      const fiscalStartMonth = this.fiscalStartMonthField().trim();
+      if (
+        this.fiscalStartMonthTouched &&
+        !(/^\d{1,2}$/.test(fiscalStartMonth) && +fiscalStartMonth >= 1 && +fiscalStartMonth <= 12)
+      ) {
+        this.settingsError.set('The fiscal year start month must be a whole month, 1 to 12.');
+        return;
+      }
       for (const a of this.permTouched) {
         const roles = this.permField()[a].trim();
         if (roles !== '' && !roles.split(',').every((r) => ROLES.includes(r.trim().toLowerCase()))) {
@@ -844,7 +876,8 @@ export class Settings {
           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
           !this.proofThresholdTouched && !this.noteThresholdTouched && this.permTouched.size === 0 &&
           !this.graceDaysTouched && !this.entryDateTouched && this.gradeGraceTouched.size === 0 &&
-          this.gradeProofTouched.size === 0 && !this.potTouched && !this.parentTouched)
+          this.gradeProofTouched.size === 0 && !this.potTouched && !this.parentTouched &&
+          !this.fiscalStartMonthTouched)
       ) {
         settings.clerkLimit = limit;
       }
@@ -859,6 +892,7 @@ export class Settings {
       if (this.graceDaysTouched) settings.graceDays = graceDays;
       if (this.potTouched) settings.pot = pot;
       if (this.parentTouched) settings.parent = this.parentField().trim();
+      if (this.fiscalStartMonthTouched) settings.fiscalStartMonth = fiscalStartMonth;
       if (this.entryDateTouched) settings.entryDate = entryDate;
       for (const g of this.gradeTermsTouched) {
         settings[`terms${g}`] = this.gradeTermsField()[g].trim();
@@ -935,6 +969,8 @@ export class Settings {
         this.graceDaysField.set(this.graceDays());
         this.potTouched = false;
         this.potField.set(this.pot());
+        this.fiscalStartMonthTouched = false;
+        this.fiscalStartMonthField.set(this.fiscalStartMonth());
         this.parentTouched = false;
         this.parentField.set(this.parent());
       } catch (err) {
