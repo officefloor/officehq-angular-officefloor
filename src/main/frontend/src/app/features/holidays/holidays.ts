@@ -11,8 +11,8 @@ function reasonOf(err: unknown, fallback: string): string {
   return reason || fallback;
 }
 
-// The sheet's holidays, and a form to add one. A claim's due-by, fixed when it is created, is moved
-// past the holidays on the sheet then; a holiday added later leaves existing due-by dates alone.
+// The sheet's holidays, and a form to add one. A claim's due-by, fixed when it is created, counts business days
+// skipping weekends and the holidays on the sheet then; a holiday added later leaves existing due-by dates alone.
 @Component({
   selector: 'app-holidays',
   template: `

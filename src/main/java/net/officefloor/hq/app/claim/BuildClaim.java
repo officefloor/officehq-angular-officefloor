@@ -6,7 +6,7 @@ import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.plugin.variable.Val;
 
-/** Add a new claim to the person; a blank date takes the sheet's today. A claim whose due-by (its date plus the terms it gets) falls inside a closed
+/** Add a new claim to the person; a blank date takes the sheet's today. A claim whose due-by (the terms-th business day after its date, with the terms it gets) falls inside a closed
  *  period, or after the person's retirement date, is refused. */
 public class BuildClaim {
 

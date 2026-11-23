@@ -12,7 +12,7 @@ import net.officefloor.hq.app.sheet.Sheet;
  *  "yes" while the person's last statement binds the claim to the figure it showed then (shown and
  *  totalled instead of the live figure), else "no"; period is the name of the sheet's period whose
  *  dates contain the claim's due-by, or "" when none does; dueBy is the due-by fixed when the claim
- *  was created: its date plus the first of the person's own terms, their grade's terms and the
+ *  was created: the terms-th business day after its date (skipping Saturdays, Sundays and holidays), with the first of the person's own terms, their grade's terms and the
  *  sheet's terms, in force on that date (yyyy-MM-dd); overdue is "yes" when the claim is OPEN or PENDING and its due-by is before the sheet's
  *  today, else "no"; corrects is, for a correction, the number of the claim it corrects, else "";
  *  log is the claim's status log, oldest first; deferred is "yes" while the claim is deferred (see
@@ -48,10 +48,10 @@ public record ClaimResponse(long id, String amount, String date, String note, St
                 claim.getRemindedOn() == null ? "" : claim.getRemindedOn().toString());
     }
 
-    /** The claim's due-by: the one fixed when it was created (or, for a claim without one, its date
-     *  plus the sheet's terms in force on that date). */
+    /** The claim's due-by: the one fixed when it was created (or, for a claim without one, the business day that
+     *  many of the sheet's terms in force on its date after it). */
     public static LocalDate dueBy(Claim claim, Sheet sheet) {
-        return claim.getDueBy() != null ? claim.getDueBy() : claim.getDate().plusDays(sheet.termsOn(claim.getDate()));
+        return claim.getDueBy() != null ? claim.getDueBy() : sheet.businessDaysAfter(claim.getDate(), sheet.termsOn(claim.getDate()));
     }
 
     /** Whether the claim is OPEN or PENDING, not deferred, and its due-by is before the sheet's today. */

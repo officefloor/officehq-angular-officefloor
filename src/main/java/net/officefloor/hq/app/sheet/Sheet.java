@@ -31,7 +31,7 @@ public class Sheet {
     @CollectionTable(name = "sheet_setting", joinColumns = @JoinColumn(name = "sheet_id"))
     private List<SheetSetting> settings = new ArrayList<>();
 
-    /** The sheet's holidays: a claim's due-by, fixed when it is created, is moved past them. */
+    /** The sheet's holidays: a claim's due-by, fixed when it is created, counts business days, skipping them. */
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "sheet_holiday", joinColumns = @JoinColumn(name = "sheet_id"))
     @Column(name = "holiday", nullable = false)
@@ -52,11 +52,22 @@ public class Sheet {
         return holidays.add(date);
     }
 
-    /** {@code date}, or when it is a holiday the next day that is not. */
-    public LocalDate pastHolidays(LocalDate date) {
+    /** Whether {@code date} is a business day on the sheet: not a Saturday, Sunday or holiday. */
+    public boolean isBusinessDay(LocalDate date) {
+        java.time.DayOfWeek dow = date.getDayOfWeek();
+        return dow != java.time.DayOfWeek.SATURDAY && dow != java.time.DayOfWeek.SUNDAY && !holidays.contains(date);
+    }
+
+    /** The {@code days}-th business day after {@code date}, counting forward from the day after it and
+     *  skipping every Saturday, Sunday and holiday on the sheet ({@code date} itself when 0). */
+    public LocalDate businessDaysAfter(LocalDate date, int days) {
         LocalDate d = date;
-        while (holidays.contains(d)) {
+        int left = days;
+        while (left > 0) {
             d = d.plusDays(1);
+            if (isBusinessDay(d)) {
+                left--;
+            }
         }
         return d;
     }
