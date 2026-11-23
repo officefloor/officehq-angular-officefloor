@@ -158,6 +158,9 @@ import { BulkGrade } from './bulk-grade';
               — overdue <span data-testid="person-overdue-count">{{ p.overdueCount }}</span>
               totalling <span data-testid="person-overdue-total">{{ p.overdueTotal }}</span>
               — active <span data-testid="person-active">{{ p.active }}</span>
+              — due by age: 0–30 days <span data-testid="person-aged-0-30">{{ p.aged0to30 }}</span>,
+              31–60 days <span data-testid="person-aged-31-60">{{ p.aged31to60 }}</span>,
+              61+ days <span data-testid="person-aged-61">{{ p.aged61 }}</span>
               — on hold <span data-testid="person-hold">{{ p.hold }}</span>
               @if (p.holds.length > 0) {
                 <ul [attr.aria-label]="'Holds of ' + p.name">

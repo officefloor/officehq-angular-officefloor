@@ -107,6 +107,13 @@ export interface PersonDto {
   /** 'yes' when they have an OPEN or PENDING claim that counts dated within the 30 days up to and
    *  including the sheet's today. */
   active: 'yes' | 'no';
+  /** The due of their OPEN and PENDING claims that count aged 0 to 30 days on the sheet's today
+   *  (a claim dated after today included), skipping n/a (two decimals). */
+  aged0to30: string;
+  /** The same for claims aged 31 to 60 days. */
+  aged31to60: string;
+  /** The same for claims aged 61 days or more. */
+  aged61: string;
   /** The late percent with two decimals: an overdue claim's due gains, for each full 30 days it is overdue, the
    *  percent in force on that boundary date of its figure (starts at 0.00). */
   latePct: string;
