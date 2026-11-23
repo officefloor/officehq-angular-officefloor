@@ -1,0 +1,399 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index e6f40cc..91809e2 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -16,7 +16,7 @@ export interface ClaimDto {
+   status: ClaimStatus;
+   /** The claim's number on the sheet, given when it is opened; '' for a draft or a voided claim. */
+   number: string;
+-  /** The user who opened the claim; '' for a draft or a voided claim. */
++  /** The user who opened the claim; '' for one never opened (a voided claim keeps its opener). */
+   openedBy: string;
+ }
+ 
+@@ -37,6 +37,8 @@ export interface PersonDto {
+   id: number;
+   name: string;
+   grade: Grade;
++  /** Raised by one each time the person is edited; an edit sends the version its form loaded. */
++  version: number;
+   /** The sum of the amounts of the person's OPEN and SETTLED claims, with two decimals. */
+   claimed: string;
+   /** The person's claims, newest first. */
+@@ -50,6 +52,11 @@ export interface PersonInput {
+   grade: Grade;
+ }
+ 
++/** An edit of a person: the new values and the version of the person the editor loaded. */
++export interface PersonEdit extends PersonInput {
++  version: number;
++}
++
+ export interface SheetDto {
+   id: string;
+   /** The sheet's today (yyyy-MM-dd): every date-dependent rule and default date uses it. */
+@@ -112,8 +119,9 @@ export class SheetStore {
+     );
+   }
+ 
+-  /** Change a person on the active sheet. Rejects when refused (empty name, unknown person). */
+-  async editPerson(id: number, person: PersonInput): Promise<void> {
++  /** Change a person on the active sheet. Rejects when refused (empty name, unknown person), and
++   *  with HTTP 409 when someone else saved the person since the editor loaded `person.version`. */
++  async editPerson(id: number, person: PersonEdit): Promise<void> {
+     const sheet = this.requireSheet();
+     await this.apply(
+       this.http.put<SheetDto>(
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index d7f13eb..f39b81e 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -86,6 +86,8 @@ export class Claims {
+   private readonly sheets = inject(SheetStore);
+   readonly person = input.required<PersonDto>();
+   protected readonly amount = signal('');
++  /** A submit is waiting for its answer: another submit meanwhile is ignored. */
++  private busy = false;
+   protected readonly date = signal('');
+   protected readonly note = signal('');
+   protected readonly editingId = signal<number | null>(null);
+@@ -151,6 +153,16 @@ export class Claims {
+ 
+   protected async submit(e: Event): Promise<void> {
+     e.preventDefault();
++    if (this.busy) return;
++    this.busy = true;
++    try {
++      await this.save();
++    } finally {
++      this.busy = false;
++    }
++  }
++
++  private async save(): Promise<void> {
+     this.error.set('');
+     const claim = { amount: this.amount().trim(), date: this.date().trim(), note: this.note().trim() };
+     if (!AMOUNT.test(claim.amount)) {
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 5efbe65..6d4e0a3 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -68,6 +68,8 @@ export class Home {
+   protected readonly session = inject(Session);
+   protected readonly sheets = inject(SheetStore);
+   protected readonly name = signal('');
++  /** A submit is waiting for its answer: another submit meanwhile is ignored. */
++  private busy = false;
+   protected readonly signinError = signal('');
+   protected readonly sheetId = signal('');
+   protected readonly sheetError = signal('');
+@@ -85,6 +87,16 @@ export class Home {
+ 
+   protected async saveToday(e: Event): Promise<void> {
+     e.preventDefault();
++    if (this.busy) return;
++    this.busy = true;
++    try {
++      await this.storeToday();
++    } finally {
++      this.busy = false;
++    }
++  }
++
++  private async storeToday(): Promise<void> {
+     this.sheetError.set('');
+     const today = this.todayInput().trim();
+     if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) {
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index c005919..dd468ce 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -78,6 +78,10 @@ export class People {
+   protected readonly grade = signal<Grade>('A');
+   protected readonly editingId = signal<number | null>(null);
+   protected readonly error = signal('');
++  /** The version of the person the open editor loaded. */
++  private readonly version = signal(0);
++  /** A submit is waiting for its answer: another submit meanwhile is ignored. */
++  private busy = false;
+   private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
+ 
+   constructor() {
+@@ -102,9 +106,27 @@ export class People {
+     this.editingId.set(p.id);
+     this.name.set(p.name);
+     this.grade.set(p.grade);
++    this.version.set(p.version);
+     this.error.set('');
+   }
+ 
++  /** After an edit conflict: re-read the sheet and fill the open editor with the person as stored. */
++  private async showCurrent(id: number | null): Promise<void> {
++    const sheet = this.sheets.current();
++    if (sheet === null || id === null) return;
++    try {
++      await this.sheets.load(sheet.id);
++    } catch {
++      return;
++    }
++    const p = this.people().find((x) => x.id === id);
++    if (p && this.editingId() === id) {
++      this.name.set(p.name);
++      this.grade.set(p.grade);
++      this.version.set(p.version);
++    }
++  }
++
+   protected reset(): void {
+     this.editingId.set(null);
+     this.name.set('');
+@@ -114,6 +136,16 @@ export class People {
+ 
+   protected async submit(e: Event): Promise<void> {
+     e.preventDefault();
++    if (this.busy) return;
++    this.busy = true;
++    try {
++      await this.save();
++    } finally {
++      this.busy = false;
++    }
++  }
++
++  private async save(): Promise<void> {
+     this.error.set('');
+     const person = { name: this.name().trim(), grade: this.grade() };
+     if (person.name.trim() === '') {
+@@ -125,10 +157,19 @@ export class People {
+       if (id === null) {
+         await this.sheets.addPerson(person);
+       } else {
+-        await this.sheets.editPerson(id, person);
++        await this.sheets.editPerson(id, { ...person, version: this.version() });
+       }
+       this.reset();
+     } catch (err) {
++      if (err instanceof HttpErrorResponse && err.status === 409) {
++        await this.showCurrent(id);
++        this.error.set(
++          typeof err.error === 'string' && err.error
++            ? err.error
++            : 'Someone else saved this person since you opened it.',
++        );
++        return;
++      }
+       // A refusal (400) carries its reason, e.g. a name already in use on the sheet.
+       const reason =
+         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 6206ffa..3e0294e 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -80,6 +80,8 @@ export class Rates {
+   protected readonly rateRows = computed(() => this.sheets.current()?.rateRows ?? []);
+   protected readonly today = this.sheets.today;
+   protected readonly pct = signal('');
++  /** A submit is waiting for its answer: another submit meanwhile is ignored. */
++  private busy = false;
+   protected readonly from = signal('');
+   protected readonly error = signal('');
+   private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
+@@ -114,6 +116,16 @@ export class Rates {
+ 
+   protected async submit(e: Event): Promise<void> {
+     e.preventDefault();
++    if (this.busy) return;
++    this.busy = true;
++    try {
++      await this.save();
++    } finally {
++      this.busy = false;
++    }
++  }
++
++  private async save(): Promise<void> {
+     this.error.set('');
+     const pct = this.pct().trim();
+     if (!PCT.test(pct)) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+index e0d946f..def3966 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+@@ -14,7 +14,7 @@ import net.officefloor.hq.app.Audit;
+ /** Change the claim's status, refusing a change its current status does not allow. Opening gives the
+  *  claim the sheet's next number; voiding clears it. Settling fixes the claim's due at what its
+  *  person's grade's rate in force on the claim's date gives (left unfixed when none is). Opening
+- *  records who opened the claim; that user cannot settle it (four eyes). Voiding clears it. */
++ *  records who opened the claim; that user cannot settle it (four eyes). Voiding keeps who opened it. */
+ public class ApplyClaimAction {
+ 
+     public void apply(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
+@@ -34,10 +34,7 @@ public class ApplyClaimAction {
+                 claim.setNumber(sheets.nextClaimNumber(sheet.getId()));
+                 claim.setOpenedBy(user);
+             }
+-            case VOID -> {
+-                claim.setNumber(null);
+-                claim.setOpenedBy(null);
+-            }
++            case VOID -> claim.setNumber(null); // who opened it is kept
+             case SETTLE -> claim.setSettledDue(people.findByIdAndSheetId(claim.getPersonId(), sheet.getId())
+                     .map(p -> Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), p.getGrade()), p.getGrade(),
+                             claim.getDate()))
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index b012aa1..4d89c73 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -2,13 +2,18 @@ package net.officefloor.hq.app.person;
+ 
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Change a person's name and grade, refusing a name another person on the sheet already has. */
++/** Change a person (refusing an edit of a version saved over since its form loaded it)'s name and grade, refusing a name another person on the sheet already has. */
+ public class ApplyPerson {
+ 
++    static final String STALE = "Someone else saved this person since you opened it: the form now shows the current values.";
++
+     static final String NAME_IN_USE = "That name is already in use on this sheet.";
+ 
+     public void apply(@Val PersonRequest request, @Val Person person, PersonRepository repository)
+-            throws InvalidPersonException {
++            throws InvalidPersonException, PersonConflictException {
++        if (request.version() == null || request.version() != person.getVersion()) {
++            throw new PersonConflictException(STALE);
++        }
+         boolean taken = repository.findBySheetIdAndNameKey(person.getSheetId(), Person.nameKey(request.name()))
+                 .filter(other -> !other.getId().equals(person.getId()))
+                 .isPresent();
+diff --git a/src/main/java/net/officefloor/hq/app/person/HandlePersonConflict.java b/src/main/java/net/officefloor/hq/app/person/HandlePersonConflict.java
+new file mode 100644
+index 0000000..bdc0b57
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/HandlePersonConflict.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++public class HandlePersonConflict {
++
++    public void handle(@Parameter PersonConflictException ex, ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.CONFLICT));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 0789868..b83b2df 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
+ import jakarta.persistence.GenerationType;
+ import jakarta.persistence.Id;
+ import jakarta.persistence.Table;
++import jakarta.persistence.Version;
+ import java.util.Locale;
+ 
+ /** A person on a sheet: a name and a grade (A, B or C). */
+@@ -30,6 +31,11 @@ public class Person {
+     @Column(nullable = false)
+     private String grade;
+ 
++    /** Raised by one on each save of an edit; an edit loaded at another version is refused. */
++    @Version
++    @Column(nullable = false)
++    private long version;
++
+     protected Person() {
+     }
+ 
+@@ -61,6 +67,10 @@ public class Person {
+         return name.trim().toLowerCase(Locale.ROOT);
+     }
+ 
++    public long getVersion() {
++        return version;
++    }
++
+     public String getGrade() {
+         return grade;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonConflictException.java b/src/main/java/net/officefloor/hq/app/person/PersonConflictException.java
+new file mode 100644
+index 0000000..0aa77cd
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/PersonConflictException.java
+@@ -0,0 +1,9 @@
++package net.officefloor.hq.app.person;
++
++/** The person was saved by someone else since the editor loaded them. */
++public class PersonConflictException extends Exception {
++
++    public PersonConflictException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRequest.java b/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
+index a1cfec6..c7bccb1 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
+@@ -1,5 +1,6 @@
+ package net.officefloor.hq.app.person;
+ 
+-/** Body of an add or edit of a person: a name and a grade (A, B or C). */
+-public record PersonRequest(String name, String grade) {
++/** Body of an add or edit of a person: a name and a grade (A, B or C). An edit also names the
++ *  version of the person its form loaded (null on an add). */
++public record PersonRequest(String name, String grade, Long version) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 1c70d73..5ccabf0 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -13,14 +13,14 @@ import net.officefloor.hq.app.rate.Rate;
+  *  that are n/a (0.00 when none); "n/a" when no rate of their grade is in force on the sheet's today,
+  *  unless a counting settled claim keeps a fixed figure. Each claim's due uses the rate in force on
+  *  the claim's date. */
+-public record PersonResponse(long id, String name, String grade, String claimed, List<ClaimResponse> claims,
++public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
+         String dueTotal) {
+ 
+     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates. */
+     public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today) {
+         BigDecimal claimed = claimed(claims);
+         BigDecimal pct = Rate.pctOn(rates, person.getGrade(), today);
+-        return new PersonResponse(person.getId(), person.getName(), person.getGrade(),
++        return new PersonResponse(person.getId(), person.getName(), person.getGrade(), person.getVersion(),
+                 claimed.toPlainString(),
+                 claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.getGrade(), c.getDate()))).toList(),
+                 dueTotal(person, claims, rates, pct));
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+index 49de083..e8867ff 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+@@ -18,6 +18,6 @@ public class ValidatePerson {
+         if (!GRADES.contains(grade)) {
+             throw new InvalidPersonException("The grade must be A, B or C.");
+         }
+-        body.set(new PersonRequest(name, grade));
++        body.set(new PersonRequest(name, grade, request.version()));
+     }
+ }
+diff --git a/src/main/resources/db/migration/V12__person_version.sql b/src/main/resources/db/migration/V12__person_version.sql
+new file mode 100644
+index 0000000..d9b3571
+--- /dev/null
++++ b/src/main/resources/db/migration/V12__person_version.sql
+@@ -0,0 +1,3 @@
++-- The version of a person: raised by one each time the person is edited. An edit names the version
++-- its form loaded and is refused when the person has been saved since.
++ALTER TABLE person ADD COLUMN version BIGINT DEFAULT 0 NOT NULL;
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.person.PersonConflictException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.person.PersonConflictException.yml
+new file mode 100644
+index 0000000..0fbec97
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.person.PersonConflictException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.person.HandlePersonConflict
