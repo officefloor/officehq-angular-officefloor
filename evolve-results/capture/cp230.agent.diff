@@ -1,0 +1,363 @@
+diff --git a/src/main/frontend/src/app/core/claims.service.ts b/src/main/frontend/src/app/core/claims.service.ts
+index c44dddb..64d6a68 100644
+--- a/src/main/frontend/src/app/core/claims.service.ts
++++ b/src/main/frontend/src/app/core/claims.service.ts
+@@ -64,6 +64,8 @@ export interface Claim {
+   lines?: string[];
+   /** The sheet-today (yyyy-mm-dd) the claim last went to REVIEW; '' when never. */
+   reviewOn?: string;
++  /** The sheet-today (yyyy-mm-dd) the claim last went to PENDING; '' when never. */
++  pendingOn?: string;
+   /** The shares other people hold of the claim's due, in the order added: the holder and the percent (two decimals). */
+   shares?: ClaimShare[];
+   /** The user a steward assigned the claim to review; '' when none. */
+@@ -97,6 +99,13 @@ export function isReviewLate(c: Claim, today: string, sla: string): boolean {
+   return due < today;
+ }
+ 
++/** Whether the claim is pending-late: PENDING, the sheet has a pending SLA, and its pending day plus the SLA days is before the sheet's today. */
++export function isPendingLate(c: Claim, today: string, sla: string): boolean {
++  if (c.status !== 'PENDING' || !today || !c.pendingOn || !/^\d+$/.test(sla)) return false;
++  const due = new Date(Date.parse(c.pendingOn) + Number(sla) * 86_400_000).toISOString().slice(0, 10);
++  return due < today;
++}
++
+ /** A claim's tags as a list, sorted; empty when it has none. */
+ export function tagsOf(c: Claim): string[] {
+   return (c.tags ?? '').split(',').map((t) => t.trim()).filter((t) => t);
+diff --git a/src/main/frontend/src/app/core/settings.service.ts b/src/main/frontend/src/app/core/settings.service.ts
+index da5d0bc..453eb1c 100644
+--- a/src/main/frontend/src/app/core/settings.service.ts
++++ b/src/main/frontend/src/app/core/settings.service.ts
+@@ -39,6 +39,8 @@ export interface Settings {
+   escalateAfter: string;
+   /** The whole days a REVIEW claim may wait from its review day before it is review-late; '' for none. */
+   reviewSla: string;
++  /** The whole days a PENDING claim may wait from its pending day before it is pending-late; '' for none. */
++  pendingSla?: string;
+   /** The score at or above which a person is in the MID band (whole number); '' for none. */
+   scoreMid: string;
+   /** The score at or above which a person is in the HIGH band (whole number); '' for none. */
+@@ -224,7 +226,7 @@ export class SettingsService {
+   }
+ 
+   /** Save the settings given; one left out (undefined) is not changed. */
+-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; gradeGrace?: Record<string, string>; gradeProof?: Record<string, string>; gradeClerk?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; escalateAfter?: string; reviewSla?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; maxOpen?: string; proofKinds?: string; defaultGrade?: string; graceDays?: string; pot?: string; alertThreshold?: string; rounding?: string; parent?: string; fiscalStartMonth?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
++  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; gradeGrace?: Record<string, string>; gradeProof?: Record<string, string>; gradeClerk?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; escalateAfter?: string; reviewSla?: string; pendingSla?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; maxOpen?: string; proofKinds?: string; defaultGrade?: string; graceDays?: string; pot?: string; alertThreshold?: string; rounding?: string; parent?: string; fiscalStartMonth?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
+     const saved = await firstValueFrom(
+       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
+     );
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 0b82490..b9cde88 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -7,7 +7,7 @@ import { DescendantFigures, PersonFigures, Grade, PeopleService, Person, Stateme
+ import { GradesService } from '../../core/grades.service';
+ import { AsOf } from '../../core/as-of';
+ import { StoreReads } from '../../core/reads';
+-import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsClaimed, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, isReviewLate, sharePartCents, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
++import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsClaimed, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, isReviewLate, isPendingLate, sharePartCents, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
+ import { Rate, RatesService, rateOn } from '../../core/rates.service';
+ import { PersonClaims } from './person-claims';
+ import { PersonPlans } from '../plans/person-plans';
+@@ -517,6 +517,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+           </tbody>
+         <p>Review late: <strong data-testid="summary-review-late-count">{{ reviewLateCount() }}</strong></p>
+         </table>
++        <p>Pending late: <strong data-testid="summary-pending-late-count">{{ pendingLateCount() }}</strong></p>
+         @if (voidReasonSummary().length) {
+           <table>
+             <caption>Voided by reason</caption>
+@@ -2077,6 +2078,12 @@ export class People {
+     const sla = this.settings.settings()?.reviewSla ?? '';
+     return this.claims().filter((c) => isReviewLate(c, today, sla)).length;
+   });
++  /** How many PENDING claims are pending-late on the sheet's today. */
++  protected readonly pendingLateCount = computed(() => {
++    const today = this.sheets.current()?.today ?? '';
++    const sla = this.settings.settings()?.pendingSla ?? '';
++    return this.claims().filter((c) => isPendingLate(c, today, sla)).length;
++  });
+   /** Per reason on the sheet's void reasons: how many VOID claims were voided with it. */
+   protected readonly voidReasonSummary = computed(() => {
+     const by = new Map<string, number>(this.settings.voidReasons().map((r) => [r, 0]));
+diff --git a/src/main/frontend/src/app/features/people/person-claims.ts b/src/main/frontend/src/app/features/people/person-claims.ts
+index ff7adf0..621d4a5 100644
+--- a/src/main/frontend/src/app/features/people/person-claims.ts
++++ b/src/main/frontend/src/app/features/people/person-claims.ts
+@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+-import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, claimDueCents, formatCents, tagsText, isDeferred, isOverdue, isReviewLate, toCents } from '../../core/claims.service';
++import { AMOUNT_PATTERN, Claim, ClaimAction, ClaimsService, claimDueCents, formatCents, tagsText, isDeferred, isOverdue, isReviewLate, isPendingLate, toCents } from '../../core/claims.service';
+ import { Rate } from '../../core/rates.service';
+ import { Person, gradeOn } from '../../core/people.service';
+ import { PeriodsService, periodOf } from '../../core/periods.service';
+@@ -99,6 +99,7 @@ import { TemplatesService } from '../../core/templates.service';
+           <span class="claim-due-by">due by <span data-testid="claim-due-by">{{ c.dueBy }}</span></span>
+           <span class="claim-overdue">overdue <span data-testid="claim-overdue">{{ overdue(c) ? 'yes' : 'no' }}</span></span>
+           <span class="claim-review-late">review late <span data-testid="claim-review-late">{{ reviewLate(c) ? 'yes' : 'no' }}</span></span>
++          <span class="claim-pending-late">pending late <span data-testid="claim-pending-late">{{ pendingLate(c) ? 'yes' : 'no' }}</span></span>
+           <span class="claim-late-entry">late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span></span>
+           <span class="claim-period">period <span data-testid="claim-period">{{ periodName(c) }}</span></span>
+           <span class="claim-corrects">corrects <span data-testid="claim-corrects">{{ c.corrects }}</span></span>
+@@ -619,6 +620,11 @@ export class PersonClaims {
+     return isReviewLate(c, this.sheets.current()?.today ?? '', this.settings.settings()?.reviewSla ?? '');
+   }
+ 
++  /** PENDING and its pending day plus the sheet's pending SLA is before the sheet's today. */
++  protected pendingLate(c: Claim): boolean {
++    return isPendingLate(c, this.sheets.current()?.today ?? '', this.settings.settings()?.pendingSla ?? '');
++  }
++
+   /** OPEN and due by a date before the sheet's today. */
+   protected overdue(c: Claim): boolean {
+     return isOverdue(c, this.sheets.current()?.today ?? '', this.grace(c));
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index b7d8d66..834002a 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -235,6 +235,16 @@ function messageOf(e: unknown): string | null {
+           (keydown.delete)="reviewSlaEdited = true; settingsError.set(null)"
+           (keydown.backspace)="reviewSlaEdited = true; settingsError.set(null)"
+         />
++        <label for="setting-pending-sla">Pending SLA (whole days a PENDING claim may wait from its pending day before it is pending-late; blank: none)</label>
++        <input
++          id="setting-pending-sla"
++          data-testid="setting-pending-sla"
++          inputmode="numeric"
++          [value]="pendingSla()"
++          (input)="pendingSla.set(value($event)); pendingSlaEdited = true; settingsError.set(null)"
++          (keydown.delete)="pendingSlaEdited = true; settingsError.set(null)"
++          (keydown.backspace)="pendingSlaEdited = true; settingsError.set(null)"
++        />
+         <label for="setting-max-open">Maximum open claims per person (whole number of OPEN or PENDING claims; blank: none)</label>
+         <input
+           id="setting-max-open"
+@@ -509,6 +519,10 @@ function messageOf(e: unknown): string | null {
+         Review SLA (blank: none):
+         <strong data-testid="setting-review-sla-current">{{ service.settings()?.reviewSla ?? '' }}</strong>
+       </p>
++      <p>
++        Pending SLA (blank: none):
++        <strong data-testid="setting-pending-sla-current">{{ service.settings()?.pendingSla ?? '' }}</strong>
++      </p>
+       <p>
+         Maximum open claims per person (blank: none):
+         <strong data-testid="setting-max-open-current">{{ service.settings()?.maxOpen ?? '' }}</strong>
+@@ -675,6 +689,7 @@ export class Settings {
+   protected readonly graceDays = signal('');
+   protected readonly escalateAfter = signal('');
+   protected readonly reviewSla = signal('');
++  protected readonly pendingSla = signal('');
+   protected readonly maxOpen = signal('');
+   protected readonly scoreMid = signal('');
+   protected readonly scoreHigh = signal('');
+@@ -706,6 +721,7 @@ export class Settings {
+   protected graceDaysEdited = false;
+   protected escalateAfterEdited = false;
+   protected reviewSlaEdited = false;
++  protected pendingSlaEdited = false;
+   protected maxOpenEdited = false;
+   protected scoreMidEdited = false;
+   protected scoreHighEdited = false;
+@@ -770,6 +786,8 @@ export class Settings {
+             this.escalateAfterEdited = false;
+             this.reviewSla.set(this.service.settings()?.reviewSla ?? '');
+             this.reviewSlaEdited = false;
++            this.pendingSla.set(this.service.settings()?.pendingSla ?? '');
++            this.pendingSlaEdited = false;
+             this.maxOpen.set(this.service.settings()?.maxOpen ?? '');
+             this.maxOpenEdited = false;
+             this.scoreMid.set(this.service.settings()?.scoreMid ?? '');
+@@ -865,7 +883,7 @@ export class Settings {
+     }
+     // Only the settings edited are saved; with none edited, all are saved as they stand.
+     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
+-      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.escalateAfterEdited && !this.reviewSlaEdited && !this.maxOpenEdited && !this.scoreMidEdited && !this.scoreHighEdited && !this.scoreLogEdited && !this.proofKindsEdited && !this.defaultGradeEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
++      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.escalateAfterEdited && !this.reviewSlaEdited && !this.pendingSlaEdited && !this.maxOpenEdited && !this.scoreMidEdited && !this.scoreHighEdited && !this.scoreLogEdited && !this.proofKindsEdited && !this.defaultGradeEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
+       && this.gradeGraceEdited.size === 0
+       && this.gradeProofEdited.size === 0
+       && this.gradeClerkEdited.size === 0
+@@ -880,6 +898,7 @@ export class Settings {
+     const graceDays = this.graceDays().trim();
+     const escalateAfter = this.escalateAfter().trim();
+     const reviewSla = this.reviewSla().trim();
++    const pendingSla = this.pendingSla().trim();
+     const maxOpen = this.maxOpen().trim();
+     const scoreMid = this.scoreMid().trim();
+     const scoreHigh = this.scoreHigh().trim();
+@@ -959,6 +978,7 @@ export class Settings {
+       reviewThreshold: this.reviewThresholdEdited ? reviewThreshold : undefined,
+       escalateAfter: this.escalateAfterEdited ? escalateAfter : undefined,
+       reviewSla: this.reviewSlaEdited ? reviewSla : undefined,
++      pendingSla: this.pendingSlaEdited ? pendingSla : undefined,
+       maxOpen: this.maxOpenEdited ? maxOpen : undefined,
+       scoreMid: this.scoreMidEdited ? scoreMid : undefined,
+       scoreHigh: this.scoreHighEdited ? scoreHigh : undefined,
+@@ -1020,6 +1040,10 @@ export class Settings {
+       this.settingsError.set('The review SLA must be a whole number of days, 0 to 3650, or blank for none.');
+       return;
+     }
++    if (changes.pendingSla && (!TERMS_PATTERN.test(pendingSla) || Number(pendingSla) > 3650)) {
++      this.settingsError.set('The pending SLA must be a whole number of days, 0 to 3650, or blank for none.');
++      return;
++    }
+     if (changes.maxOpen && !TERMS_PATTERN.test(maxOpen)) {
+       this.settingsError.set('The maximum open claims must be a whole number, 0 to 9999, or blank for none.');
+       return;
+@@ -1116,6 +1140,8 @@ export class Settings {
+       this.escalateAfterEdited = false;
+       this.reviewSla.set(saved.reviewSla);
+       this.reviewSlaEdited = false;
++      this.pendingSla.set(saved.pendingSla ?? '');
++      this.pendingSlaEdited = false;
+       this.maxOpen.set(saved.maxOpen ?? '');
+       this.maxOpenEdited = false;
+       this.scoreMid.set(saved.scoreMid ?? '');
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 540761b..249de04 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -10,7 +10,7 @@ public record ClaimResponse(String id, String personId, String amount, String da
+         String roundDate, String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom,
+         String lockedBy, boolean lateEntry, String remindedOn, String ref, String tags, String voidReason, List<String> comments, String batch,
+         List<String> lines, String reviewOn, boolean waived, int proofsReceipt, int proofsPhoto, boolean held,
+-        List<Share> shares, String reviewAssigned) {
++        List<Share> shares, String reviewAssigned, String pendingOn) {
+     /** A share as the screen receives it: the holder's id and the percent with two decimals. */
+     public record Share(String personId, String share) {
+     }
+@@ -29,6 +29,20 @@ public record ClaimResponse(String id, String personId, String amount, String da
+         return on;
+     }
+ 
++    private static final java.util.regex.Pattern PENDING_LOG = java.util.regex.Pattern.compile("^PENDING by .* on (\\d{4}-\\d{2}-\\d{2}) due=.*$");
++
++    /** The sheet-today the claim last went to PENDING, from its status log ("" when never). */
++    static String pendingOn(List<String> log) {
++        String on = "";
++        if (log != null) {
++            for (String line : log) {
++                var m = PENDING_LOG.matcher(line);
++                if (m.matches()) on = m.group(1);
++            }
++        }
++        return on;
++    }
++
+     public static ClaimResponse from(Claim c) {
+         return new ClaimResponse(Long.toString(c.id()), Long.toString(c.personId()),
+                 c.amount().toPlainString(), c.date().toString(), c.note(), c.status().name(),
+@@ -52,6 +66,6 @@ public record ClaimResponse(String id, String personId, String amount, String da
+                 c.proofsOf("receipt"), c.proofsOf("photo"), c.held(),
+                 c.shares() == null ? List.of() : c.shares().stream()
+                         .map(h -> new Share(Long.toString(h.personId()), h.share().setScale(2).toPlainString())).toList(),
+-                c.reviewAssignee() == null ? "" : c.reviewAssignee());
++                c.reviewAssignee() == null ? "" : c.reviewAssignee(), pendingOn(c.log()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java b/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
+index e8e05de..9798215 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
+@@ -97,6 +97,10 @@ public class ApplySettings {
+             repository.set(change.sheetId(), SettingsRepository.REVIEW_SLA, change.reviewSla());
+             record(audit, change, SettingsRepository.REVIEW_SLA, change.reviewSla(), null);
+         }
++        if (change.pendingSla() != null) {
++            repository.set(change.sheetId(), SettingsRepository.PENDING_SLA, change.pendingSla());
++            record(audit, change, SettingsRepository.PENDING_SLA, change.pendingSla(), null);
++        }
+         if (change.scoreMid() != null) {
+             repository.set(change.sheetId(), SettingsRepository.SCORE_MID, change.scoreMid());
+             record(audit, change, SettingsRepository.SCORE_MID, change.scoreMid(), null);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java b/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java
+index 931fc7a..d4ae875 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsChange.java
+@@ -25,5 +25,5 @@ public record SettingsChange(String sheetId, String user, String clerkLimit, Str
+         java.util.Map<String, java.time.LocalDate> from, String proofThreshold,
+         java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
+         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+-        java.util.Map<String, String> gradeClerk, String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
++        java.util.Map<String, String> gradeClerk, String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index 3dd879a..e28c979 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -70,6 +70,8 @@ public class SettingsRepository {
+ 
+     /** The whole days a REVIEW claim may wait from its review day before it is review-late; blank: none (undated). */
+     public static final String REVIEW_SLA = "review-sla";
++    /** The whole days a PENDING claim may wait from its pending day before it is pending-late; blank: none (undated). */
++    public static final String PENDING_SLA = "pending-sla";
+ 
+     /** The score at or above which a person is in the MID band (whole number); blank: none (undated). */
+     public static final String SCORE_MID = "score-mid";
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+index 4ce2a4a..bc4c8a9 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+@@ -25,5 +25,5 @@ public record SettingsRequest(String user, String clerkLimit, String floor, Stri
+         java.util.Map<String, String> gradeTerms, String cap, java.util.Map<String, String> from, String proofThreshold,
+         java.util.Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
+         java.util.Map<String, String> gradeGrace, java.util.Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+-        java.util.Map<String, String> gradeClerk, String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
++        java.util.Map<String, String> gradeClerk, String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+index 47a7adf..67777dd 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsResponse.java
+@@ -18,7 +18,7 @@ public record SettingsResponse(String clerkLimit, String floor, String terms, St
+         Map<String, String> gradeTerms, String cap, Map<String, List<DatedValue>> history, String proofThreshold,
+         Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
+         Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
+-        Map<String, String> gradeClerk, String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
++        Map<String, String> gradeClerk, String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
+ 
+     /** A dated setting's value from a from-date ("" for blank). */
+     public record DatedValue(String from, String value) {
+@@ -81,6 +81,7 @@ public record SettingsResponse(String clerkLimit, String floor, String terms, St
+                 repository.get(sheetId, SettingsRepository.SCORE_MID).orElse(""),
+                 repository.get(sheetId, SettingsRepository.SCORE_HIGH).orElse(""),
+                 repository.get(sheetId, SettingsRepository.SCORE_LOG).orElse(""),
+-                repository.get(sheetId, SettingsRepository.MAX_OPEN).orElse(""));
++                repository.get(sheetId, SettingsRepository.MAX_OPEN).orElse(""),
++                repository.get(sheetId, SettingsRepository.PENDING_SLA).orElse(""));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+index acd2a97..30ae4b8 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+@@ -158,6 +158,13 @@ public class ValidateSettings {
+             }
+             reviewSla = Integer.toString(Integer.parseInt(reviewSla));
+         }
++        String pendingSla = request.pendingSla() == null ? null : request.pendingSla().trim();
++        if (pendingSla != null && !pendingSla.isEmpty()) {
++            if (!TERMS.matcher(pendingSla).matches() || Integer.parseInt(pendingSla) > 3650) {
++                throw new InvalidSettingException("The pending SLA must be a whole number of days, 0 to 3650, or blank for none");
++            }
++            pendingSla = Integer.toString(Integer.parseInt(pendingSla));
++        }
+         String maxOpen = request.maxOpen() == null ? null : request.maxOpen().trim();
+         if (maxOpen != null && !maxOpen.isEmpty()) {
+             if (!TERMS.matcher(maxOpen).matches()) {
+@@ -343,10 +350,10 @@ public class ValidateSettings {
+                 && gradeTerms.isEmpty() && gradeGrace.isEmpty() && gradeProof.isEmpty() && gradeClerk.isEmpty() && cap == null && proofThreshold == null && perms.isEmpty()
+                 && graceDays == null && noteThreshold == null && entryDate == null && pot == null && parent == null && fiscalStartMonth == null
+                 && alertThreshold == null && rounding == null && reviewThreshold == null && escalateAfter == null && reviewSla == null && proofKinds == null && defaultGrade == null
+-                && scoreMid == null && scoreHigh == null && scoreLog == null && maxOpen == null) {
++                && scoreMid == null && scoreHigh == null && scoreLog == null && maxOpen == null && pendingSla == null) {
+             throw new InvalidSettingException("Change a setting first");
+         }
+-        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerk, scoreMid, scoreHigh, scoreLog, maxOpen));
++        out.set(new SettingsChange(id, request.user().trim(), limit, floor, terms, latePct, policyDate, numberingFrom, gradeTerms, cap, from, proofThreshold, perms, graceDays, noteThreshold, entryDate, gradeGrace, gradeProof, pot, parent, fiscalStartMonth, alertThreshold, rounding, reviewThreshold, escalateAfter, reviewSla, proofKinds, defaultGrade, gradeClerk, scoreMid, scoreHigh, scoreLog, maxOpen, pendingSla));
+     }
+ 
+     /** A score threshold: null when not changed, "" for none, else a whole number. */

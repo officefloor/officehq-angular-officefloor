@@ -1,0 +1,64 @@
+{
+  "checkpoint": 230,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp230_pending-sla",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a pending SLA (settings, days, not dated; SETTING_CHANGED key=pending-sla\nvalue=<days>; blank means none). A PENDING claim whose pending day (the sheet's today when it went\nto PENDING, the latest time) plus the SLA is before the sheet's today shows pending-late yes; the\nsummary counts such claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a pending SLA (settings, days, not dated; SETTING_CHANGED key=pending-sla\nvalue=<days>; blank means none). A PENDING claim whose pending day (the sheet's today when it went\nto PENDING, the latest time) plus the SLA is before the sheet's today shows pending-late yes; the\nsummary counts such claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "45bf9648865c1576c17d45703bcf98e4b5a91ed4",
+  "reset_sha": "",
+  "preagent_sha": "ba1fa19f49d1fcfc812a85fc02abe34efc560146",
+  "prev_sha": "ba1fa19f49d1fcfc812a85fc02abe34efc560146",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7878844000000003,
+    "input_tokens": 46,
+    "output_tokens": 9025,
+    "cache_read_tokens": 976362,
+    "cache_creation_tokens": 51491,
+    "num_turns": 23,
+    "duration_ms": 331583,
+    "duration_api_ms": 88549,
+    "model": "claude-opus-5-5",
+    "session_id": "4b97d9cf-4eab-4510-8930-d780d5ed9d6c",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a pending SLA, and all 4 tests in the pending-SLA spec pass with `bin/e2e`.\n\nI built it the same way as the review SLA the app already had:\n\n- **The setting:** a new undated `pending-sla` setting with an input (`setting-pending-sla`) and a value-in-force display (`setting-pending-sla-current`). It accepts a whole number of days from 0 to 3650, or blank for none, and is checked both on screen and on the server. Saving it writes `SETTING_CHANGED \u2026 key=pending-sla value=<days>` to the audit file.\n- **The pending day:** each claim now also carries the date it last went to PENDING, read from its status log. If a claim goes to PENDING more than once, the latest date counts. This needed no database change.\n- **On screen:** each claim row shows `claim-pending-late` (yes/no). A claim is late when it is PENDING, an SLA is set, and its pending day plus the SLA days is before the sheet's today. The summary shows how many claims are late in `summary-pending-late-count`.\n\nThe main changes are in the settings classes under `setting/`, `claim/ClaimResponse.java`, the two front-end services, the settings screen, the claim row and the summary. I didn't touch the test, `bin/*`, `e2e/support/*` or the docs.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7878844000000003,
+        "num_turns": 23,
+        "duration_ms": 331583,
+        "duration_api_ms": 88549,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp230.agent.jsonl",
+  "agent_diff_file": "cp230.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
