@@ -1,0 +1,227 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index a201b55..b7c1908 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -386,6 +386,18 @@ export class SheetStore {
+     );
+   }
+ 
++  /** Cancel a person's last statement (a steward only): the claims it bound become live again.
++   *  Rejects (HTTP 400) when refused. */
++  async cancelStatement(personId: number): Promise<void> {
++    const sheet = this.requireSheet();
++    await this.apply(
++      this.http.post<SheetDto>(
++        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/unstate`,
++        {},
++      ),
++    );
++  }
++
+   /** Retire a person from a date ('' for the sheet's today). Rejects (HTTP 400) when the date is not real. */
+   async retire(personId: number, from: string): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 5e73360..e805777 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -110,6 +110,14 @@ import { QuickAdd } from './quick-add';
+               >
+                 Statement
+               </button>
++              <button
++                type="button"
++                data-testid="person-unstate"
++                [attr.aria-label]="'Cancel last statement of ' + p.name"
++                (click)="cancelStatement(p)"
++              >
++                Cancel statement
++              </button>
+               — retired <span data-testid="person-retired">{{ p.retired }}</span>
+               @if (p.retired === 'yes') {from }<span data-testid="person-retired-from">{{ p.retiredFrom }}</span>
+               <label [for]="'person-retire-date-' + p.id">Retire from</label>
+@@ -437,6 +445,20 @@ export class People {
+     }
+   }
+ 
++  protected async cancelStatement(p: PersonDto): Promise<void> {
++    this.setRowError(p.id, '');
++    this.setPatronError(p.id, '');
++    try {
++      await this.sheets.cancelStatement(p.id);
++    } catch (err) {
++      const reason =
++        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
++          ? err.error
++          : '';
++      this.setRowError(p.id, reason || 'The statement could not be cancelled.');
++    }
++  }
++
+   protected onName(e: Event): void {
+     this.name.set((e.target as HTMLInputElement).value);
+     this.error.set('');
+diff --git a/src/main/java/net/officefloor/hq/app/statement/AuditStatementCancelled.java b/src/main/java/net/officefloor/hq/app/statement/AuditStatementCancelled.java
+new file mode 100644
+index 0000000..105a4c7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/AuditStatementCancelled.java
+@@ -0,0 +1,18 @@
++package net.officefloor.hq.app.statement;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Record the cancelled statement in the audit file (once the change is written). */
++public class AuditStatementCancelled {
++
++    public void audit(@Val Statement statement, @Val Sheet sheet, @Val Person person, StatementRepository repository,
++            Audit audit, HttpServletRequest http) {
++        repository.flush(); // a refused write fails here, before anything is audited
++        audit.change("STATEMENT_CANCELLED", sheet.getId(), Audit.user(http), "name=" + person.getName(),
++                "due-total=" + statement.getDueTotal());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/CancelStatement.java b/src/main/java/net/officefloor/hq/app/statement/CancelStatement.java
+new file mode 100644
+index 0000000..a38fb1e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/CancelStatement.java
+@@ -0,0 +1,38 @@
++package net.officefloor.hq.app.statement;
++
++import jakarta.servlet.http.HttpServletRequest;
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.setting.SheetRole;
++import net.officefloor.hq.app.setting.SheetRoleRepository;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/** Cancel the person's last statement: remove it and unbind the claims it bound (live again). A
++ *  figure bound by a statement before it is not restored. Only a steward cancels; a person with no
++ *  statement is refused, and nothing is written. */
++public class CancelStatement {
++
++    public void cancel(@Val Sheet sheet, @Val Person person, ClaimRepository claims, StatementRepository statements,
++            SheetRoleRepository roles, HttpServletRequest http, Out<Statement> statementOut)
++            throws StatementRefusedException {
++        if (!SheetRole.STEWARD.equals(roles.roleOf(sheet.getId(), Audit.user(http)))) {
++            throw new StatementRefusedException("Only a steward can cancel a statement.");
++        }
++        Statement last = statements.findFirstBySheetIdAndPersonIdOrderByIdDesc(sheet.getId(), person.getId())
++                .orElseThrow(() -> new StatementRefusedException(person.getName() + " has no statement to cancel."));
++        List<Claim> theirs = claims.findBySheetIdAndPersonIdOrderByIdDesc(sheet.getId(), person.getId());
++        for (Claim claim : theirs) {
++            if (claim.isStated()) {
++                claim.unbind();
++            }
++        }
++        claims.saveAll(theirs);
++        statements.delete(last);
++        statementOut.set(last);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/HandleStatementRefused.java b/src/main/java/net/officefloor/hq/app/statement/HandleStatementRefused.java
+new file mode 100644
+index 0000000..6809a97
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/HandleStatementRefused.java
+@@ -0,0 +1,14 @@
++package net.officefloor.hq.app.statement;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** Respond to a refused statement cancellation with 400 and the reason. */
++public class HandleStatementRefused {
++
++    public void handle(@Parameter StatementRefusedException ex, ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/StatementRefusedException.java b/src/main/java/net/officefloor/hq/app/statement/StatementRefusedException.java
+new file mode 100644
+index 0000000..4cba78c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/StatementRefusedException.java
+@@ -0,0 +1,9 @@
++package net.officefloor.hq.app.statement;
++
++/** A statement may not be cancelled: the user is not a steward, or the person has no statement. */
++public class StatementRefusedException extends Exception {
++
++    public StatementRefusedException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/StatementRepository.java b/src/main/java/net/officefloor/hq/app/statement/StatementRepository.java
+index 30d7d1d..1956ed6 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/StatementRepository.java
++++ b/src/main/java/net/officefloor/hq/app/statement/StatementRepository.java
+@@ -1,10 +1,14 @@
+ package net.officefloor.hq.app.statement;
+ 
+ import java.util.List;
++import java.util.Optional;
+ import org.springframework.data.jpa.repository.JpaRepository;
+ 
+ public interface StatementRepository extends JpaRepository<Statement, Long> {
+ 
+     /** A sheet's statements, in the order they were taken. */
+     List<Statement> findBySheetIdOrderByIdAsc(String sheetId);
++
++    /** The person's last statement, if any was taken. */
++    Optional<Statement> findFirstBySheetIdAndPersonIdOrderByIdDesc(String sheetId, Long personId);
+ }
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.statement.StatementRefusedException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.statement.StatementRefusedException.yml
+new file mode 100644
+index 0000000..ff9bdc9
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.statement.StatementRefusedException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.statement.HandleStatementRefused
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/unstate.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/unstate.POST.yml
+new file mode 100644
+index 0000000..cc0a53a
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/unstate.POST.yml
+@@ -0,0 +1,28 @@
++# Cancel the person's last statement (a steward only): its bound claims become live again.
++load:
++  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
++  govern: [ transaction ]
++  next: rollupBefore
++rollupBefore:
++  class: net.officefloor.hq.app.rollup.SnapshotRollup
++  govern: [ transaction ]
++  next: loadPerson
++loadPerson:
++  class: net.officefloor.hq.app.person.LoadPerson
++  govern: [ transaction ]
++  next: cancel
++cancel:
++  class: net.officefloor.hq.app.statement.CancelStatement
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.statement.AuditStatementCancelled
++  govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.AuditRollup
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
++  govern: [ transaction ]
