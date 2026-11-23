@@ -24,8 +24,12 @@ import net.officefloor.hq.app.Audit;
  *  claim whose due is at or below the sheet's clerk limit in force on its today (no limit: any; a due of n/a is within any);
  *  a claim above it goes PENDING instead. A steward other than its opener approves a PENDING claim (SETTLED,
  *  its live due fixed then); a steward rejects it (OPEN again). Opening, settling and voiding are
- *  only for the roles the sheet's permission matrix allows. */
+ *  only for the roles the sheet's permission matrix allows. A steward may void a SETTLED claim within 7 days of
+ *  its settlement (the status log's last SETTLED date) by the sheet's today; its frozen due leaves every total. */
 public class ApplyClaimAction {
+
+    /** How many days after its settlement (by the sheet's today) a steward may still void a SETTLED claim. */
+    static final int VOID_SETTLED_DAYS = 7;
 
     public void apply(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
             SheetRepository sheets, PersonRepository people, RateRepository rates, Out<ClaimNumber> numberOut, HttpServletRequest http,
@@ -67,6 +71,16 @@ public class ApplyClaimAction {
         };
         if (perm != null && !sheet.allows(perm, role)) {
             throw new InvalidClaimException("A " + role + " may not " + perm + " a claim on this sheet.");
+        }
+        if (action == ClaimAction.VOID && status == ClaimStatus.SETTLED) {
+            if (!steward) {
+                throw new InvalidClaimException("Only a steward can void a settled claim.");
+            }
+            java.time.LocalDate settled = claim.settledOn();
+            if (settled == null || sheet.getToday().isAfter(settled.plusDays(VOID_SETTLED_DAYS))) {
+                throw new InvalidClaimException("A settled claim can be voided only within " + VOID_SETTLED_DAYS
+                        + " days of its settlement.");
+            }
         }
         if ((action == ClaimAction.APPROVE || action == ClaimAction.REJECT) && !steward) {
             throw new InvalidClaimException("Only a steward can " + action.name().toLowerCase(Locale.ROOT)

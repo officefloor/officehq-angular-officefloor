@@ -52,6 +52,9 @@ public class AuditClaimAction {
         if ((action == ClaimAction.SETTLE && !pending) || action == ClaimAction.APPROVE) {
             fields.add("due=" + (claim.getSettledDue() == null ? "n/a" : claim.getSettledDue().toPlainString()));
         }
+        if (action == ClaimAction.VOID && claim.voidedFromSettled()) {
+            fields.add("reversed=" + (claim.getSettledDue() == null ? "n/a" : claim.getSettledDue().setScale(2).toPlainString()));
+        }
         if (action == ClaimAction.REJECT) {
             fields.add("reason=" + reason.value());
         }

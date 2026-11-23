@@ -127,6 +127,27 @@ public class Claim {
         return statusLog == null || statusLog.isEmpty() ? java.util.List.of() : java.util.List.of(statusLog.split("\n"));
     }
 
+    /** The sheet's today on which the claim was last settled (its status log's last SETTLED line), or null. */
+    public java.time.LocalDate settledOn() {
+        java.util.List<String> log = getStatusLog();
+        for (int i = log.size() - 1; i >= 0; i--) {
+            java.util.regex.Matcher m = LOG_LINE.matcher(log.get(i));
+            if (m.matches() && "SETTLED".equals(m.group(1))) {
+                return java.time.LocalDate.parse(m.group(2));
+            }
+        }
+        return null;
+    }
+
+    /** Whether the claim is VOID and was SETTLED just before it was voided (per its status log). */
+    public boolean voidedFromSettled() {
+        java.util.List<String> log = getStatusLog();
+        return getStatus() == ClaimStatus.VOID && log.size() >= 2 && log.get(log.size() - 2).startsWith("SETTLED ");
+    }
+
+    private static final java.util.regex.Pattern LOG_LINE = java.util.regex.Pattern
+            .compile("(\\S+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=.*");
+
     /** Add a line to the end of the claim's status log. */
     public void appendStatusLog(String line) {
         statusLog = statusLog == null || statusLog.isEmpty() ? line : statusLog + "\n" + line;
