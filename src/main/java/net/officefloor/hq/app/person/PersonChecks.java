@@ -31,6 +31,14 @@ public final class PersonChecks {
                 throw new InvalidPersonException("The grade's from-date must be a date (yyyy-MM-dd).");
             }
         }
-        return new PersonRequest(name, grade, request.version(), gradeFrom, from);
+        String terms = request.terms() == null ? "" : request.terms().trim();
+        Integer termDays = null;
+        if (!terms.isEmpty()) {
+            if (!terms.matches("\\d{1,5}")) {
+                throw new InvalidPersonException("The terms must be a whole number of days (0 or more), or blank for none.");
+            }
+            termDays = Integer.valueOf(terms);
+        }
+        return new PersonRequest(name, grade, request.version(), gradeFrom, from, terms, termDays);
     }
 }

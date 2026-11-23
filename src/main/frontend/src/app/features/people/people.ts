@@ -45,6 +45,15 @@ import { QuickAdd } from './quick-add';
           [value]="gradeFrom()"
           (input)="onGradeFrom($event)"
         />
+        <label for="person-form-terms">Own terms in days (blank: none)</label>
+        <input
+          id="person-form-terms"
+          type="text"
+          inputmode="numeric"
+          data-testid="person-form-terms"
+          [value]="terms()"
+          (input)="onTerms($event)"
+        />
         <button type="submit" data-testid="person-form-submit">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -74,6 +83,7 @@ import { QuickAdd } from './quick-add';
             <li [attr.data-testid]="'person-row-' + p.id">
               <span data-testid="person-name">{{ p.name }}</span>
               — grade <span data-testid="person-grade">{{ p.grade }}</span>
+              — own terms <span data-testid="person-terms">{{ p.terms }}</span>
               <button
                 type="button"
                 [attr.data-testid]="'person-edit-' + p.id"
@@ -225,6 +235,8 @@ export class People {
   protected readonly grade = signal<Grade>('A');
   /** The from-date of the form's grade (yyyy-MM-dd; '' for the sheet's today). */
   protected readonly gradeFrom = signal('');
+  /** The person's own terms in days ('' for none). */
+  protected readonly terms = signal('');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal('');
   /** Each person row's error from its last refused action, by person id. */
@@ -439,8 +451,14 @@ export class People {
     this.error.set('');
   }
 
+  protected onTerms(e: Event): void {
+    this.terms.set((e.target as HTMLInputElement).value);
+    this.error.set('');
+  }
+
   protected openEditor(p: PersonDto): void {
     this.gradeFrom.set('');
+    this.terms.set(p.terms ?? '');
     this.editingId.set(p.id);
     this.name.set(p.name);
     this.grade.set(p.grade);
@@ -461,6 +479,7 @@ export class People {
     if (p && this.editingId() === id) {
       this.name.set(p.name);
       this.grade.set(p.grade);
+      this.terms.set(p.terms ?? '');
       this.version.set(p.version);
     }
   }
@@ -470,6 +489,7 @@ export class People {
     this.name.set('');
     this.grade.set('A');
     this.gradeFrom.set('');
+    this.terms.set('');
     this.error.set('');
   }
 
@@ -486,7 +506,8 @@ export class People {
 
   private async save(): Promise<void> {
     this.error.set('');
-    const person = { name: this.name().trim(), grade: this.grade(), gradeFrom: this.gradeFrom() };
+    const person = { name: this.name().trim(), grade: this.grade(), gradeFrom: this.gradeFrom(),
+      terms: this.terms().trim() };
     if (person.name.trim() === '') {
       this.error.set('Type a name for the person.');
       return;
@@ -514,6 +535,8 @@ export class People {
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
           ? err.error
           : '';
+      // a refused edit closes the editor (nothing was saved), leaving its reason showing
+      if (id !== null) this.reset();
       this.error.set(
         reason || (id === null ? 'The person could not be added.' : 'The person could not be saved.'),
       );

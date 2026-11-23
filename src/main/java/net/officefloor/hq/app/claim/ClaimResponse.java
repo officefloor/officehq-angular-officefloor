@@ -12,11 +12,12 @@ import net.officefloor.hq.app.sheet.Sheet;
  *  "yes" while the person's last statement binds the claim to the figure it showed then (shown and
  *  totalled instead of the live figure), else "no"; period is the name of the sheet's period whose
  *  dates contain the claim's date, or "" when none does; dueBy is the due-by fixed when the claim
- *  was created: its date plus the terms of its person's grade in force on that date (yyyy-MM-dd); overdue is "yes" when the claim is OPEN or PENDING and its due-by is before the sheet's
+ *  was created: its date plus the first of the person's own terms, their grade's terms and the
+ *  sheet's terms, in force on that date (yyyy-MM-dd); overdue is "yes" when the claim is OPEN or PENDING and its due-by is before the sheet's
  *  today, else "no"; corrects is, for a correction, the number of the claim it corrects, else "";
  *  log is the claim's status log, oldest first; deferred is "yes" while the claim is deferred (see
- *  {@link Claim#isDeferredOn}), else "no"; deferredUntil is the date an OPEN claim was last deferred
- *  until (still shown once that date has passed), else ""; proofs is the claim's proofs count;
+ *  {@link Claim#isDeferredOn}), else "no"; deferredUntil is the date the claim was last deferred
+ *  until (still shown once that date has passed or the claim has left OPEN), else ""; proofs is the claim's proofs count;
  *  splitFrom is, for a claim split off another, the number of that claim, else "".
  *  A correction (a negative amount) has its amount times the rate, with no floor and no late charge. */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
@@ -39,8 +40,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
                 isOverdue(claim, sheet) ? "yes" : "no",
                 claim.getCorrects() == null ? "" : claim.getCorrects().toString(), claim.getStatusLog(),
                 claim.isDeferredOn(sheet.getToday()) ? "yes" : "no",
-                claim.getDeferredUntil() != null && claim.getStatus() == ClaimStatus.OPEN
-                        ? claim.getDeferredUntil().toString() : "",
+                claim.getDeferredUntil() != null ? claim.getDeferredUntil().toString() : "",
                 claim.getProofs(), claim.getSplitFrom() == null ? "" : claim.getSplitFrom());
     }
 

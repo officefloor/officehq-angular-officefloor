@@ -48,8 +48,7 @@ public class ApplySplit {
 
         LocalDate date = claim.getDate();
         Claim split = new Claim(sheet.getId(), claim.getPersonId(), amount.value(), date, claim.getNote(), null);
-        String grade = person == null ? null : person.gradeOn(date);
-        split.setDueBy(date.plusDays(sheet.termsFor(grade, date)));
+        split.setDueBy(date.plusDays(person == null ? sheet.termsFor(null, date) : person.termsOn(sheet, date)));
         split.setNumber(numbering.next(sheet, date));
         split.setOpenedBy(user);
         split.setStatus(ClaimStatus.OPEN);

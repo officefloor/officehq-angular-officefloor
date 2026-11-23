@@ -11,6 +11,8 @@ public class BuildPerson {
         if (repository.findBySheetIdAndNameKey(sheet.getId(), Person.nameKey(request.name())).isPresent()) {
             throw new InvalidPersonException(ApplyPerson.NAME_IN_USE);
         }
-        repository.save(new Person(sheet.getId(), request.name(), request.grade()));
+        Person person = new Person(sheet.getId(), request.name(), request.grade());
+        person.setTerms(request.termDays());
+        repository.save(person);
     }
 }

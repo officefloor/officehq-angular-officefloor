@@ -63,7 +63,25 @@ public class Person {
     @CollectionTable(name = "person_hold", joinColumns = @JoinColumn(name = "person_id"))
     private List<PersonHold> holds = new ArrayList<>();
 
+    /** The person's own terms in days (null: none); they take over from their grade's and the sheet's. */
+    @Column(name = "terms")
+    private Integer terms;
+
     protected Person() {
+    }
+
+    public Integer getTerms() {
+        return terms;
+    }
+
+    public void setTerms(Integer terms) {
+        this.terms = terms;
+    }
+
+    /** The terms in days for a claim of this person dated {@code date}: their own terms, else those of
+     *  the grade in force on that date, else the sheet's, each as in force on {@code date}. */
+    public int termsOn(net.officefloor.hq.app.sheet.Sheet sheet, LocalDate date) {
+        return terms != null ? terms : sheet.termsFor(gradeOn(date), date);
     }
 
     public Person(String sheetId, String name, String grade) {

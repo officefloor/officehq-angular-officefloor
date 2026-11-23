@@ -49,7 +49,7 @@ public class PasteClaims {
             LocalDate date = input.dateOn(sheet);
             Claim claim = new Claim(sheet.getId(), person.getId(), input.amount(), date, input.note(),
                     input.corrects());
-            claim.setDueBy(date.plusDays(sheet.termsFor(person.gradeOn(date), date)));
+            claim.setDueBy(date.plusDays(person.termsOn(sheet, date)));
             claim.setCorrectsDate(Corrections.correctedDate(claims, sheet.getId(), person.getId(), input));
             ClaimLog.record(claim, sheet, person, rates, user);
             claims.save(claim);

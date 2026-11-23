@@ -22,8 +22,8 @@ export interface ClaimDto {
   stated: 'yes' | 'no';
   /** The name of the sheet's period whose dates contain the claim's date; '' when none does. */
   period: string;
-  /** Fixed when the claim was created: its date plus the terms of its person's grade in force on
-   *  that date (yyyy-MM-dd). */
+  /** Fixed when the claim was created: its date plus the first of the person's own terms, their
+   *  grade's terms and the sheet's terms, as in force on that date (yyyy-MM-dd). */
   dueBy: string;
   /** 'yes' when the claim is OPEN or PENDING and its due-by is before the sheet's today. */
   overdue: 'yes' | 'no';
@@ -98,6 +98,8 @@ export interface PersonDto {
   excess: string;
   /** The person's due-total for each of the sheet's periods, by from-date (fixed once closed). */
   periodTotals: PersonPeriodTotalDto[];
+  /** The person's own terms in days ('' when none): they take over from their grade's and the sheet's. */
+  terms: string;
   /** The late percent with two decimals: an overdue claim's due gains, for each full 30 days it is overdue, the
    *  percent in force on that boundary date of its figure (starts at 0.00). */
   latePct: string;
@@ -144,6 +146,8 @@ export interface PersonInput {
   /** The grade's from-date (yyyy-MM-dd; '' for the sheet's today). A new person's first grade
    *  applies from the beginning of time. */
   gradeFrom?: string;
+  /** The person's own terms in days ('' for none). */
+  terms?: string;
 }
 
 /** An edit of a person: the new values and the version of the person the editor loaded. */

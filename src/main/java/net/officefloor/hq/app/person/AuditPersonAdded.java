@@ -11,7 +11,12 @@ public class AuditPersonAdded {
     public void audit(@Val PersonRequest request, @Val Sheet sheet, PersonRepository repository, Audit audit,
             HttpServletRequest http) {
         repository.flush(); // a refused write fails here, before anything is audited
-        audit.change("PERSON_ADDED", sheet.getId(), Audit.user(http),
-                "name=" + request.name(), "grade=" + request.grade());
+        if (request.termDays() == null) {
+            audit.change("PERSON_ADDED", sheet.getId(), Audit.user(http),
+                    "name=" + request.name(), "grade=" + request.grade());
+        } else {
+            audit.change("PERSON_ADDED", sheet.getId(), Audit.user(http),
+                    "name=" + request.name(), "grade=" + request.grade(), "terms=" + request.termDays());
+        }
     }
 }
