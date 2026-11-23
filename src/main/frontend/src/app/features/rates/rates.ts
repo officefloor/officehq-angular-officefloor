@@ -78,6 +78,32 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
           <p role="alert" data-testid="rate-form-error">{{ error() }}</p>
         }
       </form>
+      <form (submit)="preview($event)" aria-label="Preview rate">
+        <label for="rate-preview-grade">Grade</label>
+        <select id="rate-preview-grade" data-testid="rate-preview-grade" (change)="onPreviewGrade($event)">
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
+          }
+        </select>
+        <label for="rate-preview-pct">Candidate rate (%)</label>
+        <input
+          id="rate-preview-pct"
+          data-testid="rate-preview-pct"
+          inputmode="decimal"
+          [value]="previewPct()"
+          (input)="onPreviewPct($event)"
+        />
+        <button type="submit" data-testid="rate-preview">Preview</button>
+        @if (previewResult(); as r) {
+          <p>
+            Claims changed: <span data-testid="rate-preview-count">{{ r.count }}</span>;
+            difference: <span data-testid="rate-preview-diff">{{ r.diff }}</span>
+          </p>
+        }
+        @if (previewError()) {
+          <p role="alert" data-testid="rate-preview-error">{{ previewError() }}</p>
+        }
+      </form>
     </section>
   `,
 })
@@ -94,6 +120,11 @@ export class Rates {
   protected readonly from = signal('');
   protected readonly to = signal('');
   protected readonly error = signal('');
+  protected readonly previewGrade = signal<Grade>('A');
+  protected readonly previewPct = signal('');
+  protected readonly previewResult = signal<{ count: number; diff: string } | null>(null);
+  protected readonly previewError = signal('');
+  private previewSeq = 0;
   private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
 
   constructor() {
@@ -106,6 +137,11 @@ export class Rates {
         this.from.set('');
         this.to.set('');
         this.error.set('');
+        this.previewGrade.set('A');
+        this.previewPct.set('');
+        this.previewResult.set(null);
+        this.previewError.set('');
+        this.previewSeq++;
       });
     });
   }
@@ -128,6 +164,40 @@ export class Rates {
   protected onTo(e: Event): void {
     this.to.set((e.target as HTMLInputElement).value);
     this.error.set('');
+  }
+
+  protected onPreviewGrade(e: Event): void {
+    this.previewGrade.set((e.target as HTMLSelectElement).value as Grade);
+    this.previewError.set('');
+  }
+
+  protected onPreviewPct(e: Event): void {
+    this.previewPct.set((e.target as HTMLInputElement).value);
+    this.previewError.set('');
+  }
+
+  /** Show how a candidate rate would change the grade's open dues; the old result is gone meanwhile. */
+  protected async preview(e: Event): Promise<void> {
+    e.preventDefault();
+    const mine = ++this.previewSeq;
+    this.previewResult.set(null);
+    this.previewError.set('');
+    const pct = this.previewPct().trim();
+    if (!PCT.test(pct)) {
+      this.previewError.set('The rate must be a percent of 0.00 or more, with up to two decimals.');
+      return;
+    }
+    try {
+      const result = await this.sheets.previewRate(this.previewGrade(), pct);
+      if (mine === this.previewSeq) this.previewResult.set(result);
+    } catch (err) {
+      if (mine !== this.previewSeq) return;
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.previewError.set(reason || 'The preview could not be worked out.');
+    }
   }
 
   protected async submit(e: Event): Promise<void> {

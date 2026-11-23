@@ -800,6 +800,19 @@ export class SheetStore {
 
   /** Set the rate (a percent) for a grade from a from-date ('' for none) through a to-date ('' for none), replacing the grade's rate
    *  with that from-date. Rejects (HTTP 400) when the percent or the date is not acceptable. */
+  /** Preview a candidate rate for a grade: how many OPEN and PENDING claims of people on that grade
+   *  (on the claim's date) would show a different due, and the sum of the differences. Saves nothing.
+   *  Rejects (HTTP 400) when the grade or percent is not valid. */
+  async previewRate(grade: Grade, pct: string): Promise<{ count: number; diff: string }> {
+    const sheet = this.requireSheet();
+    return firstValueFrom(
+      this.http.get<{ count: number; diff: string }>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/rate-preview`,
+        { params: { grade, pct } },
+      ),
+    );
+  }
+
   async setRate(grade: Grade, pct: string, from: string, to = ''): Promise<void> {
     const sheet = this.requireSheet();
     await this.apply(
