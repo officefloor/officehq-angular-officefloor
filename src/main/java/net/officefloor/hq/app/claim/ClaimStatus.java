@@ -6,7 +6,9 @@ package net.officefloor.hq.app.claim;
  *  settlement (see {@link Claim#settledOn()}). VOID is final. Only OPEN, PENDING and
  *  SETTLED claims count toward totals. */
 public enum ClaimStatus {
-    DRAFT, OPEN, PENDING, SETTLED, VOID;
+    DRAFT, OPEN, PENDING, SETTLED, VOID,
+    /** A deleted DRAFT: counts nowhere; restorable (to DRAFT) on the sheet-today it was deleted. */
+    DELETED;
 
     public boolean counts() {
         return this == OPEN || this == PENDING || this == SETTLED;

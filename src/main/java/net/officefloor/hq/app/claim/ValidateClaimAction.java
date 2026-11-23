@@ -15,7 +15,7 @@ public class ValidateClaimAction {
         try {
             chosen = ClaimAction.valueOf(action.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
-            throw new InvalidClaimException("Choose open, settle, approve, reject or void.");
+            throw new InvalidClaimException("Choose open, settle, approve, reject, void, delete or restore.");
         }
         String reason = request.reason() == null ? "" : request.reason().trim().replaceAll("\\s+", " ");
         if (chosen == ClaimAction.REJECT && reason.isEmpty()) {

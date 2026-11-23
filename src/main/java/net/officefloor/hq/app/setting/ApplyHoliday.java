@@ -29,7 +29,7 @@ public class ApplyHoliday {
         for (Claim claim : claims.findBySheetIdOrderByIdDesc(sheet.getId())) {
             ClaimStatus status = claim.getStatus();
             LocalDate dueBy = claim.getDueBy();
-            if (dueBy == null || status == ClaimStatus.SETTLED || status == ClaimStatus.VOID || dueBy.isBefore(date)) {
+            if (dueBy == null || status == ClaimStatus.SETTLED || status == ClaimStatus.VOID || status == ClaimStatus.DELETED || dueBy.isBefore(date)) {
                 continue;
             }
             int terms = claim.getDueTerms() != null ? claim.getDueTerms() : businessDaysBetween(sheet, claim.getDate(), dueBy);

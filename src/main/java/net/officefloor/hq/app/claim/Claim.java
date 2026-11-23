@@ -233,10 +233,15 @@ public class Claim {
 
     /** The sheet's today on which the claim was last settled (its status log's last SETTLED line), or null. */
     public java.time.LocalDate settledOn() {
+        return lastLoggedOn(ClaimStatus.SETTLED);
+    }
+
+    /** The sheet-today of the status log's last line for {@code status} (null: none). */
+    public java.time.LocalDate lastLoggedOn(ClaimStatus status) {
         java.util.List<String> log = getStatusLog();
         for (int i = log.size() - 1; i >= 0; i--) {
             java.util.regex.Matcher m = LOG_LINE.matcher(log.get(i));
-            if (m.matches() && "SETTLED".equals(m.group(1))) {
+            if (m.matches() && status.name().equals(m.group(1))) {
                 return java.time.LocalDate.parse(m.group(2));
             }
         }

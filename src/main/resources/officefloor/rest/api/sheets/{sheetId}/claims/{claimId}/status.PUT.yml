@@ -1,5 +1,6 @@
 # Change a claim's status (body: action open, settle, approve,
-# reject or void, and a reason for reject). A change the claim's status does not
+# reject, void,
+# delete (a DRAFT) or restore (a DELETED claim, on the sheet-today it was deleted), and a reason for reject). A change the claim's status does not
 # allow is refused (400) and writes nothing; so is settling by the user who opened the claim.
 validate:
   class: net.officefloor.hq.app.claim.ValidateClaimAction

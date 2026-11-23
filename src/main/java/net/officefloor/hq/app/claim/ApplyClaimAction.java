@@ -105,11 +105,19 @@ public class ApplyClaimAction {
             case APPROVE -> "approved";
             case REJECT -> "rejected";
             case VOID -> "voided";
+            case DELETE -> "deleted";
+            case RESTORE -> "restored";
         }, ClaimResponse.dueBy(claim, sheet));
         ClaimStatus status = claim.getStatus();
         if (!action.allowedFrom(status)) {
             throw new InvalidClaimException("A " + status + " claim cannot be "
                     + action.to().name().toLowerCase(Locale.ROOT) + ".");
+        }
+        if (action == ClaimAction.RESTORE) {
+            java.time.LocalDate deleted = claim.lastLoggedOn(ClaimStatus.DELETED);
+            if (deleted == null || !deleted.equals(sheet.getToday())) {
+                throw new InvalidClaimException("A deleted claim can be restored only on the day it was deleted.");
+            }
         }
         if ((action == ClaimAction.SETTLE || action == ClaimAction.APPROVE) && claim.isDeferredOn(sheet.getToday())) {
             throw new InvalidClaimException("A claim deferred until " + claim.getDeferredUntil()
@@ -193,6 +201,9 @@ public class ApplyClaimAction {
                 }
             }
             case APPROVE -> claim.setSettledDue(due);
+            case DELETE, RESTORE -> {
+                // only its status changes
+            }
             case REJECT -> {
                 // open again: bound by the last statement again if it included the claim
             }

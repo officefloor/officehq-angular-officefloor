@@ -58,11 +58,12 @@ export interface ClaimDto {
 }
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
+ *  DELETED: a deleted DRAFT; it counts nowhere and can be restored on the sheet-today it was deleted.
  *  PENDING: a clerk settled it above the clerk limit; it awaits a steward's approval. */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
 
 /** A change of a claim's status. */
-export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'delete' | 'restore';
 
 export interface ClaimInput {
   amount: string;
