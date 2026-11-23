@@ -1,0 +1,264 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index b35d7dc..0b64331 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -800,6 +800,19 @@ export class SheetStore {
+ 
+   /** Set the rate (a percent) for a grade from a from-date ('' for none) through a to-date ('' for none), replacing the grade's rate
+    *  with that from-date. Rejects (HTTP 400) when the percent or the date is not acceptable. */
++  /** Preview a candidate rate for a grade: how many OPEN and PENDING claims of people on that grade
++   *  (on the claim's date) would show a different due, and the sum of the differences. Saves nothing.
++   *  Rejects (HTTP 400) when the grade or percent is not valid. */
++  async previewRate(grade: Grade, pct: string): Promise<{ count: number; diff: string }> {
++    const sheet = this.requireSheet();
++    return firstValueFrom(
++      this.http.get<{ count: number; diff: string }>(
++        `/api/sheets/${encodeURIComponent(sheet.id)}/rate-preview`,
++        { params: { grade, pct } },
++      ),
++    );
++  }
++
+   async setRate(grade: Grade, pct: string, from: string, to = ''): Promise<void> {
+     const sheet = this.requireSheet();
+     await this.apply(
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 3ae3f11..82a730c 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -78,6 +78,32 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+           <p role="alert" data-testid="rate-form-error">{{ error() }}</p>
+         }
+       </form>
++      <form (submit)="preview($event)" aria-label="Preview rate">
++        <label for="rate-preview-grade">Grade</label>
++        <select id="rate-preview-grade" data-testid="rate-preview-grade" (change)="onPreviewGrade($event)">
++          @for (g of grades; track g) {
++            <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
++          }
++        </select>
++        <label for="rate-preview-pct">Candidate rate (%)</label>
++        <input
++          id="rate-preview-pct"
++          data-testid="rate-preview-pct"
++          inputmode="decimal"
++          [value]="previewPct()"
++          (input)="onPreviewPct($event)"
++        />
++        <button type="submit" data-testid="rate-preview">Preview</button>
++        @if (previewResult(); as r) {
++          <p>
++            Claims changed: <span data-testid="rate-preview-count">{{ r.count }}</span>;
++            difference: <span data-testid="rate-preview-diff">{{ r.diff }}</span>
++          </p>
++        }
++        @if (previewError()) {
++          <p role="alert" data-testid="rate-preview-error">{{ previewError() }}</p>
++        }
++      </form>
+     </section>
+   `,
+ })
+@@ -94,6 +120,11 @@ export class Rates {
+   protected readonly from = signal('');
+   protected readonly to = signal('');
+   protected readonly error = signal('');
++  protected readonly previewGrade = signal<Grade>('A');
++  protected readonly previewPct = signal('');
++  protected readonly previewResult = signal<{ count: number; diff: string } | null>(null);
++  protected readonly previewError = signal('');
++  private previewSeq = 0;
+   private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
+ 
+   constructor() {
+@@ -106,6 +137,11 @@ export class Rates {
+         this.from.set('');
+         this.to.set('');
+         this.error.set('');
++        this.previewGrade.set('A');
++        this.previewPct.set('');
++        this.previewResult.set(null);
++        this.previewError.set('');
++        this.previewSeq++;
+       });
+     });
+   }
+@@ -130,6 +166,40 @@ export class Rates {
+     this.error.set('');
+   }
+ 
++  protected onPreviewGrade(e: Event): void {
++    this.previewGrade.set((e.target as HTMLSelectElement).value as Grade);
++    this.previewError.set('');
++  }
++
++  protected onPreviewPct(e: Event): void {
++    this.previewPct.set((e.target as HTMLInputElement).value);
++    this.previewError.set('');
++  }
++
++  /** Show how a candidate rate would change the grade's open dues; the old result is gone meanwhile. */
++  protected async preview(e: Event): Promise<void> {
++    e.preventDefault();
++    const mine = ++this.previewSeq;
++    this.previewResult.set(null);
++    this.previewError.set('');
++    const pct = this.previewPct().trim();
++    if (!PCT.test(pct)) {
++      this.previewError.set('The rate must be a percent of 0.00 or more, with up to two decimals.');
++      return;
++    }
++    try {
++      const result = await this.sheets.previewRate(this.previewGrade(), pct);
++      if (mine === this.previewSeq) this.previewResult.set(result);
++    } catch (err) {
++      if (mine !== this.previewSeq) return;
++      const reason =
++        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
++          ? err.error
++          : '';
++      this.previewError.set(reason || 'The preview could not be worked out.');
++    }
++  }
++
+   protected async submit(e: Event): Promise<void> {
+     e.preventDefault();
+     if (this.busy) return;
+diff --git a/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java b/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java
+new file mode 100644
+index 0000000..bcde2f2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java
+@@ -0,0 +1,58 @@
++package net.officefloor.hq.app.rate;
++
++import java.math.BigDecimal;
++import java.util.List;
++import java.util.Map;
++import java.util.Objects;
++import java.util.function.Function;
++import java.util.stream.Collectors;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.claim.ClaimResponse;
++import net.officefloor.hq.app.claim.ClaimStatus;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Work out the preview: for each OPEN or PENDING claim not bound by a statement whose person is on
++ *  the grade on the claim's date, its due as shown now against its due were the candidate percent
++ *  the grade's rate on every date. Reads only: a sheet never loaded previews nothing. */
++public class PreviewRate {
++
++    public void preview(@PathVariable("sheetId") String sheetId, @Val RatePreviewInput input, SheetRepository sheets,
++            PersonRepository people, ClaimRepository claims, RateRepository rates,
++            ObjectResponse<RatePreviewResponse> response) {
++        String id = sheetId.trim();
++        Sheet sheet = sheets.findById(id).orElse(null);
++        int count = 0;
++        BigDecimal diff = BigDecimal.ZERO;
++        if (sheet != null) {
++            Map<Long, Person> byId = people.findBySheetIdOrderByIdAsc(id).stream()
++                    .collect(Collectors.toMap(Person::getId, Function.identity()));
++            List<Rate> sheetRates = rates.findBySheetId(id);
++            for (Claim claim : claims.findBySheetIdOrderByListedDescIdDesc(id)) {
++                ClaimStatus status = claim.getStatus();
++                if ((status != ClaimStatus.OPEN && status != ClaimStatus.PENDING) || claim.isBound()) {
++                    continue;
++                }
++                Person person = byId.get(claim.getPersonId());
++                String grade = person == null ? null : person.gradeOn(claim.getDate());
++                if (!input.grade().equals(grade)) {
++                    continue;
++                }
++                BigDecimal now = ClaimResponse.shownDue(claim, Rate.pctOn(sheetRates, grade, claim.getDate()), sheet, grade);
++                BigDecimal then = ClaimResponse.shownDue(claim, input.pct(), sheet, grade);
++                if (Objects.equals(now == null ? null : now.setScale(2), then == null ? null : then.setScale(2))) {
++                    continue;
++                }
++                count++;
++                diff = diff.add(then == null ? BigDecimal.ZERO : then).subtract(now == null ? BigDecimal.ZERO : now);
++            }
++        }
++        response.send(new RatePreviewResponse(count, diff.setScale(2).toPlainString()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RatePreviewInput.java b/src/main/java/net/officefloor/hq/app/rate/RatePreviewInput.java
+new file mode 100644
+index 0000000..cc5427b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/RatePreviewInput.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.rate;
++
++import java.math.BigDecimal;
++
++/** A checked rate preview: the grade (A, B or C) and the candidate percent (two decimals). */
++public record RatePreviewInput(String grade, BigDecimal pct) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RatePreviewResponse.java b/src/main/java/net/officefloor/hq/app/rate/RatePreviewResponse.java
+new file mode 100644
+index 0000000..671bebd
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/RatePreviewResponse.java
+@@ -0,0 +1,6 @@
++package net.officefloor.hq.app.rate;
++
++/** A rate preview's answer: how many claims would show a different due, and the sum of the
++ *  differences (new due minus current due, two decimals, negative when lower). */
++public record RatePreviewResponse(int count, String diff) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ValidateRatePreview.java b/src/main/java/net/officefloor/hq/app/rate/ValidateRatePreview.java
+new file mode 100644
+index 0000000..dce8975
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/ValidateRatePreview.java
+@@ -0,0 +1,28 @@
++package net.officefloor.hq.app.rate;
++
++import java.math.BigDecimal;
++import java.util.Set;
++import java.util.regex.Pattern;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/** Check the grade and candidate percent of a rate preview, as the rate form would. */
++public class ValidateRatePreview {
++
++    private static final Set<String> GRADES = Set.of("A", "B", "C");
++    private static final Pattern PCT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
++
++    public void validate(@RequestParam(value = "grade", required = false) String grade,
++            @RequestParam(value = "pct", required = false) String pct, Out<RatePreviewInput> input)
++            throws InvalidRateException {
++        String g = grade == null ? "" : grade.trim();
++        if (!GRADES.contains(g)) {
++            throw new InvalidRateException("The grade must be A, B or C.");
++        }
++        String p = pct == null ? "" : pct.trim();
++        if (!PCT.matcher(p).matches()) {
++            throw new InvalidRateException("The rate must be a percent of 0.00 or more, with up to two decimals.");
++        }
++        input.set(new RatePreviewInput(g, new BigDecimal(p).setScale(2)));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rate-preview.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rate-preview.GET.yml
+new file mode 100644
+index 0000000..e5f33b1
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rate-preview.GET.yml
+@@ -0,0 +1,9 @@
++# Preview a candidate rate for a grade (query: grade, pct): how many OPEN and PENDING claims of people
++# on that grade (in force on the claim's date) would show a different due were the rate the grade's on
++# every date, and the sum of the differences. A read: nothing is saved and nothing is audited.
++validate:
++  class: net.officefloor.hq.app.rate.ValidateRatePreview
++  next: preview
++preview:
++  class: net.officefloor.hq.app.rate.PreviewRate
++  govern: [ readonly-transaction ]
