@@ -1,0 +1,64 @@
+{
+  "checkpoint": 30,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp30_corrections",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A claim with a negative amount is a correction. It is allowed only when the claim form names, by\nnumber, a SETTLED claim of the same person that it corrects; otherwise it is refused. A\ncorrection's due is its amount times the rate, rounded like any claim, with no floor and no late\ncharge. It is numbered, opened and settled like any claim, counts in every total, and shows the\nnumber it corrects.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim with a negative amount is a correction. It is allowed only when the claim form names, by\nnumber, a SETTLED claim of the same person that it corrects; otherwise it is refused. A\ncorrection's due is its amount times the rate, rounded like any claim, with no floor and no late\ncharge. It is numbered, opened and settled like any claim, counts in every total, and shows the\nnumber it corrects.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "dcf89704f8490f7d12952864a8b951fe35d551f1",
+  "reset_sha": "",
+  "preagent_sha": "838a18226fd2869f54bd970fac3b07198d99e977",
+  "prev_sha": "838a18226fd2869f54bd970fac3b07198d99e977",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9130403999999999,
+    "input_tokens": 46,
+    "output_tokens": 10750,
+    "cache_read_tokens": 1036962,
+    "cache_creation_tokens": 61308,
+    "num_turns": 24,
+    "duration_ms": 259611,
+    "duration_api_ms": 97075,
+    "model": "claude-opus-5-5",
+    "session_id": "1de53552-f42e-4515-bcd6-f529c7e899c4",
+    "stop_reason": "success",
+    "result_text": "All 4 Playwright tests pass with `bin/e2e`.\n\n**What a correction now does:**\n- A claim with a negative amount is refused unless the form gives the number of a **SETTLED** claim that belongs to **the same person**. Both adding a claim and saving the claim editor check this, and a refusal writes nothing.\n- Its due is the amount times the rate, rounded half to even like any other claim. The sheet's floor and the late charge never apply to it.\n- It is numbered, opened and settled like any other claim and counts in every total. Its row shows the number it corrects (`claim-corrects`, empty for ordinary claims).\n- The audit records are unchanged, as the test expects.\n\n**Changes:**\n- **Stored data:** new migration `V24__claim_corrects.sql` adds a nullable `corrects` column to `claim`.\n- **Server:**\n  - The claim request, input and entity carry `corrects`, and `ClaimChecks` now accepts a leading `-` on the amount.\n  - A new `Corrections` check looks up the named claim by number and is used when adding and editing a claim.\n  - `ClaimResponse` drops the floor and late charge for corrections and returns `corrects`.\n- **Front end:** the claim form has a `claim-form-corrects` field (the editor fills it in), the amount check accepts negatives, and each claim row shows `claim-corrects`.\n\n**Two choices the request didn't settle:**\n- **A positive claim that names a claim to correct is refused.** Only a correction may name one. If it should be accepted and the number ignored instead, that's a one-line change in `ClaimChecks`.\n- **An open correction past its due-by date still shows as overdue** and counts in the overdue figures. It just never gets a late charge.\n\nQuick-add has no field for the claim number, so it can't create a correction: a negative amount there is refused.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9130403999999999,
+        "num_turns": 24,
+        "duration_ms": 259611,
+        "duration_api_ms": 97075,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp30.agent.jsonl",
+  "agent_diff_file": "cp30.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
