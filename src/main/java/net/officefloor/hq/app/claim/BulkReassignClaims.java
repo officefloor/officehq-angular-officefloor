@@ -31,7 +31,7 @@ public class BulkReassignClaims {
 
     public void reassign(@Val BulkReassignSelection selected, @Val Sheet sheet, ClaimRepository claims,
             PersonRepository people, RateRepository rates, StatementRepository statements, PeriodRepository periods,
-            SheetRoleRepository roles, Audit audit, HttpServletRequest http, Out<BulkReassignResult> resultOut) {
+            SheetRoleRepository roles, ClaimNumbering numbering, Audit audit, HttpServletRequest http, Out<BulkReassignResult> resultOut) {
         String user = Audit.user(http);
         Set<Long> ids = new HashSet<>(selected.claimIds());
         List<Person> persons = people.findBySheetIdOrderByIdAsc(sheet.getId());
@@ -69,6 +69,7 @@ public class BulkReassignClaims {
             String from = names.getOrDefault(claim.getPersonId(), "");
             claim.setPersonId(to.getId());
             claim.unbind();
+            ApplyReassign.renumber(claim, sheet, numbering);
             claims.save(claim);
             claims.relist(claim.getId());
             claims.flush();
