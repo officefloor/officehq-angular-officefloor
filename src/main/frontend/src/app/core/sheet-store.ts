@@ -270,6 +270,9 @@ export interface SheetDto {
   gradeProof: Record<string, string>;
   /** For every tag ever used on the sheet, sorted: the due of the claims that count carrying it. */
   tagTotals: Record<string, string>;
+  /** For every calendar month (yyyy-mm) any claim is dated in, earliest first: the due of the claims
+   *  dated in it that count. */
+  monthTotals: Record<string, string>;
   /** The sheet's list of void reasons, sorted, each with how many VOID claims were voided with it.
    *  While it is not empty, voiding a claim needs one of them. */
   voidReasons: VoidReasonDto[];

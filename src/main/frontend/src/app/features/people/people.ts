@@ -32,6 +32,15 @@ import { BulkGrade } from './bulk-grade';
           }
         </ul>
       }
+      @if (monthTotals().length > 0) {
+        <ul aria-label="Due total per month">
+          @for (m of monthTotals(); track m.month) {
+            <li>
+              Month {{ m.month }}: <strong [attr.data-testid]="'month-' + m.month + '-due-total'">{{ m.due }}</strong>
+            </li>
+          }
+        </ul>
+      }
       <form (submit)="submit($event)" [attr.aria-label]="editingId() === null ? 'Add person' : 'Edit person'">
         <label for="person-form-name">Name</label>
         <input
@@ -277,6 +286,9 @@ export class People {
   protected readonly claimedTotal = computed(() => this.sheets.current()?.claimedTotal ?? '0.00');
   protected readonly tagTotals = computed(() =>
     Object.entries(this.sheets.current()?.tagTotals ?? {}).map(([tag, due]) => ({ tag, due })),
+  );
+  protected readonly monthTotals = computed(() =>
+    Object.entries(this.sheets.current()?.monthTotals ?? {}).map(([month, due]) => ({ month, due })),
   );
   protected readonly dueTotal = computed(() => this.sheets.current()?.dueTotal ?? '0.00');
   protected readonly settledTotal = computed(() => this.sheets.current()?.settledTotal ?? '0.00');
