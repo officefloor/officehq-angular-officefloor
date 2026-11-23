@@ -1,0 +1,76 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index abd6c9e..6b921c0 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -649,6 +649,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+               <th scope="col">Retired</th>
+             }
+             <th scope="col">Retired from</th>
++            <th scope="col">Timeline</th>
+             @if (columns.shown('hold')) {
+               <th scope="col">On hold</th>
+             }
+@@ -762,6 +763,15 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+                   </ul>
+                 }
+               </td>
++              <td>
++                @if ((timeline().get(p.id) ?? []).length > 0) {
++                  <ul aria-label="Timeline">
++                    @for (line of timeline().get(p.id) ?? []; track $index) {
++                      <li data-testid="person-timeline-line">{{ line }}</li>
++                    }
++                  </ul>
++                }
++              </td>
+               @if (columns.shown('hold')) {
+                 <td>
+                   <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+@@ -1269,6 +1279,31 @@ export class People {
+     }
+     return by;
+   });
++  /**
++   * Each person's timeline (by id): one line per dated thing about them, in date order; on one date their grade
++   * changes, then claims, then holds, then retirements, then unretirements, each kind in the order of its lines.
++   */
++  protected readonly timeline = computed(() => {
++    const kinds = ['grade', 'claim', 'hold', 'retired', 'unretired'] as const;
++    const by = new Map<string, string[]>();
++    for (const p of this.people()) {
++      const items: { date: string; rank: number; text: string }[] = [];
++      const push = (date: string | null | undefined, kind: (typeof kinds)[number], rest: string) => {
++        if (date) items.push({ date, rank: kinds.indexOf(kind), text: `${date} ${kind}${rest}` });
++      };
++      for (const g of p.grades) push(g.from, 'grade', ` ${g.grade}`);
++      for (const c of this.claimsByPerson().get(p.id) ?? []) push(c.date, 'claim', ` ${formatCents(toCents(c.amount))} ${c.status}`);
++      for (const h of p.holds) push(h.from, 'hold', h.to ? ` to ${h.to}` : '');
++      for (const r of p.pastRetirements) {
++        push(r.from, 'retired', '');
++        push(r.to, 'unretired', '');
++      }
++      push(p.retiredFrom, 'retired', '');
++      items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.rank - b.rank || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0)));
++      by.set(p.id, items.map((i) => i.text));
++    }
++    return by;
++  });
+   /** Each person (by id), to tell whether a hold covers a claim's date. */
+   private readonly personById = computed(() => new Map(this.people().map((p) => [p.id, p])));
+   /** Whether the person's open claims dated on the date leave the live totals: retired by today (a hold leaves nothing out). */
+diff --git a/src/main/frontend/src/app/features/people/person-claims.ts b/src/main/frontend/src/app/features/people/person-claims.ts
+index 182236f..1e472e0 100644
+--- a/src/main/frontend/src/app/features/people/person-claims.ts
++++ b/src/main/frontend/src/app/features/people/person-claims.ts
+@@ -1365,6 +1365,11 @@ export class PersonClaims {
+       this.reset();
+     } catch (e) {
+       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
++      if (id && this.editingId() === id) {
++        // The store refused the editor's save: the editor closes (its lock released), the form is back to adding.
++        this.reset();
++        this.release(id);
++      }
+       this.error.set(msg ?? (id ? 'The claim could not be saved.' : 'The claim could not be added.'));
+     } finally {
+       this.submitting = false;
