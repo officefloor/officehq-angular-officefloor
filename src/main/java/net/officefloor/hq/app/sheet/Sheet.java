@@ -94,6 +94,29 @@ public class Sheet {
                         .sorted(java.util.Comparator.comparingInt(PoolMember::getSeq)).toList();
     }
 
+    /** Move the pool memberships of the person of {@code fromId} to the person of {@code intoId}: where
+     *  the latter is already a member, the shares are added (keeping their place); otherwise they take
+     *  the former's place. */
+    public void mergePoolMembers(Long fromId, Long intoId) {
+        if (poolMembers == null) {
+            return;
+        }
+        List<PoolMember> moving = poolMembers.stream().filter(m -> m.getPersonId().equals(fromId)).toList();
+        for (PoolMember from : moving) {
+            poolMembers.remove(from);
+            PoolMember existing = poolMembers.stream()
+                    .filter(m -> m.getPool().equals(from.getPool()) && m.getPersonId().equals(intoId))
+                    .findFirst().orElse(null);
+            if (existing != null) {
+                poolMembers.remove(existing);
+                poolMembers.add(new PoolMember(existing.getPool(), intoId, existing.getShare().add(from.getShare()),
+                        existing.getSeq()));
+            } else {
+                poolMembers.add(new PoolMember(from.getPool(), intoId, from.getShare(), from.getSeq()));
+            }
+        }
+    }
+
     /** Add the person of {@code personId} to the pool named {@code pool} with {@code share}; false when
      *  they are already in it. */
     public boolean addPoolMember(String pool, Long personId, BigDecimal share) {

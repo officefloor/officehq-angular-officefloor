@@ -278,6 +278,25 @@ import { BulkGrade } from './bulk-grade';
               >
                 Add alias
               </button>
+              — <label [for]="'person-merge-into-' + p.id">Merge into</label>
+              <select
+                [id]="'person-merge-into-' + p.id"
+                data-testid="person-merge-into"
+                (change)="onMergeInto(p.id, $event)"
+              >
+                <option value="" [selected]="!mergeChoices()[p.id]">Choose…</option>
+                @for (o of mergeOptions(); track o.id) {
+                  <option [value]="o.id" [selected]="mergeChoices()[p.id] === '' + o.id">{{ o.name }}</option>
+                }
+              </select>
+              <button
+                type="button"
+                data-testid="person-merge"
+                [attr.aria-label]="'Merge ' + p.name + ' into the chosen person'"
+                (click)="merge(p)"
+              >
+                Merge
+              </button>
               @if (patronErrors()[p.id]; as patronError) {
                 <p role="alert" data-testid="person-patron-error">{{ patronError }}</p>
               }
@@ -336,6 +355,8 @@ export class People {
   protected readonly patronChoices = signal<Record<number, string>>({});
   /** Each person row's alias being typed, by person id. */
   protected readonly aliasInputs = signal<Record<number, string>>({});
+  /** Each person row's chosen person to merge into (a person id, '' for none), by person id. */
+  protected readonly mergeChoices = signal<Record<number, string>>({});
   /** Each person row's error from its last refused patron, by person id. */
   protected readonly patronErrors = signal<Record<number, string>>({});
   /** The version of the person the open editor loaded. */
@@ -402,6 +423,41 @@ export class People {
           ? err.error
           : '';
       this.setPatronError(p.id, reason || 'The patron could not be added.');
+    }
+  }
+
+  /** The people a person may be merged into: everyone on the sheet (the person themselves is refused). */
+  protected mergeOptions(): PersonDto[] {
+    return this.sheets.current()?.people ?? [];
+  }
+
+  protected onMergeInto(id: number, e: Event): void {
+    const value = (e.target as HTMLSelectElement).value;
+    this.mergeChoices.update((choices) => ({ ...choices, [id]: value }));
+    this.setRowError(id, '');
+  }
+
+  protected async merge(p: PersonDto): Promise<void> {
+    this.setRowError(p.id, '');
+    this.setPatronError(p.id, '');
+    const choice = this.mergeChoices()[p.id] ?? '';
+    if (choice === '') {
+      this.setRowError(p.id, 'Choose a person to merge into.');
+      return;
+    }
+    try {
+      await this.sheets.merge(p.id, Number(choice));
+      this.mergeChoices.update((choices) => {
+        const next = { ...choices };
+        delete next[p.id];
+        return next;
+      });
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(p.id, reason || 'The person could not be merged.');
     }
   }
 

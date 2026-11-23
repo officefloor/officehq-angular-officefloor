@@ -602,6 +602,18 @@ export class SheetStore {
     );
   }
 
+  /** Merge a person into another. Rejects (HTTP 400) unless the user is a steward, for the same
+   *  person, or when either of them is retired. */
+  async merge(personId: number, intoId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/merge`,
+        { intoId },
+      ),
+    );
+  }
+
   /** Give a person an alias. Rejects (HTTP 400) for a blank alias or one equal (as names are
    *  compared) to any name or alias on the sheet. */
   async addAlias(personId: number, alias: string): Promise<void> {
