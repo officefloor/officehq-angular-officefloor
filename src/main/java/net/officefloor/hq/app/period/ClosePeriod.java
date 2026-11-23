@@ -35,7 +35,7 @@ public class ClosePeriod {
     }
 
     /** Close {@code period} (one of the sheet's periods {@code all}), fixing its due-total and each
-     *  person's due-total for it at what they are now, and save it. */
+     *  person's due-total and carried figure for it at what they are now, and save it. */
     static void closeNow(Period period, Sheet sheet, java.util.List<Period> all, PeriodRepository periods,
             PersonRepository people, ClaimRepository claims, RateRepository rates, StatementRepository statements) {
         fixNow(period, false, sheet, all, periods, people, claims, rates, statements);
@@ -55,10 +55,14 @@ public class ClosePeriod {
         now.people().forEach(p -> personTotals.put(p.id(), p.periodTotals().stream()
                 .filter(t -> t.period().equals(period.getName())).map(t -> new BigDecimal(t.dueTotal()))
                 .findFirst().orElse(BigDecimal.ZERO.setScale(2))));
+        java.util.Map<Long, BigDecimal> personCarried = new java.util.HashMap<>();
+        now.people().forEach(p -> personCarried.put(p.id(), p.periodTotals().stream()
+                .filter(t -> t.period().equals(period.getName())).map(t -> new BigDecimal(t.carried()))
+                .findFirst().orElse(BigDecimal.ZERO.setScale(2))));
         if (soft) {
-            period.softClose(total, personTotals);
+            period.softClose(total, personTotals, personCarried);
         } else {
-            period.close(total, personTotals);
+            period.close(total, personTotals, personCarried);
         }
         periods.save(period);
     }

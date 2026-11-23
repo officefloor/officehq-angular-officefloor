@@ -53,6 +53,14 @@ public class Period {
     @Column(name = "total", nullable = false)
     private java.util.Map<Long, BigDecimal> closedPersonTotals = new java.util.HashMap<>();
 
+    /** Each person's carried figure for the period (by person id), fixed when it was closed; empty while open. */
+    @jakarta.persistence.ElementCollection(fetch = jakarta.persistence.FetchType.EAGER)
+    @jakarta.persistence.CollectionTable(name = "period_person_carried",
+            joinColumns = @jakarta.persistence.JoinColumn(name = "period_id"))
+    @jakarta.persistence.MapKeyColumn(name = "person_id")
+    @Column(name = "carried", nullable = false)
+    private java.util.Map<Long, BigDecimal> closedPersonCarried = new java.util.HashMap<>();
+
     protected Period() {
     }
 
@@ -108,8 +116,9 @@ public class Period {
     }
 
     /** Soft-close the period, fixing its due-total and each person's figure as a close does. */
-    public void softClose(BigDecimal total, java.util.Map<Long, BigDecimal> personTotals) {
-        close(total, personTotals);
+    public void softClose(BigDecimal total, java.util.Map<Long, BigDecimal> personTotals,
+            java.util.Map<Long, BigDecimal> personCarried) {
+        close(total, personTotals, personCarried);
         this.softClosed = true;
     }
 
@@ -120,17 +129,26 @@ public class Period {
 
     /** Close the period, fixing its due-total at {@code total}. */
     public void close(BigDecimal total) {
-        close(total, java.util.Map.of());
+        close(total, java.util.Map.of(), java.util.Map.of());
     }
 
     /** Close the period, fixing its due-total at {@code total} and each person's due-total for it at
-     *  {@code personTotals} (by person id). */
-    public void close(BigDecimal total, java.util.Map<Long, BigDecimal> personTotals) {
+     *  {@code personTotals} and each person's carried figure for it at {@code personCarried} (by person id). */
+    public void close(BigDecimal total, java.util.Map<Long, BigDecimal> personTotals,
+            java.util.Map<Long, BigDecimal> personCarried) {
         this.closed = true;
         this.softClosed = false;
         this.closedTotal = total;
         this.closedPersonTotals.clear();
         this.closedPersonTotals.putAll(personTotals);
+        this.closedPersonCarried.clear();
+        this.closedPersonCarried.putAll(personCarried);
+    }
+
+    /** The person's carried figure fixed when the period was closed: 0.00 when they had none then (added later). */
+    public BigDecimal closedCarriedOf(long personId) {
+        BigDecimal carried = closedPersonCarried == null ? null : closedPersonCarried.get(personId);
+        return (carried == null ? BigDecimal.ZERO : carried).setScale(2);
     }
 
     /** The person's due-total fixed when the period was closed: 0.00 when they had none then (added later). */
@@ -144,6 +162,7 @@ public class Period {
         this.softClosed = false;
         this.closedTotal = null;
         this.closedPersonTotals.clear();
+        this.closedPersonCarried.clear();
     }
 
     /** The (fully, not soft) closed period containing {@code date}, or null when none does. */

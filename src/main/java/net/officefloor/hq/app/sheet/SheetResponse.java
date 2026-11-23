@@ -524,10 +524,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 .map(c -> new BigDecimal(c.due())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
     }
 
-    /** The due carried into the period: of the person's claims belonging to a period ending before it
+    /** The due carried into the period: fixed when it was closed (0.00 for a person added since), else
+     *  of the person's claims belonging to a period ending before it
      *  starts, those that count at the end of its last day (see {@link PersonResponse#countsAsOf}) and were
      *  then still OPEN or PENDING by their status log, each at the due shown now, skipping n/a (two decimals). */
     private static BigDecimal carriedInto(PersonResponse person, Period period, List<Period> periods, LocalDate today) {
+        if (period.isClosed()) {
+            return period.closedCarriedOf(person.id());
+        }
         java.util.Set<String> earlier = periods.stream().filter(pd -> pd.getTo().isBefore(period.getFrom()))
                 .map(Period::getName).collect(Collectors.toSet());
         return person.claims().stream()

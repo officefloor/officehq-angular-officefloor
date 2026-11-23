@@ -2,7 +2,8 @@ import { Component, effect, inject, signal } from '@angular/core';
 import { ConsolidatedDto, SheetStore } from '../../core/sheet-store';
 
 // The active sheet's consolidated figures over itself and all its descendants (a sheet with no
-// children shows its own figures). Re-read from the server each time the sheet is shown afresh.
+// children shows its own figures). Re-read from the server each time the sheet is shown afresh; while an
+// as-of date is set, every sheet of the tree is taken as it stood at the end of that day.
 @Component({
   selector: 'app-consolidated',
   template: `
@@ -24,16 +25,17 @@ export class Consolidated {
   constructor() {
     effect(() => {
       const sheet = this.sheets.current();
+      const asOf = this.sheets.asOf();
       if (!sheet) return;
-      void this.fetch(sheet.id);
+      void this.fetch(sheet.id, asOf);
     });
   }
 
-  private async fetch(id: string): Promise<void> {
+  private async fetch(id: string, asOf: string): Promise<void> {
     const mine = ++this.seq;
     this.figures.set(null);
     try {
-      const got = await this.sheets.consolidated(id);
+      const got = await this.sheets.consolidated(id, asOf);
       if (mine === this.seq) this.figures.set(got);
     } catch {
       // left blank: the figures are read again when the sheet next changes

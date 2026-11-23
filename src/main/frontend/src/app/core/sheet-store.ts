@@ -1114,9 +1114,15 @@ export class SheetStore {
   }
 
   /** A sheet's consolidated figures over itself and all its descendants (the sheets naming it as
-   *  their parent, and theirs): people, due-total and overdue-total, each sheet's as it shows them, added up. */
-  async consolidated(id: string): Promise<ConsolidatedDto> {
-    return firstValueFrom(this.http.get<ConsolidatedDto>(`/api/sheets/${encodeURIComponent(id)}/consolidated`));
+   *  their parent, and theirs): people, due-total and overdue-total, each sheet's as it shows them, added up.
+   *  With {@code asOf} (yyyy-MM-dd): every sheet of the tree as it stood at the end of that day. */
+  async consolidated(id: string, asOf = ''): Promise<ConsolidatedDto> {
+    return firstValueFrom(
+      this.http.get<ConsolidatedDto>(
+        `/api/sheets/${encodeURIComponent(id)}/consolidated`,
+        asOf ? { params: { asOf } } : {},
+      ),
+    );
   }
 
   /** Every person of the sheet's tree whose name or an alias contains the text (case ignored), one
