@@ -9,12 +9,14 @@ package net.officefloor.hq.app.rollup;
  * per status the number of claims in it; the {@code own} ones are the sheet's own. {@code persons} lists every person
  * of the descendants (and {@code ownPersons} the sheet's own) with their name, aliases and figures, so the consolidated
  * figures can be trimmed once over the whole tree and people matching by name or alias counted once.
+ * {@code overdueCount} is how many claims that count are overdue over the descendants ({@code ownOverdueCount} the
+ * sheet's own).
  */
 public record DescendantFiguresResponse(int sheets, int people, String dueTotal, String overdueTotal, int ownPeople,
         String ownDueTotal, String ownOverdueTotal, java.util.Map<String, String> gradeDueTotals,
         java.util.Map<String, Integer> statusCounts, java.util.Map<String, String> ownGradeDueTotals,
         java.util.Map<String, Integer> ownStatusCounts, java.util.List<PersonFigures> persons,
-        java.util.List<PersonFigures> ownPersons) {
+        java.util.List<PersonFigures> ownPersons, int overdueCount, int ownOverdueCount) {
 
     /** One person's figures: {@code dueTotal} null when n/a. */
     public record PersonFigures(String name, java.util.List<String> aliases, String dueTotal, String overdueTotal) {

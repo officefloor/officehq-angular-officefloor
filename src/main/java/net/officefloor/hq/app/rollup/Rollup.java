@@ -36,7 +36,8 @@ public class Rollup {
      * One person's figures; {@code due} (held to the sheet's cap) null is n/a; {@code overdue} is the
      * due of their counted claims that are overdue (a claim without a figure adds nothing).
      */
-    public record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue, List<String> aliases) {
+    public record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue, List<String> aliases,
+            int overdueCount) {
     }
 
     /** The sheet's figures at one moment, people in the order they were added. */
@@ -102,6 +103,7 @@ public class Rollup {
             var leftOut = p.leftOutLive(today);
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+            int overdueCount = 0;
             boolean retiredNow = p.retiredOn(today);
             for (Claim c : theirs) {
                 if (c.corrects() == null && Dues.countsClaimed(c, date -> retiredNow)) {
@@ -109,6 +111,7 @@ public class Rollup {
                 }
                 if (Dues.countsLive(c, leftOut)) {
                     if (Dues.overdue(c, late)) {
+                        overdueCount++;
                         BigDecimal d = Dues.due(c, rateOn(book.rates(c.id()), p.gradeOn(c.date()), c.date()), floor, late);
                         if (d != null) {
                             overdue = overdue.add(d);
@@ -124,7 +127,7 @@ public class Rollup {
                 due = (due == null ? BigDecimal.ZERO.setScale(2) : due).add(part);
             }
             out.put(p.id(), new Figures(p.name(), claimed.setScale(2), Dues.capped(due, cap), overdue.setScale(2),
-                    p.aliases() == null ? List.of() : List.copyOf(p.aliases())));
+                    p.aliases() == null ? List.of() : List.copyOf(p.aliases()), overdueCount));
         }
         return new Snapshot(out);
     }
@@ -164,9 +167,10 @@ public class Rollup {
 
     /**
      * The sheet's figures per grade and per status: for each grade (in force on the sheet's today) the due-totals of
-     * the people on it added up (retired people and n/a left out), and for each status how many claims have it.
+     * the people on it added up (retired people and n/a left out), for each status how many claims have it, and how
+     * many of the claims that count are overdue (everyone's added up).
      */
-    public record Breakdown(Map<String, BigDecimal> gradeDue, Map<String, Integer> statusCounts) {
+    public record Breakdown(Map<String, BigDecimal> gradeDue, Map<String, Integer> statusCounts, int overdueCount) {
     }
 
     /** The sheet's {@link Breakdown} as the store holds it now. */
@@ -186,7 +190,8 @@ public class Rollup {
         for (Claim c : claims.list(sheetId)) {
             statusCounts.merge(c.status().name(), 1, Integer::sum);
         }
-        return new Breakdown(gradeDue, statusCounts);
+        int overdueCount = figures.people().values().stream().mapToInt(Figures::overdueCount).sum();
+        return new Breakdown(gradeDue, statusCounts, overdueCount);
     }
 
     /** A rate preview: how many open claims would show a different due, and the sum of (new due minus current due). */

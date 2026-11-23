@@ -32,6 +32,7 @@ public class ListDescendantFigures {
         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
         Map<String, BigDecimal> gradeDue = new TreeMap<>();
         Map<String, Integer> statusCounts = new TreeMap<>();
+        int overdueCount = 0;
         java.util.List<DescendantFiguresResponse.PersonFigures> persons = new java.util.ArrayList<>();
         while (!queue.isEmpty()) {
             String id = queue.poll();
@@ -47,6 +48,7 @@ public class ListDescendantFigures {
             Rollup.Breakdown parts = breakdown(id, date, rollup, asOf);
             parts.gradeDue().forEach((g, d) -> gradeDue.merge(g, d, BigDecimal::add));
             parts.statusCounts().forEach((st, n) -> statusCounts.merge(st, n, Integer::sum));
+            overdueCount += parts.overdueCount();
             queue.addAll(settings.children(id));
         }
         Rollup.Snapshot own = snapshot(root, date, rollup, asOf);
@@ -55,7 +57,8 @@ public class ListDescendantFigures {
                 overdue.setScale(2).toPlainString(), own.people().size(), own.dueTotal().setScale(2).toPlainString(),
                 own.overdueTotal().setScale(2).toPlainString(), format(gradeDue), statusCounts,
                 format(ownBreakdown.gradeDue()), ownBreakdown.statusCounts(), persons,
-                own.people().values().stream().map(DescendantFiguresResponse.PersonFigures::from).toList()));
+                own.people().values().stream().map(DescendantFiguresResponse.PersonFigures::from).toList(),
+                overdueCount, ownBreakdown.overdueCount()));
     }
 
     private static Rollup.Breakdown breakdown(String id, LocalDate date, Rollup rollup, AsOfSheets asOf) {
@@ -63,7 +66,7 @@ public class ListDescendantFigures {
             return rollup.breakdown(id);
         }
         Rollup.Breakdown past = asOf.read(id, date, () -> rollup.breakdown(id));
-        return past == null ? new Rollup.Breakdown(Map.of(), Map.of()) : past;
+        return past == null ? new Rollup.Breakdown(Map.of(), Map.of(), 0) : past;
     }
 
     private static Map<String, String> format(Map<String, BigDecimal> figures) {

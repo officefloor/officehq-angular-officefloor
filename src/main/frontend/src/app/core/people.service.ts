@@ -159,6 +159,10 @@ export interface DescendantFigures {
   persons: PersonFigures[];
   /** The sheet's own people, with their name, aliases and figures. */
   ownPersons: PersonFigures[];
+  /** How many claims that count are overdue, over the descendants. */
+  overdueCount: number;
+  /** The sheet's own count of overdue claims that count. */
+  ownOverdueCount: number;
 }
 
 /** One person's figures, as their sheet shows them; dueTotal null when n/a. */

@@ -1703,16 +1703,26 @@ export class People {
     return !!today && this.settings.delegations().some((d) => d.user === user && d.from <= today && today <= d.to);
   });
   /**
-   * The steward's dashboard over the sheet: how many claims are PENDING, how many are in REVIEW, and how many of the
-   * claims that count are overdue; null (the cells empty) for a user who is not a steward.
+   * The steward's dashboard over the sheet and all its descendants: how many claims are PENDING, how many are in
+   * REVIEW, and how many of the claims that count are overdue; null (the cells empty) for a user who is not a steward.
+   * A sheet with no children (or before its descendants' figures are read) counts its own.
    */
   protected readonly dashboard = computed(() => {
     if (!this.isSteward()) return null;
+    const below = this.descendantFigures();
+    // While the sheet is shown as of a date, its own counts come from the store as it stood then, like the rest of the tree.
+    if (this.asOf.date() !== null && below !== null) {
+      return {
+        pending: (below.ownStatusCounts?.['PENDING'] ?? 0) + (below.statusCounts?.['PENDING'] ?? 0),
+        review: (below.ownStatusCounts?.['REVIEW'] ?? 0) + (below.statusCounts?.['REVIEW'] ?? 0),
+        overdue: (below.ownOverdueCount ?? 0) + (below.overdueCount ?? 0),
+      };
+    }
     const claims = this.claims();
     return {
-      pending: claims.filter((c) => c.status === 'PENDING').length,
-      review: claims.filter((c) => c.status === 'REVIEW').length,
-      overdue: this.overdueTotals().count,
+      pending: claims.filter((c) => c.status === 'PENDING').length + (below?.statusCounts?.['PENDING'] ?? 0),
+      review: claims.filter((c) => c.status === 'REVIEW').length + (below?.statusCounts?.['REVIEW'] ?? 0),
+      overdue: this.overdueTotals().count + (below?.overdueCount ?? 0),
     };
   });
   /** The figures of the sheets below this one, added up, as the store last gave them (null: none read yet). */
