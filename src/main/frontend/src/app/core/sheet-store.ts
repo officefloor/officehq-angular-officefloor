@@ -162,7 +162,8 @@ export interface SheetDto {
   /** Each grade's rate in force on the sheet's today, a percent with two decimals; a grade with
    *  none in force is absent. */
   rates: Partial<Record<Grade, string>>;
-  /** Everyone's due-total added up, skipping n/a, with two decimals. */
+  /** Everyone's due-total added up, skipping n/a, with two decimals; with three or more figures the
+   *  single highest and single lowest are left out. */
   dueTotal: string;
   /** Every rate set, by grade then from-date. */
   rateRows: RateRowDto[];
@@ -180,7 +181,8 @@ export interface SheetDto {
   terms: number;
   /** Everyone's overdue count added up. */
   overdueCount: number;
-  /** Everyone's overdue-total added up, with two decimals. */
+  /** Everyone's overdue-total added up, with two decimals; with three or more people the single
+   *  highest and single lowest are left out. */
   overdueTotal: string;
   /** The late percent with two decimals: an overdue claim's due gains, for each full 30 days it is overdue, the
    *  percent in force on that boundary date of its figure (starts at 0.00). */

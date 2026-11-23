@@ -19,14 +19,15 @@ import net.officefloor.hq.app.statement.Statement;
 /** The sheet: its today, its people (each with their claims), claimedTotal (everyone's claimed
  *  added up), rates (each grade's rate in force on the sheet's today as a percent with two
  *  decimals; a grade with none in force is absent), dueTotal (everyone's due-total added up,
- *  skipping those that are n/a), rateRows (every rate set, by grade then from-date) and periods
+ *  skipping those that are n/a, leaving out the single highest and lowest when three or more remain), rateRows (every rate set, by grade then from-date) and periods
  *  (the sheet's periods by from-date, each with its due-total: the due figures of the claims that
  *  count by the status each had at the end of the period's last day, per its status log (a person's OPEN claims dated
  *  within their hold, unbound, and deferred claims do not) whose date falls in it, each at its due shown now, skipping n/a),
  *  clerkLimit (two decimals; "" when there is no limit; like the floor, terms, late percent, grade
  *  terms and cap, the value in force on the sheet's today) roles (the roles assigned, by user name) and
  *  floor (two decimals: the least a claim's live due may be), terms (days: a claim's due-by is its
- *  date plus them), overdueCount and overdueTotal (everyone's added up), latePct (two decimals: an overdue claim's
+ *  date plus them), overdueCount and overdueTotal (everyone's added up; the
+ *  overdueTotal leaves out the single highest and lowest person's figure when there are three or more), latePct (two decimals: an overdue claim's
  *  due gains it of its figure for every full 30 days it is overdue), policyDate (yyyy-MM-dd, "" when blank: the
  *  sheet's today is in force), periodNumberingFrom (yyyy-MM-dd, "" when off), gradeTerms (each grade's own terms in days, ""
  *  when it has none and uses the sheet's terms), cap (two decimals, "" when none: each person's due-total
@@ -98,8 +99,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 .collect(Collectors.groupingBy(Patron::getPersonId,
                         Collectors.mapping(pt -> byId.get(pt.getPatronId()), Collectors.toList())));
         shown = shown.stream().map(p -> p.withPatrons(patronsOf.getOrDefault(p.id(), List.of()))).toList();
-        BigDecimal dueTotal = shown.stream().map(PersonResponse::dueTotal).filter(d -> !"n/a".equals(d))
-                .map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+        BigDecimal dueTotal = trimmedSum(shown.stream().map(PersonResponse::dueTotal).filter(d -> !"n/a".equals(d))
+                .map(BigDecimal::new).toList());
         Map<String, String> rateText = new TreeMap<>();
         rates.stream().map(Rate::getGrade).distinct().forEach(g -> {
             BigDecimal pct = Rate.pctOn(rates, g, today);
@@ -132,14 +133,24 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 periodRows, sheet.getClerkLimit() == null ? "" : sheet.getClerkLimit().setScale(2).toPlainString(),
                 roles, sheet.getFloor().setScale(2).toPlainString(), sheet.getTerms(),
                 shown.stream().mapToInt(PersonResponse::overdueCount).sum(),
-                shown.stream().map(p -> new BigDecimal(p.overdueTotal())).reduce(BigDecimal.ZERO, BigDecimal::add)
-                        .setScale(2).toPlainString(),
+                trimmedSum(shown.stream().map(p -> new BigDecimal(p.overdueTotal())).toList()).toPlainString(),
                 sheet.getLatePct().setScale(2).toPlainString(),
                 sheet.getPolicyDate() == null ? "" : sheet.getPolicyDate().toString(),
                 sheet.getPeriodNumberingFrom() == null ? "" : sheet.getPeriodNumberingFrom().toString(),
                 gradeTerms(sheet), sheet.getCap() == null ? "" : sheet.getCap().setScale(2).toPlainString(),
                 sheet.getProofThreshold() == null ? "" : sheet.getProofThreshold().toPlainString(),
                 permsOf(sheet), sheet.getGraceDays() == null ? "" : String.valueOf(sheet.getGraceDays()), List.of());
+    }
+
+    /** The figures added up (two decimals), leaving out the single highest and the single lowest
+     *  when there are three or more. */
+    static BigDecimal trimmedSum(List<BigDecimal> figures) {
+        BigDecimal sum = figures.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (figures.size() >= 3) {
+            sum = sum.subtract(figures.stream().max(Comparator.naturalOrder()).orElseThrow())
+                    .subtract(figures.stream().min(Comparator.naturalOrder()).orElseThrow());
+        }
+        return sum.setScale(2);
     }
 
     /** The permission matrix: each action's entry, its roles comma separated ("" when blank). */
