@@ -1,9 +1,18 @@
 import { Component, computed, inject } from '@angular/core';
-import { ClaimStatus, Grade, SheetStore } from '../../core/sheet-store';
+import { ClaimStatus, Grade, PersonDto, SheetStore } from '../../core/sheet-store';
 
 const GRADES: Grade[] = ['A', 'B', 'C'];
 /** The statuses the summary counts. */
-const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+
+/** Per status, how many of the people's claims have it (in STATUSES order). */
+export function statusCounts(people: readonly PersonDto[]): { status: ClaimStatus; count: number }[] {
+  const claims = people.flatMap((p) => p.claims);
+  return STATUSES.map((status) => ({
+    status,
+    count: claims.filter((c) => c.status === status).length,
+  }));
+}
 
 /** Two-decimal text to whole cents. */
 function cents(text: string): number {
@@ -101,11 +110,5 @@ export class Summary {
 
   protected readonly periods = computed(() => this.sheets.current()?.periods ?? []);
 
-  protected readonly statuses = computed(() => {
-    const claims = this.people().flatMap((p) => p.claims);
-    return STATUSES.map((status) => ({
-      status,
-      count: claims.filter((c) => c.status === status).length,
-    }));
-  });
+  protected readonly statuses = computed(() => statusCounts(this.people()));
 }
