@@ -446,8 +446,8 @@ export class Periods {
       this.genError.set('Load a sheet first.');
       return;
     }
-    const from = this.genFrom().trim() || sheet.today;
-    const to = this.genTo().trim() || sheet.today;
+    const from = this.genFrom().trim() || sheet.realToday;
+    const to = this.genTo().trim() || sheet.realToday;
     if (!DATE.test(from) || !DATE.test(to)) {
       this.genError.set('Pick a from-date and a to-date.');
       return;
@@ -547,7 +547,7 @@ export class Periods {
       this.error.set('Type a name.');
       return;
     }
-    const from = this.from().trim() || sheet.today;
+    const from = this.from().trim() || sheet.realToday;
     const to = this.to().trim();
     if (!DATE.test(from) || !DATE.test(to)) {
       this.error.set('Pick a from-date and a to-date.');

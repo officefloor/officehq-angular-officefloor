@@ -587,7 +587,7 @@ export class PersonClaims {
     // A change of the sheet's today releases every lock in the store: the open editor closes.
     let today: string | undefined;
     effect(() => {
-      const now = this.sheets.current()?.today ?? '';
+      const now = this.sheets.current()?.realToday ?? '';
       if (today !== undefined && now !== today) untracked(() => this.reset());
       today = now;
     });
@@ -1210,7 +1210,7 @@ export class PersonClaims {
       return;
     }
     // Refused at once where the screen already knows the store would refuse it; the store decides the rest.
-    const known = this.knownRefusal(c, user, sheet.archived, sheet.today);
+    const known = this.knownRefusal(c, user, sheet.archived, sheet.realToday);
     if (known) {
       this.rowError.set({ id: c.id, message: known });
       return;

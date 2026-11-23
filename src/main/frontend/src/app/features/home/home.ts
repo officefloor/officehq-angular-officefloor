@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, ElementRef, afterNextRender, inject, signal } from '@angular/core';
 import { LOCALES, Locale, LocaleService } from '../../core/locale.service';
 import { AsOf } from '../../core/as-of';
+import { Preview } from '../../core/preview';
 import { ColumnsService } from '../../core/columns.service';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
@@ -61,7 +62,7 @@ import { TreeSearch } from '../people/tree-search';
           Sheet: <strong data-testid="sheet-current-id">{{ sheets.current()?.id ?? '' }}</strong>
         </p>
         @if (sheets.current(); as sheet) {
-          <p>Today: <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
+          <p>Today: <strong data-testid="sheet-today">{{ sheet.realToday }}</strong></p>
           <p>
             Archived: <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong>
             <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
@@ -108,6 +109,22 @@ import { TreeSearch } from '../people/tree-search';
           @if (asOfError(); as err) {
             <p role="alert" data-testid="asof-error">{{ err }}</p>
           }
+          <form (submit)="setPreview($event)" aria-label="Preview date">
+            <label for="preview-date">Preview figures as if today were</label>
+            <input
+              id="preview-date"
+              type="date"
+              data-testid="preview-date"
+              [value]="previewInput()"
+              (input)="previewInput.set(value($event)); previewError.set(null)"
+            />
+            <button type="submit" data-testid="preview-set">Set preview</button>
+            <button type="button" data-testid="preview-clear" (click)="clearPreview()">Clear preview</button>
+          </form>
+          <p>Preview: <strong data-testid="sheet-preview">{{ previewShown() ?? '' }}</strong></p>
+          @if (previewError(); as err) {
+            <p role="alert" data-testid="preview-error">{{ err }}</p>
+          }
         }
       </section>
       @if (sheets.current()) {
@@ -143,6 +160,7 @@ export class Home {
   protected readonly session = inject(Session);
   protected readonly sheets = inject(SheetService);
   protected readonly asOf = inject(AsOf);
+  private readonly preview = inject(Preview);
   protected readonly settings = inject(SettingsService);
   protected readonly localeService = inject(LocaleService);
   private readonly columns = inject(ColumnsService);
@@ -167,6 +185,10 @@ export class Home {
   protected readonly asOfError = signal<string | null>(null);
   /** The as-of date the sheet on screen was read as of. */
   protected readonly asOfShown = signal<string | null>(null);
+  protected readonly previewInput = signal('');
+  protected readonly previewError = signal<string | null>(null);
+  /** The preview date the figures on screen were read for. */
+  protected readonly previewShown = signal<string | null>(null);
   protected readonly cloneInput = signal('');
   /** The id of the last clone made from the sheet on screen; null when none was made. */
   protected readonly clonedTo = signal<string | null>(null);
@@ -288,6 +310,40 @@ export class Home {
       if (this.asOf.date() === date) this.asOfShown.set(date);
     } catch {
       this.asOfError.set('The sheet could not be loaded.');
+    }
+  }
+
+  /** Show every figure as if the sheet's today were the typed date (this screen only), re-read from the store. */
+  protected async setPreview(event: Event): Promise<void> {
+    event.preventDefault();
+    this.previewError.set(null);
+    const date = this.previewInput().trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      this.previewError.set('Pick a date to preview.');
+      return;
+    }
+    await this.showPreview(date);
+  }
+
+  /** Show the figures for the sheet's real today again. */
+  protected async clearPreview(): Promise<void> {
+    this.previewError.set(null);
+    await this.showPreview(null);
+  }
+
+  private async showPreview(date: string | null): Promise<void> {
+    this.preview.date.set(date);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.previewShown.set(date);
+      return;
+    }
+    try {
+      await this.sheets.load(sheet.id, user);
+      if (this.preview.date() === date) this.previewShown.set(date);
+    } catch {
+      this.previewError.set('The sheet could not be loaded.');
     }
   }
 

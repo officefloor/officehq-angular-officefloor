@@ -1711,7 +1711,7 @@ export class People {
    */
   protected readonly isSteward = computed(() => {
     const user = this.session.user();
-    const today = this.sheets.current()?.today ?? '';
+    const today = this.sheets.current()?.realToday ?? '';
     if (!user) return false;
     if (this.settings.roles().some((r) => r.name === user && r.role === 'steward')) return true;
     return !!today && this.settings.delegations().some((d) => d.user === user && d.from <= today && today <= d.to);

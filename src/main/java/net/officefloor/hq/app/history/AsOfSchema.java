@@ -21,9 +21,26 @@ public class AsOfSchema implements BeanPostProcessor {
 
     private static final ThreadLocal<java.util.Map<String, String>> ANCESTORS = new ThreadLocal<>();
 
+    /** Whether this thread's reads are served from a preview of the live store (a preview date as today). */
+    private static final ThreadLocal<Boolean> PREVIEW = new ThreadLocal<>();
+
+    /**
+     * Serve this thread's reads from the preview schema (null: the live store): the live store with a preview date as
+     * every sheet's today. Not an as-of read: the parent sheets' rates are read live.
+     */
+    public static void usePreview(String schema) {
+        if (schema == null) {
+            CURRENT.remove();
+            PREVIEW.remove();
+        } else {
+            CURRENT.set(schema);
+            PREVIEW.set(Boolean.TRUE);
+        }
+    }
+
     /** Whether this thread's reads are served as of a date. */
     public static boolean asOf() {
-        return CURRENT.get() != null;
+        return CURRENT.get() != null && PREVIEW.get() == null;
     }
 
     /**
@@ -31,7 +48,7 @@ public class AsOfSchema implements BeanPostProcessor {
      * did not exist then). Not served as of a date: the live store.
      */
     public static String ancestorSchema(String sheetId) {
-        if (CURRENT.get() == null) {
+        if (CURRENT.get() == null || PREVIEW.get() != null) {
             return LIVE;
         }
         java.util.Map<String, String> m = ANCESTORS.get();

@@ -1,11 +1,18 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { AsOf } from './as-of';
+import { Preview } from './preview';
 
 export interface Sheet {
   id: string;
-  /** The sheet's own date (yyyy-mm-dd). Every date decision and default uses it, never the clock. */
+  /**
+   * The date every figure on this screen is shown for (yyyy-mm-dd): the sheet's own date, or the screen's preview date
+   * while one is set. Every figure uses it, never the clock.
+   */
   today: string;
+  /** The sheet's own date (yyyy-mm-dd), whatever the preview: every change and default uses it. */
+  realToday: string;
   /** An archived sheet stays visible, but nothing on it can be changed. */
   archived: boolean;
   /** The number of the sheet's last bulk settle batch; '' when there has been none. */
@@ -16,6 +23,8 @@ export interface Sheet {
 @Injectable({ providedIn: 'root' })
 export class SheetService {
   private readonly http = inject(HttpClient);
+  private readonly asOf = inject(AsOf);
+  private readonly preview = inject(Preview);
   private loadSeq = 0;
 
   readonly current = signal<Sheet | null>(null);
@@ -26,7 +35,7 @@ export class SheetService {
     const sheet = await firstValueFrom(
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(id)}`, { user }),
     );
-    if (seq === this.loadSeq) this.current.set(sheet);
+    if (seq === this.loadSeq) this.current.set(this.shown(sheet));
   }
 
   /** Change the active sheet's today, then re-read the sheet so everything uses the new date. */
@@ -37,6 +46,12 @@ export class SheetService {
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/today`, { user, today }),
     );
     await this.load(sheet.id, user);
+  }
+
+  /** The sheet as this screen shows it: its figures for the preview date while one is set (not while shown as of a date). */
+  private shown(sheet: Sheet): Sheet {
+    const preview = this.asOf.date() ? null : this.preview.date();
+    return { ...sheet, realToday: sheet.today, today: preview ?? sheet.today };
   }
 
   /** Show the number of the sheet's last bulk settle batch, as a bulk settle reported it. */
@@ -52,7 +67,7 @@ export class SheetService {
     const archived = await firstValueFrom(
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/archive`, { user }),
     );
-    if (this.current()?.id === archived.id) this.current.set(archived);
+    if (this.current()?.id === archived.id) this.current.set(this.shown(archived));
   }
 
   /** Clone the active sheet to another, never used, id (a steward only). Resolves to the id cloned to. */

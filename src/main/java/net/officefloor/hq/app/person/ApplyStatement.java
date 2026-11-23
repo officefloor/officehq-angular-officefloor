@@ -45,9 +45,16 @@ public class ApplyStatement {
         var floor = settings.floor(change.sheetId());
         List<Claim> theirs = claims.listForPerson(change.sheetId(), id);
         Dues.Late late = settings.late(change.sheetId(), today);
-        BigDecimal total = Dues.capped(Dues.totalFor(theirs, person.leftOutLive(today), today,
+        BigDecimal own = Dues.totalFor(theirs, person.leftOutLive(today), today,
                 (c, date) -> rates.findOn(change.sheetId(), person.gradeOn(date), date, c == null ? null : c.id()).orElse(null), floor,
-                late, date -> !person.gradeOn(date).equals(person.gradeOn(today))), settings.cap(change.sheetId()).orElse(null),
+                late, date -> !person.gradeOn(date).equals(person.gradeOn(today)));
+        // shared claims move the due-total as the rollup counts them: a holder's part added, the owner's given away
+        BigDecimal part = Rollup.shareParts(people.list(change.sheetId()), claims.list(change.sheetId()), today,
+                rates.book(change.sheetId()), floor, late).get(id);
+        if (part != null && (own != null || part.signum() > 0)) {
+            own = (own == null ? BigDecimal.ZERO.setScale(2) : own).add(part);
+        }
+        BigDecimal total = Dues.capped(own, settings.cap(change.sheetId()).orElse(null),
                 poolCuts.personTotals(change.sheetId()).getOrDefault(id, BigDecimal.ZERO));
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
         int counted = 0;
