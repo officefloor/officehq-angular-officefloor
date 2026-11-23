@@ -1,0 +1,386 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 7ac5fba..4c1a9aa 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -166,6 +166,11 @@ export interface BulkGradeResult {
+   graded: number;
+ }
+ 
++/** The answer to an import of people: how many people were added. */
++export interface ImportPeopleResult {
++  added: number;
++}
++
+ /** The answer to a paste of claims: how many DRAFT claims were added. */
+ export interface PasteClaimsResult {
+   added: number;
+@@ -846,6 +851,21 @@ export class SheetStore {
+     return { graded: answer.graded };
+   }
+ 
++  /** Import people from lines of name,grade,terms,contact: every line is checked first by the person
++   *  form's rules; one bad line refuses the whole import (HTTP 400) and nothing is added. */
++  async importPeople(text: string): Promise<ImportPeopleResult> {
++    const sheet = this.requireSheet();
++    const mine = ++this.seq;
++    const answer = await firstValueFrom(
++      this.http.post<{ sheet: SheetDto } & ImportPeopleResult>(
++        `/api/sheets/${encodeURIComponent(sheet.id)}/people/import`,
++        { text },
++      ),
++    );
++    if (mine === this.seq) this.current.set(answer.sheet);
++    return { added: answer.added };
++  }
++
+   /** Paste claims: lines of name,amount,date,note, each a DRAFT claim for the named person, added in
+    *  order. Rejects (HTTP 400), adding nothing, when any line fails the claim form's rules. */
+   async pasteClaims(text: string): Promise<PasteClaimsResult> {
+diff --git a/src/main/frontend/src/app/features/people/import-people.ts b/src/main/frontend/src/app/features/people/import-people.ts
+new file mode 100644
+index 0000000..9315ef6
+--- /dev/null
++++ b/src/main/frontend/src/app/features/people/import-people.ts
+@@ -0,0 +1,80 @@
++import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
++import { HttpErrorResponse } from '@angular/common/http';
++import { SheetStore } from '../../core/sheet-store';
++
++// An import box: lines of name,grade,terms,contact become people, in order, as the person form adds them.
++// Every line is checked first; one bad line refuses the whole import. Shows how many were added.
++@Component({
++  selector: 'app-import-people',
++  template: `
++    <form (submit)="submit($event)" aria-label="Import people">
++      <label for="import-people">Import people (name,grade,terms,contact — one per line; terms and contact may be left out)</label>
++      <textarea
++        id="import-people"
++        data-testid="import-people"
++        rows="4"
++        [value]="text()"
++        (input)="onText($event)"
++      ></textarea>
++      <button type="submit" data-testid="import-submit">Import people</button>
++      @if (added() !== null) {
++        <p role="status">Added <span data-testid="import-added">{{ added() }}</span></p>
++      }
++      @if (error()) {
++        <p role="alert" data-testid="import-error">{{ error() }}</p>
++      }
++    </form>
++  `,
++})
++export class ImportPeople {
++  private readonly sheets = inject(SheetStore);
++  protected readonly text = signal('');
++  protected readonly added = signal<number | null>(null);
++  protected readonly error = signal('');
++  /** An import is waiting for its answer: another submit meanwhile is ignored. */
++  private busy = false;
++  private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
++
++  constructor() {
++    // A different sheet empties the box.
++    effect(() => {
++      this.sheetId();
++      untracked(() => {
++        this.text.set('');
++        this.added.set(null);
++        this.error.set('');
++      });
++    });
++  }
++
++  protected onText(e: Event): void {
++    this.text.set((e.target as HTMLTextAreaElement).value);
++    this.error.set('');
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy) return;
++    this.busy = true;
++    // the old count goes as soon as the button is pressed, so two equal results are told apart
++    this.added.set(null);
++    this.error.set('');
++    try {
++      if (this.text().trim() === '') {
++        this.error.set('Paste at least one line of name,grade,terms,contact.');
++        return;
++      }
++      const result = await this.sheets.importPeople(this.text());
++      this.added.set(result.added);
++      this.text.set('');
++    } catch (err) {
++      const reason =
++        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
++          ? err.error
++          : '';
++      this.error.set(reason || 'The people could not be imported.');
++    } finally {
++      this.busy = false;
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 7a7429c..7895ba6 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -4,12 +4,13 @@ import { Grade, PersonDto, SheetStore } from '../../core/sheet-store';
+ import { Claims } from '../claims/claims';
+ import { QuickAdd } from './quick-add';
+ import { BulkGrade } from './bulk-grade';
++import { ImportPeople } from './import-people';
+ 
+ // The sheet's people: a form that adds a person, or edits one whose editor is open, and the list
+ // of everyone in the order they were added.
+ @Component({
+   selector: 'app-people',
+-  imports: [Claims, QuickAdd, BulkGrade],
++  imports: [Claims, QuickAdd, BulkGrade, ImportPeople],
+   template: `
+     <section aria-label="People">
+       <h2>People</h2>
+@@ -96,6 +97,7 @@ import { BulkGrade } from './bulk-grade';
+         }
+       </form>
+       <app-quick-add />
++      <app-import-people />
+       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+       <label>
+         <input
+diff --git a/src/main/java/net/officefloor/hq/app/person/ImportPeople.java b/src/main/java/net/officefloor/hq/app/person/ImportPeople.java
+new file mode 100644
+index 0000000..1096571
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ImportPeople.java
+@@ -0,0 +1,60 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.servlet.http.HttpServletRequest;
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.rollup.RollupLines;
++import net.officefloor.hq.app.rollup.RollupSnapshot;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.statement.StatementRepository;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/** Add a person per imported line, in order. Every line is first checked as the person form checks an
++ *  add (the name not a name or alias on the sheet nor on its tree, the contact not another person's);
++ *  when any line fails nothing is written. Each person is then added as its own change, exactly as the
++ *  form adds one: its PERSON_ADDED line, then the ROLLUP and TOTALS lines it moved. */
++public class ImportPeople {
++
++    public void importPeople(@Val ImportedPeople imported, @Val Sheet sheet, PersonRepository people,
++            ClaimRepository claims, RateRepository rates, StatementRepository statements, SheetTree tree,
++            Audit audit, HttpServletRequest http, Out<ImportPeopleResult> resultOut) throws InvalidPersonException {
++        for (ImportedPeople.Line line : imported.lines()) {
++            PersonRequest request = line.person();
++            String reason = null;
++            if (people.nameOrAliasTaken(sheet.getId(), request.name())) {
++                reason = ApplyPerson.NAME_IN_USE;
++            } else if (tree.takenInTree(sheet.getId(), request.name())) {
++                reason = SheetTree.NAME_IN_TREE;
++            } else if (ApplyPerson.contactTaken(people, sheet.getId(), request.contact(), null)) {
++                reason = ApplyPerson.CONTACT_IN_USE;
++            }
++            if (reason != null) {
++                throw new InvalidPersonException("Line " + line.number() + ": " + reason);
++            }
++        }
++        String user = Audit.user(http);
++        for (ImportedPeople.Line line : imported.lines()) {
++            PersonRequest request = line.person();
++            RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
++            Person person = new Person(sheet.getId(), request.name(), request.grade());
++            person.setTerms(request.termDays());
++            person.setContact(request.contact());
++            people.save(person);
++            people.flush();
++            List<String> fields = new ArrayList<>(List.of("name=" + request.name(), "grade=" + request.grade()));
++            if (request.termDays() != null) {
++                fields.add("terms=" + request.termDays());
++            }
++            if (request.contact() != null) {
++                fields.add("contact=" + request.contact());
++            }
++            audit.change("PERSON_ADDED", sheet.getId(), user, fields.toArray(String[]::new));
++            RollupLines.record(before, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit, user);
++        }
++        resultOut.set(new ImportPeopleResult(imported.lines().size()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ImportPeopleRequest.java b/src/main/java/net/officefloor/hq/app/person/ImportPeopleRequest.java
+new file mode 100644
+index 0000000..3bbb5c6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ImportPeopleRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** Body of an import of people: lines of {@code name,grade,terms,contact}. */
++public record ImportPeopleRequest(String text) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ImportPeopleResponse.java b/src/main/java/net/officefloor/hq/app/person/ImportPeopleResponse.java
+new file mode 100644
+index 0000000..104e24c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ImportPeopleResponse.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.sheet.SheetResponse;
++
++/** The answer to an import of people: the sheet as it is now and how many people were added. */
++public record ImportPeopleResponse(SheetResponse sheet, int added) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ImportPeopleResult.java b/src/main/java/net/officefloor/hq/app/person/ImportPeopleResult.java
+new file mode 100644
+index 0000000..4e55aa7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ImportPeopleResult.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** How many people an import added. */
++public record ImportPeopleResult(int added) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ImportedPeople.java b/src/main/java/net/officefloor/hq/app/person/ImportedPeople.java
+new file mode 100644
+index 0000000..51912bf
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ImportedPeople.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.person;
++
++import java.util.List;
++
++/** The checked lines of an import of people: each line's number and its checked person values. */
++public record ImportedPeople(List<Line> lines) {
++
++    public record Line(int number, PersonRequest person) {
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithImportPeople.java b/src/main/java/net/officefloor/hq/app/person/RespondWithImportPeople.java
+new file mode 100644
+index 0000000..77b5956
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithImportPeople.java
+@@ -0,0 +1,31 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.claim.ClaimRepository;
++
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.setting.SheetRoleRepository;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.sheet.SheetResponse;
++import net.officefloor.hq.app.statement.StatementRepository;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++/** Respond with the sheet as the store holds it now and how many people the import added. */
++public class RespondWithImportPeople {
++
++    public void respond(@Val ImportPeopleResult result, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
++            RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
++            PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
++            net.officefloor.hq.app.person.SheetTree tree, jakarta.servlet.http.HttpServletRequest http, ObjectResponse<ImportPeopleResponse> response) {
++        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
++                claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
++                statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
++                roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
++                        .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
++                patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
++                .forUser(net.officefloor.hq.app.Audit.user(http), watches, delegations)
++                .withClashing(tree.clashingOn(sheet.getId()));
++        response.send(new ImportPeopleResponse(shown, result.added()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateImportPeople.java b/src/main/java/net/officefloor/hq/app/person/ValidateImportPeople.java
+new file mode 100644
+index 0000000..96312dd
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateImportPeople.java
+@@ -0,0 +1,50 @@
++package net.officefloor.hq.app.person;
++
++import java.util.ArrayList;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Set;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Bind the pasted text and check every line by the person form's rules before anything is loaded or
++ *  written: a line is {@code name,grade,terms,contact}, the last two may be absent or blank. Blank lines
++ *  are skipped; a name or contact repeated within the paste is refused, as is a paste with no line. */
++public class ValidateImportPeople {
++
++    public void validate(@RequestBody ImportPeopleRequest request, Out<ImportedPeople> imported)
++            throws InvalidPersonException {
++        String text = request == null || request.text() == null ? "" : request.text();
++        List<ImportedPeople.Line> lines = new ArrayList<>();
++        Set<String> names = new HashSet<>();
++        Set<String> contacts = new HashSet<>();
++        String[] raw = text.split("\\r?\\n|\\r", -1);
++        for (int i = 0; i < raw.length; i++) {
++            String line = raw[i];
++            if (line.isBlank()) {
++                continue;
++            }
++            int number = i + 1;
++            String[] fields = line.split(",", 4);
++            PersonRequest person;
++            try {
++                person = PersonChecks.check(new PersonRequest(fields[0], fields.length > 1 ? fields[1] : "", null,
++                        "", null, fields.length > 2 ? fields[2] : "", null, fields.length > 3 ? fields[3] : null));
++            } catch (InvalidPersonException e) {
++                throw new InvalidPersonException("Line " + number + ": " + e.getMessage());
++            }
++            if (!names.add(Person.nameKey(person.name()))) {
++                throw new InvalidPersonException("Line " + number + ": " + person.name() + " is already in this paste.");
++            }
++            if (person.contact() != null && !contacts.add(person.contact())) {
++                throw new InvalidPersonException("Line " + number + ": the contact " + person.contact()
++                        + " is already in this paste.");
++            }
++            lines.add(new ImportedPeople.Line(number, person));
++        }
++        if (lines.isEmpty()) {
++            throw new InvalidPersonException("Paste at least one line of name,grade,terms,contact.");
++        }
++        imported.set(new ImportedPeople(List.copyOf(lines)));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/import.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/import.POST.yml
+new file mode 100644
+index 0000000..0acf8f6
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/import.POST.yml
+@@ -0,0 +1,19 @@
++# Import people (body: text of name,grade,terms,contact lines; terms and contact may be absent or
++# blank). Every line is checked first by the person form's rules (and a name or contact repeated within
++# the paste is refused); if any fails the import is refused (400) and nothing is written. Otherwise each
++# person is added in order exactly as the person form would add them (PERSON_ADDED, then the figures
++# it moved), and the answer carries the sheet and how many were added.
++validate:
++  class: net.officefloor.hq.app.person.ValidateImportPeople
++  next: load
++load:
++  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
++  govern: [ transaction ]
++  next: import
++import:
++  class: net.officefloor.hq.app.person.ImportPeople
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.person.RespondWithImportPeople
++  govern: [ transaction ]
