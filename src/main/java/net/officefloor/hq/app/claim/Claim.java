@@ -293,6 +293,11 @@ public class Claim {
         return personId;
     }
 
+    /** Move the claim to another sheet (with its person). */
+    public void setSheetId(String sheetId) {
+        this.sheetId = sheetId;
+    }
+
     /** Move the claim to another person on the sheet. */
     public void setPersonId(Long personId) {
         this.personId = personId;

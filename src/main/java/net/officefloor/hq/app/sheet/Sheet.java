@@ -119,6 +119,13 @@ public class Sheet {
 
     /** Add the person of {@code personId} to the pool named {@code pool} with {@code share}; false when
      *  they are already in it. */
+    /** Drop every pool membership of the person. */
+    public void removePoolMembers(Long personId) {
+        if (poolMembers != null) {
+            poolMembers.removeIf(m -> m.getPersonId().equals(personId));
+        }
+    }
+
     public boolean addPoolMember(String pool, Long personId, BigDecimal share) {
         if (poolMembers == null) {
             poolMembers = new ArrayList<>();

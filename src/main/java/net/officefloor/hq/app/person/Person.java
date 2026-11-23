@@ -222,6 +222,15 @@ public class Person {
         return aliases;
     }
 
+    /** Move the person to another sheet: their aliases go with them, their holds are dropped. */
+    public void transferTo(String toSheetId) {
+        this.sheetId = toSheetId;
+        List<String> names = aliases.stream().map(PersonAlias::getAlias).toList();
+        aliases.clear();
+        names.forEach(this::addAlias);
+        holds.clear();
+    }
+
     public void addAlias(String alias) {
         aliases.add(new PersonAlias(sheetId, alias));
     }

@@ -626,6 +626,18 @@ export class SheetStore {
     );
   }
 
+  /** Transfer a person to another sheet by id. Rejects (HTTP 400) unless the user is a steward, for a
+   *  retired person, this sheet's own id, or a name, alias or contact already on the other sheet. */
+  async transfer(personId: number, toSheet: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/transfer`,
+        { toSheet },
+      ),
+    );
+  }
+
   /** Give a person an alias. Rejects (HTTP 400) for a blank alias or one equal (as names are
    *  compared) to any name or alias on the sheet. */
   async addAlias(personId: number, alias: string): Promise<void> {

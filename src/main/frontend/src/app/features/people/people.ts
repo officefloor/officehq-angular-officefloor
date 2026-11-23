@@ -297,6 +297,21 @@ import { BulkGrade } from './bulk-grade';
               >
                 Merge
               </button>
+              — <label [for]="'person-transfer-to-' + p.id">Transfer to sheet</label>
+              <input
+                [id]="'person-transfer-to-' + p.id"
+                data-testid="person-transfer-to"
+                [value]="transferInputs()[p.id] ?? ''"
+                (input)="onTransferTo(p.id, $event)"
+              />
+              <button
+                type="button"
+                data-testid="person-transfer"
+                [attr.aria-label]="'Transfer ' + p.name + ' to the sheet entered'"
+                (click)="transfer(p)"
+              >
+                Transfer
+              </button>
               @if (patronErrors()[p.id]; as patronError) {
                 <p role="alert" data-testid="person-patron-error">{{ patronError }}</p>
               }
@@ -357,6 +372,8 @@ export class People {
   protected readonly aliasInputs = signal<Record<number, string>>({});
   /** Each person row's chosen person to merge into (a person id, '' for none), by person id. */
   protected readonly mergeChoices = signal<Record<number, string>>({});
+  /** Each person row's sheet id to transfer to, being typed, by person id. */
+  protected readonly transferInputs = signal<Record<number, string>>({});
   /** Each person row's error from its last refused patron, by person id. */
   protected readonly patronErrors = signal<Record<number, string>>({});
   /** The version of the person the open editor loaded. */
@@ -458,6 +475,36 @@ export class People {
           ? err.error
           : '';
       this.setRowError(p.id, reason || 'The person could not be merged.');
+    }
+  }
+
+  protected onTransferTo(id: number, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.transferInputs.update((inputs) => ({ ...inputs, [id]: value }));
+    this.setRowError(id, '');
+  }
+
+  protected async transfer(p: PersonDto): Promise<void> {
+    this.setRowError(p.id, '');
+    this.setPatronError(p.id, '');
+    const to = (this.transferInputs()[p.id] ?? '').trim();
+    if (to === '') {
+      this.setRowError(p.id, 'Enter the id of the sheet to transfer to.');
+      return;
+    }
+    try {
+      await this.sheets.transfer(p.id, to);
+      this.transferInputs.update((inputs) => {
+        const next = { ...inputs };
+        delete next[p.id];
+        return next;
+      });
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(p.id, reason || 'The person could not be transferred.');
     }
   }
 
