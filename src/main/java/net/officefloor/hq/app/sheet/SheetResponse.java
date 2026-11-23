@@ -216,7 +216,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     }
 
     /** One of the sheet's pools: its name, total share (two decimals; a retired member's share counts as
-     *  0.00), balanced (yes when the total is exactly 100.00, else no) and its members in the order added. */
+     *  given), balanced (yes when the total is exactly 100.00, else no) and its members in the order added. */
     public record PoolRow(String name, String totalShare, String balanced, List<PoolMemberRow> members) {
     }
 
@@ -296,13 +296,22 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
             retired.add(gone);
             held.add(onHold);
             inDates.add(active);
-            if (!gone && active) {
+            if (active) {
                 total = total.add(m.getShare());
             }
         }
         total = total.setScale(2);
         boolean balanced = total.compareTo(FULL_SHARE) == 0;
-        List<BigDecimal> cuts = balanced && pot != null ? cuts(pot, shown, retired, held, inDates) : null;
+        boolean anyIn = false;
+        boolean allRetired = true;
+        for (int i = 0; i < shown.size(); i++) {
+            if (inDates.get(i)) {
+                anyIn = true;
+                allRetired = allRetired && retired.get(i);
+            }
+        }
+        List<BigDecimal> cuts = balanced && pot != null && !(anyIn && allRetired)
+                ? cuts(pot, shown, retired, held, inDates) : null;
         PoolWork work = new PoolWork(shown, names, retired, total, balanced, cuts);
         done.put(name, work);
         visiting.remove(name);
@@ -313,7 +322,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
      *  retired nor on a hold in force on the sheet's today; any other member gets 0.00. Each member with a cut
      *  gets the pot times their share over the shares of the members with a cut added up, rounded half to
      *  even to two decimals; the remainder (the pot minus the cuts added up) goes to the member with a cut
-     *  with the largest share, the earliest added on a tie. When no member has a cut, each gets 0.00. A member
+     *  with the largest share, the earliest added on a tie, so a retired or held member's share is spread
+     *  over the members with a cut in proportion to their shares. When no member has a cut, each gets 0.00
+     *  (a pool whose every member is retired has no cuts at all: see {@link #work}). A member
      *  whose membership dates do not include the sheet's today is left out entirely: its cut is null. */
     private static List<BigDecimal> cuts(BigDecimal pot, List<PoolMember> members, List<Boolean> retired,
             List<Boolean> held, List<Boolean> inDates) {

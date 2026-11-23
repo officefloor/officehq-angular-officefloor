@@ -318,7 +318,7 @@ export interface SheetDto {
   clashing: number[];
 }
 
-/** A pool: its name, total share (two decimals; a retired member's share counts as 0.00), balanced
+/** A pool: its name, total share (two decimals; a retired member's share counts as given), balanced
  *  ('yes' when the total is exactly 100.00) and its members in the order they were added. */
 export interface PoolDto {
   name: string;

@@ -29,7 +29,7 @@ function reasonOf(err: unknown, fallback: string): string {
           <span data-testid="pool-share">{{ m.share }}</span>
           · Cut: <span data-testid="pool-cut">{{ m.cut }}</span>
           @if (m.retired === 'yes') {
-            <span> (retired: counts as 0.00)</span>
+            <span> (retired: share spread over the others)</span>
           }
         </li>
       } @empty {
