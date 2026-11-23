@@ -1,9 +1,12 @@
 import { Component, computed, inject } from '@angular/core';
-import { SheetStore } from '../../core/sheet-store';
+import { Session } from '../../core/session';
+import { PersonDto, SheetStore } from '../../core/sheet-store';
 import { statusCounts } from '../summary/summary';
 
 // Counters shown at all times: the people on the sheet (retired included), the claims in each
-// status (the same figures as the summary) and the sheet's due- and overdue-totals.
+// status (the same figures as the summary) and the sheet's due- and overdue-totals; and the
+// signed-in user's own due- and overdue-totals when a person on the sheet has the user's name (by
+// name or alias, as names are compared), blank when none does.
 @Component({
   selector: 'app-header',
   template: `
@@ -18,15 +21,33 @@ import { statusCounts } from '../summary/summary';
         }
         <li>Due total: <strong data-testid="header-due-total">{{ dueTotal() }}</strong></li>
         <li>Overdue total: <strong data-testid="header-overdue-total">{{ overdueTotal() }}</strong></li>
+        <li>My due total: <strong data-testid="my-due-total">{{ me()?.dueTotal ?? '' }}</strong></li>
+        <li>My overdue total: <strong data-testid="my-overdue-total">{{ me()?.overdueTotal ?? '' }}</strong></li>
       </ul>
     </header>
   `,
 })
 export class Header {
   private readonly sheets = inject(SheetStore);
+  private readonly session = inject(Session);
   private readonly people = computed(() => this.sheets.current()?.people ?? []);
   protected readonly peopleCount = computed(() => this.people().length);
   protected readonly statuses = computed(() => statusCounts(this.people()));
   protected readonly dueTotal = computed(() => this.sheets.current()?.dueTotal ?? '0.00');
   protected readonly overdueTotal = computed(() => this.sheets.current()?.overdueTotal ?? '0.00');
+  /** The person on the sheet whose name or an alias is the signed-in user's, if any. */
+  protected readonly me = computed<PersonDto | undefined>(() => {
+    const key = nameKey(this.session.user());
+    if (key === '') {
+      return undefined;
+    }
+    return this.people().find(
+      (p) => nameKey(p.name) === key || (p.aliases !== '' && p.aliases.split(', ').some((a) => nameKey(a) === key)),
+    );
+  });
+}
+
+/** The key two names are compared by: trimmed and lower-cased (as the server compares them). */
+function nameKey(name: string): string {
+  return name.trim().toLowerCase();
 }
