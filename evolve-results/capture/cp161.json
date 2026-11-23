@@ -1,0 +1,64 @@
+{
+  "checkpoint": 161,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp161_as-of-exports",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The people, claims and pools exports taken while an as-of date is set use the as-of figures.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe people, claims and pools exports taken while an as-of date is set use the as-of figures.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c5d6ccb70aedb3076c8ab4e5c34d09127687a240",
+  "reset_sha": "",
+  "preagent_sha": "53b6401e90f9d44150211bd47aa38570dc2e5aec",
+  "prev_sha": "53b6401e90f9d44150211bd47aa38570dc2e5aec",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5827918000000001,
+    "input_tokens": 36,
+    "output_tokens": 5430,
+    "cache_read_tokens": 663399,
+    "cache_creation_tokens": 42671,
+    "num_turns": 18,
+    "duration_ms": 513280,
+    "duration_api_ms": 59088,
+    "model": "claude-opus-5-5",
+    "session_id": "f217c3af-bc5d-4b04-852a-59382e378a79",
+    "stop_reason": "success",
+    "result_text": "The people, claims and pools exports taken while an as-of date is set now use the as-of figures. `bin/e2e` passes all 4 tests; the first run failed only the main \"as of exports\" test.\n\n**Cause:** the server already returned the right as-of sheet, and all three exports build their CSV from the sheet on screen. The problem was the \"As of\" date (`sheet-asof`): it showed the new date as soon as you pressed \"Set as of\", before the as-of sheet had come back from the server. An export taken in that gap used the current sheet. In the failed run, Ada's due came out as 2.00 instead of 1.00 and Ben showed as retired.\n\n**Fix:** a small front-end change in two files:\n- `src/main/frontend/src/app/core/sheet-store.ts`: a new `shownAsOf` signal records which as-of date the displayed sheet was loaded at. It is set in `load()` at the same moment as the sheet itself.\n- `src/main/frontend/src/app/features/home/home.ts`: the \"As of\" date now shows `shownAsOf`, so it only changes once the as-of sheet is on screen. Anything exported from then on uses that sheet.\n\nNo server, data or audit changes were needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5827918000000001,
+        "num_turns": 18,
+        "duration_ms": 513280,
+        "duration_api_ms": 59088,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp161.agent.jsonl",
+  "agent_diff_file": "cp161.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

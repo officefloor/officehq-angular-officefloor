@@ -1,0 +1,39 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index e33287d..c7c9a96 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -559,6 +559,9 @@ export class SheetStore {
+   /** The as-of date of this user's screen (yyyy-MM-dd; '' when off): while set, the sheet is shown as it
+    *  stood at the end of that day and every change is refused. */
+   readonly asOf = signal('');
++  /** The as-of date the sheet now in {@link current} was read at ('' when read as it is now): it follows
++   *  {@link asOf} once the re-read sheet has arrived, so what is shown (and exported) is the as-of sheet. */
++  readonly shownAsOf = signal('');
+   private seq = 0;
+ 
+   /** Show the sheet as of a date ('' to show it as it is now), re-reading the active sheet. */
+@@ -607,7 +610,10 @@ export class SheetStore {
+         asOf ? { params: { asOf } } : {},
+       ),
+     );
+-    if (mine === this.seq) this.current.set(sheet);
++    if (mine === this.seq) {
++      this.current.set(sheet);
++      this.shownAsOf.set(asOf);
++    }
+   }
+ 
+   /** Change the active sheet's today. Rejects (HTTP 400) when the date is not a real date. */
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 4e85c85..a4da32b 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -103,7 +103,7 @@ import { Summary } from '../summary/summary';
+             <button type="submit" data-testid="asof-set">Set as of</button>
+             <button type="button" data-testid="asof-clear" (click)="clearAsOf()">Clear as of</button>
+           </form>
+-          <p>As of: <strong data-testid="sheet-asof">{{ sheets.asOf() }}</strong></p>
++          <p>As of: <strong data-testid="sheet-asof">{{ sheets.shownAsOf() }}</strong></p>
+           @if (asOfError()) {
+             <p role="alert" data-testid="asof-error">{{ asOfError() }}</p>
+           }
