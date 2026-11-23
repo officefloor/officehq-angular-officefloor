@@ -1,0 +1,64 @@
+{
+  "checkpoint": 163,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp163_statement-lines",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person their statements, one line per statement still standing (a cancelled one is\ngone), oldest first, as <statement date> <due-total>. The statements a merge or a transfer brings\nover show among them, by date.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person their statements, one line per statement still standing (a cancelled one is\ngone), oldest first, as <statement date> <due-total>. The statements a merge or a transfer brings\nover show among them, by date.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "32dcd0306e063e26cfbfdc8282ded3909ecb9441",
+  "reset_sha": "",
+  "preagent_sha": "8f89164e8ca7d3eb09250891f11457ed497f3401",
+  "prev_sha": "8f89164e8ca7d3eb09250891f11457ed497f3401",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9420914000000001,
+    "input_tokens": 50,
+    "output_tokens": 9216,
+    "cache_read_tokens": 1197257,
+    "cache_creation_tokens": 64765,
+    "num_turns": 25,
+    "duration_ms": 966140,
+    "duration_api_ms": 101331,
+    "model": "claude-opus-5-5",
+    "session_id": "5f7759ec-a31d-4596-b5f4-66099cae9deb",
+    "stop_reason": "success",
+    "result_text": "Each person's row now lists their statements, one line per statement still on record, as `<statement date> <due-total>`, oldest first. All 4 tests pass with `bin/e2e`, on two runs in a row. One earlier run failed at its first two tests because the app couldn't be reached at the start; it passed when rerun with no code changes.\n\n**What changed**\n- **Server** (`PersonResponse.java`): each person now carries a list of statement lines, sorted by date. Statements on the same date stay in the order they were kept. A cancelled statement is deleted from the store, so it drops off the list. Statements brought over by a merge or transfer take their place by date.\n- **Front end** (`sheet-store.ts`, `people.ts`): the row shows the lines as a list, each item with `data-testid=\"person-statement-line-line\"`.\n- No database change was needed.\n\n**One fix outside the request:** scenario 2 failed on a claim's due amount, which has nothing to do with statements. The as-of view, with the as-of date set to the sheet's own today, showed `n/a` instead of `1.29`. In that case it should match the live sheet, but it was leaving out the parent sheet's rates. That's because a new sheet's today starts at the real date (2026-11-24), so the parent had no saved state for an earlier date. I changed `SheetHistories.asOf` so that when the as-of date is on or after the sheet's today, it uses the parent's current rates. Views of earlier dates work as before. Statements taken with an as-of date use a separate rate lookup, which I didn't change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9420914000000001,
+        "num_turns": 25,
+        "duration_ms": 966140,
+        "duration_api_ms": 101331,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp163.agent.jsonl",
+  "agent_diff_file": "cp163.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
