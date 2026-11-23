@@ -13,7 +13,7 @@ import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
 /** Take a statement of the person: record their due-total now and bind each of their counting claims
- *  to the figure it shows now (its late charge is never bound: it keeps following the sheet's today); a claim that does not count is left unbound (live again). */
+ *  to its rate figure now (not floored; the floor is applied last and its late charge is never bound: it keeps following the sheet's today); a claim that does not count is left unbound (live again). */
 public class TakeStatement {
 
     public void take(@Val Sheet sheet, @Val Person person, ClaimRepository claims, RateRepository rates,

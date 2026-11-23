@@ -7,7 +7,7 @@ import net.officefloor.hq.app.sheet.Sheet;
 
 /** A claim as the screen shows it: the amount with two decimals, the date as yyyy-MM-dd, and due:
  *  the amount times its person's grade's rate in force on the claim's date, divided by 100 (two
- *  decimals), at least the sheet's floor in force on the claim's date, or "n/a" when no rate of that grade is in force then (a claim settled with a rate shows the due fixed when it was settled); status is DRAFT, OPEN, PENDING, SETTLED or VOID; number is the claim's number on the
+ *  decimals), plus its late charge, then raised to the sheet's floor in force on the claim's date, or "n/a" when no rate of that grade is in force then (a claim settled with a rate shows the due fixed when it was settled); status is DRAFT, OPEN, PENDING, SETTLED or VOID; number is the claim's number on the
  *  sheet, or "" when it has none; openedBy is the user who opened it, or "" when none; stated is
  *  "yes" while the person's last statement binds the claim to the figure it showed then (shown and
  *  totalled instead of the live figure), else "no"; period is the name of the sheet's period whose
@@ -56,11 +56,24 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         return today != null && claim.getStatus().isOpen() && !claim.isDeferredOn(today) && dueBy(claim, sheet).isBefore(today);
     }
 
-    /** The due the claim shows: its {@link #figure} plus, while it is overdue, its late charge; null
-     *  when it has no figure. */
+    /** The due the claim shows: a settled claim's fixed due; otherwise the greater of the floor in
+     *  force on its date (none for a correction) and its {@link #figure} plus, while it is overdue,
+     *  its late charge (worked out on that figure); null when it has no figure. */
     public static BigDecimal shownDue(Claim claim, BigDecimal pct, Sheet sheet) {
         BigDecimal figure = figure(claim, pct, sheet);
-        return figure == null ? null : figure.add(lateCharge(claim, figure, sheet));
+        if (figure == null || claim.getSettledDue() != null) {
+            return figure;
+        }
+        return floored(figure.add(lateCharge(claim, figure, sheet)),
+                claim.isCorrection() ? null : sheet.floorOn(claim.getDate()));
+    }
+
+    /** {@code due} raised to {@code floor} when below it (unchanged when there is no floor). */
+    public static BigDecimal floored(BigDecimal due, BigDecimal floor) {
+        if (due == null) {
+            return null;
+        }
+        return floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due;
     }
 
     /** The late charge of an overdue claim whose figure is {@code figure}: for each full 30 days it is
@@ -95,9 +108,9 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         return total;
     }
 
-    /** The claim's due figure: the due fixed when it was settled, else the figure a statement bound
-     *  it to, else its live due (at least the floor in force on its date, rounded by the claim's
-     *  rounding mode under the policy date in force); null when it has none. */
+    /** The claim's due figure: the due fixed when it was settled, else the rate figure a statement
+     *  bound it to, else its rate figure (its amount at the rate, rounded by the claim's rounding
+     *  mode under the policy date in force; no floor, which is applied last); null when it has none. */
     public static BigDecimal figure(Claim claim, BigDecimal pct, Sheet sheet) {
         if (claim.getSettledDue() != null) {
             return claim.getSettledDue().setScale(2);
@@ -105,8 +118,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         if (claim.isBound()) {
             return claim.getStatedDue() == null ? null : claim.getStatedDue().setScale(2);
         }
-        return liveDue(claim.getAmount(), pct, claim.isCorrection() ? null : sheet.floorOn(claim.getDate()),
-                claim.roundingMode(sheet.policyDateInForce()));
+        return liveDue(claim.getAmount(), pct, null, claim.roundingMode(sheet.policyDateInForce()));
     }
 
     /** The live due of {@code amount}: its amount at {@code pct} rounded by {@code mode}, raised to

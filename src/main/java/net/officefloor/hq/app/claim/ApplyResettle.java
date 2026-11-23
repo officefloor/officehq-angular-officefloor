@@ -49,16 +49,16 @@ public class ApplyResettle {
     /** The due the claim would show today as an open claim bound by no statement; null with no rate. */
     static BigDecimal openDue(Claim claim, BigDecimal pct, Sheet sheet) {
         java.math.RoundingMode mode = claim.roundingMode(sheet.policyDateInForce());
-        BigDecimal figure = ClaimResponse.liveDue(claim.getAmount(), pct,
-                claim.isCorrection() ? null : sheet.floorOn(claim.getDate()), mode);
-        if (figure == null || claim.isCorrection() || sheet.getToday() == null) {
+        BigDecimal figure = ClaimResponse.liveDue(claim.getAmount(), pct, null, mode);
+        if (figure == null || claim.isCorrection()) {
             return figure;
         }
+        BigDecimal floor = sheet.floorOn(claim.getDate());
         java.time.LocalDate dueBy = ClaimResponse.dueBy(claim, sheet);
-        if (!dueBy.isBefore(sheet.getToday())) {
-            return figure;
+        if (sheet.getToday() == null || !dueBy.isBefore(sheet.getToday())) {
+            return ClaimResponse.floored(figure, floor);
         }
-        return figure.add(ClaimResponse.chargeByBoundary(figure, dueBy, sheet, mode));
+        return ClaimResponse.floored(figure.add(ClaimResponse.chargeByBoundary(figure, dueBy, sheet, mode)), floor);
     }
 
     private static String shown(BigDecimal due) {
