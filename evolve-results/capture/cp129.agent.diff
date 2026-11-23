@@ -1,0 +1,42 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 6e1d66b..3d132d6 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -101,6 +101,7 @@ import { ImportPeople } from './import-people';
+       <app-quick-add />
+       <app-import-people />
+       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
++      <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
+       <label>
+         <input
+           type="checkbox"
+@@ -609,11 +610,28 @@ export class People {
+     const lines = [['name', 'grade', 'retired-from', 'due-total']].concat(
+       all.map((p) => [p.name, p.grade, p.retiredFrom, p.dueTotal]),
+     );
++    this.download(lines, 'people-' + (this.sheetId() || 'sheet') + '.csv');
++  }
++
++  /** Downloads every claim (retired people included; people in list order, each person's claims
++   *  oldest first) as a CSV file, with the figures as the screen shows them. */
++  protected exportClaims(): void {
++    const all = this.sheets.current()?.people ?? [];
++    const lines = [['person', 'number', 'date', 'amount', 'due', 'status', 'period']];
++    for (const p of all) {
++      for (const c of [...p.claims].reverse()) {
++        lines.push([p.name, c.number, c.date, c.amount, c.due, c.status, c.period]);
++      }
++    }
++    this.download(lines, 'claims-' + (this.sheetId() || 'sheet') + '.csv');
++  }
++
++  private download(lines: string[][], filename: string): void {
+     const csv = lines.map((row) => row.map(csvField).join(',') + '\n').join('');
+     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+     const link = document.createElement('a');
+     link.href = url;
+-    link.download = 'people-' + (this.sheetId() || 'sheet') + '.csv';
++    link.download = filename;
+     document.body.appendChild(link);
+     link.click();
+     link.remove();
