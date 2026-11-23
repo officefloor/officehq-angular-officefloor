@@ -276,6 +276,11 @@ public class PersonRepository {
         jdbc.update("INSERT INTO person_grade (person_id, from_date, grade) VALUES (?, ?, ?)", id, from, grade);
     }
 
+    /** A retroactive grade merge: every grade record of the person on {@code from} becomes {@code into}. */
+    public void regrade(long id, String from, String into) {
+        jdbc.update("UPDATE person_grade SET grade = ? WHERE person_id = ? AND grade = ?", into, id, from);
+    }
+
     /**
      * Change a person's name, raising its version (grades are recorded with {@link #recordGrade});
      * the person is still at that version. False when there is no such person (at that version).
