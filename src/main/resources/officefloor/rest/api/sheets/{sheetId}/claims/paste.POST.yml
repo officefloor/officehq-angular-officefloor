@@ -1,6 +1,7 @@
-# Paste claims (body: text of name,amount,date,note lines). Every line is checked first by the claim
-# form's rules; if any fails the paste is refused (400) and nothing is written. Otherwise a DRAFT claim
-# is added per line, in order, and the answer carries the sheet and how many were added.
+# Paste claims (body: text of name,amount,date,note lines). Each line, in order, adds a claim (or updates
+# the person's matching DRAFT by date and note) and opens it as the open button would. If any line is
+# refused the paste is refused (400) and nothing is written. The answer carries the sheet and how many
+# lines went through.
 validate:
   class: net.officefloor.hq.app.claim.ValidatePasteClaims
   next: load

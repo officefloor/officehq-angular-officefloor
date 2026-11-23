@@ -2,8 +2,9 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
 import { HttpErrorResponse } from '@angular/common/http';
 import { SheetStore } from '../../core/sheet-store';
 
-// A paste box: lines of name,amount,date,note become DRAFT claims, in order, for the named people.
-// Every line is checked first; one bad line refuses the whole paste. Shows how many were added.
+// A paste box: lines of name,amount,date,note become OPEN claims, in order, for the named people (a line
+// matching a person's DRAFT by date and note updates and opens it instead). One refused line refuses the
+// whole paste. Shows how many lines went through.
 @Component({
   selector: 'app-paste-claims',
   template: `
@@ -16,9 +17,9 @@ import { SheetStore } from '../../core/sheet-store';
         [value]="text()"
         (input)="onText($event)"
       ></textarea>
-      <button type="submit" data-testid="paste-submit">Add pasted claims</button>
+      <button type="submit" data-testid="paste-submit">Open pasted claims</button>
       @if (added() !== null) {
-        <p role="status">Added <span data-testid="paste-added">{{ added() }}</span></p>
+        <p role="status">Lines through: <span data-testid="paste-added">{{ added() }}</span></p>
       }
       @if (error()) {
         <p role="alert" data-testid="paste-error">{{ error() }}</p>
@@ -72,7 +73,7 @@ export class PasteClaims {
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
           ? err.error
           : '';
-      this.error.set(reason || 'The claims could not be added.');
+      this.error.set(reason || 'The pasted claims could not be opened.');
     } finally {
       this.busy = false;
     }

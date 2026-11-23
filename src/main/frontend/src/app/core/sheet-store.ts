@@ -189,7 +189,7 @@ export interface ImportPeopleResult {
   updated: number;
 }
 
-/** The answer to a paste of claims: how many DRAFT claims were added. */
+/** The answer to a paste of claims: how many lines went through (claims opened). */
 export interface PasteClaimsResult {
   added: number;
 }
@@ -1016,8 +1016,8 @@ export class SheetStore {
     return { added: answer.added, updated: answer.updated };
   }
 
-  /** Paste claims: lines of name,amount,date,note, each a DRAFT claim for the named person, added in
-   *  order. Rejects (HTTP 400), adding nothing, when any line fails the claim form's rules. */
+  /** Paste claims: lines of name,amount,date,note, each opened for the named person in order (added, or
+   *  a matching DRAFT updated). Rejects (HTTP 400), writing nothing, when any line is refused. */
   async pasteClaims(text: string): Promise<PasteClaimsResult> {
     const sheet = this.requireSheet();
     const mine = ++this.seq;
