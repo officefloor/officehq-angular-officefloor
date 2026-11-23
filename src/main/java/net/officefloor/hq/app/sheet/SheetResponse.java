@@ -33,7 +33,7 @@ import net.officefloor.hq.app.statement.Statement;
  *  when it has none and uses the sheet's terms), cap (two decimals, "" when none: each person's due-total
  *  is at most it, and every sum of due-totals uses the capped figure), proofThreshold (two decimals, "" when none,
  *  the value in force on the sheet's today), perms (the permission matrix: each action's roles, comma
- *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals simply added up, not trimmed), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags), gradeProof (each grade's own proof threshold in force on the sheet's today, two decimals, "" when none), voidReasons (the sheet's list of void reasons, sorted, each with the count of VOID claims voided with it), lastBatch (the number of the sheet's last bulk-settle batch, "" when none), templates (the sheet's claim templates, sorted by name), pools (the sheet's pools in the order added, each with its total share and balanced, see {@link PoolRow}), pot (two decimals, "" when none), alertThreshold (two decimals, "" when off), parent (the parent sheet's id, "" when none), clashing (the ids of its people whose name or an alias another sheet of its tree uses, see {@link #withClashing}), monthTotals (for every calendar month, yyyy-MM, any claim on the sheet is dated in, earliest first: the due of the claims dated in it that count, skipping n/a, two decimals), rounding (the rounding mode in force on the sheet's today, half-up or half-even, "" when none). Each person shows their
+ *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals simply added up, not trimmed), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags), gradeProof (each grade's own proof threshold in force on the sheet's today, two decimals, "" when none), voidReasons (the sheet's list of void reasons, sorted, each with the count of VOID claims voided with it), lastBatch (the number of the sheet's last bulk-settle batch, "" when none), templates (the sheet's claim templates, sorted by name), pools (the sheet's pools in the order added, each with its total share and balanced, see {@link PoolRow}), pot (two decimals, "" when none), alertThreshold (two decimals, "" when off), parent (the parent sheet's id, "" when none), clashing (the ids of its people whose name or an alias another sheet of its tree uses, see {@link #withClashing}), monthTotals (for every calendar month, yyyy-MM, any claim on the sheet is dated in, earliest first: the due of the claims dated in it that count, skipping n/a, two decimals), rounding (the rounding mode in force on the sheet's today, half-up or half-even, "" when none), escalateAfter (the escalation gap in whole days, "" when off). Each person shows their
  *  patrons and backing (see {@link PersonResponse#withPatrons}). */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
@@ -45,7 +45,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<VoidReasonRow> voidReasons, Map<String, String> gradeProof, Map<String, String> monthTotals,
         String lastBatch, List<TemplateRow> templates, List<PoolRow> pools, String pot, String parent,
         List<Long> clashing, List<PlanRow> plans, String fiscalStartMonth, String alertThreshold, String rounding,
-        String classicDueTotal, String reviewThreshold) {
+        String classicDueTotal, String reviewThreshold, String escalateAfter) {
 
     /** A person's plan: its id (its place in the order plans were added), the person's id, amount (two
      *  decimals), start, every (days; 0 for a monthly plan), end, how many claims it has made so far and
@@ -59,7 +59,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withWatched(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold);
+                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter);
     }
 
     /** The sheet with the ids of its people whose name or an alias is used on another sheet of its tree
@@ -67,14 +67,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withClashing(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold);
+                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter);
     }
 
     /** The sheet with its delegations, in the order they were made. */
     public SheetResponse withDelegations(List<DelegationRow> rows) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold);
+                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter);
     }
 
     /** The sheet with the people {@code user} watches and the sheet's delegations. */
@@ -227,7 +227,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sheet.getAlertThreshold() == null ? "" : sheet.getAlertThreshold().setScale(2).toPlainString(),
                 sheet.getRounding() == null ? "" : sheet.getRounding(),
                 plainSum(shown.stream().map(PersonResponse::dueTotal).filter(d -> !"n/a".equals(d)).toList()),
-                sheet.getReviewThreshold() == null ? "" : sheet.getReviewThreshold().setScale(2).toPlainString());
+                sheet.getReviewThreshold() == null ? "" : sheet.getReviewThreshold().setScale(2).toPlainString(),
+                sheet.getEscalateAfter() == null ? "" : String.valueOf(sheet.getEscalateAfter()));
     }
 
     /** A member of a pool: the person's id and name (for a pool as the member: 0 and the pool's name, with

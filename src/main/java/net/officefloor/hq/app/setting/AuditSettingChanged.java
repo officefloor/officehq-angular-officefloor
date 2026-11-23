@@ -81,6 +81,10 @@ public class AuditSettingChanged {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=alert-threshold",
                     "value=" + (input.alertThreshold() == null ? "" : input.alertThreshold().toPlainString()));
         }
+        if (input.escalateAfterGiven()) {
+            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=escalate-after",
+                    "value=" + (input.escalateAfter() == null ? "" : input.escalateAfter()));
+        }
         if (input.fiscalStartMonth() != null) {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=fiscal-start-month",
                     "value=" + input.fiscalStartMonth());

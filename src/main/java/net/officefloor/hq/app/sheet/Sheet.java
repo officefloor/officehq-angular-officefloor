@@ -481,6 +481,20 @@ public class Sheet {
         this.alertThreshold = alertThreshold;
     }
 
+    /** The escalation gap in whole days (null: off): reminding a claim whose previous reminder was at
+     *  least that many days before the sheet's today escalates it, once per claim ever. Not dated. */
+    @Column(name = "escalate_after")
+    private Integer escalateAfter;
+
+    /** The escalation gap in days, or null when off. */
+    public Integer getEscalateAfter() {
+        return escalateAfter;
+    }
+
+    public void setEscalateAfter(Integer escalateAfter) {
+        this.escalateAfter = escalateAfter;
+    }
+
     /** The parent sheet's id (null: none): its rates stand in where this sheet has none. Not dated. */
     @Column(name = "parent")
     private String parent;
@@ -759,6 +773,7 @@ public class Sheet {
         copy.graceDays = graceDays;
         copy.pot = pot;
         copy.alertThreshold = alertThreshold;
+        copy.escalateAfter = escalateAfter;
         copy.fiscalStartMonth = fiscalStartMonth;
         copy.parent = parent;
         copy.lastBatch = lastBatch;

@@ -69,6 +69,9 @@ public class ApplySettings {
         if (input.alertThresholdGiven()) {
             sheet.setAlertThreshold(input.alertThreshold());
         }
+        if (input.escalateAfterGiven()) {
+            sheet.setEscalateAfter(input.escalateAfter());
+        }
         if (input.fiscalStartMonth() != null) {
             sheet.setFiscalStartMonth(input.fiscalStartMonth());
         }

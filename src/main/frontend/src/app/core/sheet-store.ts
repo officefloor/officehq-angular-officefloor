@@ -340,6 +340,8 @@ export interface SheetDto {
   pot: string;
   /** The alert threshold, two decimals ('' when off). Not dated. */
   alertThreshold: string;
+  /** The escalation gap, whole days ('' when off). Not dated. */
+  escalateAfter: string;
   /** The rounding mode in force on the sheet's today: half-up or half-even, '' when none. */
   rounding: string;
   /** Everyone's due-total added up, with no trimming (skipping n/a), two decimals. */
@@ -470,6 +472,7 @@ export interface SettingsChange {
   graceDays?: string;
   pot?: string;
   alertThreshold?: string;
+  escalateAfter?: string;
   rounding?: string;
   roundingFrom?: string;
   parent?: string;

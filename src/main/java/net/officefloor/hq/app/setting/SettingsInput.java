@@ -18,7 +18,8 @@ import java.math.BigDecimal;
  *  the fiscal year start month, 1 to 12 (null: not saved);
  *  whether the alert threshold is saved and its value with two decimals (null: off);
  *  whether the rounding mode is saved and its value, half-up or half-even (null: none);
- *  whether the review threshold is saved and its value with two decimals (null: none). */
+ *  whether the review threshold is saved and its value with two decimals (null: none);
+ *  whether the escalation gap is saved and its days (null: off). */
 public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigDecimal floor, Integer terms, BigDecimal latePct,
         boolean policyDateGiven, java.time.LocalDate policyDate,
         boolean periodNumberingFromGiven, java.time.LocalDate periodNumberingFrom,
@@ -33,7 +34,8 @@ public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigD
         boolean potGiven, BigDecimal pot, boolean parentGiven, String parent, Integer fiscalStartMonth,
         boolean alertThresholdGiven, BigDecimal alertThreshold,
         boolean roundingGiven, String rounding,
-        boolean reviewThresholdGiven, BigDecimal reviewThreshold) {
+        boolean reviewThresholdGiven, BigDecimal reviewThreshold,
+        boolean escalateAfterGiven, Integer escalateAfter) {
 
     /** The from-date given for {@code key}, or null when none was (the sheet's today). */
     public java.time.LocalDate fromOf(String key) {

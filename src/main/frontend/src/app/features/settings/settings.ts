@@ -199,6 +199,13 @@ function reasonOf(err: unknown, fallback: string): string {
         }
       </p>
       <p>
+        Escalate after (days):
+        <strong data-testid="setting-escalate-after-current">{{ escalateAfter() }}</strong>
+        @if (escalateAfter() === '') {
+          <span>(off)</span>
+        }
+      </p>
+      <p>
         Fiscal year start month (1 to 12):
         <strong data-testid="setting-fiscal-start-month-current">{{ fiscalStartMonth() }}</strong>
       </p>
@@ -481,6 +488,15 @@ function reasonOf(err: unknown, fallback: string): string {
           (input)="onAlertThreshold($event)"
           (focus)="alertThresholdTouched = true"
         />
+        <label for="setting-escalate-after">Escalate after, days since the previous reminder (blank: off)</label>
+        <input
+          id="setting-escalate-after"
+          data-testid="setting-escalate-after"
+          inputmode="numeric"
+          [value]="escalateAfterField()"
+          (input)="onEscalateAfter($event)"
+          (focus)="escalateAfterTouched = true"
+        />
         <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12)</label>
         <input
           id="setting-fiscal-start-month"
@@ -619,6 +635,9 @@ export class Settings {
   protected readonly alertThreshold = computed(() => this.sheets.current()?.alertThreshold ?? '');
   protected readonly alertThresholdField = signal('');
   protected alertThresholdTouched = false;
+  protected readonly escalateAfter = computed(() => this.sheets.current()?.escalateAfter ?? '');
+  protected readonly escalateAfterField = signal('');
+  protected escalateAfterTouched = false;
   protected readonly fiscalStartMonth = computed(() => this.sheets.current()?.fiscalStartMonth ?? '1');
   protected readonly fiscalStartMonthField = signal('');
   protected fiscalStartMonthTouched = false;
@@ -692,6 +711,8 @@ export class Settings {
         this.potTouched = false;
         this.alertThresholdField.set(this.alertThreshold());
         this.alertThresholdTouched = false;
+        this.escalateAfterField.set(this.escalateAfter());
+        this.escalateAfterTouched = false;
         this.fiscalStartMonthField.set(this.fiscalStartMonth());
         this.fiscalStartMonthTouched = false;
         this.parentField.set(this.parent());
@@ -803,6 +824,12 @@ export class Settings {
   protected onGraceDays(e: Event): void {
     this.graceDaysField.set((e.target as HTMLInputElement).value);
     this.graceDaysTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onEscalateAfter(e: Event): void {
+    this.escalateAfterField.set((e.target as HTMLInputElement).value);
+    this.escalateAfterTouched = true;
     this.settingsError.set('');
   }
 
@@ -960,6 +987,11 @@ export class Settings {
         this.settingsError.set('The alert threshold must be a number of 0.00 or more, with up to two decimals, or blank for off.');
         return;
       }
+      const escalateAfter = this.escalateAfterField().trim();
+      if (this.escalateAfterTouched && escalateAfter !== '' && !DAYS.test(escalateAfter)) {
+        this.settingsError.set('The escalation gap must be a whole number of days, 0 or more, or blank for off.');
+        return;
+      }
       const pot = this.potField().trim();
       if (this.potTouched && pot !== '' && !LIMIT.test(pot)) {
         this.settingsError.set('The pot must be a number of 0.00 or more, with up to two decimals, or blank for none.');
@@ -988,7 +1020,7 @@ export class Settings {
           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
           !this.proofThresholdTouched && !this.noteThresholdTouched && !this.reviewThresholdTouched && !this.roundingTouched && this.permTouched.size === 0 &&
           !this.graceDaysTouched && !this.entryDateTouched && this.gradeGraceTouched.size === 0 &&
-          this.gradeProofTouched.size === 0 && !this.potTouched && !this.alertThresholdTouched && !this.parentTouched &&
+          this.gradeProofTouched.size === 0 && !this.potTouched && !this.alertThresholdTouched && !this.escalateAfterTouched && !this.parentTouched &&
           !this.fiscalStartMonthTouched)
       ) {
         settings.clerkLimit = limit;
@@ -1006,6 +1038,7 @@ export class Settings {
       if (this.graceDaysTouched) settings.graceDays = graceDays;
       if (this.potTouched) settings.pot = pot;
       if (this.alertThresholdTouched) settings.alertThreshold = alertThreshold;
+      if (this.escalateAfterTouched) settings.escalateAfter = escalateAfter;
       if (this.parentTouched) settings.parent = this.parentField().trim();
       if (this.fiscalStartMonthTouched) settings.fiscalStartMonth = fiscalStartMonth;
       if (this.entryDateTouched) settings.entryDate = entryDate;
@@ -1092,6 +1125,8 @@ export class Settings {
         this.potField.set(this.pot());
         this.alertThresholdTouched = false;
         this.alertThresholdField.set(this.alertThreshold());
+        this.escalateAfterTouched = false;
+        this.escalateAfterField.set(this.escalateAfter());
         this.fiscalStartMonthTouched = false;
         this.fiscalStartMonthField.set(this.fiscalStartMonth());
         this.parentTouched = false;

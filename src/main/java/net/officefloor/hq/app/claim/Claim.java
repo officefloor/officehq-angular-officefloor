@@ -138,6 +138,18 @@ public class Claim {
         this.voidReason = voidReason;
     }
 
+    /** Whether the claim has been escalated (at most once ever). */
+    @Column(name = "escalated", nullable = false)
+    private boolean escalated;
+
+    public boolean isEscalated() {
+        return escalated;
+    }
+
+    public void setEscalated(boolean escalated) {
+        this.escalated = escalated;
+    }
+
     @Column(name = "reminded_on")
     private LocalDate remindedOn;
 
@@ -524,6 +536,7 @@ public class Claim {
         copy.tags = tags;
         copy.voidReason = voidReason;
         copy.remindedOn = remindedOn;
+        copy.escalated = escalated;
         copy.lateEntry = lateEntry;
         copy.splitFrom = splitFrom;
         copy.proofs = proofs;
