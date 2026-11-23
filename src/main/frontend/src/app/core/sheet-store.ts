@@ -59,6 +59,8 @@ export interface ClaimDto {
   lines: string[];
   /** 'yes' when the claim is REVIEW and its review day plus the review SLA is before the sheet's today. */
   reviewLate: 'yes' | 'no';
+  /** 'yes' once a steward waived the claim's late charge (it bears none from then on); else 'no'. */
+  waived: 'yes' | 'no';
 }
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
@@ -937,6 +939,17 @@ export class SheetStore {
     await this.apply(
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/remind`,
+        {},
+      ),
+    );
+  }
+
+  /** Waive an OPEN or PENDING claim's late charge (steward only, once). Rejects (HTTP 400) when refused. */
+  async waiveClaim(claimId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/waive`,
         {},
       ),
     );

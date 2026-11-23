@@ -56,7 +56,7 @@ public class ApplyResettle {
         }
         BigDecimal floor = sheet.floorOn(claim.getDate());
         java.time.LocalDate dueBy = ClaimResponse.graceDueBy(claim, sheet, grade);
-        if (sheet.getToday() == null || !dueBy.isBefore(sheet.getToday())) {
+        if (claim.isWaived() || sheet.getToday() == null || !dueBy.isBefore(sheet.getToday())) {
             return ClaimResponse.floored(figure, floor);
         }
         return ClaimResponse.floored(figure.add(ClaimResponse.chargeByBoundary(figure, dueBy, sheet, mode)), floor);

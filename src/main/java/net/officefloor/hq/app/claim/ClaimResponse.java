@@ -25,13 +25,15 @@ import net.officefloor.hq.app.sheet.Sheet;
  *  ref is the claim's external reference, else ""; tags are its tags sorted, comma and space separated ("" when none);
  *  comments are its comments, oldest first, each "<user> on <date>: <text>";
  *  lines are its lines, oldest first, each "<label> <qty> x <unit>";
+ *  waived is "yes" once a steward waived the claim's late charge (it bears none from then on), else "no";
  *  batch is the number of the bulk-settle batch that settled it, else "".
  *  A correction (a negative amount) has its amount times the rate, with no floor and no late charge. */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
         String status, String number, String openedBy, String stated, String period, String dueBy,
         String overdue, String corrects, java.util.List<String> log, String deferred, String deferredUntil,
         int proofs, String splitFrom, String lockedBy, String lateEntry, String reminded, String ref, String tags,
-        java.util.List<String> comments, String batch, java.util.List<String> lines, String reviewLate) {
+        java.util.List<String> comments, String batch, java.util.List<String> lines, String reviewLate,
+        String waived) {
 
     /** {@code pct} is the rate for the claim's person's grade on the claim's date, or null when none;
      *  {@code period} is the name of the period containing the claim's due-by ("" when none). The
@@ -55,7 +57,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
                 claim.getRef() == null ? "" : claim.getRef(), ClaimTags.shown(claim.getTags()),
                 claim.getComments(), claim.getBatch() == null ? "" : claim.getBatch().toString(),
                 claim.getLines().stream().map(ClaimLine::shown).toList(),
-                isReviewLate(claim, sheet) ? "yes" : "no");
+                isReviewLate(claim, sheet) ? "yes" : "no", claim.isWaived() ? "yes" : "no");
     }
 
     /** Whether the claim is review-late: REVIEW, and its review day plus the sheet's review SLA is
@@ -113,10 +115,10 @@ public record ClaimResponse(long id, String amount, String date, String note, St
      *  late percent in force on that boundary date, of the figure plus the charges of the boundaries
      *  before it (compounding), rounded like due (by the claim's
      *  rounding mode under the policy date in force, two decimals), added up; a boundary whose percent
-     *  is 0.00 adds nothing. 0.00 when it is not overdue. Never bound by a statement: it follows the
+     *  is 0.00 adds nothing. 0.00 when it is not overdue or its late charge was waived. Never bound by a statement: it follows the
      *  sheet's today until the claim is settled. */
     public static BigDecimal lateCharge(Claim claim, BigDecimal figure, Sheet sheet, String grade) {
-        if (figure == null || claim.isCorrection() || !isOverdue(claim, sheet, grade)) {
+        if (figure == null || claim.isCorrection() || claim.isWaived() || !isOverdue(claim, sheet, grade)) {
             return BigDecimal.ZERO.setScale(2);
         }
         return chargeByBoundary(figure, graceDueBy(claim, sheet, grade), sheet, claim.roundingMode(sheet));

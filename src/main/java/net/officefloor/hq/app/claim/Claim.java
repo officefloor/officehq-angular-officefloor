@@ -150,6 +150,18 @@ public class Claim {
         this.escalated = escalated;
     }
 
+    /** Whether a steward has waived the claim's late charge (it bears none from then on). */
+    @Column(name = "waived", nullable = false)
+    private boolean waived;
+
+    public boolean isWaived() {
+        return waived;
+    }
+
+    public void setWaived(boolean waived) {
+        this.waived = waived;
+    }
+
     /** The sheet's today when the claim last went to REVIEW (null: never). */
     @Column(name = "review_day")
     private LocalDate reviewDay;
@@ -549,6 +561,7 @@ public class Claim {
         copy.voidReason = voidReason;
         copy.remindedOn = remindedOn;
         copy.escalated = escalated;
+        copy.waived = waived;
         copy.reviewDay = reviewDay;
         copy.lateEntry = lateEntry;
         copy.splitFrom = splitFrom;
