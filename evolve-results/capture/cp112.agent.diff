@@ -1,0 +1,504 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 393406e..7ac5fba 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -295,6 +295,8 @@ export interface SheetDto {
+   pot: string;
+   /** The parent sheet's id ('' when none): its rates stand in where this sheet has none. Not dated. */
+   parent: string;
++  /** The ids of the people whose name or an alias another sheet of the sheet's tree uses. */
++  clashing: number[];
+ }
+ 
+ /** A pool: its name, total share (two decimals; a retired member's share counts as 0.00), balanced
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index f29a371..272960a 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -856,9 +856,11 @@ export class Claims {
+     const editing = this.editingId();
+     // an editor whose lock is still being taken saves once it is held (its values are then filled)
+     if (editing !== null && !(await this.locking)) {
+-      // the editor's claim was refused at its edit button: nothing is saved
+-      // (shown on the claim's row only: the form keeps no error of its own for it)
+-      this.setRowError(editing, this.rowErrors()[editing] || 'The claim\'s editor could not be opened.');
++      // the editor's claim was refused at its edit button: nothing is saved, shown on the claim's
++      // row and on the form (a submit of the form must always show its outcome)
++      const reason = this.rowErrors()[editing] || 'The claim\'s editor could not be opened.';
++      this.setRowError(editing, reason);
++      this.error.set(reason);
+       return;
+     }
+     const claim = {
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 6e59e98..7a7429c 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -263,6 +263,7 @@ import { BulkGrade } from './bulk-grade';
+                 Add patron
+               </button>
+               — aliases <span data-testid="person-aliases">{{ p.aliases }}</span>
++              — clashing <span data-testid="person-clashing">{{ isClashing(p) ? 'yes' : 'no' }}</span>
+               <label [for]="'person-alias-input-' + p.id">Add alias</label>
+               <input
+                 [id]="'person-alias-input-' + p.id"
+@@ -648,6 +649,12 @@ export class People {
+     return this.sheets.current()?.watched?.includes(p.id) ?? false;
+   }
+ 
++  /** Whether the person's name or an alias is used on another sheet of the sheet's tree. */
++  protected isClashing(p: PersonDto): boolean {
++    return this.sheets.current()?.clashing?.includes(p.id) ?? false;
++  }
++
++
+   protected async toggleWatch(p: PersonDto): Promise<void> {
+     this.setRowError(p.id, '');
+     this.setPatronError(p.id, '');
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpen.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpen.java
+index 580a874..56451f4 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpen.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpen.java
+@@ -17,14 +17,15 @@ public class RespondWithBulkOpen {
+     public void respond(@Val BulkOpenResult result, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
+             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
+             PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
+-            jakarta.servlet.http.HttpServletRequest http, ObjectResponse<BulkOpenResponse> response) {
++            net.officefloor.hq.app.person.SheetTree tree, jakarta.servlet.http.HttpServletRequest http, ObjectResponse<BulkOpenResponse> response) {
+         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
+                 patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
+-                .forUser(net.officefloor.hq.app.Audit.user(http), watches, delegations);
++                .forUser(net.officefloor.hq.app.Audit.user(http), watches, delegations)
++                .withClashing(tree.clashingOn(sheet.getId()));
+         response.send(new BulkOpenResponse(shown, result.opened(), result.refused()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkReassign.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkReassign.java
+index fd8daa1..0c2dc58 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkReassign.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkReassign.java
+@@ -17,14 +17,15 @@ public class RespondWithBulkReassign {
+     public void respond(@Val BulkReassignResult result, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
+             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
+             PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
+-            jakarta.servlet.http.HttpServletRequest http, ObjectResponse<BulkReassignResponse> response) {
++            net.officefloor.hq.app.person.SheetTree tree, jakarta.servlet.http.HttpServletRequest http, ObjectResponse<BulkReassignResponse> response) {
+         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
+                 patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
+-                .forUser(net.officefloor.hq.app.Audit.user(http), watches, delegations);
++                .forUser(net.officefloor.hq.app.Audit.user(http), watches, delegations)
++                .withClashing(tree.clashingOn(sheet.getId()));
+         response.send(new BulkReassignResponse(shown, result.reassigned(), result.refused()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java
+index ef3b0b8..2c7a85f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java
+@@ -17,14 +17,15 @@ public class RespondWithBulkSettle {
+     public void respond(@Val BulkSettleResult result, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
+             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
+             PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
+-            jakarta.servlet.http.HttpServletRequest http, ObjectResponse<BulkSettleResponse> response) {
++            net.officefloor.hq.app.person.SheetTree tree, jakarta.servlet.http.HttpServletRequest http, ObjectResponse<BulkSettleResponse> response) {
+         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
+                 patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
+-                .forUser(net.officefloor.hq.app.Audit.user(http), watches, delegations);
++                .forUser(net.officefloor.hq.app.Audit.user(http), watches, delegations)
++                .withClashing(tree.clashingOn(sheet.getId()));
+         response.send(new BulkSettleResponse(shown, result.settled(), result.refused()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithPasteClaims.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithPasteClaims.java
+index aeda993..dba6030 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithPasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithPasteClaims.java
+@@ -17,14 +17,15 @@ public class RespondWithPasteClaims {
+     public void respond(@Val PasteClaimsResult result, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
+             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
+             PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
+-            jakarta.servlet.http.HttpServletRequest http, ObjectResponse<PasteClaimsResponse> response) {
++            net.officefloor.hq.app.person.SheetTree tree, jakarta.servlet.http.HttpServletRequest http, ObjectResponse<PasteClaimsResponse> response) {
+         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
+                 patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
+-                .forUser(net.officefloor.hq.app.Audit.user(http), watches, delegations);
++                .forUser(net.officefloor.hq.app.Audit.user(http), watches, delegations)
++                .withClashing(tree.clashingOn(sheet.getId()));
+         response.send(new PasteClaimsResponse(shown, result.added()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/RespondWithGeneratePeriods.java b/src/main/java/net/officefloor/hq/app/period/RespondWithGeneratePeriods.java
+index 031d456..6c73331 100644
+--- a/src/main/java/net/officefloor/hq/app/period/RespondWithGeneratePeriods.java
++++ b/src/main/java/net/officefloor/hq/app/period/RespondWithGeneratePeriods.java
+@@ -20,14 +20,15 @@ public class RespondWithGeneratePeriods {
+     public void respond(@Val GeneratePeriodsResult result, @Val Sheet sheet, PersonRepository people,
+             ClaimRepository claims, RateRepository rates, StatementRepository statements, PeriodRepository periods,
+             SheetRoleRepository roles, PatronRepository patrons, PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
+-            HttpServletRequest http, ObjectResponse<GeneratePeriodsResponse> response) {
++            net.officefloor.hq.app.person.SheetTree tree, HttpServletRequest http, ObjectResponse<GeneratePeriodsResponse> response) {
+         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
+                 patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
+-                .forUser(Audit.user(http), watches, delegations);
++                .forUser(Audit.user(http), watches, delegations)
++                .withClashing(tree.clashingOn(sheet.getId()));
+         response.send(new GeneratePeriodsResponse(shown, result.made()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/AddAlias.java b/src/main/java/net/officefloor/hq/app/person/AddAlias.java
+index 9ddc1a8..cd5c350 100644
+--- a/src/main/java/net/officefloor/hq/app/person/AddAlias.java
++++ b/src/main/java/net/officefloor/hq/app/person/AddAlias.java
+@@ -7,11 +7,14 @@ import net.officefloor.plugin.variable.Val;
+  *  sheet. */
+ public class AddAlias {
+ 
+-    public void add(@Val AliasInput input, @Val Person person, @Val Sheet sheet, PersonRepository people)
++    public void add(@Val AliasInput input, @Val Person person, @Val Sheet sheet, PersonRepository people, SheetTree tree)
+             throws InvalidPersonException {
+         if (people.nameOrAliasTaken(sheet.getId(), input.alias())) {
+             throw new InvalidPersonException("That name is already in use on this sheet.");
+         }
++        if (tree.takenInTree(sheet.getId(), input.alias())) {
++            throw new InvalidPersonException(SheetTree.NAME_IN_TREE);
++        }
+         person.addAlias(input.alias());
+         people.save(person);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index ce637c5..6cc6713 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -19,7 +19,7 @@ public class ApplyPerson {
+                 .anyMatch(other -> !other.getId().equals(self));
+     }
+ 
+-    public void apply(@Val PersonRequest request, @Val Person person, @Val Sheet sheet, PersonRepository repository,
++    public void apply(@Val PersonRequest request, @Val Person person, @Val Sheet sheet, PersonRepository repository, SheetTree tree,
+             net.officefloor.plugin.variable.Out<TermsChange> termsChange,
+             net.officefloor.plugin.variable.Out<ContactChange> contactChange)
+             throws InvalidPersonException, PersonConflictException {
+@@ -33,6 +33,10 @@ public class ApplyPerson {
+         if (taken) {
+             throw new InvalidPersonException(NAME_IN_USE);
+         }
++        // a person clashing with the tree may be edited only to a name that does not (and with no clashing alias)
++        if (tree.takenInTree(person.getSheetId(), request.name()) || tree.aliasClashes(person)) {
++            throw new InvalidPersonException(SheetTree.NAME_IN_TREE);
++        }
+         if (contactTaken(repository, person.getSheetId(), request.contact(), person.getId())) {
+             throw new InvalidPersonException(CONTACT_IN_USE);
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+index bff1d49..6a5c439 100644
+--- a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+@@ -6,11 +6,14 @@ import net.officefloor.plugin.variable.Val;
+ /** Add a new person to the sheet, refusing a name already in use on it (as a name or an alias). */
+ public class BuildPerson {
+ 
+-    public void build(@Val PersonRequest request, @Val Sheet sheet, PersonRepository repository)
++    public void build(@Val PersonRequest request, @Val Sheet sheet, PersonRepository repository, SheetTree tree)
+             throws InvalidPersonException {
+         if (repository.nameOrAliasTaken(sheet.getId(), request.name())) {
+             throw new InvalidPersonException(ApplyPerson.NAME_IN_USE);
+         }
++        if (tree.takenInTree(sheet.getId(), request.name())) {
++            throw new InvalidPersonException(SheetTree.NAME_IN_TREE);
++        }
+         if (ApplyPerson.contactTaken(repository, sheet.getId(), request.contact(), null)) {
+             throw new InvalidPersonException(ApplyPerson.CONTACT_IN_USE);
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithBulkGrade.java b/src/main/java/net/officefloor/hq/app/person/RespondWithBulkGrade.java
+index 2ebf152..275eb22 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RespondWithBulkGrade.java
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithBulkGrade.java
+@@ -16,14 +16,15 @@ public class RespondWithBulkGrade {
+     public void respond(@Val BulkGradeResult result, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
+             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
+             PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
+-            jakarta.servlet.http.HttpServletRequest http, ObjectResponse<BulkGradeResponse> response) {
++            net.officefloor.hq.app.person.SheetTree tree, jakarta.servlet.http.HttpServletRequest http, ObjectResponse<BulkGradeResponse> response) {
+         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
+                 patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
+-                .forUser(net.officefloor.hq.app.Audit.user(http), watches, delegations);
++                .forUser(net.officefloor.hq.app.Audit.user(http), watches, delegations)
++                .withClashing(tree.clashingOn(sheet.getId()));
+         response.send(new BulkGradeResponse(shown, result.graded()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/SheetTree.java b/src/main/java/net/officefloor/hq/app/person/SheetTree.java
+new file mode 100644
+index 0000000..6df2ade
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/SheetTree.java
+@@ -0,0 +1,101 @@
++package net.officefloor.hq.app.person;
++
++import java.util.ArrayDeque;
++import java.util.ArrayList;
++import java.util.Deque;
++import java.util.LinkedHashSet;
++import java.util.List;
++import java.util.Set;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import org.springframework.stereotype.Service;
++
++/** A sheet's tree: its ancestors (parent, parent's parent, ...) and its descendants (children, their
++ *  children, ...), among the sheets that exist. A name or alias may not be used on a sheet when any
++ *  other sheet of its tree already uses it as a name or alias. */
++@Service
++public class SheetTree {
++
++    static final String NAME_IN_TREE = "That name is already in use on a sheet of this sheet's tree.";
++
++    private final SheetRepository sheets;
++
++    private final PersonRepository people;
++
++    public SheetTree(SheetRepository sheets, PersonRepository people) {
++        this.sheets = sheets;
++        this.people = people;
++    }
++
++    /** The ids of the other sheets of {@code sheetId}'s tree: its ancestors, then its descendants. */
++    public Set<String> othersOf(String sheetId) {
++        Set<String> out = new LinkedHashSet<>();
++        String id = sheets.findById(sheetId).map(Sheet::getParent).orElse(null);
++        while (id != null && !id.equals(sheetId) && out.add(id)) {
++            id = sheets.findById(id).map(Sheet::getParent).orElse(null);
++        }
++        Set<String> seen = new LinkedHashSet<>();
++        seen.add(sheetId);
++        Deque<String> queue = new ArrayDeque<>();
++        queue.add(sheetId);
++        while (!queue.isEmpty()) {
++            for (Sheet child : sheets.findByParentOrderByIdAsc(queue.poll())) {
++                if (seen.add(child.getId())) {
++                    out.add(child.getId());
++                    queue.add(child.getId());
++                }
++            }
++        }
++        out.remove(sheetId);
++        return out;
++    }
++
++    /** Whether {@code name} (compared as names are) is a name or alias on another sheet of the tree. */
++    public boolean takenInTree(String sheetId, String name) {
++        return takenIn(othersOf(sheetId), name);
++    }
++
++    /** As {@link #takenInTree(String, String)}, leaving out the sheet {@code except} (the sheet a person
++     *  moving into the tree comes from: their own names are on it). */
++    public boolean takenInTree(String sheetId, String name, String except) {
++        Set<String> others = othersOf(sheetId);
++        others.remove(except);
++        return takenIn(others, name);
++    }
++
++    private boolean takenIn(Set<String> others, String name) {
++        for (String other : others) {
++            if (people.nameOrAliasTaken(other, name)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    /** Whether any of the person's aliases is used on another sheet of their sheet's tree. */
++    public boolean aliasClashes(Person person) {
++        Set<String> others = othersOf(person.getSheetId());
++        return person.getAliases().stream().anyMatch(a -> takenIn(others, a.getAlias()));
++    }
++
++    /** The ids of the people on {@code sheetId} clashing with its tree, as the store holds them now. */
++    public List<Long> clashingOn(String sheetId) {
++        return clashing(sheetId, people.findBySheetIdOrderByIdAsc(sheetId));
++    }
++
++    /** The ids of the people on {@code sheetId} whose name or an alias is used on another sheet of its
++     *  tree, in the order given. */
++    public List<Long> clashing(String sheetId, List<Person> persons) {
++        Set<String> others = othersOf(sheetId);
++        List<Long> ids = new ArrayList<>();
++        if (others.isEmpty()) {
++            return ids;
++        }
++        for (Person p : persons) {
++            if (takenIn(others, p.getName()) || p.getAliases().stream().anyMatch(a -> takenIn(others, a.getAlias()))) {
++                ids.add(p.getId());
++            }
++        }
++        return ids;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+index 797b4e7..5458b94 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+@@ -41,7 +41,7 @@ public class TransferPerson {
+     public void transfer(@Val TransferInput input, @Val Person person, @Val Sheet sheet, PersonRepository people,
+             ClaimRepository claims, PatronRepository patrons, PersonWatchRepository watches,
+             StatementRepository statements, SheetRepository sheets, SheetRoleRepository roles,
+-            RateRepository rates, ClaimNumbering numbering, HttpServletRequest http, Out<Transfer> transferOut)
++            RateRepository rates, ClaimNumbering numbering, SheetTree tree, HttpServletRequest http, Out<Transfer> transferOut)
+             throws InvalidPersonException {
+         String role = roles.roleOf(sheet.getId(), Audit.user(http));
+         if (!SheetRole.STEWARD.equals(role)) {
+@@ -65,6 +65,9 @@ public class TransferPerson {
+             if (people.nameOrAliasTaken(toId, name)) {
+                 throw new InvalidPersonException(name + " is already on sheet " + toId + ".");
+             }
++            if (to != null && tree.takenInTree(toId, name, sheet.getId())) {
++                throw new InvalidPersonException(name + " is already on a sheet of sheet " + toId + "'s tree.");
++            }
+         }
+         if (person.getContact() != null && !people.findBySheetIdAndContact(toId, person.getContact()).isEmpty()) {
+             throw new InvalidPersonException("The contact " + person.getContact() + " is already on sheet " + toId + ".");
+diff --git a/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java b/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java
+index d83e2e5..181e53c 100644
+--- a/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java
++++ b/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java
+@@ -21,8 +21,13 @@ public class FindOrAddPerson {
+ 
+     public void find(@Val PersonRequest request, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
+             RateRepository rates, StatementRepository statements, Audit audit, HttpServletRequest http,
+-            Out<Person> personOut) {
++            net.officefloor.hq.app.person.SheetTree tree, Out<Person> personOut)
++            throws net.officefloor.hq.app.person.InvalidPersonException {
+         Person found = people.findBySheetIdAndNameOrAlias(sheet.getId(), request.name()).orElse(null);
++        if (found == null && tree.takenInTree(sheet.getId(), request.name())) {
++            throw new net.officefloor.hq.app.person.InvalidPersonException(
++                    "That name is already in use on a sheet of this sheet's tree.");
++        }
+         if (found == null) {
+             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
+             found = people.save(new Person(sheet.getId(), request.name(), request.grade()));
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
+index 9301dee..6c5fa91 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
+@@ -20,13 +20,14 @@ public class RespondWithSheet {
+ 
+     public void respond(@Val Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates,
+             StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles, PatronRepository patrons,
+-            PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations, HttpServletRequest http, ObjectResponse<SheetResponse> response) {
++            PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations, net.officefloor.hq.app.person.SheetTree tree, HttpServletRequest http, ObjectResponse<SheetResponse> response) {
+         response.send(SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
+                 patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
+-                .forUser(Audit.user(http), watches, delegations));
++                .forUser(Audit.user(http), watches, delegations)
++                .withClashing(tree.clashingOn(sheet.getId())));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheetAsOf.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheetAsOf.java
+index 4e4a05b..f33c12a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheetAsOf.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheetAsOf.java
+@@ -32,10 +32,10 @@ public class RespondWithSheetAsOf {
+             SheetHistories histories, PersonRepository people, ClaimRepository claims, RateRepository rates,
+             StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
+             PatronRepository patrons, PersonWatchRepository watches, DelegationRepository delegations,
+-            HttpServletRequest http, ObjectResponse<SheetResponse> response) throws InvalidTodayException {
++            net.officefloor.hq.app.person.SheetTree tree, HttpServletRequest http, ObjectResponse<SheetResponse> response) throws InvalidTodayException {
+         if (asOf == null || asOf.isBlank()) {
+             new RespondWithSheet().respond(sheet, people, claims, rates, statements, periods, roles, patrons, watches,
+-                    delegations, http, response);
++                    delegations, tree, http, response);
+             return;
+         }
+         LocalDate date;
+@@ -44,6 +44,7 @@ public class RespondWithSheetAsOf {
+         } catch (DateTimeParseException e) {
+             throw new InvalidTodayException("The as-of date must be a real date (yyyy-mm-dd).");
+         }
+-        response.send(SheetResponse.of(histories.asOf(sheet, date), Audit.user(http)));
++        response.send(SheetResponse.of(histories.asOf(sheet, date), Audit.user(http))
++                .withClashing(tree.clashingOn(sheet.getId())));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 1d52b72..135b8fa 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -33,7 +33,7 @@ import net.officefloor.hq.app.statement.Statement;
+  *  when it has none and uses the sheet's terms), cap (two decimals, "" when none: each person's due-total
+  *  is at most it, and every sum of due-totals uses the capped figure), proofThreshold (two decimals, "" when none,
+  *  the value in force on the sheet's today), perms (the permission matrix: each action's roles, comma
+- *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals simply added up, not trimmed), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags), gradeProof (each grade's own proof threshold in force on the sheet's today, two decimals, "" when none), voidReasons (the sheet's list of void reasons, sorted, each with the count of VOID claims voided with it), lastBatch (the number of the sheet's last bulk-settle batch, "" when none), templates (the sheet's claim templates, sorted by name), pools (the sheet's pools in the order added, each with its total share and balanced, see {@link PoolRow}), pot (two decimals, "" when none), parent (the parent sheet's id, "" when none), monthTotals (for every calendar month, yyyy-MM, any claim on the sheet is dated in, earliest first: the due of the claims dated in it that count, skipping n/a, two decimals). Each person shows their
++ *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals simply added up, not trimmed), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags), gradeProof (each grade's own proof threshold in force on the sheet's today, two decimals, "" when none), voidReasons (the sheet's list of void reasons, sorted, each with the count of VOID claims voided with it), lastBatch (the number of the sheet's last bulk-settle batch, "" when none), templates (the sheet's claim templates, sorted by name), pools (the sheet's pools in the order added, each with its total share and balanced, see {@link PoolRow}), pot (two decimals, "" when none), parent (the parent sheet's id, "" when none), clashing (the ids of its people whose name or an alias another sheet of its tree uses, see {@link #withClashing}), monthTotals (for every calendar month, yyyy-MM, any claim on the sheet is dated in, earliest first: the due of the claims dated in it that count, skipping n/a, two decimals). Each person shows their
+  *  patrons and backing (see {@link PersonResponse#withPatrons}). */
+ public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
+         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
+@@ -43,20 +43,29 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         List<DelegationRow> delegations, String archived, String noteThreshold, String entryDate, String settledTotal, String openTotal,
+         List<String> holidays, Map<String, String> gradeGrace, Map<String, String> tagTotals,
+         List<VoidReasonRow> voidReasons, Map<String, String> gradeProof, Map<String, String> monthTotals,
+-        String lastBatch, List<TemplateRow> templates, List<PoolRow> pools, String pot, String parent) {
++        String lastBatch, List<TemplateRow> templates, List<PoolRow> pools, String pot, String parent,
++        List<Long> clashing) {
+ 
+     /** The sheet with the ids of the people the signed-in user watches. */
+     public SheetResponse withWatched(List<Long> ids) {
+         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
+                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+-                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent);
++                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing);
++    }
++
++    /** The sheet with the ids of its people whose name or an alias is used on another sheet of its tree
++     *  (see {@link net.officefloor.hq.app.person.SheetTree}). */
++    public SheetResponse withClashing(List<Long> ids) {
++        return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
++                floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
++                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids);
+     }
+ 
+     /** The sheet with its delegations, in the order they were made. */
+     public SheetResponse withDelegations(List<DelegationRow> rows) {
+         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
+                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+-                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent);
++                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing);
+     }
+ 
+     /** The sheet with the people {@code user} watches and the sheet's delegations. */
+@@ -195,7 +204,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 sheet.getTemplates().stream().map(t -> new TemplateRow(t.getName(),
+                         t.getAmount().setScale(2).toPlainString(), t.getNote())).toList(),
+                 pools(sheet, people), sheet.getPot() == null ? "" : sheet.getPot().setScale(2).toPlainString(),
+-                sheet.getParent() == null ? "" : sheet.getParent());
++                sheet.getParent() == null ? "" : sheet.getParent(), List.of());
+     }
+ 
+     /** A member of a pool: the person's id and name, their share (two decimals), whether they are retired
