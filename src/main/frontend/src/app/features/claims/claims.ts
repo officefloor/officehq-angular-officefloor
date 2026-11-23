@@ -54,6 +54,13 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
       <ul [attr.aria-label]="'Claims of ' + person().name">
         @for (c of person().claims; track c.id) {
           <li [attr.data-testid]="'claim-row-' + c.id">
+            <input
+              type="checkbox"
+              data-testid="claim-select"
+              [attr.aria-label]="'Select claim of ' + c.amount + ' on ' + c.date"
+              [checked]="sheets.selectedClaims().has(c.id)"
+              (change)="onSelect(c, $event)"
+            />
             @if (c.number) {No. }<span data-testid="claim-number">{{ c.number }}</span>
             <span data-testid="claim-amount">{{ c.amount }}</span>
             on <span data-testid="claim-date">{{ c.date }}</span>
@@ -97,7 +104,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
   `,
 })
 export class Claims {
-  private readonly sheets = inject(SheetStore);
+  protected readonly sheets = inject(SheetStore);
   readonly person = input.required<PersonDto>();
   protected readonly amount = signal('');
   /** A submit is waiting for its answer: another submit meanwhile is ignored. */
@@ -125,6 +132,10 @@ export class Claims {
   protected onField(field: ReturnType<typeof signal<string>>, e: Event): void {
     field.set((e.target as HTMLInputElement).value);
     this.error.set('');
+  }
+
+  protected onSelect(c: ClaimDto, e: Event): void {
+    this.sheets.selectClaim(c.id, (e.target as HTMLInputElement).checked);
   }
 
   private setRowError(id: number, message: string): void {

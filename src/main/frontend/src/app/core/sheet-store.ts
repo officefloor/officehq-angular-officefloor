@@ -83,6 +83,12 @@ export interface PersonDto {
   latePct: string;
 }
 
+/** The answer to a bulk open: how many of the selected claims were opened and how many refused. */
+export interface BulkOpenResult {
+  opened: number;
+  refused: number;
+}
+
 export interface PersonInput {
   name: string;
   grade: Grade;
@@ -176,10 +182,23 @@ export class SheetStore {
   readonly current = signal<SheetDto | null>(null);
   /** The active sheet's today, never the real clock; '' when no sheet is loaded. */
   readonly today = computed(() => this.current()?.today ?? '');
+  /** The ids of the claims selected (ticked) for a bulk action. */
+  readonly selectedClaims = signal<ReadonlySet<number>>(new Set());
   private seq = 0;
+
+  /** Tick (true) or untick (false) a claim for a bulk action. */
+  selectClaim(claimId: number, selected: boolean): void {
+    this.selectedClaims.update((ids) => {
+      const next = new Set(ids);
+      if (selected) next.add(claimId);
+      else next.delete(claimId);
+      return next;
+    });
+  }
 
   async load(id: string): Promise<void> {
     const mine = ++this.seq;
+    this.selectedClaims.set(new Set());
     const sheet = await firstValueFrom(
       this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(id)}`, {}),
     );
@@ -304,6 +323,23 @@ export class SheetStore {
         { action },
       ),
     );
+  }
+
+  /** Open the selected claims together: each that can be opened is opened and numbered in list
+   *  order; each that cannot is left as it is. Clears the selection once answered. Rejects (HTTP 400)
+   *  when nothing is selected. */
+  async bulkOpen(claimIds: number[]): Promise<BulkOpenResult> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const answer = await firstValueFrom(
+      this.http.post<{ sheet: SheetDto } & BulkOpenResult>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-open`,
+        { claimIds },
+      ),
+    );
+    if (mine === this.seq) this.current.set(answer.sheet);
+    this.selectedClaims.set(new Set());
+    return { opened: answer.opened, refused: answer.refused };
   }
 
   /** Set the rate (a percent) for a grade from a from-date ('' for none), replacing the grade's rate

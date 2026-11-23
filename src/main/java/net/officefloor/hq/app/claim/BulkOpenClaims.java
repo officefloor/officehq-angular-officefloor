@@ -1,0 +1,71 @@
+package net.officefloor.hq.app.claim;
+
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.period.PeriodRepository;
+import net.officefloor.hq.app.person.Person;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.rollup.RollupLines;
+import net.officefloor.hq.app.rollup.RollupSnapshot;
+import net.officefloor.hq.app.sheet.Sheet;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.hq.app.statement.StatementRepository;
+import net.officefloor.plugin.variable.Out;
+import net.officefloor.plugin.variable.Val;
+
+/** Open each selected claim in list order (people in the order they were added, each person's claims
+ *  newest first), each as its own change: it takes the sheet's next number and records who opened it,
+ *  then its CLAIM_OPENED line and the ROLLUP and TOTALS lines it moved. A selected claim that cannot be
+ *  opened (not a draft, dated in a closed period, or not on the sheet) is left as it is and counted as
+ *  refused. */
+public class BulkOpenClaims {
+
+    public void open(@Val BulkOpenRequest selected, @Val Sheet sheet, ClaimRepository claims, SheetRepository sheets,
+            PersonRepository people, RateRepository rates, StatementRepository statements, PeriodRepository periods,
+            Audit audit, HttpServletRequest http, Out<BulkOpenResult> resultOut) {
+        String user = Audit.user(http);
+        Set<Long> ids = new HashSet<>(selected.claimIds());
+        List<Person> persons = people.findBySheetIdOrderByIdAsc(sheet.getId());
+        Map<Long, List<Claim>> byPerson = claims.findBySheetIdOrderByIdDesc(sheet.getId()).stream()
+                .filter(c -> ids.contains(c.getId()))
+                .collect(Collectors.groupingBy(Claim::getPersonId));
+        List<Claim> ordered = new ArrayList<>();
+        for (Person p : persons) {
+            ordered.addAll(byPerson.getOrDefault(p.getId(), List.of()));
+        }
+        Map<Long, String> names = persons.stream().collect(Collectors.toMap(Person::getId, Person::getName,
+                (a, b) -> a));
+        int opened = 0;
+        for (Claim claim : ordered) {
+            try {
+                ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "opened", claim.getDate());
+            } catch (InvalidClaimException e) {
+                continue;
+            }
+            if (!ClaimAction.OPEN.allowedFrom(claim.getStatus())) {
+                continue;
+            }
+            RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
+            claim.setNumber(sheets.nextClaimNumber(sheet.getId()));
+            claim.setOpenedBy(user);
+            claim.setStatus(ClaimAction.OPEN.to());
+            claims.save(claim);
+            claims.flush();
+            audit.change(ClaimAction.OPEN.event(), sheet.getId(), user,
+                    "person=" + names.getOrDefault(claim.getPersonId(), ""),
+                    "amount=" + claim.getAmount().setScale(2).toPlainString(), "date=" + claim.getDate(),
+                    "number=" + claim.getNumber());
+            RollupLines.record(before, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit, user);
+            opened++;
+        }
+        resultOut.set(new BulkOpenResult(opened, selected.claimIds().size() - opened));
+    }
+}
