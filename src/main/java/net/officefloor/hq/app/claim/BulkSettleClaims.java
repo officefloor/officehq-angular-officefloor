@@ -25,13 +25,15 @@ import net.officefloor.plugin.variable.Val;
  *  newest first), each as its own change by exactly the rules of settling one claim (see
  *  {@link ApplyClaimAction}), by the signed-in user: it writes its CLAIM_SETTLED (or CLAIM_PENDING) line and
  *  the ROLLUP and TOTALS lines it moved. A claim that goes PENDING counts as settled; a selected claim that
- *  cannot be settled (or is not on the sheet) is left as it is and counted as refused. */
+ *  cannot be settled (or is not on the sheet) is left as it is and counted as refused. A bulk settle that
+ *  settles at least one claim is the sheet's next batch: each claim it settled carries the batch number. */
 public class BulkSettleClaims {
 
     public void settle(@Val BulkSettleRequest selected, @Val Sheet sheet, ClaimRepository claims,
             PersonRepository people, RateRepository rates, StatementRepository statements, PeriodRepository periods,
             SheetRoleRepository roles, Audit audit, HttpServletRequest http, Out<BulkSettleResult> resultOut,
-            ClaimNumbering numbering, PersonWatchRepository watches) {
+            ClaimNumbering numbering, PersonWatchRepository watches,
+            net.officefloor.hq.app.sheet.SheetRepository sheets) {
         String user = Audit.user(http);
         Set<Long> ids = new HashSet<>(selected.claimIds());
         List<Person> persons = people.findBySheetIdOrderByIdAsc(sheet.getId());
@@ -43,6 +45,7 @@ public class BulkSettleClaims {
             ordered.addAll(byPerson.getOrDefault(p.getId(), List.of()));
         }
         int settled = 0;
+        Integer batch = null; // numbered once the first claim is settled: a bulk settle settling none is no batch
         if (sheet.isArchived()) {
             ordered = List.of(); // an archived sheet changes nothing: every selected claim is refused
         }
@@ -55,6 +58,12 @@ public class BulkSettleClaims {
             } catch (InvalidClaimException e) {
                 continue;
             }
+            if (batch == null) {
+                batch = (sheet.getLastBatch() == null ? 0 : sheet.getLastBatch()) + 1;
+                sheet.setLastBatch(batch);
+                sheets.saveAndFlush(sheet);
+            }
+            claim.setBatch(batch);
             claims.flush();
             AuditClaimAction.record(ClaimAction.SETTLE, claim, number, new ClaimReason(""), sheet, people, audit,
                     user);

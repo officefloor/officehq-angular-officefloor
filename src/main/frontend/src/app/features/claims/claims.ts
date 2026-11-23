@@ -85,6 +85,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             @if (c.corrects) {— corrects No. }<span data-testid="claim-corrects">{{ c.corrects }}</span>
             — due <span data-testid="claim-due">{{ c.due }}</span>
             <span data-testid="claim-status">{{ c.status }}</span>
+            @if (c.batch) {in batch }<span data-testid="claim-batch">{{ c.batch }}</span>
             @if (c.openedBy) {opened by }<span data-testid="claim-opened-by">{{ c.openedBy }}</span>
             — stated <span data-testid="claim-stated">{{ c.stated }}</span>
             @if (c.period) {— period }<span data-testid="claim-period">{{ c.period }}</span>

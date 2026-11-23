@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { BulkSettleResult, SheetStore } from '../../core/sheet-store';
 
@@ -8,6 +8,7 @@ import { BulkSettleResult, SheetStore } from '../../core/sheet-store';
   template: `
     <section aria-label="Bulk settle claims">
       <button type="button" data-testid="bulk-settle" (click)="settle()">Settle selected claims</button>
+      @if (lastBatch()) {Last batch }<span data-testid="bulk-settle-batch">{{ lastBatch() }}</span>
       @if (result(); as r) {
         <p role="status">
           Settled <span data-testid="bulk-settled">{{ r.settled }}</span>,
@@ -24,6 +25,8 @@ export class BulkSettle {
   private readonly sheets = inject(SheetStore);
   protected readonly result = signal<BulkSettleResult | null>(null);
   protected readonly error = signal('');
+  /** The number of the sheet's last bulk-settle batch; '' when there has been none. */
+  protected readonly lastBatch = computed(() => this.sheets.current()?.lastBatch ?? '');
   /** A bulk settle is waiting for its answer: another press meanwhile is ignored. */
   private busy = false;
 

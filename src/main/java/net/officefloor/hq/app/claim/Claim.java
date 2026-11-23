@@ -83,6 +83,10 @@ public class Claim {
     @Column(name = "due_terms")
     private Integer dueTerms;
 
+    /** The bulk-settle batch that settled the claim (to SETTLED or PENDING); null when none did. */
+    @Column(name = "batch")
+    private Integer batch;
+
     /** The claim's status log: one line per status it has had, oldest first (see {@link ClaimLog}). */
     @Column(name = "status_log", nullable = false, length = 1000000)
     private String statusLog = "";
@@ -267,6 +271,14 @@ public class Claim {
 
     public void setDueTerms(Integer dueTerms) {
         this.dueTerms = dueTerms;
+    }
+
+    public Integer getBatch() {
+        return batch;
+    }
+
+    public void setBatch(Integer batch) {
+        this.batch = batch;
     }
 
     public Long getId() {

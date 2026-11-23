@@ -420,6 +420,18 @@ public class Sheet {
         this.archived = archived;
     }
 
+    /** The number of the sheet's last bulk-settle batch; null when there has been none. */
+    @Column(name = "last_batch")
+    private Integer lastBatch;
+
+    public Integer getLastBatch() {
+        return lastBatch;
+    }
+
+    public void setLastBatch(Integer lastBatch) {
+        this.lastBatch = lastBatch;
+    }
+
     public LocalDate policyDateInForce() {
         return policyDate != null ? policyDate : today;
     }

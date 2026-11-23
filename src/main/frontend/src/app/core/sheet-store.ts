@@ -16,6 +16,8 @@ export interface ClaimDto {
   status: ClaimStatus;
   /** The claim's number on the sheet, given when it is opened; '' for a draft or a voided claim. */
   number: string;
+  /** The number of the bulk-settle batch that settled the claim; '' when none did. */
+  batch: string;
   /** The user who opened the claim; '' for one never opened (a voided claim keeps its opener). */
   openedBy: string;
   /** 'yes' while the person's last statement binds the claim to the figure it showed then. */
@@ -262,6 +264,8 @@ export interface SheetDto {
   delegations: DelegationDto[];
   /** 'yes' once a steward archived the sheet: it stays visible and every change is refused. */
   archived: string;
+  /** The number of the sheet's last bulk-settle batch; '' when there has been none. */
+  lastBatch: string;
   /** The sheet's holidays (yyyy-MM-dd), earliest first: a claim's due-by is moved past them when it is created. */
   holidays: string[];
   /** Each grade's grace days in force on the sheet's today; '' when none. */

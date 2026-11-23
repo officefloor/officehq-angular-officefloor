@@ -23,13 +23,14 @@ import net.officefloor.hq.app.sheet.Sheet;
  *  lockedBy is the user whose open editor locks the claim, else "";
  *  reminded is the last sheet-today a reminder was written for the claim, else "";
  *  ref is the claim's external reference, else ""; tags are its tags sorted, comma and space separated ("" when none);
- *  comments are its comments, oldest first, each "<user> on <date>: <text>".
+ *  comments are its comments, oldest first, each "<user> on <date>: <text>";
+ *  batch is the number of the bulk-settle batch that settled it, else "".
  *  A correction (a negative amount) has its amount times the rate, with no floor and no late charge. */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
         String status, String number, String openedBy, String stated, String period, String dueBy,
         String overdue, String corrects, java.util.List<String> log, String deferred, String deferredUntil,
         int proofs, String splitFrom, String lockedBy, String lateEntry, String reminded, String ref, String tags,
-        java.util.List<String> comments) {
+        java.util.List<String> comments, String batch) {
 
     /** {@code pct} is the rate for the claim's person's grade on the claim's date, or null when none;
      *  {@code period} is the name of the period containing the claim's due-by ("" when none). The
@@ -51,7 +52,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
                 claim.getLockedBy() == null ? "" : claim.getLockedBy(), claim.isLateEntry() ? "yes" : "no",
                 claim.getRemindedOn() == null ? "" : claim.getRemindedOn().toString(),
                 claim.getRef() == null ? "" : claim.getRef(), ClaimTags.shown(claim.getTags()),
-                claim.getComments());
+                claim.getComments(), claim.getBatch() == null ? "" : claim.getBatch().toString());
     }
 
     /** The claim's due-by: the one fixed when it was created (or, for a claim without one, the business day that
