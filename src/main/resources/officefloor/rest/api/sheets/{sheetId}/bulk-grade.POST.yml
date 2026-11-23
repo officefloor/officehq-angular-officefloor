@@ -1,0 +1,18 @@
+# Give the selected people a grade together (body: personIds, grade, from). Each selected person, in
+# list order (the order they were added), gets the grade from the from-date (blank: the sheet's today)
+# exactly as the person form would, each with its PERSON_EDITED line and the ROLLUP and TOTALS lines it
+# moved. Answers with the sheet and how many people were changed.
+validate:
+  class: net.officefloor.hq.app.person.ValidateBulkGrade
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: grade
+grade:
+  class: net.officefloor.hq.app.person.BulkGradePeople
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithBulkGrade
+  govern: [ transaction ]

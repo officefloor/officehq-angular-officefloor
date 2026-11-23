@@ -3,12 +3,13 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Grade, PersonDto, SheetStore } from '../../core/sheet-store';
 import { Claims } from '../claims/claims';
 import { QuickAdd } from './quick-add';
+import { BulkGrade } from './bulk-grade';
 
 // The sheet's people: a form that adds a person, or edits one whose editor is open, and the list
 // of everyone in the order they were added.
 @Component({
   selector: 'app-people',
-  imports: [Claims, QuickAdd],
+  imports: [Claims, QuickAdd, BulkGrade],
   template: `
     <section aria-label="People">
       <h2>People</h2>
@@ -75,12 +76,20 @@ import { QuickAdd } from './quick-add';
         />
         Show retired
       </label>
+      <app-bulk-grade />
       @if (people().length === 0) {
         <p data-testid="people-empty">No people yet.</p>
       } @else {
         <ul data-testid="people-list">
           @for (p of people(); track p.id) {
             <li [attr.data-testid]="'person-row-' + p.id">
+              <input
+                type="checkbox"
+                data-testid="person-select"
+                [attr.aria-label]="'Select ' + p.name"
+                [checked]="isSelected(p)"
+                (change)="onSelect(p, $event)"
+              />
               <span data-testid="person-name">{{ p.name }}</span>
               — grade <span data-testid="person-grade">{{ p.grade }}</span>
               — own terms <span data-testid="person-terms">{{ p.terms }}</span>
@@ -427,6 +436,14 @@ export class People {
           : '';
       this.setRowError(p.id, reason || 'The person could not be put on hold.');
     }
+  }
+
+  protected isSelected(p: PersonDto): boolean {
+    return this.sheets.selectedPeople().has(p.id);
+  }
+
+  protected onSelect(p: PersonDto, e: Event): void {
+    this.sheets.selectPerson(p.id, (e.target as HTMLInputElement).checked);
   }
 
   /** Whether the signed-in user watches the person. */

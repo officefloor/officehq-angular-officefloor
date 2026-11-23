@@ -131,6 +131,11 @@ export interface BulkOpenResult {
   refused: number;
 }
 
+/** The answer to a bulk grade: how many of the selected people were changed. */
+export interface BulkGradeResult {
+  graded: number;
+}
+
 /** The answer to a paste of claims: how many DRAFT claims were added. */
 export interface PasteClaimsResult {
   added: number;
@@ -312,6 +317,8 @@ export class SheetStore {
   readonly today = computed(() => this.current()?.today ?? '');
   /** The ids of the claims selected (ticked) for a bulk action. */
   readonly selectedClaims = signal<ReadonlySet<number>>(new Set());
+  /** The ids of the people selected (ticked) for a bulk action. */
+  readonly selectedPeople = signal<ReadonlySet<number>>(new Set());
   /** The as-of date of this user's screen (yyyy-MM-dd; '' when off): while set, the sheet is shown as it
    *  stood at the end of that day and every change is refused. */
   readonly asOf = signal('');
@@ -341,9 +348,20 @@ export class SheetStore {
     });
   }
 
+  /** Tick (true) or untick (false) a person for a bulk action. */
+  selectPerson(personId: number, selected: boolean): void {
+    this.selectedPeople.update((ids) => {
+      const next = new Set(ids);
+      if (selected) next.add(personId);
+      else next.delete(personId);
+      return next;
+    });
+  }
+
   async load(id: string): Promise<void> {
     const mine = ++this.seq;
     this.selectedClaims.set(new Set());
+    this.selectedPeople.set(new Set());
     const asOf = this.asOf();
     const sheet = await firstValueFrom(
       this.http.put<SheetDto>(
@@ -619,6 +637,23 @@ export class SheetStore {
     if (mine === this.seq) this.current.set(answer.sheet);
     this.selectedClaims.set(new Set());
     return { opened: answer.opened, refused: answer.refused };
+  }
+
+  /** Give the selected people a grade together from a from-date ('' for the sheet's today), each in
+   *  list order as the person form would. Clears the selection once answered. Rejects (HTTP 400) when
+   *  nothing is selected or the grade or date is not acceptable. */
+  async bulkGrade(personIds: number[], grade: Grade, from: string): Promise<BulkGradeResult> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const answer = await firstValueFrom(
+      this.http.post<{ sheet: SheetDto } & BulkGradeResult>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/bulk-grade`,
+        { personIds, grade, from },
+      ),
+    );
+    if (mine === this.seq) this.current.set(answer.sheet);
+    this.selectedPeople.set(new Set());
+    return { graded: answer.graded };
   }
 
   /** Paste claims: lines of name,amount,date,note, each a DRAFT claim for the named person, added in
