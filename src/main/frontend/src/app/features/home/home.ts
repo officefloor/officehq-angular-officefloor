@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetStore } from '../../core/sheet-store';
 
@@ -26,6 +26,18 @@ import { SheetStore } from '../../core/sheet-store';
         }
         @if (sheets.current(); as sheet) {
           <p>Sheet: <strong data-testid="sheet-current-id">{{ sheet.id }}</strong></p>
+          <p>Today: <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
+          <form (submit)="saveToday($event)" aria-label="Sheet today">
+            <label for="sheet-today-input">Change today</label>
+            <input
+              id="sheet-today-input"
+              type="date"
+              data-testid="sheet-today-input"
+              [value]="todayInput()"
+              (input)="onTodayInput($event)"
+            />
+            <button type="submit" data-testid="sheet-today-save">Set today</button>
+          </form>
         } @else {
           <p data-testid="home-empty">No sheet loaded.</p>
         }
@@ -54,6 +66,32 @@ export class Home {
   protected readonly signinError = signal('');
   protected readonly sheetId = signal('');
   protected readonly sheetError = signal('');
+  protected readonly todayInput = signal('');
+
+  constructor() {
+    // The today field starts at the loaded sheet's today each time the sheet (or its today) changes.
+    effect(() => this.todayInput.set(this.sheets.today()));
+  }
+
+  protected onTodayInput(e: Event): void {
+    this.todayInput.set((e.target as HTMLInputElement).value);
+    this.sheetError.set('');
+  }
+
+  protected async saveToday(e: Event): Promise<void> {
+    e.preventDefault();
+    this.sheetError.set('');
+    const today = this.todayInput().trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) {
+      this.sheetError.set('Type a date (yyyy-mm-dd) for today.');
+      return;
+    }
+    try {
+      await this.sheets.setToday(today);
+    } catch {
+      this.sheetError.set('Today could not be changed: it must be a real date.');
+    }
+  }
 
   protected onNameInput(e: Event): void {
     this.name.set((e.target as HTMLInputElement).value);
