@@ -11,6 +11,7 @@ import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.person.PersonWatchRepository;
 import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.hq.app.rollup.RollupLines;
 import net.officefloor.hq.app.rollup.RollupSnapshot;
@@ -30,7 +31,7 @@ public class BulkSettleClaims {
     public void settle(@Val BulkSettleRequest selected, @Val Sheet sheet, ClaimRepository claims,
             PersonRepository people, RateRepository rates, StatementRepository statements, PeriodRepository periods,
             SheetRoleRepository roles, Audit audit, HttpServletRequest http, Out<BulkSettleResult> resultOut,
-            ClaimNumbering numbering) {
+            ClaimNumbering numbering, PersonWatchRepository watches) {
         String user = Audit.user(http);
         Set<Long> ids = new HashSet<>(selected.claimIds());
         List<Person> persons = people.findBySheetIdOrderByIdAsc(sheet.getId());
@@ -54,6 +55,7 @@ public class BulkSettleClaims {
             claims.flush();
             AuditClaimAction.record(ClaimAction.SETTLE, claim, number, new ClaimReason(""), sheet, people, audit,
                     user);
+            AuditClaimAction.notifyWatchers(ClaimAction.SETTLE, claim, number, sheet, people, watches, audit, user);
             RollupLines.record(before, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit, user);
             settled++;
         }

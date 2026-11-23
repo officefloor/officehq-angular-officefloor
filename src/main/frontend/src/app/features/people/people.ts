@@ -158,6 +158,16 @@ import { QuickAdd } from './quick-add';
               >
                 Hold
               </button>
+              — watched <span data-testid="person-watched">{{ isWatched(p) ? 'yes' : 'no' }}</span>
+              <button
+                type="button"
+                data-testid="person-watch"
+                [attr.aria-pressed]="isWatched(p)"
+                [attr.aria-label]="(isWatched(p) ? 'Stop watching ' : 'Watch ') + p.name"
+                (click)="toggleWatch(p)"
+              >
+                {{ isWatched(p) ? 'Unwatch' : 'Watch' }}
+              </button>
               — patrons <span data-testid="person-patrons">{{ p.patrons }}</span>
               backing <span data-testid="person-backing">{{ p.backing }}</span>
               <label [for]="'person-patron-select-' + p.id">Add patron</label>
@@ -378,6 +388,25 @@ export class People {
           ? err.error
           : '';
       this.setRowError(p.id, reason || 'The person could not be put on hold.');
+    }
+  }
+
+  /** Whether the signed-in user watches the person. */
+  protected isWatched(p: PersonDto): boolean {
+    return this.sheets.current()?.watched?.includes(p.id) ?? false;
+  }
+
+  protected async toggleWatch(p: PersonDto): Promise<void> {
+    this.setRowError(p.id, '');
+    this.setPatronError(p.id, '');
+    try {
+      await this.sheets.toggleWatch(p.id);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(p.id, reason || 'The watch could not be changed.');
     }
   }
 

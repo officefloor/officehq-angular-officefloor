@@ -1,0 +1,21 @@
+# Toggle whether the signed-in user watches the person: start watching (PERSON_WATCHED) or stop
+# (PERSON_UNWATCHED). A watcher is told of the person's claims being settled, approved or re-settled.
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: loadPerson
+loadPerson:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: toggle
+toggle:
+  class: net.officefloor.hq.app.person.ToggleWatch
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.person.AuditPersonWatch
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

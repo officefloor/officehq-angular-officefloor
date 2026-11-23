@@ -5,6 +5,8 @@ import java.util.List;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.person.PersonWatchRepository;
+import net.officefloor.hq.app.person.Watchers;
 import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.plugin.variable.Val;
 import jakarta.servlet.http.HttpServletRequest;
@@ -16,9 +18,25 @@ public class AuditClaimAction {
 
     public void audit(@Val ClaimAction action, @Val Claim claim, @Val ClaimNumber number, @Val ClaimReason reason,
             @Val Sheet sheet,
-            ClaimRepository repository, PersonRepository people, Audit audit, HttpServletRequest http) {
+            ClaimRepository repository, PersonRepository people, PersonWatchRepository watches, Audit audit,
+            HttpServletRequest http) {
         repository.flush(); // a refused write fails here, before anything is audited
         record(action, claim, number, reason, sheet, people, audit, Audit.user(http));
+        notifyWatchers(action, claim, number, sheet, people, watches, audit, Audit.user(http));
+    }
+
+    /** When the change settled the claim (a settle that did not leave it PENDING, or an approve), write
+     *  a NOTIFY line for each user watching its person, by {@code user}. */
+    static void notifyWatchers(ClaimAction action, Claim claim, ClaimNumber number, Sheet sheet,
+            PersonRepository people, PersonWatchRepository watches, Audit audit, String user) {
+        boolean settled = claim.getStatus() == ClaimStatus.SETTLED
+                && (action == ClaimAction.SETTLE || action == ClaimAction.APPROVE);
+        if (!settled) {
+            return;
+        }
+        String person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
+        Watchers.notify(claim.getPersonId(), person, number.value(),
+                sheet, watches, audit, user);
     }
 
     /** Write the claim's status-change line, by {@code user}. */

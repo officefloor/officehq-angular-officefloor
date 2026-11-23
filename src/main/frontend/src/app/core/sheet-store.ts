@@ -195,6 +195,8 @@ export interface SheetDto {
   /** Grace days: on a today change, an open period whose to-date plus these days is before the new
    *  today is closed ('' when off). */
   graceDays: string;
+  /** The ids of the people the signed-in user watches. */
+  watched: number[];
 }
 
 /** Settings to save; a setting left out is kept. termsA/termsB/termsC: a grade's own terms in days
@@ -359,6 +361,17 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/hold`,
         { from, to },
+      ),
+    );
+  }
+
+  /** Start the signed-in user watching the person, or stop when they already watch. */
+  async toggleWatch(personId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/watch`,
+        {},
       ),
     );
   }
