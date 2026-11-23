@@ -1,0 +1,64 @@
+{
+  "checkpoint": 143,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp143_fiscal-year",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a fiscal year start month (settings, 1 to 12, 1 unless set, not dated;\nSETTING_CHANGED key=fiscal-start-month value=<month>; anything else is refused). A fiscal year is\nnamed FY<yyyy> by the calendar year its first day falls in; show on each period the fiscal year its\nfrom-date falls in. A year entry and a button generate that fiscal year's twelve monthly periods\nexactly as the period generator does; show how many were made.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a fiscal year start month (settings, 1 to 12, 1 unless set, not dated;\nSETTING_CHANGED key=fiscal-start-month value=<month>; anything else is refused). A fiscal year is\nnamed FY<yyyy> by the calendar year its first day falls in; show on each period the fiscal year its\nfrom-date falls in. A year entry and a button generate that fiscal year's twelve monthly periods\nexactly as the period generator does; show how many were made.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ea5b9b3353055cb07c4cb9577cde91d0f32a3f75",
+  "reset_sha": "",
+  "preagent_sha": "94aa2db9c53a75ab347e8be787c3f4a648203d8d",
+  "prev_sha": "94aa2db9c53a75ab347e8be787c3f4a648203d8d",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4606906000000002,
+    "input_tokens": 6,
+    "output_tokens": 891,
+    "cache_read_tokens": 182646,
+    "cache_creation_tokens": 1024,
+    "num_turns": 2,
+    "duration_ms": 9854,
+    "duration_api_ms": 161582,
+    "model": "claude-opus-5-5",
+    "session_id": "760e521b-037d-4302-8758-111539a27d02",
+    "stop_reason": "success",
+    "result_text": "The fiscal year change is in, and `bin/e2e` passes all 4 tests in the spec (the base \"fiscal year\" test and scenarios 1\u20133).\n\n**Fiscal year start month (a setting)**\n- It's stored in a new sheet column (migration `V73__sheet_fiscal_start_month.sql`) and is 1 until someone sets it. It isn't dated.\n- The server accepts only a whole number from 1 to 12. Anything else is refused with `settings-error`, including a blank, and nothing is written. The settings screen does the same check before sending.\n- A saved change writes `SETTING_CHANGED sheet=\u2026 by=\u2026 key=fiscal-start-month value=<month>` to the audit file.\n- The settings screen has a new field and shows the value in force.\n\n**Fiscal year on each period**\n- Each period row has a new `period-fy` column. It shows `FY<yyyy>` for the fiscal year the period's from-date falls in. The year is the from-date's year if its month is on or after the start month, and the year before otherwise.\n- For example, with a start month of 4, a period starting 2025-12-20 is FY2025.\n\n**Generating a fiscal year's periods**\n- There's a new year field and a \"Generate fiscal year\" button in the periods section. They call a new endpoint, `POST /api/sheets/{id}/periods/generate-fy`.\n- The endpoint works out the 12 months starting from the start month in that year, then passes them to the existing `GeneratePeriods` step. So it behaves exactly like the period generator: it skips months that already exist or overlap another period, and writes `PERIOD_ADDED` records in month order.\n- The count appears in the same `period-generated` place as the other generator's. A year that isn't four digits is refused with `period-generate-error`.\n\nThe main changes are in `Sheet.java`, `SheetResponse.java`, the settings validation, saving and audit classes, the new files in the `period/` package, `sheet-store.ts`, `periods.ts` and `settings.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4606906000000002,
+        "num_turns": 2,
+        "duration_ms": 9854,
+        "duration_api_ms": 161582,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp143.agent.jsonl",
+  "agent_diff_file": "cp143.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
