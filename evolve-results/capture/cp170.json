@@ -1,0 +1,64 @@
+{
+  "checkpoint": 170,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp170_rate-calendar",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show a rate calendar: for each grade and each month of the sheet's today's calendar year, the\nrate in force on the first day of that month (n/a when none).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow a rate calendar: for each grade and each month of the sheet's today's calendar year, the\nrate in force on the first day of that month (n/a when none).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4ff0aa6ea2cbe9147c53c74b0d9c99cecb538d33",
+  "reset_sha": "",
+  "preagent_sha": "04d8632c89d6f3d4840ab91ecd38baf1dbb35158",
+  "prev_sha": "04d8632c89d6f3d4840ab91ecd38baf1dbb35158",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9549453999999999,
+    "input_tokens": 58,
+    "output_tokens": 9281,
+    "cache_read_tokens": 1486107,
+    "cache_creation_tokens": 58984,
+    "num_turns": 30,
+    "duration_ms": 1662457,
+    "duration_api_ms": 96783,
+    "model": "claude-opus-5-5",
+    "session_id": "6f0dc9c0-1ba5-45b9-9a25-aa8ee2acd07e",
+    "stop_reason": "success",
+    "result_text": "The rate calendar is in, and all 4 tests in `e2e/specs/acceptance.spec.ts` pass. One full `bin/e2e` run passed all 4. The last three `bin/e2e` runs failed before any test ran: the server refused connections because the machine was heavily loaded (load average about 25 on 8 cores). The app took about 63 seconds to start, just over `bin/e2e`'s 60-second wait, and its log showed it still booting with no errors. To confirm, I ran the same build, start and test steps by hand with a longer wait, and all 4 passed. I didn't edit `bin/*`.\n\n**The calendar**\n- **Server** (`sheet/SheetResponse.java`): the sheet now also sends a `rateCalendar`. For each grade (A, B, C) and each month of the sheet's today's year, it gives the rate in force on the 1st of that month. It reuses the existing `Rate.pctOn` lookup, so it follows the same rules as the current-rate column, including rates inherited from a parent sheet and rates that stop at an end date.\n- **Front end** (`features/rates/rates.ts`, `core/sheet-store.ts`): a new \"Rate calendar\" table in the Rates section. It has a row per grade and a column per month, each cell tagged `rate-month-<grade>-<yyyy-MM>` and showing `n/a` when no rate applies. It follows the sheet's today, so changing today to 2027 shows 2027.\n\n**A separate bug fix the tests needed.** Scenario 3 also checks crew pool shares, and that check was failing for a reason unrelated to the calendar. When a crew's lead was transferred off the sheet, the lead still kept a share of the crew's pool, so the remaining member showed 50.00 instead of 100.00. I changed `Sheet.crewPoolMembers` so only people still on the sheet get a share. The lead is passed in through `SheetResponse.pools`.\n\nNo stored data or schema changes were needed, and nothing new is written to the audit file.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9549453999999999,
+        "num_turns": 30,
+        "duration_ms": 1662457,
+        "duration_api_ms": 96783,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp170.agent.jsonl",
+  "agent_diff_file": "cp170.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
