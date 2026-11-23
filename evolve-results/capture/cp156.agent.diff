@@ -1,0 +1,328 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+index 74c0448..c731e2a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+@@ -99,7 +99,7 @@ public class ApplyClaimAction {
+         Person person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).orElse(null);
+         String grade = person == null ? null : person.gradeOn(claim.getDate());
+         BigDecimal pct = person == null ? null
+-                : Rate.pctOn(rates.findInForce(sheet.getId()), grade, claim.getDate());
++                : Rate.pctFor(rates.findInForce(sheet.getId()), grade, claim);
+         if (pct == null) {
+             return claim.isBound() ? ClaimResponse.shownDue(claim, null, sheet, grade) : null;
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyResettle.java b/src/main/java/net/officefloor/hq/app/claim/ApplyResettle.java
+index e167385..2e870af 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyResettle.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyResettle.java
+@@ -37,7 +37,7 @@ public class ApplyResettle {
+         String grade = null;
+         if (person != null) {
+             grade = person.gradeOn(claim.getDate());
+-            pct = Rate.pctOn(rates.findInForce(sheet.getId()), grade, claim.getDate());
++            pct = Rate.pctFor(rates.findInForce(sheet.getId()), grade, claim);
+         }
+         BigDecimal fresh = openDue(claim, pct, sheet, grade);
+         BigDecimal old = claim.getSettledDue();
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 4c1b599..381eefb 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -21,6 +21,10 @@ public class Claim {
+     @Column(name = "sheet_id", nullable = false)
+     private String sheetId;
+ 
++    /** For a cloned claim, the key of the claim it was cloned from (null: its own id is its key). */
++    @Column(name = "added_key")
++    private Long addedKey;
++
+     @Column(name = "person_id", nullable = false)
+     private Long personId;
+ 
+@@ -307,6 +311,12 @@ public class Claim {
+         this.batch = batch;
+     }
+ 
++    /** The order in which the claim was added, compared with a forward-only rate's
++     *  {@code forwardAfter}: its id, or for a clone the key of its original; null while unsaved. */
++    public Long getAddedKey() {
++        return addedKey != null ? addedKey : id;
++    }
++
+     public Long getId() {
+         return id;
+     }
+@@ -519,6 +529,7 @@ public class Claim {
+         copy.proofs = proofs;
+         copy.comments = comments;
+         copy.lines = lines;
++        copy.addedKey = getAddedKey();
+         return copy;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimLog.java b/src/main/java/net/officefloor/hq/app/claim/ClaimLog.java
+index aff429d..dd35479 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimLog.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimLog.java
+@@ -26,7 +26,7 @@ public final class ClaimLog {
+         String grade = null;
+         if (person != null) {
+             grade = person.gradeOn(claim.getDate());
+-            pct = Rate.pctOn(rates.findInForce(sheet.getId()), grade, claim.getDate());
++            pct = Rate.pctFor(rates.findInForce(sheet.getId()), grade, claim);
+         }
+         BigDecimal due = ClaimResponse.shownDue(claim, pct, sheet, grade);
+         claim.appendStatusLog(claim.getStatus().name() + " by " + user + " on " + sheet.getToday() + " due="
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+index 2a1934b..5bde734 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimRepository.java
+@@ -9,6 +9,10 @@ import org.springframework.data.repository.query.Param;
+ 
+ public interface ClaimRepository extends JpaRepository<Claim, Long> {
+ 
++    /** The largest claim key yet given (0: none): a claim added later has a larger one. */
++    @Query(value = "SELECT COALESCE(MAX(id), 0) FROM claim", nativeQuery = true)
++    long maxKey();
++
+     /** A sheet's claims, newest first. */
+     List<Claim> findBySheetIdOrderByIdDesc(String sheetId);
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 412231e..cd7059b 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -205,7 +205,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         List<Claim> overdue = claims.stream()
+                 .filter(c -> c.countsFor(person, sheet.getToday()) && ClaimResponse.isOverdue(c, sheet, person.gradeOn(c.getDate()))).toList();
+         BigDecimal overdueTotal = overdue.stream()
+-                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet,
++                .map(c -> ClaimResponse.shownDue(c, Rate.pctFor(rates, person.gradeOn(c.getDate()), c), sheet,
+                         person.gradeOn(c.getDate())))
+                 .filter(java.util.Objects::nonNull)
+                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+@@ -214,7 +214,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         BigDecimal pct = Rate.pctOn(rates, person.gradeOn(today), today);
+         return new PersonResponse(person.getId(), person.getName(), person.gradeOn(today), person.getVersion(),
+                 claimed.toPlainString(),
+-                claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()),
++                claims.stream().map(c -> ClaimResponse.from(c, Rate.pctFor(rates, person.gradeOn(c.getDate()), c),
+                         sheet, Period.nameOn(periods, ClaimResponse.dueBy(c, sheet)), person.gradeOn(c.getDate()))).toList(),
+                 dueTotal(person, claims, rates, pct, sheet), statements.size(),
+                 last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString(),
+@@ -248,7 +248,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+                     long age = Math.max(0, java.time.temporal.ChronoUnit.DAYS.between(c.getDate(), today));
+                     return age >= from && age <= to;
+                 })
+-                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet,
++                .map(c -> ClaimResponse.shownDue(c, Rate.pctFor(rates, person.gradeOn(c.getDate()), c), sheet,
+                         person.gradeOn(c.getDate())))
+                 .filter(java.util.Objects::nonNull)
+                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
+@@ -261,7 +261,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+                 .filter(c -> c.countsFor(person, sheet.getToday()))
+                 .filter(c -> open ? c.getStatus().isOpen()
+                         : c.getStatus() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED)
+-                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet,
++                .map(c -> ClaimResponse.shownDue(c, Rate.pctFor(rates, person.gradeOn(c.getDate()), c), sheet,
+                         person.gradeOn(c.getDate())))
+                 .filter(java.util.Objects::nonNull)
+                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
+@@ -289,11 +289,11 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         if (pctToday == null && counting.stream()
+                 .noneMatch(c -> c.getSettledDue() != null || (c.isBound() && c.getStatedDue() != null)
+                         || ((!gradeToday.equals(person.gradeOn(c.getDate())) || !c.getDate().isAfter(today))
+-                                && Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()) != null))) {
++                                && Rate.pctFor(rates, person.gradeOn(c.getDate()), c) != null))) {
+             return "n/a";
+         }
+         return counting.stream()
+-                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet,
++                .map(c -> ClaimResponse.shownDue(c, Rate.pctFor(rates, person.gradeOn(c.getDate()), c), sheet,
+                         person.gradeOn(c.getDate())))
+                 .filter(java.util.Objects::nonNull)
+                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ApplyRate.java b/src/main/java/net/officefloor/hq/app/rate/ApplyRate.java
+index 4c8aebc..b8660f1 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/ApplyRate.java
++++ b/src/main/java/net/officefloor/hq/app/rate/ApplyRate.java
+@@ -8,7 +8,7 @@ import net.officefloor.plugin.variable.Val;
+ public class ApplyRate {
+ 
+     public void apply(@Val RateInput input, @Val Sheet sheet, RateRepository repository,
+-            RateVersionRepository versions) {
+-        RateRules.set(input, sheet, repository, versions);
++            RateVersionRepository versions, net.officefloor.hq.app.claim.ClaimRepository claims) {
++        RateRules.set(input, sheet, repository, versions, claims);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ImportRates.java b/src/main/java/net/officefloor/hq/app/rate/ImportRates.java
+index ec9c634..f5d10d9 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/ImportRates.java
++++ b/src/main/java/net/officefloor/hq/app/rate/ImportRates.java
+@@ -22,7 +22,7 @@ public class ImportRates {
+         String user = Audit.user(http);
+         for (RateInput input : imported.lines()) {
+             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
+-            RateRules.set(input, sheet, rates, versions);
++            RateRules.set(input, sheet, rates, versions, claims);
+             rates.flush();
+             RateRules.record(input, sheet, audit, user);
+             RollupLines.record(before, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit, user);
+diff --git a/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java b/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java
+index 5ed2ae5..cbbab6c 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java
++++ b/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java
+@@ -44,7 +44,7 @@ public class PreviewRate {
+                 if (!input.grade().equals(grade)) {
+                     continue;
+                 }
+-                BigDecimal now = ClaimResponse.shownDue(claim, Rate.pctOn(sheetRates, grade, claim.getDate()), sheet, grade);
++                BigDecimal now = ClaimResponse.shownDue(claim, Rate.pctFor(sheetRates, grade, claim), sheet, grade);
+                 BigDecimal then = ClaimResponse.shownDue(claim, input.pct(), sheet, grade);
+                 if (Objects.equals(now == null ? null : now.setScale(2), then == null ? null : then.setScale(2))) {
+                     continue;
+diff --git a/src/main/java/net/officefloor/hq/app/rate/Rate.java b/src/main/java/net/officefloor/hq/app/rate/Rate.java
+index 601e983..891d355 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/Rate.java
++++ b/src/main/java/net/officefloor/hq/app/rate/Rate.java
+@@ -10,6 +10,7 @@ import java.math.BigDecimal;
+ import java.math.RoundingMode;
+ import java.time.LocalDate;
+ import java.util.Collection;
++import java.util.List;
+ import java.util.Objects;
+ 
+ /** A sheet's rate for a grade: a percent with two decimals, in force from its from-date (null: from
+@@ -42,6 +43,11 @@ public class Rate {
+     @Column(nullable = false)
+     private int version = 1;
+ 
++    /** Forward-only (saved with a from-date on or after the sheet's today): the largest claim key
++     *  when it was saved, so it applies only to claims with a larger key. Null: applies to every claim. */
++    @Column(name = "forward_after")
++    private Long forwardAfter;
++
+     /** How many sheets up the rate comes from: 0 this sheet's own, 1 its parent's, and so on. Never stored. */
+     private transient int level;
+ 
+@@ -95,6 +101,14 @@ public class Rate {
+         this.version = version;
+     }
+ 
++    public Long getForwardAfter() {
++        return forwardAfter;
++    }
++
++    public void setForwardAfter(Long forwardAfter) {
++        this.forwardAfter = forwardAfter;
++    }
++
+     /** Whether this rate is inherited from a sheet further up rather than the sheet's own. */
+     public boolean isInherited() {
+         return level > 0;
+@@ -105,6 +119,7 @@ public class Rate {
+         Rate copy = new Rate(sheetId, grade, from, pct);
+         copy.to = to;
+         copy.version = version;
++        copy.forwardAfter = forwardAfter;
+         copy.level = level;
+         return copy;
+     }
+@@ -151,6 +166,23 @@ public class Rate {
+         return best.pct;
+     }
+ 
++    /** The percent of the grade's rate that applies to {@code claim} on its date: as
++     *  {@link #pctOn(Collection, String, LocalDate)}, leaving out forward-only rates saved after the
++     *  claim was added. */
++    public static BigDecimal pctFor(Collection<Rate> rates, String grade, net.officefloor.hq.app.claim.Claim claim) {
++        Long key = claim.getAddedKey();
++        if (key == null) {
++            return pctOn(rates, grade, claim.getDate()); // not yet added: every rate applies
++        }
++        List<Rate> applying = new java.util.ArrayList<>();
++        for (Rate r : rates) {
++            if (r.forwardAfter == null || key > r.forwardAfter) {
++                applying.add(r);
++            }
++        }
++        return pctOn(applying, grade, claim.getDate());
++    }
++
+     /** {@code amount} times {@code pct}, divided by 100, rounded half to even to two decimals. */
+     public static BigDecimal due(BigDecimal amount, BigDecimal pct) {
+         return due(amount, pct, RoundingMode.HALF_EVEN);
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateRules.java b/src/main/java/net/officefloor/hq/app/rate/RateRules.java
+index d055875..9321f16 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateRules.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateRules.java
+@@ -10,6 +10,7 @@ import java.util.List;
+ import java.util.Set;
+ import java.util.regex.Pattern;
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.ClaimRepository;
+ import net.officefloor.hq.app.sheet.Sheet;
+ 
+ /** The rate form's rules, shared by setting one rate and importing many: checking a rate, setting it
+@@ -60,7 +61,8 @@ public final class RateRules {
+ 
+     /** Set the rate as the rate form does: a grade and from-date that already have a rate keep the value
+      *  it replaces as an older version, and the new value becomes the rate's newest version. */
+-    public static void set(RateInput input, Sheet sheet, RateRepository repository, RateVersionRepository versions) {
++    public static void set(RateInput input, Sheet sheet, RateRepository repository, RateVersionRepository versions,
++            ClaimRepository claims) {
+         java.util.Optional<Rate> existing = repository.findRate(sheet.getId(), input.grade(), input.from());
+         Rate rate;
+         if (existing.isPresent()) {
+@@ -72,6 +74,13 @@ public final class RateRules {
+         }
+         rate.setPct(input.pct());
+         rate.setTo(input.to());
++        // with a from-date on or after the sheet's today, the rate applies only to claims added from now on
++        boolean forward = input.from() != null && sheet.getToday() != null && !input.from().isBefore(sheet.getToday());
++        if (!forward) {
++            rate.setForwardAfter(null);
++        } else if (rate.getForwardAfter() == null || existing.isEmpty()) {
++            rate.setForwardAfter(claims.maxKey());
++        }
+         repository.save(rate);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/CloneSheet.java b/src/main/java/net/officefloor/hq/app/sheet/CloneSheet.java
+index f7315dc..2b942b5 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/CloneSheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/CloneSheet.java
+@@ -71,6 +71,7 @@ public class CloneSheet {
+             Rate copy = new Rate(toId, rate.getGrade(), rate.getFrom(), rate.getPct());
+             copy.setTo(rate.getTo());
+             copy.setVersion(rate.getVersion());
++            copy.setForwardAfter(rate.getForwardAfter());
+             copy = rates.save(copy);
+             for (RateVersion older : rateVersions.findByRateIdOrderByVersionAsc(rate.getId())) {
+                 rateVersions.save(new RateVersion(copy.getId(), older.getVersion(), older.getPct(), older.getTo()));
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index 411f76e..5f26f15 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -67,7 +67,7 @@ public class TakeStatement {
+         for (Claim claim : basisClaims) {
+             if (claim.countsFor(basisPerson, date)) {
+                 figures.put(claim.getId(), ClaimResponse.figure(claim,
+-                        Rate.pctOn(basisRates, basisPerson.gradeOn(claim.getDate()), claim.getDate()), basisSheet));
++                        Rate.pctFor(basisRates, basisPerson.gradeOn(claim.getDate()), claim), basisSheet));
+             }
+         }
+         for (Claim claim : theirs) {
+diff --git a/src/main/resources/db/migration/V79__forward_only_rates.sql b/src/main/resources/db/migration/V79__forward_only_rates.sql
+new file mode 100644
+index 0000000..7cad72c
+--- /dev/null
++++ b/src/main/resources/db/migration/V79__forward_only_rates.sql
+@@ -0,0 +1,6 @@
++-- A rate saved with a from-date on or after the sheet's today is forward-only: it applies only to
++-- claims added after it was saved. forward_after holds the largest claim key when it was saved (null:
++-- the rate applies to every claim). A claim's key is its id, or for a cloned claim (added_key) the
++-- key of the claim it was cloned from, so a clone keeps the rates its original used.
++ALTER TABLE rate ADD COLUMN forward_after BIGINT;
++ALTER TABLE claim ADD COLUMN added_key BIGINT;
