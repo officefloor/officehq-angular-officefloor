@@ -33,4 +33,32 @@ public final class Corrections {
                     + input.corrects() + " is not one).");
         }
     }
+
+    /** Refuse a correction of {@code personId} larger than what remains of the claim it corrects: that
+     *  claim's amount less the amounts of the corrections already made against it (VOID or DELETED ones
+     *  left out, as is the claim {@code selfId} being edited, if any). */
+    public static void refuseIfOverRemaining(ClaimRepository repository, String sheetId, Long personId,
+            ClaimInput input, Long selfId) throws InvalidClaimException {
+        if (!input.isCorrection()) {
+            return;
+        }
+        Claim target = repository.findBySheetIdAndNumber(sheetId, input.corrects()).stream()
+                .filter(c -> c.getPersonId().equals(personId) && c.getStatus() == ClaimStatus.SETTLED)
+                .findFirst().orElse(null);
+        if (target == null) {
+            return;
+        }
+        java.math.BigDecimal remaining = target.getAmount();
+        for (Claim c : repository.findBySheetIdAndPersonIdOrderByIdDesc(sheetId, personId)) {
+            if (input.corrects().equals(c.getCorrects()) && !c.getId().equals(selfId)
+                    && c.getStatus() != ClaimStatus.VOID && c.getStatus() != ClaimStatus.DELETED) {
+                remaining = remaining.subtract(c.getAmount().abs());
+            }
+        }
+        if (input.amount().abs().compareTo(remaining) > 0) {
+            throw new InvalidClaimException("A correction may not exceed what remains of claim no. "
+                    + input.corrects() + " (" + remaining.max(java.math.BigDecimal.ZERO).setScale(2).toPlainString()
+                    + ").");
+        }
+    }
 }

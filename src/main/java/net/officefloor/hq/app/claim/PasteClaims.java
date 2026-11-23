@@ -136,6 +136,7 @@ public class PasteClaims {
         ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "added", ClosedPeriods.dueByFor(person, sheet, date));
         RetiredPeople.refuseIfAfterRetirement(person, date);
         Corrections.refuseIfNotCorrecting(claims, sheet.getId(), person.getId(), input);
+        Corrections.refuseIfOverRemaining(claims, sheet.getId(), person.getId(), input, null);
         Claim claim = new Claim(sheet.getId(), person.getId(), input.amount(), date, input.note(), input.corrects());
         claim.setRef(input.ref());
         claim.setDueBy(ClosedPeriods.dueByFor(person, sheet, date));

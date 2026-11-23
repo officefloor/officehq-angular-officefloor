@@ -31,6 +31,7 @@ public class ApplyClaim {
             RetiredPeople.refuseIfAfterRetirement(person, input.dateOn(sheet));
         }
         Corrections.refuseIfNotCorrecting(repository, sheet.getId(), claim.getPersonId(), input);
+        Corrections.refuseIfOverRemaining(repository, sheet.getId(), claim.getPersonId(), input, claim.getId());
         ClaimRefs.refuseIfUsed(repository, sheet.getId(), input.ref(), claim.getId());
         claim.setAmount(input.amount());
         claim.setCorrects(input.corrects());

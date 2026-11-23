@@ -17,6 +17,7 @@ public class BuildClaim {
         ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "added", dueBy);
         RetiredPeople.refuseIfAfterRetirement(person, input.dateOn(sheet));
         Corrections.refuseIfNotCorrecting(repository, sheet.getId(), person.getId(), input);
+        Corrections.refuseIfOverRemaining(repository, sheet.getId(), person.getId(), input, null);
         ClaimRefs.refuseIfUsed(repository, sheet.getId(), input.ref(), null);
         Claim claim = new Claim(sheet.getId(), person.getId(), input.amount(), input.dateOn(sheet), input.note(),
                 input.corrects());
