@@ -1,6 +1,6 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ClaimDto, PersonDto, SheetStore } from '../../core/sheet-store';
+import { ClaimAction, ClaimDto, PersonDto, SheetStore } from '../../core/sheet-store';
 
 const AMOUNT = /^\d+(\.\d{1,2})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -49,6 +49,17 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             on <span data-testid="claim-date">{{ c.date }}</span>
             <span data-testid="claim-note">{{ c.note }}</span>
             — due <span data-testid="claim-due">{{ c.due }}</span>
+            <span data-testid="claim-status">{{ c.status }}</span>
+            @for (a of actions; track a.action) {
+              <button
+                type="button"
+                [attr.data-testid]="'claim-' + a.action"
+                [attr.aria-label]="a.label + ' claim of ' + c.amount + ' on ' + c.date"
+                (click)="act(c, a.action)"
+              >
+                {{ a.label }}
+              </button>
+            }
             <button
               type="button"
               data-testid="claim-edit"
@@ -59,6 +70,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             </button>
             @if (editingId() === c.id) {
               <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+            }
+            @if (rowErrors()[c.id]; as rowError) {
+              <p role="alert" data-testid="claim-error">{{ rowError }}</p>
             }
           </li>
         }
@@ -74,6 +88,13 @@ export class Claims {
   protected readonly note = signal('');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal('');
+  /** Each claim row's error from its last refused status change, by claim id. */
+  protected readonly rowErrors = signal<Record<number, string>>({});
+  protected readonly actions: { action: ClaimAction; label: string }[] = [
+    { action: 'open', label: 'Open' },
+    { action: 'settle', label: 'Settle' },
+    { action: 'void', label: 'Void' },
+  ];
   protected readonly formLabel = computed(
     () => (this.editingId() === null ? 'Add claim for ' : 'Edit claim of ') + this.person().name,
   );
@@ -87,7 +108,30 @@ export class Claims {
     this.error.set('');
   }
 
+  private setRowError(id: number, message: string): void {
+    this.rowErrors.update((errors) => {
+      const next = { ...errors };
+      if (message) next[id] = message;
+      else delete next[id];
+      return next;
+    });
+  }
+
+  protected async act(c: ClaimDto, action: ClaimAction): Promise<void> {
+    this.setRowError(c.id, '');
+    try {
+      await this.sheets.claimAction(c.id, action);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(c.id, reason || 'The claim\'s status could not be changed.');
+    }
+  }
+
   protected openEditor(c: ClaimDto): void {
+    this.setRowError(c.id, '');
     this.editingId.set(c.id);
     this.amount.set(c.amount);
     this.date.set(c.date);

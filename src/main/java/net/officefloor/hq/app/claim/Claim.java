@@ -9,7 +9,7 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
-/** A claim of a person on a sheet: an amount (0.00 or more), a date and a note (may be empty). */
+/** A claim of a person on a sheet: an amount (0.00 or more), a date, a note (may be empty) and a status. */
 @Entity
 @Table(name = "claim")
 public class Claim {
@@ -33,6 +33,9 @@ public class Claim {
     @Column(nullable = false)
     private String note;
 
+    @Column(nullable = false)
+    private String status;
+
     protected Claim() {
     }
 
@@ -42,6 +45,7 @@ public class Claim {
         this.amount = amount;
         this.date = date;
         this.note = note;
+        this.status = ClaimStatus.DRAFT.name();
     }
 
     public Long getId() {
@@ -78,5 +82,18 @@ public class Claim {
 
     public void setNote(String note) {
         this.note = note;
+    }
+
+    public ClaimStatus getStatus() {
+        return ClaimStatus.valueOf(status);
+    }
+
+    public void setStatus(ClaimStatus status) {
+        this.status = status.name();
+    }
+
+    /** Whether the claim counts toward claimed, due-total and every total. */
+    public boolean counts() {
+        return getStatus().counts();
     }
 }

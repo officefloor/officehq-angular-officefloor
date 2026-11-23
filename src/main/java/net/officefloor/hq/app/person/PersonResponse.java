@@ -6,7 +6,8 @@ import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimResponse;
 import net.officefloor.hq.app.rate.Rate;
 
-/** A person with their claims (newest first), claimed: the sum of their claims' amounts, and
+/** A person with their claims (newest first), claimed: the sum of the amounts of their
+ *  claims that count (OPEN and SETTLED), and
  *  dueTotal: claimed times their grade's rate, divided by 100 (two decimals), or "n/a" when their
  *  grade has no rate. */
 public record PersonResponse(long id, String name, String grade, String claimed, List<ClaimResponse> claims,
@@ -21,8 +22,8 @@ public record PersonResponse(long id, String name, String grade, String claimed,
                 pct == null ? "n/a" : Rate.due(claimed, pct).toPlainString());
     }
 
-    /** The sum of the claims' amounts, with two decimals. */
+    /** The sum of the amounts of the claims that count (OPEN and SETTLED), with two decimals. */
     public static BigDecimal claimed(List<Claim> claims) {
-        return claims.stream().map(Claim::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+        return claims.stream().filter(Claim::counts).map(Claim::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
     }
 }

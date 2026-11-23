@@ -13,7 +13,14 @@ export interface ClaimDto {
   note: string;
   /** The amount times the person's grade's rate, divided by 100 (two decimals), or "n/a". */
   due: string;
+  status: ClaimStatus;
 }
+
+/** A claim starts DRAFT; only OPEN and SETTLED claims count toward claimed and due totals. */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+
+/** A change of a claim's status. */
+export type ClaimAction = 'open' | 'settle' | 'void';
 
 export interface ClaimInput {
   amount: string;
@@ -26,7 +33,7 @@ export interface PersonDto {
   id: number;
   name: string;
   grade: Grade;
-  /** The sum of the person's claims' amounts, with two decimals. */
+  /** The sum of the amounts of the person's OPEN and SETTLED claims, with two decimals. */
   claimed: string;
   /** The person's claims, newest first. */
   claims: ClaimDto[];
@@ -119,6 +126,17 @@ export class SheetStore {
       this.http.put<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}`,
         claim,
+      ),
+    );
+  }
+
+  /** Change a claim's status. Rejects (HTTP 400) when its current status does not allow it. */
+  async claimAction(claimId: number, action: ClaimAction): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.put<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/status`,
+        { action },
       ),
     );
   }
