@@ -110,9 +110,10 @@ public class Sheet {
             if (existing != null) {
                 poolMembers.remove(existing);
                 poolMembers.add(new PoolMember(existing.getPool(), intoId, existing.getShare().add(from.getShare()),
-                        existing.getSeq()));
+                        existing.getSeq()).dated(existing.getFrom(), existing.getTo()));
             } else {
-                poolMembers.add(new PoolMember(from.getPool(), intoId, from.getShare(), from.getSeq()));
+                poolMembers.add(new PoolMember(from.getPool(), intoId, from.getShare(), from.getSeq())
+                        .dated(from.getFrom(), from.getTo()));
             }
         }
     }
@@ -180,18 +181,17 @@ public class Sheet {
 
     /** Add the pool named {@code member} to the pool named {@code pool} with {@code share}. The caller
      *  checks it is not already a member of a pool, does not make a cycle and keeps chains three deep. */
-    public void addPoolPoolMember(String pool, String member, BigDecimal share) {
+    public void addPoolPoolMember(String pool, String member, BigDecimal share, LocalDate from, LocalDate to) {
         if (poolMembers == null) {
             poolMembers = new ArrayList<>();
         }
         poolMembers.add(PoolMember.ofPool(pool, member, share,
-                poolMembers.stream().mapToInt(PoolMember::getSeq).max().orElse(0) + 1));
+                poolMembers.stream().mapToInt(PoolMember::getSeq).max().orElse(0) + 1).dated(from, to));
     }
 
     /** Add the person of {@code personId} to the pool named {@code pool} with {@code share}; false when
-     *  they are already in it. */
-
-    public boolean addPoolMember(String pool, Long personId, BigDecimal share) {
+     *  they are already in it. The membership runs from {@code from} to {@code to} (either null: open). */
+    public boolean addPoolMember(String pool, Long personId, BigDecimal share, LocalDate from, LocalDate to) {
         if (poolMembers == null) {
             poolMembers = new ArrayList<>();
         }
@@ -199,7 +199,7 @@ public class Sheet {
             return false;
         }
         poolMembers.add(new PoolMember(pool, personId, share,
-                poolMembers.stream().mapToInt(PoolMember::getSeq).max().orElse(0) + 1));
+                poolMembers.stream().mapToInt(PoolMember::getSeq).max().orElse(0) + 1).dated(from, to));
         return true;
     }
 

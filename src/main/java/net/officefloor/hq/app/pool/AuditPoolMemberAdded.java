@@ -9,7 +9,14 @@ import net.officefloor.plugin.variable.Val;
 public class AuditPoolMemberAdded {
 
     public void audit(@Val AddedPoolMember member, @Val Sheet sheet, HttpServletRequest http, Audit audit) {
-        audit.change("POOL_MEMBER_ADDED", sheet.getId(), Audit.user(http), "pool=" + member.pool(),
-                "name=" + member.name(), "share=" + member.share().setScale(2).toPlainString());
+        java.util.List<String> fields = new java.util.ArrayList<>(java.util.List.of("pool=" + member.pool(),
+                "name=" + member.name(), "share=" + member.share().setScale(2).toPlainString()));
+        if (member.from() != null) {
+            fields.add("from=" + member.from());
+        }
+        if (member.to() != null) {
+            fields.add("to=" + member.to());
+        }
+        audit.change("POOL_MEMBER_ADDED", sheet.getId(), Audit.user(http), fields.toArray(String[]::new));
     }
 }

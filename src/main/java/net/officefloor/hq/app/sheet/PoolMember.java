@@ -3,6 +3,7 @@ package net.officefloor.hq.app.sheet;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 /** A member of a pool: a person on the sheet or another pool of the sheet (by name), its share percent (two decimals) and their place in
  *  the order members were added. */
@@ -24,6 +25,14 @@ public class PoolMember {
     @Column(name = "seq", nullable = false)
     private int seq;
 
+    /** The first day of the membership (inclusive), or null when open. */
+    @Column(name = "from_date")
+    private LocalDate from;
+
+    /** The last day of the membership (inclusive), or null when open. */
+    @Column(name = "to_date")
+    private LocalDate to;
+
     protected PoolMember() {
     }
 
@@ -39,6 +48,29 @@ public class PoolMember {
         PoolMember m = new PoolMember(pool, null, share, seq);
         m.memberPool = memberPool;
         return m;
+    }
+
+    /** This member with the dates {@code from} and {@code to} (either null: open). */
+    public PoolMember dated(LocalDate from, LocalDate to) {
+        this.from = from;
+        this.to = to;
+        return this;
+    }
+
+    public LocalDate getFrom() {
+        return from;
+    }
+
+    public LocalDate getTo() {
+        return to;
+    }
+
+    /** Whether the membership's dates include {@code date} (a null date: always). */
+    public boolean activeOn(LocalDate date) {
+        if (date == null) {
+            return true;
+        }
+        return (from == null || !date.isBefore(from)) && (to == null || !date.isAfter(to));
     }
 
     /** The name of the pool that is this member, or null when the member is a person. */

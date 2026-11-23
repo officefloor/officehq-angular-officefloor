@@ -240,7 +240,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 PoolMember m = work.shown().get(i);
                 members.add(new PoolMemberRow(m.getPersonId() == null ? 0L : m.getPersonId(), work.names().get(i),
                         m.getShare().setScale(2).toPlainString(), work.retired().get(i) ? "yes" : "no",
-                        work.cuts() == null ? "" : work.cuts().get(i).toPlainString(),
+                        work.cuts() == null || work.cuts().get(i) == null ? "" : work.cuts().get(i).toPlainString(),
                         m.getMemberPool() == null ? "" : m.getMemberPool()));
             }
             return new PoolRow(pool.getName(), work.total().toPlainString(), work.balanced() ? "yes" : "no", members);
@@ -275,6 +275,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<Boolean> retired = new java.util.ArrayList<>();
         List<Boolean> held = new java.util.ArrayList<>();
         BigDecimal total = BigDecimal.ZERO.setScale(2);
+        List<Boolean> inDates = new java.util.ArrayList<>();
         for (PoolMember m : sheet.poolMembers(name)) {
             boolean gone;
             boolean onHold = false;
@@ -290,16 +291,18 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 gone = person.isRetired();
                 onHold = person.heldOn(sheet.getToday());
             }
+            boolean active = m.activeOn(sheet.getToday());
             shown.add(m);
             retired.add(gone);
             held.add(onHold);
-            if (!gone) {
+            inDates.add(active);
+            if (!gone && active) {
                 total = total.add(m.getShare());
             }
         }
         total = total.setScale(2);
         boolean balanced = total.compareTo(FULL_SHARE) == 0;
-        List<BigDecimal> cuts = balanced && pot != null ? cuts(pot, shown, retired, held) : null;
+        List<BigDecimal> cuts = balanced && pot != null ? cuts(pot, shown, retired, held, inDates) : null;
         PoolWork work = new PoolWork(shown, names, retired, total, balanced, cuts);
         done.put(name, work);
         visiting.remove(name);
@@ -310,12 +313,13 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
      *  retired nor on a hold in force on the sheet's today; any other member gets 0.00. Each member with a cut
      *  gets the pot times their share over the shares of the members with a cut added up, rounded half to
      *  even to two decimals; the remainder (the pot minus the cuts added up) goes to the member with a cut
-     *  with the largest share, the earliest added on a tie. When no member has a cut, each gets 0.00. */
+     *  with the largest share, the earliest added on a tie. When no member has a cut, each gets 0.00. A member
+     *  whose membership dates do not include the sheet's today is left out entirely: its cut is null. */
     private static List<BigDecimal> cuts(BigDecimal pot, List<PoolMember> members, List<Boolean> retired,
-            List<Boolean> held) {
+            List<Boolean> held, List<Boolean> inDates) {
         BigDecimal shares = BigDecimal.ZERO;
         for (int i = 0; i < members.size(); i++) {
-            if (!retired.get(i) && !held.get(i)) {
+            if (inDates.get(i) && !retired.get(i) && !held.get(i)) {
                 shares = shares.add(members.get(i).getShare());
             }
         }
@@ -323,6 +327,10 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         BigDecimal sum = BigDecimal.ZERO.setScale(2);
         int largest = -1;
         for (int i = 0; i < members.size(); i++) {
+            if (!inDates.get(i)) {
+                cuts.add(null);
+                continue;
+            }
             BigDecimal cut = BigDecimal.ZERO.setScale(2);
             if (!retired.get(i) && !held.get(i) && shares.signum() > 0) {
                 BigDecimal share = members.get(i).getShare();

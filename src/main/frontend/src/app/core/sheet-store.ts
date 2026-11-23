@@ -332,7 +332,8 @@ export interface PoolMemberDto {
   share: string;
   retired: 'yes' | 'no';
   /** Their cut of the pool's pot (the sheet's pot, or for a pool that is a member of another its cut
-   *  there), two decimals; '' when the pool is not balanced or has no pot. */
+   *  there), two decimals; '' when the pool is not balanced or has no pot, or when the membership's
+   *  dates do not include the sheet's today (the member is then left out of the pool entirely). */
   cut: string;
 }
 
@@ -1121,24 +1122,33 @@ export class SheetStore {
   }
 
   /** Add a person to a pool with a share percent. Rejects (HTTP 400) when the person is already in the
-   *  pool or the share is not more than 0.00 and at most 100.00 with up to two decimals. */
-  async addPoolMember(pool: string, personId: number, share: string): Promise<void> {
+   *  pool or the share is not more than 0.00 and at most 100.00 with up to two decimals, or the to-date
+   *  (optional, yyyy-MM-dd; '' when none) is before the from-date (likewise). */
+  async addPoolMember(pool: string, personId: number, share: string, from = '', to = ''): Promise<void> {
     const sheet = this.requireSheet();
     await this.apply(
-      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`, { pool, personId, share }),
+      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`, {
+        pool,
+        personId,
+        share,
+        from,
+        to,
+      }),
     );
   }
 
   /** Add another pool to a pool with a share percent. Rejects (HTTP 400) when that pool is already a
    *  member of a pool, would contain itself, would make a chain of pools more than three deep, or the
    *  share is not acceptable. */
-  async addPoolPoolMember(pool: string, memberPool: string, share: string): Promise<void> {
+  async addPoolPoolMember(pool: string, memberPool: string, share: string, from = '', to = ''): Promise<void> {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`, {
         pool,
         memberPool,
         share,
+        from,
+        to,
       }),
     );
   }

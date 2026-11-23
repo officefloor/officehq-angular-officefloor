@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { PersonDto, PoolDto, PoolMemberDto, SheetStore } from '../../core/sheet-store';
 
 const SHARE = /^\d{1,3}(\.\d{1,2})?$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The reason a 400 gave, or `fallback`. */
 function reasonOf(err: unknown, fallback: string): string {
@@ -54,6 +55,10 @@ function reasonOf(err: unknown, fallback: string): string {
         [value]="share()"
         (input)="onShare($event)"
       />
+      <label [for]="ids.from">From (optional)</label>
+      <input [id]="ids.from" data-testid="pool-member-from" type="date" [value]="from()" (input)="onFrom($event)" />
+      <label [for]="ids.to">To (optional)</label>
+      <input [id]="ids.to" data-testid="pool-member-to" type="date" [value]="to()" (input)="onTo($event)" />
       <button type="submit" data-testid="pool-member-add">Add member</button>
       @if (error()) {
         <p role="alert" data-testid="pool-error">{{ error() }}</p>
@@ -69,11 +74,18 @@ export class PoolRow {
   protected readonly poolNames = computed(() => this.pools().map((p) => p.name));
   protected readonly personId = signal('');
   protected readonly share = signal('');
+  protected readonly from = signal('');
+  protected readonly to = signal('');
   protected readonly error = signal('');
   private static next = 0;
   protected readonly ids = (() => {
     const n = ++PoolRow.next;
-    return { select: `pool-member-select-${n}`, share: `pool-member-share-${n}` };
+    return {
+      select: `pool-member-select-${n}`,
+      share: `pool-member-share-${n}`,
+      from: `pool-member-from-${n}`,
+      to: `pool-member-to-${n}`,
+    };
   })();
   private busy = false;
 
@@ -89,6 +101,16 @@ export class PoolRow {
 
   protected onShare(e: Event): void {
     this.share.set((e.target as HTMLInputElement).value);
+    this.error.set('');
+  }
+
+  protected onFrom(e: Event): void {
+    this.from.set((e.target as HTMLInputElement).value);
+    this.error.set('');
+  }
+
+  protected onTo(e: Event): void {
+    this.to.set((e.target as HTMLInputElement).value);
     this.error.set('');
   }
 
@@ -124,14 +146,26 @@ export class PoolRow {
         this.error.set('The share must be more than 0.00 and at most 100.00.');
         return;
       }
+      const from = this.from().trim();
+      const to = this.to().trim();
+      if ((from && !DATE.test(from)) || (to && !DATE.test(to))) {
+        this.error.set('The dates must be real dates (yyyy-mm-dd).');
+        return;
+      }
+      if (from && to && to < from) {
+        this.error.set('The to-date cannot be before the from-date.');
+        return;
+      }
       try {
         if (memberPool) {
-          await this.sheets.addPoolPoolMember(pool.name, memberPool, share);
+          await this.sheets.addPoolPoolMember(pool.name, memberPool, share, from, to);
         } else {
-          await this.sheets.addPoolMember(pool.name, id, share);
+          await this.sheets.addPoolMember(pool.name, id, share, from, to);
         }
         this.personId.set('');
         this.share.set('');
+        this.from.set('');
+        this.to.set('');
       } catch (err) {
         this.error.set(reasonOf(err, 'The member could not be added to the pool.'));
       }

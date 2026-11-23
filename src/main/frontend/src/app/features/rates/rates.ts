@@ -169,11 +169,15 @@ export class Rates {
   protected onPreviewGrade(e: Event): void {
     this.previewGrade.set((e.target as HTMLSelectElement).value as Grade);
     this.previewError.set('');
+    this.previewResult.set(null); // a result for another candidate is stale
+    this.previewSeq++;
   }
 
   protected onPreviewPct(e: Event): void {
     this.previewPct.set((e.target as HTMLInputElement).value);
     this.previewError.set('');
+    this.previewResult.set(null); // a result for another candidate is stale
+    this.previewSeq++;
   }
 
   /** Show how a candidate rate would change the grade's open dues; the old result is gone meanwhile. */

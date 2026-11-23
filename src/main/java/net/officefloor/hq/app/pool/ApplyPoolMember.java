@@ -23,16 +23,18 @@ public class ApplyPoolMember {
         if (member.memberPool() != null) {
             addPool(member, sheet);
             sheets.saveAndFlush(sheet);
-            added.set(new AddedPoolMember(member.pool(), member.memberPool(), member.share()));
+            added.set(new AddedPoolMember(member.pool(), member.memberPool(), member.share(), member.from(),
+                    member.to()));
             return;
         }
         Person person = people.findByIdAndSheetId(member.personId(), sheet.getId())
                 .orElseThrow(() -> new InvalidPoolException("That person is not on this sheet."));
-        if (!sheet.addPoolMember(member.pool(), person.getId(), member.share())) {
+        if (!sheet.addPoolMember(member.pool(), person.getId(), member.share(), member.from(), member.to())) {
             throw new InvalidPoolException(person.getName() + " is already in pool \"" + member.pool() + "\".");
         }
         sheets.saveAndFlush(sheet); // one added at once by another user fails here, before anything is audited
-        added.set(new AddedPoolMember(member.pool(), person.getName(), member.share()));
+        added.set(new AddedPoolMember(member.pool(), person.getName(), member.share(), member.from(),
+                member.to()));
     }
 
     private static void addPool(NewPoolMember member, Sheet sheet) throws InvalidPoolException {
@@ -51,6 +53,6 @@ public class ApplyPoolMember {
         if (sheet.poolDepth(pool) + sheet.poolHeight(child) > MAX_DEPTH) {
             throw new InvalidPoolException("A chain of pools is at most " + MAX_DEPTH + " deep.");
         }
-        sheet.addPoolPoolMember(pool, child, member.share());
+        sheet.addPoolPoolMember(pool, child, member.share(), member.from(), member.to());
     }
 }
