@@ -1,0 +1,18 @@
+# Import rates (body: text of grade,rate,from,to lines; from and to may be absent or blank). Every line
+# is checked first by the rate form's rules; if any fails the import is refused (400) and nothing is
+# written. Otherwise each line is set in order as the rate form sets it (RATE_SET, then the figures it
+# moved), and the answer carries the sheet and how many rates were set.
+validate:
+  class: net.officefloor.hq.app.rate.ValidateImportRates
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: import
+import:
+  class: net.officefloor.hq.app.rate.ImportRates
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.rate.RespondWithImportRates
+  govern: [ transaction ]

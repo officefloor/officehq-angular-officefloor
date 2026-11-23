@@ -7,10 +7,6 @@ import net.officefloor.plugin.variable.Val;
 public class ApplyRate {
 
     public void apply(@Val RateInput input, @Val Sheet sheet, RateRepository repository) {
-        Rate rate = repository.findRate(sheet.getId(), input.grade(), input.from())
-                .orElseGet(() -> new Rate(sheet.getId(), input.grade(), input.from(), input.pct()));
-        rate.setPct(input.pct());
-        rate.setTo(input.to());
-        repository.save(rate);
+        RateRules.set(input, sheet, repository);
     }
 }

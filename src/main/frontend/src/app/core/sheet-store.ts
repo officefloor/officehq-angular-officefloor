@@ -178,6 +178,11 @@ export interface PasteClaimsResult {
   added: number;
 }
 
+/** The answer to an import of rates: how many rates were set. */
+export interface ImportRatesResult {
+  set: number;
+}
+
 /** The answer to a generate of periods: how many monthly periods were made. */
 export interface GeneratePeriodsResult {
   made: number;
@@ -963,6 +968,21 @@ export class SheetStore {
       this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/audit`, { params: { name } }),
     );
     return res.lines;
+  }
+
+  /** Import rates: lines of grade,rate,from,to, each set in order as the rate form sets it. Rejects
+   *  (HTTP 400), setting nothing, when any line fails the rate form's rules. */
+  async importRates(text: string): Promise<ImportRatesResult> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const answer = await firstValueFrom(
+      this.http.post<{ sheet: SheetDto } & ImportRatesResult>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/rates/import`,
+        { text },
+      ),
+    );
+    if (mine === this.seq) this.current.set(answer.sheet);
+    return { set: answer.set };
   }
 
   async setRate(grade: Grade, pct: string, from: string, to = ''): Promise<void> {

@@ -16,13 +16,14 @@ import { Consolidated } from '../consolidated/consolidated';
 import { People } from '../people/people';
 import { Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
+import { ImportRates } from '../rates/import-rates';
 import { Settings } from '../settings/settings';
 import { Summary } from '../summary/summary';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [AuditViewer, Consolidated, BulkOpen, BulkSettle, BulkReassign, PasteClaims, Delegations, Holidays, VoidReasons, Templates, Pools, Header, People, Periods, Rates, Settings, Summary],
+  imports: [AuditViewer, ImportRates, Consolidated, BulkOpen, BulkSettle, BulkReassign, PasteClaims, Delegations, Holidays, VoidReasons, Templates, Pools, Header, People, Periods, Rates, Settings, Summary],
   template: `
     @if (session.user(); as user) {
       <app-header />
@@ -85,6 +86,7 @@ import { Summary } from '../summary/summary';
           <app-templates />
           <app-pools />
           <app-rates />
+          <app-import-rates />
           <app-periods />
           <app-bulk-open />
           <app-bulk-settle />
