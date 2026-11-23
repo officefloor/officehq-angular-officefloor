@@ -148,6 +148,24 @@ import { PersonPlans } from '../plans/person-plans';
               <span data-testid="person-name">{{ p.name }}</span>
               — grade <span data-testid="person-grade">{{ p.grade }}</span>
               — own terms <span data-testid="person-terms">{{ p.terms }}</span>
+              <label [for]="'person-inline-grade-' + p.id">Grade from today</label>
+              <select
+                [id]="'person-inline-grade-' + p.id"
+                data-testid="person-inline-grade"
+                (change)="onInlineGrade(p.id, $event)"
+              >
+                @for (g of grades; track g) {
+                  <option [value]="g" [selected]="g === (inlineGrades()[p.id] ?? p.grade)">{{ g }}</option>
+                }
+              </select>
+              <button
+                type="button"
+                data-testid="person-inline-grade-save"
+                [attr.aria-label]="'Save grade of ' + p.name"
+                (click)="saveInlineGrade(p)"
+              >
+                Save grade
+              </button>
               — contact <span data-testid="person-contact">{{ p.contact }}</span>
               — tags <span data-testid="person-tags">{{ p.tags }}</span>
               — from sheet <span data-testid="person-origin">{{ p.origin }}</span>
@@ -463,6 +481,8 @@ export class People {
   protected readonly rowErrors = signal<Record<number, string>>({});
   /** Each person row's chosen patron (a person id, '' for none), by person id. */
   protected readonly patronChoices = signal<Record<number, string>>({});
+  /** Each person row's chosen grade in its inline grade select, by person id (absent: the row's grade). */
+  protected readonly inlineGrades = signal<Record<number, Grade>>({});
   /** Each person row's alias being typed, by person id. */
   protected readonly aliasInputs = signal<Record<number, string>>({});
   /** Each person row's chosen person to merge into (a person id, '' for none), by person id. */
@@ -804,6 +824,37 @@ export class People {
           ? err.error
           : '';
       this.setRowError(p.id, reason || 'The watch could not be changed.');
+    }
+  }
+
+  protected onInlineGrade(id: number, e: Event): void {
+    const value = (e.target as HTMLSelectElement).value as Grade;
+    this.inlineGrades.update((grades) => ({ ...grades, [id]: value }));
+    this.setRowError(id, '');
+  }
+
+  /** Save the row's chosen grade from the sheet's today, exactly as the person form would: the
+   *  person's other values as the row shows them, with the version the row was loaded at. */
+  protected async saveInlineGrade(p: PersonDto): Promise<void> {
+    this.setRowError(p.id, '');
+    this.setPatronError(p.id, '');
+    const grade = this.inlineGrades()[p.id] ?? p.grade;
+    try {
+      await this.sheets.editPerson(p.id, {
+        name: p.name, grade, gradeFrom: '', terms: p.terms ?? '', contact: p.contact ?? '',
+        tags: p.tags ?? '', version: p.version,
+      });
+      this.inlineGrades.update((grades) => {
+        const next = { ...grades };
+        delete next[p.id];
+        return next;
+      });
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && (err.status === 400 || err.status === 409) && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(p.id, reason || 'The grade could not be saved.');
     }
   }
 
