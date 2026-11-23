@@ -1,0 +1,47 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 02ecf68..e629d8c 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -24,6 +24,7 @@ import { ImportPeople } from './import-people';
+         Settled total: <strong data-testid="rollup-settled-total">{{ settledTotal() }}</strong>
+         — open total: <strong data-testid="rollup-open-total">{{ openTotal() }}</strong>
+       </p>
++      <p>Cut total: <strong data-testid="rollup-cut-total">{{ cutTotal() }}</strong></p>
+       @if (tagTotals().length > 0) {
+         <ul aria-label="Due total per tag">
+           @for (t of tagTotals(); track t.tag) {
+@@ -138,6 +139,7 @@ import { ImportPeople } from './import-people';
+               — due <span data-testid="person-due-total">{{ p.dueTotal }}</span>
+               — settled <span data-testid="person-settled-total">{{ p.settledTotal }}</span>
+               — open <span data-testid="person-open-total">{{ p.openTotal }}</span>
++              — cut <span data-testid="person-cut-total">{{ cutOf(p.id) }}</span>
+               — excess over cap <span data-testid="person-excess">{{ p.excess }}</span>
+               @for (t of p.periodTotals; track t.period) {
+                 — {{ t.period }} due
+@@ -371,6 +373,26 @@ export class People {
+   protected readonly dueTotal = computed(() => this.sheets.current()?.dueTotal ?? '0.00');
+   protected readonly settledTotal = computed(() => this.sheets.current()?.settledTotal ?? '0.00');
+   protected readonly openTotal = computed(() => this.sheets.current()?.openTotal ?? '0.00');
++  /** Each person's cuts in cents, added up across every pool they are a member of (a pool showing no
++   *  cuts adds nothing). */
++  private readonly cutCents = computed(() => {
++    const cents = new Map<number, number>();
++    for (const pool of this.sheets.current()?.pools ?? []) {
++      for (const m of pool.members) {
++        if (m.memberPool || m.cut === '') continue;
++        cents.set(m.personId, (cents.get(m.personId) ?? 0) + Math.round(Number(m.cut) * 100));
++      }
++    }
++    return cents;
++  });
++  /** The sheet's cut total: everyone's cut totals added up, two decimals. */
++  protected readonly cutTotal = computed(() =>
++    (Array.from(this.cutCents().values()).reduce((a, b) => a + b, 0) / 100).toFixed(2),
++  );
++  /** A person's cut total, two decimals. */
++  protected cutOf(id: number): string {
++    return ((this.cutCents().get(id) ?? 0) / 100).toFixed(2);
++  }
+   protected readonly overdueCount = computed(() => this.sheets.current()?.overdueCount ?? 0);
+   protected readonly overdueTotal = computed(() => this.sheets.current()?.overdueTotal ?? '0.00');
+   protected readonly name = signal('');
