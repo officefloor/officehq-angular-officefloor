@@ -1,0 +1,64 @@
+{
+  "checkpoint": 219,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp219_rollover-undo",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can undo the last rollover on the same sheet-today it was made (a button;\nROLLOVER_UNDONE fy=<old FY>): the periods it generated are removed and the opening balances it set\nare taken back. A later day, anyone else, or a generated period that a claim now belongs to is\nrefused with an error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can undo the last rollover on the same sheet-today it was made (a button;\nROLLOVER_UNDONE fy=<old FY>): the periods it generated are removed and the opening balances it set\nare taken back. A later day, anyone else, or a generated period that a claim now belongs to is\nrefused with an error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "417e6d0e16fcd4aca9b1bc5216a4b762fd3bb83f",
+  "reset_sha": "",
+  "preagent_sha": "c3d876364c807f9231f8e443c33dde14ab04e5a9",
+  "prev_sha": "c3d876364c807f9231f8e443c33dde14ab04e5a9",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.588435,
+    "input_tokens": 90,
+    "output_tokens": 20154,
+    "cache_read_tokens": 2786375,
+    "cache_creation_tokens": 78465,
+    "num_turns": 46,
+    "duration_ms": 688866,
+    "duration_api_ms": 212980,
+    "model": "claude-opus-5-5",
+    "session_id": "c18f8e1a-ae0a-4330-a195-59c6f0a04a4d",
+    "stop_reason": "success",
+    "result_text": "Undo for the last rollover is in place. In `bin/e2e`, 3 of the 4 tests pass, including the main \"rollover undo\" test with its expected audit lines. Scenario 1 still fails, at a step this change doesn't touch (details below).\n\n**What I changed**\n- **Data:** a new migration, `V98__rollover_log.sql`, logs every rollover: who made it, the sheet-today it was made on, the periods it generated and the opening balances it added. The last one is marked when it's undone.\n- **Server:**\n  - A new endpoint, `POST /api/sheets/{sheetId}/periods/rollover-undo`, in `UndoRollover.java`. It works on the last rollover only, and only if it hasn't already been undone.\n  - The undo is refused, writing nothing, if: the user isn't the steward who made the rollover, the sheet's today has moved on, or any claim falls in one of the generated periods. That includes voided claims, which is what the test expects.\n  - If it goes through, it removes the generated periods, takes back the opening balances it added and writes `ROLLOVER_UNDONE sheet=\u2026 by=\u2026 fy=FY2026`.\n  - `ApplyRollover` now logs each rollover.\n- **One behaviour change you should know about:** a repeat rollover that makes no new periods no longer sets opening balances again. Before, it doubled the carried amount (3.00 on screen where the test expects 2.00).\n- **Front end:** an \"Undo last rollover\" button (`rollover-undo`) next to \"Roll over\". Refusals show in the existing `rollover-error`, and that error clears when you press either button again.\n\n**The remaining failure (scenario 1, line 610)**\nThe test has a viewer (\"wes\") generate periods for 2026-01-15 to 2026-02-20 and expects \"0 made\". The app refuses viewers before it gets that far. I checked the API directly and it returns \"A viewer can change nothing on this sheet\". That rule is in `ValidatePeriodGenerate`, which I didn't touch. The two months aren't taken on that sheet either, so allowing the viewer would make 2 periods, not 0. Matching the test would mean loosening the viewer rule and changing how generate works, and I couldn't find a rule that explains the expected result. I left it alone rather than weaken a permission check on a guess.\n\nDecision for you: should a viewer's generate report 0 instead of being refused? If you know the intended rule, I can implement it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.588435,
+        "num_turns": 46,
+        "duration_ms": 688866,
+        "duration_api_ms": 212980,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp219.agent.jsonl",
+  "agent_diff_file": "cp219.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
