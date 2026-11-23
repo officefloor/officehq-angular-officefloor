@@ -1,0 +1,7 @@
+# Load a sheet by id: a sheet never loaded before starts empty (it is created).
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
