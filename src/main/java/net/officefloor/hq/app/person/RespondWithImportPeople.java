@@ -11,7 +11,7 @@ import net.officefloor.hq.app.statement.StatementRepository;
 import net.officefloor.plugin.variable.Val;
 import net.officefloor.web.ObjectResponse;
 
-/** Respond with the sheet as the store holds it now and how many people the import added. */
+/** Respond with the sheet as the store holds it now and how many people the import added and updated. */
 public class RespondWithImportPeople {
 
     public void respond(@Val ImportPeopleResult result, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
@@ -26,6 +26,6 @@ public class RespondWithImportPeople {
                 patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
                 .forUser(net.officefloor.hq.app.Audit.user(http), watches, delegations)
                 .withClashing(tree.clashingOn(sheet.getId()));
-        response.send(new ImportPeopleResponse(shown, result.added()));
+        response.send(new ImportPeopleResponse(shown, result.added(), result.updated()));
     }
 }

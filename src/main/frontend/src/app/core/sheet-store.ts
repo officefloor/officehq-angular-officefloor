@@ -170,6 +170,7 @@ export interface BulkGradeResult {
 /** The answer to an import of people: how many people were added. */
 export interface ImportPeopleResult {
   added: number;
+  updated: number;
 }
 
 /** The answer to a paste of claims: how many DRAFT claims were added. */
@@ -857,7 +858,8 @@ export class SheetStore {
   }
 
   /** Import people from lines of name,grade,terms,contact: every line is checked first by the person
-   *  form's rules; one bad line refuses the whole import (HTTP 400) and nothing is added. */
+   *  form's rules; one bad line refuses the whole import (HTTP 400) and nothing is written. A line naming
+   *  a person on the sheet (by name or alias) updates them; any other line adds a person. */
   async importPeople(text: string): Promise<ImportPeopleResult> {
     const sheet = this.requireSheet();
     const mine = ++this.seq;
@@ -868,7 +870,7 @@ export class SheetStore {
       ),
     );
     if (mine === this.seq) this.current.set(answer.sheet);
-    return { added: answer.added };
+    return { added: answer.added, updated: answer.updated };
   }
 
   /** Paste claims: lines of name,amount,date,note, each a DRAFT claim for the named person, added in

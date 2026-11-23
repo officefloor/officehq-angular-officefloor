@@ -1,8 +1,10 @@
 # Import people (body: text of name,grade,terms,contact lines; terms and contact may be absent or
 # blank). Every line is checked first by the person form's rules (and a name or contact repeated within
-# the paste is refused); if any fails the import is refused (400) and nothing is written. Otherwise each
-# person is added in order exactly as the person form would add them (PERSON_ADDED, then the figures
-# it moved), and the answer carries the sheet and how many were added.
+# the paste is refused); if any fails the import is refused (400) and nothing is written. Otherwise, in
+# order, a line naming a person on the sheet (by name or alias) updates them as the person form would
+# (grade from the sheet's today, terms and contact when given; PERSON_EDITED) and any other line adds a
+# person as the form would (PERSON_ADDED), each then the figures it moved. The answer carries the sheet
+# and how many were added and updated.
 validate:
   class: net.officefloor.hq.app.person.ValidateImportPeople
   next: load

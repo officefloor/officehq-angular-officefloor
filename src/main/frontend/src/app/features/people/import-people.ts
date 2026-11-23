@@ -1,9 +1,10 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { SheetStore } from '../../core/sheet-store';
+import { ImportPeopleResult, SheetStore } from '../../core/sheet-store';
 
 // An import box: lines of name,grade,terms,contact become people, in order, as the person form adds them.
-// Every line is checked first; one bad line refuses the whole import. Shows how many were added.
+// A line naming a person on the sheet (by name or alias) updates them instead, as the person form edits.
+// Every line is checked first; one bad line refuses the whole import. Shows how many were added and updated.
 @Component({
   selector: 'app-import-people',
   template: `
@@ -17,8 +18,11 @@ import { SheetStore } from '../../core/sheet-store';
         (input)="onText($event)"
       ></textarea>
       <button type="submit" data-testid="import-submit">Import people</button>
-      @if (added() !== null) {
-        <p role="status">Added <span data-testid="import-added">{{ added() }}</span></p>
+      @if (result(); as r) {
+        <p role="status">
+          Added <span data-testid="import-added">{{ r.added }}</span>,
+          updated <span data-testid="import-updated">{{ r.updated }}</span>
+        </p>
       }
       @if (error()) {
         <p role="alert" data-testid="import-error">{{ error() }}</p>
@@ -29,7 +33,7 @@ import { SheetStore } from '../../core/sheet-store';
 export class ImportPeople {
   private readonly sheets = inject(SheetStore);
   protected readonly text = signal('');
-  protected readonly added = signal<number | null>(null);
+  protected readonly result = signal<ImportPeopleResult | null>(null);
   protected readonly error = signal('');
   /** An import is waiting for its answer: another submit meanwhile is ignored. */
   private busy = false;
@@ -41,7 +45,7 @@ export class ImportPeople {
       this.sheetId();
       untracked(() => {
         this.text.set('');
-        this.added.set(null);
+        this.result.set(null);
         this.error.set('');
       });
     });
@@ -57,7 +61,7 @@ export class ImportPeople {
     if (this.busy) return;
     this.busy = true;
     // the old count goes as soon as the button is pressed, so two equal results are told apart
-    this.added.set(null);
+    this.result.set(null);
     this.error.set('');
     try {
       if (this.text().trim() === '') {
@@ -65,7 +69,7 @@ export class ImportPeople {
         return;
       }
       const result = await this.sheets.importPeople(this.text());
-      this.added.set(result.added);
+      this.result.set(result);
       this.text.set('');
     } catch (err) {
       const reason =
