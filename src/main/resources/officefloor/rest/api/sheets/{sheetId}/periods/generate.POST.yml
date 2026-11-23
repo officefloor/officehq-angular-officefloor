@@ -1,0 +1,17 @@
+# Generate monthly periods (body: from, to). Validate first so a bad date or a to-date before the
+# from-date is refused (400) and nothing is written. A month already named, or overlapping a period,
+# is left out; the answer carries the sheet and how many periods were made.
+validate:
+  class: net.officefloor.hq.app.period.ValidateGeneratePeriods
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: generate
+generate:
+  class: net.officefloor.hq.app.period.GeneratePeriods
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithGeneratePeriods
+  govern: [ transaction ]

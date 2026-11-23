@@ -87,6 +87,31 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
           <p role="alert" data-testid="period-form-error">{{ error() }}</p>
         }
       </form>
+      <form (submit)="generate($event)" aria-label="Generate monthly periods">
+        <label for="period-generate-from">Generate from</label>
+        <input
+          id="period-generate-from"
+          type="date"
+          data-testid="period-generate-from"
+          [value]="genFrom()"
+          (input)="onGenFrom($event)"
+        />
+        <label for="period-generate-to">Generate to</label>
+        <input
+          id="period-generate-to"
+          type="date"
+          data-testid="period-generate-to"
+          [value]="genTo()"
+          (input)="onGenTo($event)"
+        />
+        <button type="submit" data-testid="period-generate">Generate monthly periods</button>
+        @if (generated() !== null) {
+          <p role="status">Made <span data-testid="period-generated">{{ generated() }}</span></p>
+        }
+        @if (genError()) {
+          <p role="alert" data-testid="period-generate-error">{{ genError() }}</p>
+        }
+      </form>
     </section>
   `,
 })
@@ -97,6 +122,12 @@ export class Periods {
   protected readonly from = signal('');
   protected readonly to = signal('');
   protected readonly error = signal('');
+  protected readonly genFrom = signal('');
+  protected readonly genTo = signal('');
+  /** How many periods the last generate made; null while one runs or before any. */
+  protected readonly generated = signal<number | null>(null);
+  protected readonly genError = signal('');
+  private genBusy = false;
   /** Each period's last refused action, by name; cleared when its next action is taken. */
   protected readonly rowErrors = signal<Record<string, string>>({});
   /** A submit is waiting for its answer: another submit meanwhile is ignored. */
@@ -113,6 +144,10 @@ export class Periods {
         this.to.set('');
         this.error.set('');
         this.rowErrors.set({});
+        this.genFrom.set('');
+        this.genTo.set('');
+        this.generated.set(null);
+        this.genError.set('');
       });
     });
   }
@@ -130,6 +165,47 @@ export class Periods {
   protected onTo(e: Event): void {
     this.to.set((e.target as HTMLInputElement).value);
     this.error.set('');
+  }
+
+  protected onGenFrom(e: Event): void {
+    this.genFrom.set((e.target as HTMLInputElement).value);
+    this.genError.set('');
+  }
+
+  protected onGenTo(e: Event): void {
+    this.genTo.set((e.target as HTMLInputElement).value);
+    this.genError.set('');
+  }
+
+  protected async generate(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.genBusy) return;
+    this.genBusy = true;
+    // the old count goes as soon as the button is pressed, so two equal results are told apart
+    this.generated.set(null);
+    this.genError.set('');
+    try {
+      const from = this.genFrom().trim();
+      const to = this.genTo().trim();
+      if ((from !== '' && !DATE.test(from)) || (to !== '' && !DATE.test(to))) {
+        this.genError.set('The from and to dates must be real dates (yyyy-mm-dd).');
+        return;
+      }
+      if (from !== '' && to !== '' && to < from) {
+        this.genError.set('The to-date must be on or after the from-date.');
+        return;
+      }
+      const result = await this.sheets.generatePeriods(from, to);
+      this.generated.set(result.made);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.genError.set(reason || 'The periods could not be generated.');
+    } finally {
+      this.genBusy = false;
+    }
   }
 
   protected async submit(e: Event): Promise<void> {

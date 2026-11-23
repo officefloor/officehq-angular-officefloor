@@ -127,6 +127,11 @@ export interface PasteClaimsResult {
   added: number;
 }
 
+/** The answer to a generate of periods: how many monthly periods were made. */
+export interface GeneratePeriodsResult {
+  made: number;
+}
+
 /** The answer to a bulk settle: how many of the selected claims were settled (PENDING counts) and how many refused. */
 export interface BulkSettleResult {
   settled: number;
@@ -555,6 +560,22 @@ export class SheetStore {
     await this.apply(
       this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods`, period),
     );
+  }
+
+  /** Generate one period per calendar month from the from-date's month to the to-date's month ('' for
+   *  the defaults), leaving out a month already named or overlapping a period. Rejects (HTTP 400) when a
+   *  date is not real or the to-date is before the from-date. */
+  async generatePeriods(from: string, to: string): Promise<GeneratePeriodsResult> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const answer = await firstValueFrom(
+      this.http.post<{ sheet: SheetDto } & GeneratePeriodsResult>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/periods/generate`,
+        { from, to },
+      ),
+    );
+    if (mine === this.seq) this.current.set(answer.sheet);
+    return { made: answer.made };
   }
 
   /** Close a period of the active sheet, fixing its due-total. Rejects when it is already closed. */
