@@ -113,6 +113,11 @@ export interface BulkOpenResult {
   refused: number;
 }
 
+/** The answer to a paste of claims: how many DRAFT claims were added. */
+export interface PasteClaimsResult {
+  added: number;
+}
+
 /** The answer to a bulk settle: how many of the selected claims were settled (PENDING counts) and how many refused. */
 export interface BulkSettleResult {
   settled: number;
@@ -428,6 +433,21 @@ export class SheetStore {
     if (mine === this.seq) this.current.set(answer.sheet);
     this.selectedClaims.set(new Set());
     return { opened: answer.opened, refused: answer.refused };
+  }
+
+  /** Paste claims: lines of name,amount,date,note, each a DRAFT claim for the named person, added in
+   *  order. Rejects (HTTP 400), adding nothing, when any line fails the claim form's rules. */
+  async pasteClaims(text: string): Promise<PasteClaimsResult> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const answer = await firstValueFrom(
+      this.http.post<{ sheet: SheetDto } & PasteClaimsResult>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/paste`,
+        { text },
+      ),
+    );
+    if (mine === this.seq) this.current.set(answer.sheet);
+    return { added: answer.added };
   }
 
   /** Settle the selected claims together: each in list order by the rules of settling one claim; each
