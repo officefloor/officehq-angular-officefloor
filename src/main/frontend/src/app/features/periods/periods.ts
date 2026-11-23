@@ -4,8 +4,8 @@ import { SheetStore } from '../../core/sheet-store';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-// The sheet's periods, each with the due-total of the counting claims dated in it, and a form that
-// adds one.
+// The sheet's periods, each with the due-total of the counting claims dated in it (fixed once it is
+// closed), whether it is closed and a button that closes it, and a form that adds one.
 @Component({
   selector: 'app-periods',
   template: `
@@ -19,6 +19,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <th scope="col">From</th>
             <th scope="col">To</th>
             <th scope="col">Due-total</th>
+            <th scope="col">Closed</th>
+            <th scope="col">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -28,6 +30,22 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               <td data-testid="period-from">{{ p.from }}</td>
               <td data-testid="period-to">{{ p.to }}</td>
               <td data-testid="period-due-total">{{ p.dueTotal }}</td>
+              <td data-testid="period-closed">{{ p.closed }}</td>
+              <td>
+                @if (p.closed === 'no') {
+                  <button
+                    type="button"
+                    data-testid="period-close"
+                    [attr.aria-label]="'Close period ' + p.name"
+                    (click)="close(p.name)"
+                  >
+                    Close
+                  </button>
+                }
+                @if (rowErrors()[p.name]; as rowError) {
+                  <p role="alert" data-testid="period-error">{{ rowError }}</p>
+                }
+              </td>
             </tr>
           }
         </tbody>
@@ -71,6 +89,8 @@ export class Periods {
   protected readonly from = signal('');
   protected readonly to = signal('');
   protected readonly error = signal('');
+  /** Each period's last refused action, by name; cleared when its next action is taken. */
+  protected readonly rowErrors = signal<Record<string, string>>({});
   /** A submit is waiting for its answer: another submit meanwhile is ignored. */
   private busy = false;
   private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
@@ -84,6 +104,7 @@ export class Periods {
         this.from.set('');
         this.to.set('');
         this.error.set('');
+        this.rowErrors.set({});
       });
     });
   }
@@ -112,6 +133,26 @@ export class Periods {
     } finally {
       this.busy = false;
     }
+  }
+
+  protected async close(name: string): Promise<void> {
+    this.setRowError(name, '');
+    try {
+      await this.sheets.closePeriod(name);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(name, reason || 'The period could not be closed.');
+    }
+  }
+
+  private setRowError(name: string, message: string): void {
+    this.rowErrors.update((all) => {
+      const next = { ...all };
+      if (message) next[name] = message;
+      else delete next[name];
+      return next;
+    });
   }
 
   private async save(): Promise<void> {

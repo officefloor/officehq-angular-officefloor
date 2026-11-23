@@ -92,7 +92,10 @@ export interface PeriodDto {
   name: string;
   from: string;
   to: string;
+  /** Once closed, the due-total fixed when it was closed. */
   dueTotal: string;
+  /** 'yes' once the period was closed: no claim dated in it can then be changed. */
+  closed: 'yes' | 'no';
 }
 
 export interface PeriodInput {
@@ -217,6 +220,17 @@ export class SheetStore {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods`, period),
+    );
+  }
+
+  /** Close a period of the active sheet, fixing its due-total. Rejects when it is already closed. */
+  async closePeriod(name: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/close`,
+        {},
+      ),
     );
   }
 

@@ -26,8 +26,9 @@ import net.officefloor.hq.app.statement.Statement;
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods) {
 
-    /** One of the sheet's periods: its name, from and to dates and due-total with two decimals. */
-    public record PeriodRow(String name, String from, String to, String dueTotal) {
+    /** One of the sheet's periods: its name, from and to dates, due-total with two decimals (the one
+     *  fixed when it was closed, once closed) and closed (yes/no). */
+    public record PeriodRow(String name, String from, String to, String dueTotal, String closed) {
     }
 
     /** One of the sheet's rates: its grade, from-date ("" when none) and percent with two decimals. */
@@ -72,7 +73,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<PeriodRow> periodRows = periods.stream()
                 .sorted(Comparator.comparing(Period::getFrom))
                 .map(p -> new PeriodRow(p.getName(), p.getFrom().toString(), p.getTo().toString(),
-                        periodDue.getOrDefault(p.getName(), BigDecimal.ZERO).setScale(2).toPlainString()))
+                        (p.isClosed() && p.getClosedTotal() != null ? p.getClosedTotal()
+                                : periodDue.getOrDefault(p.getName(), BigDecimal.ZERO)).setScale(2).toPlainString(),
+                        p.isClosed() ? "yes" : "no"))
                 .toList();
         return new SheetResponse(sheet.getId(), sheet.getToday().toString(), shown,
                 PersonResponse.claimed(claims).toPlainString(), rateText, dueTotal.toPlainString(), rateRows,

@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.claim;
 
 import java.util.Locale;
+import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rate.Rate;
 import net.officefloor.hq.app.rate.RateRepository;
@@ -14,11 +15,18 @@ import net.officefloor.hq.app.Audit;
 /** Change the claim's status, refusing a change its current status does not allow. Opening gives the
  *  claim the sheet's next number; voiding clears it. Settling fixes the claim's due at what its
  *  person's grade's rate in force on the claim's date gives (left unfixed when none is). Opening
- *  records who opened the claim; that user cannot settle it (four eyes). Voiding keeps who opened it. */
+ *  records who opened the claim; that user cannot settle it (four eyes). Voiding keeps who opened it. A claim dated
+ *  inside a closed period cannot change status. */
 public class ApplyClaimAction {
 
     public void apply(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
-            SheetRepository sheets, PersonRepository people, RateRepository rates, Out<ClaimNumber> numberOut, HttpServletRequest http) throws InvalidClaimException {
+            SheetRepository sheets, PersonRepository people, RateRepository rates, Out<ClaimNumber> numberOut, HttpServletRequest http,
+            PeriodRepository periods) throws InvalidClaimException {
+        ClosedPeriods.refuseIfClosed(periods, sheet.getId(), switch (action) {
+            case OPEN -> "opened";
+            case SETTLE -> "settled";
+            case VOID -> "voided";
+        }, claim.getDate());
         ClaimStatus status = claim.getStatus();
         if (!action.allowedFrom(status)) {
             throw new InvalidClaimException("A " + status + " claim cannot be "

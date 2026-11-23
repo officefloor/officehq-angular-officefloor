@@ -1,0 +1,37 @@
+package net.officefloor.hq.app.period;
+
+import java.math.BigDecimal;
+import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.sheet.Sheet;
+import net.officefloor.hq.app.sheet.SheetResponse;
+import net.officefloor.hq.app.statement.StatementRepository;
+import net.officefloor.plugin.variable.Out;
+import net.officefloor.plugin.variable.Val;
+import org.springframework.web.bind.annotation.PathVariable;
+
+/** Close the named period, fixing its due-total at what it is now; a period already closed is
+ *  refused. */
+public class ClosePeriod {
+
+    public void close(@PathVariable("name") String name, @Val Sheet sheet, PeriodRepository periods,
+            PersonRepository people, ClaimRepository claims, RateRepository rates, StatementRepository statements,
+            Out<Period> periodOut) throws PeriodNotFoundException, InvalidPeriodException {
+        periods.lockSheet(sheet.getId());
+        var all = periods.findBySheetIdOrderByFromAsc(sheet.getId());
+        Period period = all.stream().filter(p -> p.getName().equals(name.trim())).findFirst()
+                .orElseThrow(() -> new PeriodNotFoundException("No such period on this sheet."));
+        if (period.isClosed()) {
+            throw new InvalidPeriodException("The period " + period.getName() + " is already closed.");
+        }
+        SheetResponse now = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                claims.findBySheetIdOrderByIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
+                statements.findBySheetIdOrderByIdAsc(sheet.getId()), all);
+        BigDecimal total = now.periods().stream().filter(r -> r.name().equals(period.getName()))
+                .map(r -> new BigDecimal(r.dueTotal())).findFirst().orElse(BigDecimal.ZERO.setScale(2));
+        period.close(total);
+        periods.save(period);
+        periodOut.set(period);
+    }
+}
