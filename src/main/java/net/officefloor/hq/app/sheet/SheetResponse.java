@@ -137,7 +137,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 .toList();
         List<Period> sortedPeriods = periods.stream().sorted(Comparator.comparing(Period::getFrom)).toList();
         shown = shown.stream().map(p -> p.withPeriodTotals(sortedPeriods.stream()
-                .map(pd -> new PersonResponse.PeriodTotal(pd.getName(), personPeriodDue(p, pd).toPlainString()))
+                .map(pd -> new PersonResponse.PeriodTotal(pd.getName(), personPeriodDue(p, pd, sheet.getToday()).toPlainString()))
                 .toList())).toList();
         final List<PersonResponse> withPeriods = shown;
         List<PeriodRow> periodRows = sortedPeriods.stream()
@@ -185,19 +185,19 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     /** The person's due-total for the period: fixed when it was closed (0.00 for a person added since),
      *  else the due of their claims
      *  that count dated in it, skipping n/a. */
-    private static BigDecimal personPeriodDue(PersonResponse person, Period period) {
+    private static BigDecimal personPeriodDue(PersonResponse person, Period period, LocalDate today) {
         if (period.isClosed()) {
             return period.closedTotalOf(person.id());
         }
-        return livePeriodDue(person, period);
+        return livePeriodDue(person, period, today);
     }
 
     /** The due of the person's claims dated in the period that counted by the status they had at the end
      *  of its last day (see {@link PersonResponse#countsAsOf}), each at the due shown now, skipping n/a
      *  (two decimals). */
-    private static BigDecimal livePeriodDue(PersonResponse person, Period period) {
+    private static BigDecimal livePeriodDue(PersonResponse person, Period period, LocalDate today) {
         return person.claims().stream()
-                .filter(c -> c.period().equals(period.getName()) && person.countsAsOf(c, period.getTo())
+                .filter(c -> c.period().equals(period.getName()) && person.countsAsOf(c, period.getTo(), today)
                         && !"n/a".equals(c.due()))
                 .map(c -> new BigDecimal(c.due())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
     }

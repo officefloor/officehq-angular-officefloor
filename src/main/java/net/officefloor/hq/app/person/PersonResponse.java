@@ -56,16 +56,22 @@ public record PersonResponse(long id, String name, String grade, long version, S
         }
     }
 
-    /** Whether the shown {@code claim} of this person counts toward live totals: its status counts,
-     *  and when OPEN or PENDING and dated within a hold, a statement binds it. */
-    public boolean counts(ClaimResponse claim) {
+    /** Whether this person's retirement date is reached on {@code today} (today on or after it). */
+    public boolean retiredOn(LocalDate today) {
+        return !retiredFrom.isEmpty() && today != null && !today.isBefore(LocalDate.parse(retiredFrom));
+    }
+
+    /** Whether the shown {@code claim} of this person counts toward live totals on the sheet's
+     *  {@code today}: its status counts, and when OPEN or PENDING and dated within a hold, or once the
+     *  person's retirement date is reached, a statement binds it. */
+    public boolean counts(ClaimResponse claim, LocalDate today) {
         net.officefloor.hq.app.claim.ClaimStatus status = net.officefloor.hq.app.claim.ClaimStatus.valueOf(claim.status());
         boolean bound = "yes".equals(claim.stated()) && status != net.officefloor.hq.app.claim.ClaimStatus.PENDING;
         LocalDate date = LocalDate.parse(claim.date());
         if ("yes".equals(claim.deferred())) {
             return false;
         }
-        return status.countsFor(!bound && holds.stream().anyMatch(h -> h.covers(date)));
+        return status.countsFor(!bound && (retiredOn(today) || holds.stream().anyMatch(h -> h.covers(date))));
     }
 
     private static final java.util.regex.Pattern LOG_LINE =
@@ -90,9 +96,9 @@ public record PersonResponse(long id, String name, String grade, long version, S
 
     /** Whether the shown {@code claim} of this person counts toward a period ending {@code end}: by the
      *  status it had at the end of that day (see {@link #statusAsOf}), a deferred claim left out, and a
-     *  claim still open now (OPEN or PENDING), unbound and dated within a hold, left out as the live
-     *  rules say. */
-    public boolean countsAsOf(ClaimResponse claim, LocalDate end) {
+     *  claim still open now (OPEN or PENDING), unbound and dated within a hold or of a person whose
+     *  retirement date is reached on the sheet's {@code today}, left out as the live rules say. */
+    public boolean countsAsOf(ClaimResponse claim, LocalDate end, LocalDate today) {
         net.officefloor.hq.app.claim.ClaimStatus status = statusAsOf(claim, end);
         if (status == null || "yes".equals(claim.deferred())) {
             return false;
@@ -100,8 +106,8 @@ public record PersonResponse(long id, String name, String grade, long version, S
         net.officefloor.hq.app.claim.ClaimStatus now = net.officefloor.hq.app.claim.ClaimStatus.valueOf(claim.status());
         boolean bound = "yes".equals(claim.stated()) && now != net.officefloor.hq.app.claim.ClaimStatus.PENDING;
         LocalDate date = LocalDate.parse(claim.date());
-        if (now.isOpen() && !bound && holds.stream().anyMatch(h -> h.covers(date))) {
-            return false; // a hold takes a claim still open out of totals
+        if (now.isOpen() && !bound && (retiredOn(today) || holds.stream().anyMatch(h -> h.covers(date)))) {
+            return false; // a hold, or a retirement reached, takes a claim still open out of totals
         }
         return status.counts();
     }
