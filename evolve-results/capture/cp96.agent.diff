@@ -1,0 +1,202 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplySplit.java b/src/main/java/net/officefloor/hq/app/claim/ApplySplit.java
+index 78c1e8f..a9db157 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplySplit.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplySplit.java
+@@ -50,6 +50,7 @@ public class ApplySplit {
+         LocalDate date = claim.getDate();
+         Claim split = new Claim(sheet.getId(), claim.getPersonId(), amount.value(), date, claim.getNote(), null);
+         split.setDueBy(ClosedPeriods.dueByFor(person, sheet, date));
++        split.setDueTerms(ClosedPeriods.termsFor(person, sheet, date));
+         split.setLateEntry(ClosedPeriods.isLateEntry(periods, sheet.getId(), split.getDueBy()));
+         split.setNumber(numbering.next(sheet, split.getDueBy()));
+         split.setOpenedBy(user);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+index 789191e..c324a7e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+@@ -24,6 +24,7 @@ public class BuildClaim {
+         claim.setTags(input.tags());
+         sheet.useTags(input.tags());
+         claim.setDueBy(dueBy);
++        claim.setDueTerms(ClosedPeriods.termsFor(person, sheet, input.dateOn(sheet)));
+         claim.setLateEntry(ClosedPeriods.isLateEntry(periods, sheet.getId(), dueBy));
+         claim.setCorrectsDate(Corrections.correctedDate(repository, sheet.getId(), person.getId(), input));
+         ClaimLog.record(claim, sheet, person, rates, net.officefloor.hq.app.Audit.user(http));
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 77b49fa..21d9b57 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -75,10 +75,14 @@ public class Claim {
+     private Long listed;
+ 
+     /** The claim's due-by: fixed when the claim is created, from the terms of its person's grade in
+-     *  force on its date; it does not change later. */
++     *  force on its date; it changes later only when a holiday is added on or before it (see ApplyHoliday). */
+     @Column(name = "due_by")
+     private LocalDate dueBy;
+ 
++    /** The terms (business days after its date) the due-by was fixed with; null when not recorded. */
++    @Column(name = "due_terms")
++    private Integer dueTerms;
++
+     /** The claim's status log: one line per status it has had, oldest first (see {@link ClaimLog}). */
+     @Column(name = "status_log", nullable = false, length = 1000000)
+     private String statusLog = "";
+@@ -257,6 +261,14 @@ public class Claim {
+         this.dueBy = dueBy;
+     }
+ 
++    public Integer getDueTerms() {
++        return dueTerms;
++    }
++
++    public void setDueTerms(Integer dueTerms) {
++        this.dueTerms = dueTerms;
++    }
++
+     public Long getId() {
+         return id;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClosedPeriods.java b/src/main/java/net/officefloor/hq/app/claim/ClosedPeriods.java
+index 21957e9..9f3bdcc 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClosedPeriods.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClosedPeriods.java
+@@ -31,8 +31,13 @@ final class ClosedPeriods {
+      *  business day after its date (skipping Saturdays, Sundays and the sheet's holidays), with the terms in force for it then. */
+     static LocalDate dueByFor(net.officefloor.hq.app.person.Person person, net.officefloor.hq.app.sheet.Sheet sheet,
+             LocalDate date) {
+-        return sheet.businessDaysAfter(date,
+-                person == null ? sheet.termsFor(null, date) : person.termsOn(sheet, date));
++        return sheet.businessDaysAfter(date, termsFor(person, sheet, date));
++    }
++
++    /** The terms a claim of {@code person} dated {@code date} has its due-by fixed with. */
++    static int termsFor(net.officefloor.hq.app.person.Person person, net.officefloor.hq.app.sheet.Sheet sheet,
++            LocalDate date) {
++        return person == null ? sheet.termsFor(null, date) : person.termsOn(sheet, date);
+     }
+ 
+     /** Whether {@code date} (a claim's due-by) falls inside a soft-closed period of the sheet (a claim added then is a late entry). */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java b/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
+index d95ba33..24f7575 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
+@@ -66,6 +66,7 @@ public class PasteClaims {
+                     input.corrects());
+             claim.setRef(input.ref());
+             claim.setDueBy(ClosedPeriods.dueByFor(person, sheet, date));
++            claim.setDueTerms(ClosedPeriods.termsFor(person, sheet, date));
+             claim.setLateEntry(ClosedPeriods.isLateEntry(periods, sheet.getId(), claim.getDueBy()));
+             claim.setCorrectsDate(Corrections.correctedDate(claims, sheet.getId(), person.getId(), input));
+             ClaimLog.record(claim, sheet, person, rates, user);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ApplyHoliday.java b/src/main/java/net/officefloor/hq/app/setting/ApplyHoliday.java
+index b66188f..335c6b4 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ApplyHoliday.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ApplyHoliday.java
+@@ -1,17 +1,59 @@
+ package net.officefloor.hq.app.setting;
+ 
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.claim.ClaimStatus;
+ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Put the holiday on the sheet's list; a date already on it is refused. Due-by dates already fixed
+- *  are left as they are. */
++/** Put the holiday on the sheet's list; a date already on it is refused. Every claim that is not SETTLED or
++ *  VOID and whose due-by is on or after the new holiday has its due-by worked out again from its date, with
++ *  the terms it was fixed with, over the holidays now on the sheet. */
+ public class ApplyHoliday {
+ 
+-    public void apply(@Val Holiday holiday, @Val Sheet sheet, SheetRepository sheets) throws InvalidSettingException {
+-        if (!sheet.addHoliday(holiday.date())) {
+-            throw new InvalidSettingException(holiday.date() + " is already a holiday.");
++    private record Refix(Claim claim, int terms) {
++    }
++
++    public void apply(@Val Holiday holiday, @Val Sheet sheet, SheetRepository sheets, ClaimRepository claims)
++            throws InvalidSettingException {
++        LocalDate date = holiday.date();
++        if (sheet.isHoliday(date)) {
++            throw new InvalidSettingException(date + " is already a holiday.");
++        }
++        // the terms are recovered (when not recorded) over the holidays as they were before this one
++        List<Refix> refixes = new ArrayList<>();
++        for (Claim claim : claims.findBySheetIdOrderByIdDesc(sheet.getId())) {
++            ClaimStatus status = claim.getStatus();
++            LocalDate dueBy = claim.getDueBy();
++            if (dueBy == null || status == ClaimStatus.SETTLED || status == ClaimStatus.VOID || dueBy.isBefore(date)) {
++                continue;
++            }
++            int terms = claim.getDueTerms() != null ? claim.getDueTerms() : businessDaysBetween(sheet, claim.getDate(), dueBy);
++            refixes.add(new Refix(claim, terms));
++        }
++        sheet.addHoliday(date);
++        for (Refix refix : refixes) {
++            Claim claim = refix.claim();
++            claim.setDueTerms(refix.terms());
++            claim.setDueBy(sheet.businessDaysAfter(claim.getDate(), refix.terms()));
++            claims.save(claim);
+         }
+         sheets.saveAndFlush(sheet); // a date added at once by another user fails here, before anything is audited
++        claims.flush();
++    }
++
++    /** The business days on the sheet after {@code from} up to and including {@code to}. */
++    private static int businessDaysBetween(Sheet sheet, LocalDate from, LocalDate to) {
++        int days = 0;
++        for (LocalDate d = from.plusDays(1); !d.isAfter(to); d = d.plusDays(1)) {
++            if (sheet.isBusinessDay(d)) {
++                days++;
++            }
++        }
++        return days;
+     }
+ }
+diff --git a/src/main/resources/db/migration/V55__claim_due_terms.sql b/src/main/resources/db/migration/V55__claim_due_terms.sql
+new file mode 100644
+index 0000000..af6e1dc
+--- /dev/null
++++ b/src/main/resources/db/migration/V55__claim_due_terms.sql
+@@ -0,0 +1,3 @@
++-- The terms (business days) a claim's due-by was fixed with; null for a claim fixed before this column,
++-- whose terms are then recovered by counting the business days from its date to its due-by.
++ALTER TABLE claim ADD COLUMN due_terms INT;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.POST.yml
+index 4e272b1..ee3d0c9 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/holidays.POST.yml
+@@ -1,11 +1,16 @@
+ # Add a holiday to the sheet's list. Validate first so a bad date is refused (400) and nothing is
+-# written; a date already on the list is refused too.
++# written; a date already on the list is refused too. Adding it re-fixes the due-by of every claim not
++# SETTLED or VOID whose due-by is on or after it, so the figures it moved follow its HOLIDAY_ADDED line.
+ validate:
+   class: net.officefloor.hq.app.setting.ValidateHoliday
+   next: load
+ load:
+   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+   govern: [ transaction ]
++  next: rollupBefore
++rollupBefore:
++  class: net.officefloor.hq.app.rollup.SnapshotRollup
++  govern: [ transaction ]
+   next: apply
+ apply:
+   class: net.officefloor.hq.app.setting.ApplyHoliday
+@@ -14,6 +19,10 @@ apply:
+ audit:
+   class: net.officefloor.hq.app.setting.AuditHolidayAdded
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.AuditRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.sheet.RespondWithSheet
