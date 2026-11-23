@@ -39,6 +39,8 @@ import { Summary } from '../summary/summary';
         @if (sheets.current(); as sheet) {
           <p>Sheet: <strong data-testid="sheet-current-id">{{ sheet.id }}</strong></p>
           <p>Today: <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
+          <p>Archived: <strong data-testid="sheet-archived">{{ sheet.archived }}</strong></p>
+          <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
           <form (submit)="saveToday($event)" aria-label="Sheet today">
             <label for="sheet-today-input">Change today</label>
             <input
@@ -122,7 +124,24 @@ export class Home {
     try {
       await this.sheets.setToday(today);
     } catch {
-      this.sheetError.set('Today could not be changed: it must be a real date.');
+      this.sheetError.set(
+        this.sheets.current()?.archived === 'yes'
+          ? 'Today could not be changed: the sheet is archived.'
+          : 'Today could not be changed: it must be a real date.',
+      );
+    }
+  }
+
+  protected async archive(): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    this.sheetError.set('');
+    try {
+      await this.sheets.archive();
+    } catch {
+      this.sheetError.set('The sheet could not be archived: only a steward may, and only once.');
+    } finally {
+      this.busy = false;
     }
   }
 

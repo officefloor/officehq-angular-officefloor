@@ -46,7 +46,7 @@ public class BulkOpenClaims {
         Map<Long, String> names = persons.stream().collect(Collectors.toMap(Person::getId, Person::getName,
                 (a, b) -> a));
         int opened = 0;
-        if (!sheet.allows("open", roles.roleOf(sheet.getId(), user))) {
+        if (sheet.isArchived() || !sheet.allows("open", roles.roleOf(sheet.getId(), user))) {
             ordered = List.of();
         }
         for (Claim claim : ordered) {

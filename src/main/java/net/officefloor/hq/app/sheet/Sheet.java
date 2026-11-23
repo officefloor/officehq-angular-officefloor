@@ -264,6 +264,18 @@ public class Sheet {
         return periodNumberingFrom != null && !today.isBefore(periodNumberingFrom);
     }
 
+    /** Archived by a steward: everything stays visible and every change is refused. */
+    @Column(nullable = false)
+    private boolean archived;
+
+    public boolean isArchived() {
+        return archived;
+    }
+
+    public void setArchived(boolean archived) {
+        this.archived = archived;
+    }
+
     public LocalDate policyDateInForce() {
         return policyDate != null ? policyDate : today;
     }

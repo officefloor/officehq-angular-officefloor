@@ -206,6 +206,8 @@ export interface SheetDto {
   watched: number[];
   /** The delegations of the steward role, in the order they were made. */
   delegations: DelegationDto[];
+  /** 'yes' once a steward archived the sheet: it stays visible and every change is refused. */
+  archived: string;
 }
 
 /** A steward (by) delegating the steward role to a user from a from-date to a to-date (yyyy-MM-dd),
@@ -326,6 +328,17 @@ export class SheetStore {
     const mine = ++this.seq;
     const updated = await firstValueFrom(
       this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/today`, { today }),
+    );
+    if (mine === this.seq) this.current.set(updated);
+  }
+
+  /** Archive the active sheet. Rejects (HTTP 400) unless the user is a steward and the sheet is
+   *  not archived already. */
+  async archive(): Promise<void> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const updated = await firstValueFrom(
+      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/archive`, {}),
     );
     if (mine === this.seq) this.current.set(updated);
   }

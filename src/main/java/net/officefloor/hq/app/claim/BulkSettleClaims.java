@@ -43,6 +43,9 @@ public class BulkSettleClaims {
             ordered.addAll(byPerson.getOrDefault(p.getId(), List.of()));
         }
         int settled = 0;
+        if (sheet.isArchived()) {
+            ordered = List.of(); // an archived sheet changes nothing: every selected claim is refused
+        }
         for (Claim claim : ordered) {
             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
             ClaimNumber number;
