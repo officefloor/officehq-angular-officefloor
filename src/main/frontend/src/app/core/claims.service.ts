@@ -66,6 +66,8 @@ export interface Claim {
   reviewOn?: string;
   /** The shares other people hold of the claim's due, in the order added: the holder and the percent (two decimals). */
   shares?: ClaimShare[];
+  /** The user a steward assigned the claim to review; '' when none. */
+  reviewAssigned?: string;
 }
 
 /** A person's share of a claim's due: a percent with two decimals, more than 0.00. */
@@ -402,6 +404,13 @@ export class ClaimsService {
   share(sheetId: string, claimId: string, user: string, personId: string, share: string): Promise<Claim> {
     return firstValueFrom(
       this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/shares`, { user, personId, share }),
+    );
+  }
+
+  /** A steward assigns a REVIEW claim to a user; the store refuses a blank user, any other status or anyone but a steward. */
+  assignReview(sheetId: string, claimId: string, user: string, assignee: string): Promise<Claim> {
+    return firstValueFrom(
+      this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/review-assign`, { user, assignee }),
     );
   }
 

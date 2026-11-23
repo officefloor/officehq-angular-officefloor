@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/review-assign — a steward assigns a REVIEW claim to a user for review.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaimReviewAssign
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyClaimReviewAssign
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]

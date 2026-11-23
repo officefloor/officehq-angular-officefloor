@@ -112,6 +112,7 @@ import { TemplatesService } from '../../core/templates.service';
           <span class="claim-deferred">deferred <span data-testid="claim-deferred">{{ deferred(c) ? 'yes' : 'no' }}</span></span>
           <span class="claim-deferred-until">until <span data-testid="claim-deferred-until">{{ c.deferredUntil }}</span></span>
           <span class="claim-waived">waived <span data-testid="claim-waived">{{ c.waived ? 'yes' : 'no' }}</span></span>
+          <span class="claim-review-assigned">review by <span data-testid="claim-review-assigned">{{ c.reviewAssigned ?? '' }}</span></span>
           <span class="claim-held">held <span data-testid="claim-held">{{ c.held ? 'yes' : 'no' }}</span></span>
           <span class="claim-reminded">reminded <span data-testid="claim-reminded">{{ c.remindedOn ?? '' }}</span></span>
           <span class="claim-proofs">proofs <span data-testid="claim-proofs">{{ c.proofs ?? 0 }}</span></span>
@@ -257,6 +258,24 @@ import { TemplatesService } from '../../core/templates.service';
             (click)="waive(c)"
           >
             Waive late charge
+          </button>
+          <label class="claim-review-user">
+            Assign review to
+            <input
+              type="text"
+              data-testid="claim-review-user"
+              [value]="reviewUsers()[c.id] ?? ''"
+              (input)="setReviewUser(c.id, value($event))"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="claim-review-assign"
+            [attr.aria-label]="'Assign review of claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="busyId() === c.id"
+            (click)="assignReview(c)"
+          >
+            Assign review
           </button>
           <button
             type="button"
@@ -529,6 +548,8 @@ export class PersonClaims {
   protected readonly others = computed(() => this.people().filter((p) => p.id !== this.person().id));
   /** The date typed to defer each claim until, by claim id. */
   protected readonly deferDates = signal<Record<string, string>>({});
+  /** The user typed to assign each claim's review to, by claim id. */
+  protected readonly reviewUsers = signal<Record<string, string>>({});
   /** The date typed to settle each claim as of, by claim id ('' or none: as of the sheet's today). */
   protected readonly settleDates = signal<Record<string, string>>({});
   /** The new date typed to re-date each claim to, by claim id. */
@@ -718,6 +739,38 @@ export class PersonClaims {
       if (this.timelineSeq[c.id] === seq) {
         this.rowError.set({ id: c.id, message: 'The timeline could not be read.' });
       }
+    }
+  }
+
+  protected setReviewUser(id: string, user: string): void {
+    this.reviewUsers.update((r) => ({ ...r, [id]: user }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** A steward assigns a REVIEW claim to the typed user; the store refuses a blank user, any other status or anyone else. */
+  protected async assignReview(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const assignee = (this.reviewUsers()[c.id] ?? '').trim();
+    if (!assignee) {
+      this.rowError.set({ id: c.id, message: 'Type the user to assign the review to.' });
+      return;
+    }
+    this.busyId.set(c.id);
+    try {
+      this.saved.emit(await this.service.assignReview(sheet.id, c.id, user, assignee));
+      this.reviewUsers.update((r) => ({ ...r, [c.id]: '' }));
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be assigned for review.' });
+    } finally {
+      this.busyId.set(null);
     }
   }
 

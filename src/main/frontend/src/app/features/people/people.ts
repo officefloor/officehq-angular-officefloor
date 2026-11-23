@@ -48,6 +48,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
         Mine — Due-total: <strong data-testid="my-due-total">{{ myFigures()?.due ?? '' }}</strong>
         · Overdue-total: <strong data-testid="my-overdue-total">{{ myFigures()?.overdue ?? '' }}</strong>
         · Crew due-total: <strong data-testid="my-crew-due-total">{{ myCrewDueTotal() }}</strong>
+        · Reviews assigned: <strong data-testid="my-reviews-count">{{ myReviewsCount() }}</strong>
       </p>
       <p aria-label="Steward's dashboard" data-testid="dash">
         Steward — Pending: <strong data-testid="dash-pending-count">{{ dashboard()?.pending ?? '' }}</strong>
@@ -1642,6 +1643,11 @@ export class People {
     const user = key(this.session.user() ?? '');
     if (!user) return null;
     return this.people().find((p) => key(p.name) === user || (p.aliases ?? []).some((a) => key(a) === user)) ?? null;
+  });
+  /** How many REVIEW claims on the sheet are assigned to the signed-in user to review. */
+  protected readonly myReviewsCount = computed(() => {
+    const user = (this.session.user() ?? '').trim();
+    return this.claims().filter((c) => c.status === 'REVIEW' && (c.reviewAssigned ?? '') === user && user !== '').length;
   });
   private readonly crews = inject(CrewsService);
   /**

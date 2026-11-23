@@ -30,7 +30,7 @@ public class ClaimRepository {
             + "(SELECT LISTAGG(n.label || ' ' || CAST(n.qty AS VARCHAR) || ' x ' || CAST(n.unit AS VARCHAR), CHAR(10))"
             + " WITHIN GROUP (ORDER BY n.id) FROM claim_line n WHERE n.claim_id = claim.id) AS claim_lines, waived, proofs_photo, held, "
             + "(SELECT LISTAGG(CAST(h.person_id AS VARCHAR) || ':' || CAST(h.share AS VARCHAR), CHAR(10))"
-            + " WITHIN GROUP (ORDER BY h.id) FROM claim_share h WHERE h.claim_id = claim.id) AS claim_shares";
+            + " WITHIN GROUP (ORDER BY h.id) FROM claim_share h WHERE h.claim_id = claim.id) AS claim_shares, review_assignee";
 
     private final JdbcTemplate jdbc;
 
@@ -52,7 +52,7 @@ public class ClaimRepository {
                 rs.getString("void_reason"), lines(rs.getString("comments")),
                 rs.getObject("settle_batch", Integer.class), lines(rs.getString("claim_lines")),
                 rs.getBoolean("waived"), rs.getInt("proofs_photo"), rs.getBoolean("held"),
-                shares(rs.getString("claim_shares")));
+                shares(rs.getString("claim_shares")), rs.getString("review_assignee"));
     }
 
     private static List<ClaimShare> shares(String listed) {
@@ -386,6 +386,12 @@ public class ClaimRepository {
         return jdbc.update("UPDATE claim SET reminded_on = ? WHERE sheet_id = ? AND id = ? AND status IN (?, ?)"
                 + " AND (reminded_on IS NULL OR reminded_on <> ?)",
                 today, sheetId, id, ClaimStatus.OPEN.name(), ClaimStatus.PENDING.name(), today) == 1;
+    }
+
+    /** Assign a REVIEW claim to a user for review; false when it is not in REVIEW (nothing changes). */
+    public boolean assignReview(String sheetId, long id, String assignee) {
+        return jdbc.update("UPDATE claim SET review_assignee = ? WHERE sheet_id = ? AND id = ? AND status = ?",
+                assignee, sheetId, id, ClaimStatus.REVIEW.name()) == 1;
     }
 
     /** Waive the late charge of an OPEN or PENDING claim; false when it is neither or already waived (nothing changes). */
