@@ -23,6 +23,9 @@ public class ApplyClaim {
         if (claim.isLockedByOther(Audit.user(http))) {
             throw new InvalidClaimException("The claim is being edited by " + claim.getLockedBy() + ".");
         }
+        if (claim.hasLines() && input.amount().compareTo(claim.getAmount()) != 0) {
+            throw new InvalidClaimException("The claim's amount is the sum of its lines; it cannot be typed.");
+        }
         var person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).orElse(null);
         if (person != null) {
             RetiredPeople.refuseIfAfterRetirement(person, input.dateOn(sheet));

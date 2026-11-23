@@ -213,6 +213,27 @@ public class Claim {
         comments = comments == null || comments.isEmpty() ? line : comments + "\n" + line;
     }
 
+    /** The claim's lines, oldest first, one per line: "<qty>|<unit>|<label>"; '' when none. */
+    @Column(name = "claim_lines", nullable = false, length = 1000000)
+    private String lines = "";
+
+    /** The claim's lines, oldest first. */
+    public java.util.List<ClaimLine> getLines() {
+        return lines == null || lines.isEmpty() ? java.util.List.of()
+                : java.util.Arrays.stream(lines.split("\n")).map(ClaimLine::parse).toList();
+    }
+
+    /** Whether the claim has lines (its amount is then their amounts added up). */
+    public boolean hasLines() {
+        return lines != null && !lines.isEmpty();
+    }
+
+    /** Add a line to the end of the claim's lines; its amount becomes the lines' amounts added up. */
+    public void addLine(ClaimLine line) {
+        lines = hasLines() ? lines + "\n" + line.stored() : line.stored();
+        amount = getLines().stream().map(ClaimLine::total).reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
+    }
+
     protected Claim() {
     }
 
@@ -490,6 +511,7 @@ public class Claim {
         copy.splitFrom = splitFrom;
         copy.proofs = proofs;
         copy.comments = comments;
+        copy.lines = lines;
         return copy;
     }
 }

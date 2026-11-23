@@ -119,6 +119,42 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
                 <li data-testid="claim-log-line">{{ line }}</li>
               }
             </ol>
+            <ol aria-label="Lines">
+              @for (line of c.lines; track $index) {
+                <li data-testid="claim-lines-line">{{ line }}</li>
+              }
+            </ol>
+            <label [for]="'claim-line-label-' + c.id">Line label</label>
+            <input
+              [id]="'claim-line-label-' + c.id"
+              data-testid="claim-line-label"
+              [value]="lineFields()[c.id]?.label ?? ''"
+              (input)="onLineField(c, 'label', $event)"
+            />
+            <label [for]="'claim-line-qty-' + c.id">Quantity</label>
+            <input
+              [id]="'claim-line-qty-' + c.id"
+              data-testid="claim-line-qty"
+              inputmode="numeric"
+              [value]="lineFields()[c.id]?.qty ?? ''"
+              (input)="onLineField(c, 'qty', $event)"
+            />
+            <label [for]="'claim-line-unit-' + c.id">Unit amount</label>
+            <input
+              [id]="'claim-line-unit-' + c.id"
+              data-testid="claim-line-unit"
+              inputmode="decimal"
+              [value]="lineFields()[c.id]?.unit ?? ''"
+              (input)="onLineField(c, 'unit', $event)"
+            />
+            <button
+              type="button"
+              data-testid="claim-line-add"
+              [attr.aria-label]="'Add line to claim of ' + c.amount + ' on ' + c.date"
+              (click)="addLine(c)"
+            >
+              Add line
+            </button>
             <ol aria-label="Comments">
               @for (line of c.comments; track $index) {
                 <li data-testid="claim-comments-line">{{ line }}</li>
@@ -331,6 +367,9 @@ export class Claims {
   protected readonly error = signal('');
   /** Each claim row's error from its last refused status change, by claim id. */
   protected readonly rowErrors = signal<Record<number, string>>({});
+  /** Each claim row's typed line (label, quantity, unit amount), by claim id. */
+  protected readonly lineFields = signal<Record<number, { label: string; qty: string; unit: string }>>({});
+
   /** Each claim row's typed comment, by claim id. */
   protected readonly commentTexts = signal<Record<number, string>>({});
   /** Each claim row's typed reason for rejecting it, by claim id. */
@@ -663,6 +702,48 @@ export class Claims {
           ? err.error
           : '';
       this.setRowError(c.id, reason || 'The claim could not be split.');
+    }
+  }
+
+  protected onLineField(c: ClaimDto, key: 'label' | 'qty' | 'unit', e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.lineFields.update((fields) => ({
+      ...fields,
+      [c.id]: { ...(fields[c.id] ?? { label: '', qty: '', unit: '' }), [key]: value },
+    }));
+    this.setRowError(c.id, '');
+  }
+
+  /** Add a line to a draft claim (the store checks it and refuses a claim that cannot be edited). */
+  protected async addLine(c: ClaimDto): Promise<void> {
+    this.setRowError(c.id, '');
+    const f = this.lineFields()[c.id] ?? { label: '', qty: '', unit: '' };
+    const line = { label: f.label.trim(), qty: f.qty.trim(), unit: f.unit.trim() };
+    if (!line.label) {
+      this.setRowError(c.id, 'Give the line a label.');
+      return;
+    }
+    if (!/^\d+$/.test(line.qty) || Number(line.qty) < 1) {
+      this.setRowError(c.id, 'The quantity must be a whole number, at least 1.');
+      return;
+    }
+    if (!/^\d+(\.\d{1,2})?$/.test(line.unit)) {
+      this.setRowError(c.id, 'The unit amount must be a number with up to two decimals.');
+      return;
+    }
+    try {
+      await this.sheets.addClaimLine(c.id, line);
+      this.lineFields.update((fields) => {
+        const next = { ...fields };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(c.id, reason || 'The line could not be added.');
     }
   }
 

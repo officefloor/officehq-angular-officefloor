@@ -1,0 +1,25 @@
+# Add a line to a DRAFT claim (body: label, qty, unit): the claim's amount becomes the sum of its
+# lines' quantities times unit amounts. A bad line, a claim that is not a DRAFT, one in a closed
+# period or one locked by another user's editor is refused (400) and writes nothing.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaimLine
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: loadClaim
+loadClaim:
+  class: net.officefloor.hq.app.claim.LoadClaim
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyClaimLine
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.claim.AuditClaimLineAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

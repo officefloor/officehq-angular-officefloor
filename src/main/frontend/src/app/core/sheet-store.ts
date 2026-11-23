@@ -55,6 +55,8 @@ export interface ClaimDto {
   tags: string;
   /** The claim's comments, oldest first: "<user> on <date>: <text>". */
   comments: string[];
+  /** The claim's lines, oldest first: "<label> <qty> x <unit>". */
+  lines: string[];
 }
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
@@ -888,6 +890,18 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/comment`,
         { text },
+      ),
+    );
+  }
+
+  /** Add a line (label, quantity, unit amount) to a DRAFT claim: its amount becomes the lines'
+   *  amounts added up. Rejects (HTTP 400) when refused. */
+  async addClaimLine(claimId: number, line: { label: string; qty: string; unit: string }): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/lines`,
+        line,
       ),
     );
   }
