@@ -53,6 +53,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <span data-testid="claim-status">{{ c.status }}</span>
             @if (c.openedBy) {opened by }<span data-testid="claim-opened-by">{{ c.openedBy }}</span>
             — stated <span data-testid="claim-stated">{{ c.stated }}</span>
+            @if (c.period) {— period }<span data-testid="claim-period">{{ c.period }}</span>
             @for (a of actions; track a.action) {
               <button
                 type="button"

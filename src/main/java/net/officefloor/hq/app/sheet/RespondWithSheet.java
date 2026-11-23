@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.sheet;
 
 import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.hq.app.statement.StatementRepository;
@@ -12,9 +13,9 @@ import net.officefloor.web.ObjectResponse;
 public class RespondWithSheet {
 
     public void respond(@Val Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates,
-            StatementRepository statements, ObjectResponse<SheetResponse> response) {
+            StatementRepository statements, PeriodRepository periods, ObjectResponse<SheetResponse> response) {
         response.send(SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
                 claims.findBySheetIdOrderByIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
-                statements.findBySheetIdOrderByIdAsc(sheet.getId())));
+                statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId())));
     }
 }

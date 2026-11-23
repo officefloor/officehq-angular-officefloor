@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.rollup;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import net.officefloor.hq.app.claim.ClaimRepository;
@@ -28,7 +29,7 @@ public record RollupSnapshot(Map<Long, Figures> people, String claimedTotal, Str
             StatementRepository statements) {
         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
                 claims.findBySheetIdOrderByIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
-                statements.findBySheetIdOrderByIdAsc(sheet.getId()));
+                statements.findBySheetIdOrderByIdAsc(sheet.getId()), List.of());
         Map<Long, Figures> figures = new LinkedHashMap<>();
         for (PersonResponse p : shown.people()) {
             figures.put(p.id(), new Figures(p.name(), p.claimed(), p.dueTotal()));

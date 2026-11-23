@@ -2,12 +2,13 @@ import { Component, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetStore } from '../../core/sheet-store';
 import { People } from '../people/people';
+import { Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [People, Rates],
+  imports: [People, Periods, Rates],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -42,6 +43,7 @@ import { Rates } from '../rates/rates';
             <button type="submit" data-testid="sheet-today-save">Set today</button>
           </form>
           <app-rates />
+          <app-periods />
           <app-people />
         } @else {
           <p data-testid="home-empty">No sheet loaded.</p>

@@ -1,0 +1,20 @@
+# Add a period to the sheet. Validate first so a bad name or dates are refused (400) and nothing is
+# written; a name already used or dates overlapping another period are refused when applied.
+validate:
+  class: net.officefloor.hq.app.period.ValidatePeriod
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.period.ApplyPeriod
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.period.AuditPeriodAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.List;
 import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimResponse;
+import net.officefloor.hq.app.period.Period;
 import net.officefloor.hq.app.rate.Rate;
 import net.officefloor.hq.app.statement.Statement;
 
@@ -23,12 +24,19 @@ public record PersonResponse(long id, String name, String grade, long version, S
      *  {@code statements} are the person's statements in the order they were taken. */
     public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
             List<Statement> statements) {
+        return from(person, claims, rates, today, statements, List.of());
+    }
+
+    /** As above, each claim showing the name of the {@code periods} one containing its date. */
+    public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
+            List<Statement> statements, List<Period> periods) {
         Statement last = statements.isEmpty() ? null : statements.get(statements.size() - 1);
         BigDecimal claimed = claimed(claims);
         BigDecimal pct = Rate.pctOn(rates, person.getGrade(), today);
         return new PersonResponse(person.getId(), person.getName(), person.getGrade(), person.getVersion(),
                 claimed.toPlainString(),
-                claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.getGrade(), c.getDate()))).toList(),
+                claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.getGrade(), c.getDate()),
+                        Period.nameOn(periods, c.getDate()))).toList(),
                 dueTotal(person, claims, rates, pct), statements.size(),
                 last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString());
     }

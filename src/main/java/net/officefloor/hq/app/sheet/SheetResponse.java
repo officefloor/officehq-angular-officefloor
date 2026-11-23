@@ -3,11 +3,15 @@ package net.officefloor.hq.app.sheet;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import net.officefloor.hq.app.claim.Claim;
+import net.officefloor.hq.app.claim.ClaimResponse;
+import net.officefloor.hq.app.claim.ClaimStatus;
+import net.officefloor.hq.app.period.Period;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonResponse;
 import net.officefloor.hq.app.rate.Rate;
@@ -16,9 +20,15 @@ import net.officefloor.hq.app.statement.Statement;
 /** The sheet: its today, its people (each with their claims), claimedTotal (everyone's claimed
  *  added up), rates (each grade's rate in force on the sheet's today as a percent with two
  *  decimals; a grade with none in force is absent), dueTotal (everyone's due-total added up,
- *  skipping those that are n/a) and rateRows (every rate set, by grade then from-date). */
+ *  skipping those that are n/a), rateRows (every rate set, by grade then from-date) and periods
+ *  (the sheet's periods by from-date, each with its due-total: the due figures of the claims that
+ *  count whose date falls in it, skipping those that are n/a). */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
-        Map<String, String> rates, String dueTotal, List<RateRow> rateRows) {
+        Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods) {
+
+    /** One of the sheet's periods: its name, from and to dates and due-total with two decimals. */
+    public record PeriodRow(String name, String from, String to, String dueTotal) {
+    }
 
     /** One of the sheet's rates: its grade, from-date ("" when none) and percent with two decimals. */
     public record RateRow(String grade, String from, String pct) {
@@ -27,14 +37,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     /** {@code claims} are the sheet's claims, newest first; {@code statements} its statements in the
      *  order they were taken. */
     public static SheetResponse from(Sheet sheet, List<Person> people, List<Claim> claims, List<Rate> rates,
-            List<Statement> statements) {
+            List<Statement> statements, List<Period> periods) {
         Map<Long, List<Claim>> byPerson = claims.stream().collect(Collectors.groupingBy(Claim::getPersonId));
         Map<Long, List<Statement>> statementsOf = statements.stream()
                 .collect(Collectors.groupingBy(Statement::getPersonId));
         LocalDate today = sheet.getToday();
         List<PersonResponse> shown = people.stream()
                 .map(p -> PersonResponse.from(p, byPerson.getOrDefault(p.getId(), List.of()), rates, today,
-                        statementsOf.getOrDefault(p.getId(), List.of())))
+                        statementsOf.getOrDefault(p.getId(), List.of()), periods))
                 .toList();
         BigDecimal dueTotal = shown.stream().map(PersonResponse::dueTotal).filter(d -> !"n/a".equals(d))
                 .map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
@@ -51,7 +61,21 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 .map(r -> new RateRow(r.getGrade(), r.getFrom() == null ? "" : r.getFrom().toString(),
                         r.getPct().setScale(2).toPlainString()))
                 .toList();
+        Map<String, BigDecimal> periodDue = new HashMap<>();
+        for (PersonResponse p : shown) {
+            for (ClaimResponse c : p.claims()) {
+                if (!c.period().isEmpty() && ClaimStatus.valueOf(c.status()).counts() && !"n/a".equals(c.due())) {
+                    periodDue.merge(c.period(), new BigDecimal(c.due()), BigDecimal::add);
+                }
+            }
+        }
+        List<PeriodRow> periodRows = periods.stream()
+                .sorted(Comparator.comparing(Period::getFrom))
+                .map(p -> new PeriodRow(p.getName(), p.getFrom().toString(), p.getTo().toString(),
+                        periodDue.getOrDefault(p.getName(), BigDecimal.ZERO).setScale(2).toPlainString()))
+                .toList();
         return new SheetResponse(sheet.getId(), sheet.getToday().toString(), shown,
-                PersonResponse.claimed(claims).toPlainString(), rateText, dueTotal.toPlainString(), rateRows);
+                PersonResponse.claimed(claims).toPlainString(), rateText, dueTotal.toPlainString(), rateRows,
+                periodRows);
     }
 }

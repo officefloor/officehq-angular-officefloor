@@ -20,6 +20,8 @@ export interface ClaimDto {
   openedBy: string;
   /** 'yes' while the person's last statement binds the claim to the figure it showed then. */
   stated: 'yes' | 'no';
+  /** The name of the sheet's period whose dates contain the claim's date; '' when none does. */
+  period: string;
 }
 
 /** A claim starts DRAFT; only OPEN and SETTLED claims count toward claimed and due totals. */
@@ -80,6 +82,23 @@ export interface SheetDto {
   dueTotal: string;
   /** Every rate set, by grade then from-date. */
   rateRows: RateRowDto[];
+  /** The sheet's periods, by from-date. */
+  periods: PeriodDto[];
+}
+
+/** A period of the sheet: a name unique on the sheet and its from and to dates (yyyy-MM-dd),
+ *  inclusive, with its due-total: the due figures of the counting claims dated in it (two decimals). */
+export interface PeriodDto {
+  name: string;
+  from: string;
+  to: string;
+  dueTotal: string;
+}
+
+export interface PeriodInput {
+  name: string;
+  from: string;
+  to: string;
 }
 
 /** A rate of a grade, in force from its from-date (yyyy-MM-dd; '' from the beginning of time). */
@@ -189,6 +208,15 @@ export class SheetStore {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/rates`, { grade, pct, from }),
+    );
+  }
+
+  /** Add a period to the active sheet. Rejects (HTTP 400) when its name is blank or already used,
+   *  a date is not real, its from-date is after its to-date, or it overlaps another period. */
+  async addPeriod(period: PeriodInput): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods`, period),
     );
   }
 
