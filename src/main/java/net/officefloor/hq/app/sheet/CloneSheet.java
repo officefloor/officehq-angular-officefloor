@@ -70,7 +70,7 @@ public class CloneSheet {
             rates.save(copy);
         }
         for (Period period : periods.findBySheetIdOrderByFromAsc(fromId)) {
-            periods.save(new Period(toId, period.getName(), period.getFrom(), period.getTo()));
+            periods.save(new Period(toId, period.getName(), period.getFrom(), period.getTo(), period.getCap()));
         }
         periods.flush();
 

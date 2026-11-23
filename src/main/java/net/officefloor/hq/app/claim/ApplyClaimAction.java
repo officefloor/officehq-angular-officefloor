@@ -182,6 +182,9 @@ public class ApplyClaimAction {
             PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
             SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
         refuse(action, claim, sheet, people, rates, user, periods, roles);
+        if (action == ClaimAction.OPEN) {
+            ClosedPeriods.refuseIfOverCap(periods, repository, sheet, claim);
+        }
         boolean steward = SheetRole.STEWARD.equals(roles.roleOf(sheet.getId(), user));
         BigDecimal due = action == ClaimAction.SETTLE || action == ClaimAction.APPROVE
                 ? liveDue(claim, sheet, people, rates) : null;

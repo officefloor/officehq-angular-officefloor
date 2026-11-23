@@ -27,6 +27,25 @@ final class ClosedPeriods {
         }
     }
 
+    /** Refuse opening {@code claim} when the period it belongs to (the one containing its due-by) caps
+     *  open claims and its person already has that many OPEN or PENDING claims belonging to it. */
+    static void refuseIfOverCap(PeriodRepository periods, ClaimRepository claims,
+            net.officefloor.hq.app.sheet.Sheet sheet, Claim claim) throws InvalidClaimException {
+        periods.lockSheet(sheet.getId());
+        Period period = Period.on(periods.findBySheetIdOrderByFromAsc(sheet.getId()), ClaimResponse.dueBy(claim, sheet));
+        if (period == null || period.getCap() == null) {
+            return;
+        }
+        long open = claims.findBySheetIdAndPersonIdOrderByIdDesc(sheet.getId(), claim.getPersonId()).stream()
+                .filter(c -> !c.getId().equals(claim.getId()) && c.getStatus().isOpen()
+                        && period.contains(ClaimResponse.dueBy(c, sheet)))
+                .count();
+        if (open >= period.getCap()) {
+            throw new InvalidClaimException("The person already has " + open + " open claims in period "
+                    + period.getName() + ", its cap.");
+        }
+    }
+
     /** The due-by a claim of {@code person} dated {@code date} is fixed with when created: the terms-th
      *  business day after its date (skipping Saturdays, Sundays and the sheet's holidays), with the terms in force for it then. */
     static LocalDate dueByFor(net.officefloor.hq.app.person.Person person, net.officefloor.hq.app.sheet.Sheet sheet,

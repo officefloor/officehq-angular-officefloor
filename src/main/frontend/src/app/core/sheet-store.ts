@@ -493,12 +493,16 @@ export interface PeriodDto {
   closed: 'yes' | 'no' | 'soft';
   /** The fiscal year its from-date falls in, FY<yyyy>. */
   fy: string;
+  /** The most OPEN or PENDING claims a person may have in the period; '' for no cap. */
+  cap: string;
 }
 
 export interface PeriodInput {
   name: string;
   from: string;
   to: string;
+  /** A whole number of at least 1, or '' for no cap. */
+  cap: string;
 }
 
 /** A rate of a grade, in force from its from-date (yyyy-MM-dd; '' from the beginning of time). */

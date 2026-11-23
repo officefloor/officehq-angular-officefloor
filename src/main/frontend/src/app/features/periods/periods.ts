@@ -21,6 +21,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <th scope="col">Due-total</th>
             <th scope="col">Closed</th>
             <th scope="col">Fiscal year</th>
+            <th scope="col">Open-claim cap</th>
             <th scope="col">Actions</th>
           </tr>
         </thead>
@@ -33,6 +34,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               <td data-testid="period-due-total">{{ p.dueTotal }}</td>
               <td data-testid="period-closed">{{ p.closed }}</td>
               <td data-testid="period-fy">{{ p.fy }}</td>
+              <td data-testid="period-cap">{{ p.cap }}</td>
               <td>
                 @if (p.closed !== 'yes') {
                   <button
@@ -92,6 +94,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
           [value]="to()"
           (input)="onTo($event)"
         />
+        <label for="period-form-cap">Open-claim cap per person (blank for none)</label>
+        <input
+          id="period-form-cap"
+          inputmode="numeric"
+          data-testid="period-form-cap"
+          [value]="cap()"
+          (input)="onCap($event)"
+        />
         <button type="submit" data-testid="period-form-submit">Add period</button>
         @if (error()) {
           <p role="alert" data-testid="period-form-error">{{ error() }}</p>
@@ -142,6 +152,7 @@ export class Periods {
   protected readonly name = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
+  protected readonly cap = signal('');
   protected readonly error = signal('');
   protected readonly genFrom = signal('');
   protected readonly genTo = signal('');
@@ -164,6 +175,7 @@ export class Periods {
         this.name.set('');
         this.from.set('');
         this.to.set('');
+        this.cap.set('');
         this.error.set('');
         this.rowErrors.set({});
         this.genFrom.set('');
@@ -187,6 +199,11 @@ export class Periods {
 
   protected onTo(e: Event): void {
     this.to.set((e.target as HTMLInputElement).value);
+    this.error.set('');
+  }
+
+  protected onCap(e: Event): void {
+    this.cap.set((e.target as HTMLInputElement).value);
     this.error.set('');
   }
 
@@ -331,11 +348,17 @@ export class Periods {
       this.error.set('The from-date must be on or before the to-date.');
       return;
     }
+    const cap = this.cap().trim();
+    if (cap !== '' && (!/^[0-9]{1,6}$/.test(cap) || Number(cap) < 1)) {
+      this.error.set('The cap must be a whole number of at least 1, or blank for none.');
+      return;
+    }
     try {
-      await this.sheets.addPeriod({ name, from, to });
+      await this.sheets.addPeriod({ name, from, to, cap });
       this.name.set('');
       this.from.set('');
       this.to.set('');
+      this.cap.set('');
     } catch (err) {
       const reason =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'

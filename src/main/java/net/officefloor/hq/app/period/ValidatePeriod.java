@@ -26,7 +26,15 @@ public class ValidatePeriod {
         if (from.isAfter(to)) {
             throw new InvalidPeriodException("The from-date must be on or before the to-date.");
         }
-        body.set(new PeriodInput(name, from, to));
+        String capText = request.cap() == null ? "" : request.cap().trim();
+        Integer cap = null;
+        if (!capText.isEmpty()) {
+            if (!capText.matches("[0-9]{1,6}") || Integer.parseInt(capText) < 1) {
+                throw new InvalidPeriodException("The cap must be a whole number of at least 1, or blank for none.");
+            }
+            cap = Integer.parseInt(capText);
+        }
+        body.set(new PeriodInput(name, from, to, cap));
     }
 
     private static LocalDate date(String text, String what) throws InvalidPeriodException {

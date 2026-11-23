@@ -21,6 +21,6 @@ public class ApplyPeriod {
                 throw new InvalidPeriodException("The dates overlap period " + p.getName() + ".");
             }
         }
-        repository.save(new Period(sheet.getId(), input.name(), input.from(), input.to()));
+        repository.save(new Period(sheet.getId(), input.name(), input.from(), input.to(), input.cap()));
     }
 }

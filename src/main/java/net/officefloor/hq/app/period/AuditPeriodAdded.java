@@ -11,7 +11,11 @@ public class AuditPeriodAdded {
     public void audit(@Val PeriodInput input, @Val Sheet sheet, PeriodRepository repository, Audit audit,
             HttpServletRequest http) {
         repository.flush(); // a refused write fails here, before anything is audited
-        audit.change("PERIOD_ADDED", sheet.getId(), Audit.user(http), "period=" + input.name(),
-                "from=" + input.from(), "to=" + input.to());
+        java.util.List<String> fields = new java.util.ArrayList<>(java.util.List.of("period=" + input.name(),
+                "from=" + input.from(), "to=" + input.to()));
+        if (input.cap() != null) {
+            fields.add("cap=" + input.cap());
+        }
+        audit.change("PERIOD_ADDED", sheet.getId(), Audit.user(http), fields.toArray(String[]::new));
     }
 }

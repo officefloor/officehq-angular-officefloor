@@ -126,8 +126,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     }
 
     /** One of the sheet's periods: its name, from and to dates, due-total with two decimals (the sum of
-     *  its people's figures for it, fixed when it was closed, once closed) and closed (yes/no, or soft while soft-closed) and fy (FY<yyyy>, the fiscal year its from-date falls in). */
-    public record PeriodRow(String name, String from, String to, String dueTotal, String closed, String fy) {
+     *  its people's figures for it, fixed when it was closed, once closed) and closed (yes/no, or soft while soft-closed) and fy (FY<yyyy>, the fiscal year its from-date falls in) and cap (its cap on open claims per person, "" when none). */
+    public record PeriodRow(String name, String from, String to, String dueTotal, String closed, String fy, String cap) {
     }
 
     /** One of the sheet's rates: its grade, from-date ("" when none) and percent with two decimals and to-date ("" when none). */
@@ -186,7 +186,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                                         .filter(t -> t.period().equals(pd.getName()))
                                         .map(t -> new BigDecimal(t.dueTotal()))
                                         .reduce(BigDecimal.ZERO, BigDecimal::add)).setScale(2).toPlainString(),
-                        pd.isSoftClosed() ? "soft" : pd.isClosed() ? "yes" : "no", sheet.fiscalYearOf(pd.getFrom())))
+                        pd.isSoftClosed() ? "soft" : pd.isClosed() ? "yes" : "no", sheet.fiscalYearOf(pd.getFrom()),
+                        pd.getCap() == null ? "" : pd.getCap().toString()))
                 .toList();
         return new SheetResponse(sheet.getId(), sheet.getToday().toString(), shown,
                 shown.stream().map(p -> new BigDecimal(p.claimed())).reduce(BigDecimal.ZERO, BigDecimal::add)

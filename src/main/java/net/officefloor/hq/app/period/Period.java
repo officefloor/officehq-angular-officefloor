@@ -38,6 +38,10 @@ public class Period {
     @Column(name = "soft_closed", nullable = false)
     private boolean softClosed;
 
+    /** The most OPEN or PENDING claims a person may have in the period; null for no cap. */
+    @Column(name = "claim_cap")
+    private Integer cap;
+
     @Column(name = "closed_total")
     private BigDecimal closedTotal;
 
@@ -57,6 +61,16 @@ public class Period {
         this.name = name;
         this.from = from;
         this.to = to;
+    }
+
+    public Period(String sheetId, String name, LocalDate from, LocalDate to, Integer cap) {
+        this(sheetId, name, from, to);
+        this.cap = cap;
+    }
+
+    /** The most OPEN or PENDING claims a person may have in the period; null for no cap. */
+    public Integer getCap() {
+        return cap;
     }
 
     public Long getId() {
@@ -150,6 +164,11 @@ public class Period {
     /** Whether this period shares a day with the dates {@code from} to {@code to}, inclusive. */
     public boolean overlaps(LocalDate from, LocalDate to) {
         return !from.isAfter(this.to) && !to.isBefore(this.from);
+    }
+
+    /** The period containing {@code date}, or null when none does. */
+    public static Period on(Collection<Period> periods, LocalDate date) {
+        return periods.stream().filter(p -> p.contains(date)).findFirst().orElse(null);
     }
 
     /** The name of the period containing {@code date}, or "" when none does. */
