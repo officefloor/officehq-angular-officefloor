@@ -1,0 +1,458 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index b7c1908..a8e2d46 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -375,13 +375,15 @@ export class SheetStore {
+     );
+   }
+ 
+-  /** Take a statement of a person: records their due-total and binds their counting claims' figures. */
+-  async takeStatement(personId: number): Promise<void> {
++  /** Take a statement of a person: records their due-total and binds their counting claims' figures.
++   *  With {@code asOf} (yyyy-MM-dd, on or before the sheet's today) it is taken as of the end of that
++   *  date; blank takes it now. */
++  async takeStatement(personId: number, asOf = ''): Promise<void> {
+     const sheet = this.requireSheet();
+     await this.apply(
+       this.http.post<SheetDto>(
+         `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/statements`,
+-        {},
++        { asOf },
+       ),
+     );
+   }
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index e805777..c69d628 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -102,6 +102,15 @@ import { QuickAdd } from './quick-add';
+               — statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
+               @if (p.statementCount > 0) {— last }<span data-testid="person-stated-total">{{ p.statedTotal }}</span>
+               @if (p.statementCount > 0) {on }<span data-testid="person-statement-date">{{ p.statementDate }}</span>
++              <label [for]="'person-statement-asof-' + p.id">Statement as of</label>
++              <input
++                type="text"
++                placeholder="yyyy-mm-dd"
++                [id]="'person-statement-asof-' + p.id"
++                data-testid="person-statement-asof"
++                [value]="statementAsOfs()[p.id] ?? ''"
++                (input)="onStatementAsOf(p.id, $event)"
++              />
+               <button
+                 type="button"
+                 data-testid="person-statement"
+@@ -233,6 +242,8 @@ export class People {
+   });
+   /** Each person row's typed retirement date, by person id. */
+   protected readonly retireDates = signal<Record<number, string>>({});
++  /** The as-of date typed beside each person's statement button (blank: the statement now). */
++  protected readonly statementAsOfs = signal<Record<number, string>>({});
+   /** The hold from- and to-dates typed per person row, by person id. */
+   protected readonly holdFroms = signal<Record<number, string>>({});
+   protected readonly holdTos = signal<Record<number, string>>({});
+@@ -342,6 +353,12 @@ export class People {
+     this.showRetired.set((e.target as HTMLInputElement).checked);
+   }
+ 
++  protected onStatementAsOf(id: number, e: Event): void {
++    const value = (e.target as HTMLInputElement).value;
++    this.statementAsOfs.update((dates) => ({ ...dates, [id]: value }));
++    this.setRowError(id, '');
++  }
++
+   protected onRetireDate(id: number, e: Event): void {
+     const value = (e.target as HTMLInputElement).value;
+     this.retireDates.update((dates) => ({ ...dates, [id]: value }));
+@@ -435,7 +452,13 @@ export class People {
+     this.setRowError(p.id, '');
+     this.setPatronError(p.id, '');
+     try {
+-      await this.sheets.takeStatement(p.id);
++      const asOf = (this.statementAsOfs()[p.id] ?? '').trim();
++      this.statementAsOfs.update((dates) => {
++        const next = { ...dates };
++        delete next[p.id];
++        return next;
++      });
++      await this.sheets.takeStatement(p.id, asOf);
+     } catch (err) {
+       const reason =
+         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+diff --git a/src/main/java/net/officefloor/hq/app/history/SheetHistory.java b/src/main/java/net/officefloor/hq/app/history/SheetHistory.java
+new file mode 100644
+index 0000000..e63ea92
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/history/SheetHistory.java
+@@ -0,0 +1,48 @@
++package net.officefloor.hq.app.history;
++
++import jakarta.persistence.Column;
++import jakarta.persistence.Entity;
++import jakarta.persistence.GeneratedValue;
++import jakarta.persistence.GenerationType;
++import jakarta.persistence.Id;
++import jakarta.persistence.Lob;
++import jakarta.persistence.Table;
++import java.time.LocalDate;
++
++/** The sheet's state at the end of a day (the sheet's today {@link #getHeldOn}): every change made while
++ *  the sheet's today was that date, and every one before it. Written when the sheet's today moves on. */
++@Entity
++@Table(name = "sheet_history")
++public class SheetHistory {
++
++    @Id
++    @GeneratedValue(strategy = GenerationType.IDENTITY)
++    private Long id;
++
++    @Column(name = "sheet_id", nullable = false)
++    private String sheetId;
++
++    @Column(name = "held_on", nullable = false)
++    private LocalDate heldOn;
++
++    @Lob
++    @Column(nullable = false)
++    private String state;
++
++    protected SheetHistory() {
++    }
++
++    public SheetHistory(String sheetId, LocalDate heldOn, String state) {
++        this.sheetId = sheetId;
++        this.heldOn = heldOn;
++        this.state = state;
++    }
++
++    public LocalDate getHeldOn() {
++        return heldOn;
++    }
++
++    public String getState() {
++        return state;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/history/SheetHistoryRepository.java b/src/main/java/net/officefloor/hq/app/history/SheetHistoryRepository.java
+new file mode 100644
+index 0000000..95dda7e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/history/SheetHistoryRepository.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.history;
++
++import java.time.LocalDate;
++import java.util.Optional;
++import org.springframework.data.jpa.repository.JpaRepository;
++
++public interface SheetHistoryRepository extends JpaRepository<SheetHistory, Long> {
++
++    /** The sheet's state last held on a day on or before {@code date}, if any. */
++    Optional<SheetHistory> findFirstBySheetIdAndHeldOnLessThanEqualOrderByIdDesc(String sheetId, LocalDate date);
++}
+diff --git a/src/main/java/net/officefloor/hq/app/history/SheetState.java b/src/main/java/net/officefloor/hq/app/history/SheetState.java
+new file mode 100644
+index 0000000..1d8d54d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/history/SheetState.java
+@@ -0,0 +1,57 @@
++package net.officefloor.hq.app.history;
++
++import com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility;
++import com.fasterxml.jackson.annotation.PropertyAccessor;
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rate.Rate;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.sheet.Sheet;
++import tools.jackson.databind.DeserializationFeature;
++import tools.jackson.databind.json.JsonMapper;
++
++/** A copy of everything a sheet's figures use: the sheet (its today and dated settings), its rates, its
++ *  people (grades, holds, retirement, terms) and its claims (status, figures, bindings). Kept as JSON of
++ *  the entities' fields; restored as detached entities that are never saved. */
++public class SheetState {
++
++    private static final JsonMapper JSON = JsonMapper.builder()
++            .changeDefaultVisibility(vc -> vc.withVisibility(PropertyAccessor.ALL, Visibility.NONE)
++                    .withVisibility(PropertyAccessor.FIELD, Visibility.ANY))
++            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
++            .build();
++
++    public Sheet sheet;
++    public List<Rate> rates = new ArrayList<>();
++    public List<Person> people = new ArrayList<>();
++    public List<Claim> claims = new ArrayList<>();
++
++    /** The sheet's state now, as JSON. */
++    public static String capture(Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates) {
++        SheetState state = new SheetState();
++        state.sheet = sheet;
++        state.rates = new ArrayList<>(rates.findBySheetId(sheet.getId()));
++        state.people = new ArrayList<>(people.findBySheetIdOrderByIdAsc(sheet.getId()));
++        state.claims = new ArrayList<>(claims.findBySheetIdOrderByIdDesc(sheet.getId()));
++        return JSON.writeValueAsString(state);
++    }
++
++    /** The state held in {@code json}. */
++    public static SheetState restore(String json) {
++        return JSON.readValue(json, SheetState.class);
++    }
++
++    /** The person of {@code id} in this state, or null when they were not on the sheet then. */
++    public Person person(Long id) {
++        return people.stream().filter(p -> id.equals(p.getId())).findFirst().orElse(null);
++    }
++
++    /** The claims of the person of {@code personId} in this state, newest first. */
++    public List<Claim> claimsOf(Long personId) {
++        return claims.stream().filter(c -> personId.equals(c.getPersonId())).toList();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+index f429f25..c1c1ab8 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+@@ -3,13 +3,23 @@ package net.officefloor.hq.app.sheet;
+ import java.time.LocalDate;
+ import net.officefloor.hq.app.claim.Claim;
+ import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.history.SheetHistory;
++import net.officefloor.hq.app.history.SheetHistoryRepository;
++import net.officefloor.hq.app.history.SheetState;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rate.RateRepository;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Set the sheet's today. A change of today releases every claim editor's lock on the sheet. */
++/** Set the sheet's today. A change of today first keeps the sheet's state as it stood at the end of the
++ *  today it leaves (for statements taken as of a date), then releases every claim editor's lock on the
++ *  sheet. */
+ public class ApplyToday {
+ 
+-    public void apply(@Val LocalDate today, @Val Sheet sheet, SheetRepository repository, ClaimRepository claims) {
++    public void apply(@Val LocalDate today, @Val Sheet sheet, SheetRepository repository, ClaimRepository claims,
++            PersonRepository people, RateRepository rates, SheetHistoryRepository history) {
+         if (!today.equals(sheet.getToday())) {
++            history.save(new SheetHistory(sheet.getId(), sheet.getToday(),
++                    SheetState.capture(sheet, people, claims, rates)));
+             for (Claim claim : claims.findBySheetIdOrderByIdDesc(sheet.getId())) {
+                 if (claim.getLockedBy() != null) {
+                     claim.setLockedBy(null);
+diff --git a/src/main/java/net/officefloor/hq/app/statement/AuditStatement.java b/src/main/java/net/officefloor/hq/app/statement/AuditStatement.java
+index ab88be5..315317e 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/AuditStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/AuditStatement.java
+@@ -9,10 +9,16 @@ import net.officefloor.plugin.variable.Val;
+ /** Record the statement in the audit file (once the change is written). */
+ public class AuditStatement {
+ 
+-    public void audit(@Val Statement statement, @Val Sheet sheet, @Val Person person, StatementRepository repository,
++    public void audit(@Val Statement statement, @Val StatementAsOf asOf, @Val Sheet sheet, @Val Person person, StatementRepository repository,
+             Audit audit, HttpServletRequest http) {
+         repository.flush(); // a refused write fails here, before anything is audited
+-        audit.change("STATEMENT", sheet.getId(), Audit.user(http), "name=" + person.getName(),
+-                "due-total=" + statement.getDueTotal(), "claims=" + statement.getClaims());
++        String name = "name=" + person.getName();
++        String due = "due-total=" + statement.getDueTotal();
++        String counted = "claims=" + statement.getClaims();
++        if (asOf.date() == null) {
++            audit.change("STATEMENT", sheet.getId(), Audit.user(http), name, due, counted);
++        } else {
++            audit.change("STATEMENT", sheet.getId(), Audit.user(http), name, due, counted, "asof=" + asOf.date());
++        }
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/StatementAsOf.java b/src/main/java/net/officefloor/hq/app/statement/StatementAsOf.java
+new file mode 100644
+index 0000000..37dbad7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/StatementAsOf.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.statement;
++
++import java.time.LocalDate;
++
++/** The date a statement is taken as of; {@code date} is null for a statement taken now. */
++public record StatementAsOf(LocalDate date) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/StatementRequest.java b/src/main/java/net/officefloor/hq/app/statement/StatementRequest.java
+new file mode 100644
+index 0000000..6fe013a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/StatementRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.statement;
++
++/** Body of a statement: the date it is taken as of (yyyy-MM-dd; blank or absent: now). */
++public record StatementRequest(String asOf) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index 1f0e8f6..3349812 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -1,9 +1,16 @@
+ package net.officefloor.hq.app.statement;
+ 
++import java.math.BigDecimal;
++import java.time.LocalDate;
++import java.util.HashMap;
+ import java.util.List;
++import java.util.Map;
+ import net.officefloor.hq.app.claim.Claim;
+ import net.officefloor.hq.app.claim.ClaimRepository;
+ import net.officefloor.hq.app.claim.ClaimResponse;
++import net.officefloor.hq.app.history.SheetHistory;
++import net.officefloor.hq.app.history.SheetHistoryRepository;
++import net.officefloor.hq.app.history.SheetState;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonResponse;
+ import net.officefloor.hq.app.rate.Rate;
+@@ -12,29 +19,64 @@ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Take a statement of the person: record their due-total now and bind each of their counting claims
+- *  to its rate figure now (not floored; the floor is applied last and its late charge is never bound: it keeps following the sheet's today); a claim that does not count is left unbound (live again). */
++/** Take a statement of the person: record their due-total and bind each of their counting claims to its
++ *  rate figure (not floored; the floor is applied last and its late charge is never bound: it keeps
++ *  following the sheet's today); a claim that does not count is left unbound (live again).
++ *  <p>Taken now, the figures are those of the sheet as it is. Taken as of a date on or before the
++ *  sheet's today, they are those of the sheet as it stood at the end of that date (every change made
++ *  while the sheet's today was on or before it, none made later; see {@link SheetHistory}), with that
++ *  date standing in for the sheet's today; the statement is dated that date. A date after the sheet's
++ *  today is refused, and so is a date on which the person was not on the sheet. */
+ public class TakeStatement {
+ 
+-    public void take(@Val Sheet sheet, @Val Person person, ClaimRepository claims, RateRepository rates,
+-            StatementRepository statements, Out<Statement> statementOut) {
++    public void take(@Val Sheet sheet, @Val Person person, @Val StatementAsOf asOf, ClaimRepository claims,
++            RateRepository rates, StatementRepository statements, SheetHistoryRepository history,
++            Out<Statement> statementOut) throws StatementRefusedException {
++        LocalDate today = sheet.getToday();
++        LocalDate date = asOf.date() == null ? today : asOf.date();
++        if (date.isAfter(today)) {
++            throw new StatementRefusedException("A statement can be taken as of the sheet's today (" + today
++                    + ") or an earlier date, not " + date + ".");
++        }
+         List<Claim> theirs = claims.findBySheetIdAndPersonIdOrderByIdDesc(sheet.getId(), person.getId());
+-        List<Rate> sheetRates = rates.findBySheetId(sheet.getId());
+-        String dueTotal = PersonResponse.from(person, theirs, sheetRates, sheet,
+-                List.of(), List.of())
+-                .withCap(sheet.getCap()).dueTotal();
+-        int counting = 0;
++
++        Sheet basisSheet = sheet;
++        Person basisPerson = person;
++        List<Claim> basisClaims = theirs;
++        List<Rate> basisRates = rates.findBySheetId(sheet.getId());
++        if (date.isBefore(today)) {
++            SheetHistory held = history.findFirstBySheetIdAndHeldOnLessThanEqualOrderByIdDesc(sheet.getId(), date)
++                    .orElseThrow(() -> new StatementRefusedException(
++                            person.getName() + " was not on the sheet on " + date + "."));
++            SheetState state = SheetState.restore(held.getState());
++            basisPerson = state.person(person.getId());
++            if (basisPerson == null) {
++                throw new StatementRefusedException(person.getName() + " was not on the sheet on " + date + ".");
++            }
++            basisSheet = state.sheet;
++            basisSheet.setToday(date); // the as-of date stands in for the sheet's today
++            basisClaims = state.claimsOf(person.getId());
++            basisRates = state.rates;
++        }
++
++        String dueTotal = PersonResponse.from(basisPerson, basisClaims, basisRates, basisSheet, List.of(), List.of())
++                .withCap(basisSheet.getCap()).dueTotal();
++        Map<Long, BigDecimal> figures = new HashMap<>();
++        for (Claim claim : basisClaims) {
++            if (claim.countsFor(basisPerson, date)) {
++                figures.put(claim.getId(), ClaimResponse.figure(claim,
++                        Rate.pctOn(basisRates, basisPerson.gradeOn(claim.getDate()), claim.getDate()), basisSheet));
++            }
++        }
+         for (Claim claim : theirs) {
+-            if (claim.countsFor(person, sheet.getToday())) {
+-                counting++;
+-                claim.bind(ClaimResponse.figure(claim, Rate.pctOn(sheetRates, person.gradeOn(claim.getDate()), claim.getDate()),
+-                        sheet));
++            if (figures.containsKey(claim.getId())) {
++                claim.bind(figures.get(claim.getId()));
+             } else {
+                 claim.unbind();
+             }
+         }
+         claims.saveAll(theirs);
+-        statementOut.set(statements.save(new Statement(sheet.getId(), person.getId(), sheet.getToday(), dueTotal,
+-                counting)));
++        statementOut.set(statements.save(new Statement(sheet.getId(), person.getId(), date, dueTotal,
++                figures.size())));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/ValidateStatement.java b/src/main/java/net/officefloor/hq/app/statement/ValidateStatement.java
+new file mode 100644
+index 0000000..0a0c6ce
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/ValidateStatement.java
+@@ -0,0 +1,29 @@
++package net.officefloor.hq.app.statement;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeFormatter;
++import java.time.format.DateTimeParseException;
++import java.time.format.ResolverStyle;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Bind the statement's as-of date and check it is a real date before anything is loaded or written. */
++public class ValidateStatement {
++
++    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
++            .withResolverStyle(ResolverStyle.STRICT);
++
++    public void validate(@RequestBody(required = false) StatementRequest request, Out<StatementAsOf> asOf)
++            throws StatementRefusedException {
++        String text = request == null || request.asOf() == null ? "" : request.asOf().trim();
++        if (text.isEmpty()) {
++            asOf.set(new StatementAsOf(null));
++            return;
++        }
++        try {
++            asOf.set(new StatementAsOf(LocalDate.parse(text, ISO)));
++        } catch (DateTimeParseException e) {
++            throw new StatementRefusedException("The as-of date must be a real date (yyyy-mm-dd).");
++        }
++    }
++}
+diff --git a/src/main/resources/db/migration/V45__sheet_history.sql b/src/main/resources/db/migration/V45__sheet_history.sql
+new file mode 100644
+index 0000000..7a471a6
+--- /dev/null
++++ b/src/main/resources/db/migration/V45__sheet_history.sql
+@@ -0,0 +1,10 @@
++-- The sheet's state as it stood at the end of a day: written when the sheet's today moves off held_on,
++-- holding everything that figures use (the sheet and its settings, rates, people and claims) as JSON.
++-- A statement taken as of a date reads the last one held on or before it.
++CREATE TABLE sheet_history (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet(id),
++    held_on DATE NOT NULL,
++    state CLOB NOT NULL
++);
++CREATE INDEX sheet_history_sheet ON sheet_history(sheet_id, held_on);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statements.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statements.POST.yml
+index 2b90693..2595d7f 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statements.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statements.POST.yml
+@@ -1,4 +1,8 @@
+-# Take a statement of a person: record their due-total and bind their counting claims' figures.
++# Take a statement of a person (now, or as of a date on or before the sheet's today): record their
++# due-total and bind their counting claims' figures. Validate first so a bad date writes nothing.
++validate:
++  class: net.officefloor.hq.app.statement.ValidateStatement
++  next: load
+ load:
+   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+   govern: [ transaction ]
