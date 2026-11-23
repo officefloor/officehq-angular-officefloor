@@ -1,0 +1,197 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 9686fe7..1fe16b3 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -224,8 +224,9 @@ export interface SettingsChange {
+   cap?: string;
+ }
+ 
+-/** A user's role on the sheet: a steward settles any claim, a clerk only up to the clerk limit. */
+-export type Role = 'clerk' | 'steward';
++/** A user's role on the sheet: a steward settles any claim, a clerk only up to the clerk limit, a
++ *  viewer sees everything and changes nothing. */
++export type Role = 'clerk' | 'steward' | 'viewer';
+ 
+ export interface RoleDto {
+   user: string;
+@@ -561,7 +562,7 @@ export class SheetStore {
+   }
+ 
+   /** Assign a role to a user name. Rejects (HTTP 400) when the name is blank or the role is not
+-   *  clerk or steward. */
++   *  clerk, steward or viewer. */
+   async setRole(user: string, role: string): Promise<void> {
+     const sheet = this.requireSheet();
+     await this.apply(
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index da8e675..7e10379 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -7,6 +7,8 @@ const DAYS = /^\d{1,5}$/;
+ const PCT = /^\d{1,5}(\.\d{1,2})?$/;
+ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+ const ROLES = ['clerk', 'steward'];
++/** The roles a user name can be assigned: a viewer sees everything and changes nothing. */
++const ASSIGNABLE_ROLES = ['clerk', 'steward', 'viewer'];
+ const GRADES = ['A', 'B', 'C'] as const;
+ type GradeKey = (typeof GRADES)[number];
+ /** The settings that carry a figure: each is saved from a from-date (blank: the sheet's today). */
+@@ -303,7 +305,7 @@ function reasonOf(err: unknown, fallback: string): string {
+       <form (submit)="saveRole($event)" aria-label="Assign role">
+         <label for="role-form-user">User</label>
+         <input id="role-form-user" data-testid="role-form-user" [value]="user()" (input)="onUser($event)" />
+-        <label for="role-form-role">Role (clerk or steward)</label>
++        <label for="role-form-role">Role (clerk, steward or viewer)</label>
+         <input
+           id="role-form-role"
+           data-testid="role-form-role"
+@@ -326,7 +328,7 @@ function reasonOf(err: unknown, fallback: string): string {
+ })
+ export class Settings {
+   private readonly sheets = inject(SheetStore);
+-  protected readonly roleNames = ROLES;
++  protected readonly roleNames = ASSIGNABLE_ROLES;
+   protected readonly clerkLimit = computed(() => this.sheets.current()?.clerkLimit ?? '');
+   protected readonly roles = computed(() => this.sheets.current()?.roles ?? []);
+   protected readonly floor = computed(() => this.sheets.current()?.floor ?? '');
+@@ -640,8 +642,8 @@ export class Settings {
+         this.roleError.set('Give the user name a role is for.');
+         return;
+       }
+-      if (!ROLES.includes(role)) {
+-        this.roleError.set('The role must be clerk or steward.');
++      if (!ASSIGNABLE_ROLES.includes(role)) {
++        this.roleError.set('The role must be clerk, steward or viewer.');
+         return;
+       }
+       try {
+diff --git a/src/main/java/net/officefloor/hq/app/ViewerGuard.java b/src/main/java/net/officefloor/hq/app/ViewerGuard.java
+new file mode 100644
+index 0000000..ef82e5d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/ViewerGuard.java
+@@ -0,0 +1,74 @@
++package net.officefloor.hq.app;
++
++import jakarta.servlet.FilterChain;
++import jakarta.servlet.ServletException;
++import jakarta.servlet.http.HttpServletRequest;
++import jakarta.servlet.http.HttpServletResponse;
++import java.io.IOException;
++import java.net.URLDecoder;
++import java.nio.charset.StandardCharsets;
++import java.util.Set;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++import net.officefloor.hq.app.setting.SheetRole;
++import net.officefloor.hq.app.setting.SheetRoleRepository;
++import org.springframework.boot.web.servlet.FilterRegistrationBean;
++import org.springframework.context.annotation.Bean;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.core.Ordered;
++import org.springframework.web.filter.OncePerRequestFilter;
++
++/**
++ * A viewer sees everything and changes nothing: every change to a sheet (any non-GET request under
++ * {@code /api/sheets/<id>/...}) by a user whose role on that sheet is viewer is refused with HTTP 400
++ * before any step runs, so nothing is written and no audit line is recorded. Loading the sheet itself
++ * ({@code PUT /api/sheets/<id>}) is a read and passes. The bulk actions pass too: they go through with
++ * nothing done, each selected item counted as refused, because a viewer's role allows no action.
++ */
++@Configuration
++public class ViewerGuard {
++
++    private static final Pattern SHEET_PATH = Pattern.compile("^/api/sheets/([^/]+)(/.*)?$");
++
++    /** Bulk actions a viewer may press: they answer with 0 done and every item refused. */
++    private static final Set<String> BULK = Set.of("/claims/bulk-open", "/claims/bulk-settle");
++
++    @Bean
++    public FilterRegistrationBean<OncePerRequestFilter> viewerGuardFilter(SheetRoleRepository roles) {
++        OncePerRequestFilter filter = new OncePerRequestFilter() {
++            @Override
++            protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
++                    FilterChain chain) throws ServletException, IOException {
++                if (refused(request, roles)) {
++                    response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
++                    response.setContentType("text/plain;charset=UTF-8");
++                    response.getWriter().write("A viewer may not change anything on this sheet.");
++                    return;
++                }
++                chain.doFilter(request, response);
++            }
++        };
++        FilterRegistrationBean<OncePerRequestFilter> registration = new FilterRegistrationBean<>(filter);
++        registration.addUrlPatterns("/api/*");
++        registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
++        return registration;
++    }
++
++    private static boolean refused(HttpServletRequest request, SheetRoleRepository roles) {
++        String method = request.getMethod();
++        if ("GET".equals(method) || "HEAD".equals(method) || "OPTIONS".equals(method)) {
++            return false;
++        }
++        String path = request.getRequestURI().substring(request.getContextPath().length());
++        Matcher m = SHEET_PATH.matcher(path);
++        if (!m.matches()) {
++            return false;
++        }
++        String rest = m.group(2);
++        if (rest == null || rest.equals("/") || BULK.contains(rest)) {
++            return false;
++        }
++        String sheetId = URLDecoder.decode(m.group(1).replace("+", "%2B"), StandardCharsets.UTF_8);
++        return SheetRole.VIEWER.equals(roles.roleOf(sheetId, Audit.user(request)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SheetRole.java b/src/main/java/net/officefloor/hq/app/setting/SheetRole.java
+index 57bbbf9..8c4ff51 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SheetRole.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SheetRole.java
+@@ -7,13 +7,15 @@ import jakarta.persistence.GenerationType;
+ import jakarta.persistence.Id;
+ import jakarta.persistence.Table;
+ 
+-/** The role a sheet assigns to a user name: clerk or steward. A name with none is a clerk. */
++/** The role a sheet assigns to a user name: clerk, steward or viewer. A name with none is a clerk. */
+ @Entity
+ @Table(name = "sheet_role")
+ public class SheetRole {
+ 
+     public static final String CLERK = "clerk";
+     public static final String STEWARD = "steward";
++    /** Sees every screen and figure and can change nothing. */
++    public static final String VIEWER = "viewer";
+ 
+     @Id
+     @GeneratedValue(strategy = GenerationType.IDENTITY)
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java b/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java
+index 2d73a6c..e828e53 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateRole.java
+@@ -13,8 +13,8 @@ public class ValidateRole {
+             throw new InvalidSettingException("Give the user name a role is for.");
+         }
+         String role = request.role() == null ? "" : request.role().trim().toLowerCase(Locale.ROOT);
+-        if (!SheetRole.CLERK.equals(role) && !SheetRole.STEWARD.equals(role)) {
+-            throw new InvalidSettingException("The role must be clerk or steward.");
++        if (!SheetRole.CLERK.equals(role) && !SheetRole.STEWARD.equals(role) && !SheetRole.VIEWER.equals(role)) {
++            throw new InvalidSettingException("The role must be clerk, steward or viewer.");
+         }
+         body.set(new RoleInput(user, role));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index dea1708..257e874 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -73,6 +73,9 @@ public class Sheet {
+ 
+     /** Whether {@code role} may take {@code action}. */
+     public boolean allows(String action, String role) {
++        if (net.officefloor.hq.app.setting.SheetRole.VIEWER.equals(role)) {
++            return false; // a viewer changes nothing
++        }
+         return permittedRoles(action).contains(role);
+     }
+ 
