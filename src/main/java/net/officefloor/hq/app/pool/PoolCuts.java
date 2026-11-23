@@ -61,6 +61,19 @@ public class PoolCuts {
         return compute(pools.list(sheetId), retired, held, pot, today);
     }
 
+    /** Each person's cut total now: their cut in every pool they are a member of, added up (people with none absent). */
+    public Map<Long, BigDecimal> personTotals(String sheetId) {
+        Map<Long, BigDecimal> totals = new HashMap<>();
+        for (Map<String, BigDecimal> pool : now(sheetId).values()) {
+            pool.forEach((k, v) -> {
+                if (!k.startsWith("pool-")) {
+                    totals.merge(Long.parseLong(k), v, BigDecimal::add);
+                }
+            });
+        }
+        return totals;
+    }
+
     private static Optional<BigDecimal> decimal(String s) {
         try {
             return Optional.of(new BigDecimal(s));

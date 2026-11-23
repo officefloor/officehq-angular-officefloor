@@ -11,6 +11,7 @@ import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.claim.Dues;
 import net.officefloor.hq.app.history.SheetHistory;
+import net.officefloor.hq.app.pool.PoolCuts;
 import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.hq.app.sheet.SheetRepository;
@@ -26,7 +27,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class ApplyStatement {
     public void apply(@PathVariable("personId") String personId, @Val StatementChange change,
             PersonRepository people, ClaimRepository claims, RateRepository rates, SheetRepository sheets,
-            SettingsRepository settings, SheetHistory history, Audit audit, Rollup rollup, Out<Person> personOut)
+            SettingsRepository settings, SheetHistory history, Audit audit, Rollup rollup, PoolCuts poolCuts, Out<Person> personOut)
             throws PersonNotFoundException, InvalidPersonException {
         long id;
         try {
@@ -46,7 +47,8 @@ public class ApplyStatement {
         Dues.Late late = settings.late(change.sheetId(), today);
         BigDecimal total = Dues.capped(Dues.totalFor(theirs, person.leftOutLive(today), today,
                 (c, date) -> rates.findOn(change.sheetId(), person.gradeOn(date), date, c == null ? null : c.id()).orElse(null), floor,
-                late, date -> !person.gradeOn(date).equals(person.gradeOn(today))), settings.cap(change.sheetId()).orElse(null));
+                late, date -> !person.gradeOn(date).equals(person.gradeOn(today))), settings.cap(change.sheetId()).orElse(null),
+                poolCuts.personTotals(change.sheetId()).getOrDefault(id, BigDecimal.ZERO));
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
         int counted = 0;
         for (Claim c : theirs) {

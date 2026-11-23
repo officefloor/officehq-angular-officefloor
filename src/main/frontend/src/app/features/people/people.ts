@@ -1351,18 +1351,29 @@ export class People {
     const cap = this.settings.cap();
     return cap ? toCents(cap) : null;
   });
-  /** Each person's due-total in whole cents, held to the sheet's cap (n/a is not capped). */
+  /**
+   * Each person's due-total in whole cents, held to the sheet's cap less their cut total, not below 0.00 (the cap
+   * covers the due-total plus the cut total; n/a is not capped).
+   */
   private readonly dueCentsByPerson = computed(() => {
     const cap = this.capCents();
+    const cuts = this.cutTotals();
     const by = new Map<string, number>();
-    for (const [id, cents] of this.uncappedCentsByPerson()) by.set(id, cap !== null && cents > cap ? cap : cents);
+    for (const [id, cents] of this.uncappedCentsByPerson()) {
+      const room = cap === null ? null : Math.max(0, cap - (cuts.get(id) ?? 0));
+      by.set(id, room !== null && cents > room ? room : cents);
+    }
     return by;
   });
-  /** Each person's excess: how far the sum of their figures is above the cap; 0.00 otherwise. */
+  /** Each person's excess: how far the sum of their figures (due-total plus cut total) is above the cap; 0.00 otherwise. */
   protected readonly excess = computed(() => {
-    const capped = this.dueCentsByPerson();
+    const cap = this.capCents();
+    const cuts = this.cutTotals();
     const out = new Map<string, string>();
-    for (const [id, cents] of this.uncappedCentsByPerson()) out.set(id, formatCents(cents - (capped.get(id) ?? cents)));
+    for (const [id, cents] of this.uncappedCentsByPerson()) {
+      const over = cap === null ? 0 : cents + (cuts.get(id) ?? 0) - cap;
+      out.set(id, formatCents(Math.max(0, over)));
+    }
     return out;
   });
   /** Each person's due-total, with two decimals; absent (n/a) when their grade has no rate. */

@@ -15,6 +15,7 @@ import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.claim.Dues;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.pool.PoolCuts;
 import net.officefloor.hq.app.rate.Rate;
 import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.hq.app.setting.SettingsRepository;
@@ -71,9 +72,11 @@ public class Rollup {
     private final SheetRepository sheets;
     private final SettingsRepository settings;
     private final Audit audit;
+    private final PoolCuts poolCuts;
 
     public Rollup(PersonRepository people, ClaimRepository claims, RateRepository rates, SheetRepository sheets,
-            SettingsRepository settings, Audit audit) {
+            SettingsRepository settings, Audit audit, PoolCuts poolCuts) {
+        this.poolCuts = poolCuts;
         this.settings = settings;
         this.people = people;
         this.claims = claims;
@@ -90,6 +93,7 @@ public class Rollup {
         var floor = settings.floor(sheetId);
         Dues.Late late = settings.late(sheetId, today);
         BigDecimal cap = settings.cap(sheetId).orElse(null);
+        Map<Long, BigDecimal> cutTotals = cap == null ? Map.of() : poolCuts.personTotals(sheetId);
         Map<Long, Figures> out = new LinkedHashMap<>();
         List<Person> sheetPeople = people.list(sheetId);
         Map<Long, BigDecimal> parts = shareParts(sheetPeople, sheetClaims, today, book, floor, late);
@@ -126,7 +130,7 @@ public class Rollup {
             if (part != null && (due != null || part.signum() > 0)) { // a holder with no due-total of their own gets their part
                 due = (due == null ? BigDecimal.ZERO.setScale(2) : due).add(part);
             }
-            out.put(p.id(), new Figures(p.name(), claimed.setScale(2), Dues.capped(due, cap), overdue.setScale(2),
+            out.put(p.id(), new Figures(p.name(), claimed.setScale(2), Dues.capped(due, cap, cutTotals.getOrDefault(p.id(), BigDecimal.ZERO)), overdue.setScale(2),
                     p.aliases() == null ? List.of() : List.copyOf(p.aliases()), overdueCount));
         }
         return new Snapshot(out);

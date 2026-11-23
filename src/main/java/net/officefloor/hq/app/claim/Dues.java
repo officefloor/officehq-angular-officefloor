@@ -241,6 +241,18 @@ public final class Dues {
     }
 
     /**
+     * A due-total held to the cap less the person's cut total (not below 0.00): the cap covers the due-total plus the
+     * cut total (null cap: none; a null total, n/a, is not capped).
+     */
+    public static BigDecimal capped(BigDecimal total, BigDecimal cap, BigDecimal cutTotal) {
+        if (cap == null || cutTotal == null) {
+            return capped(total, cap);
+        }
+        BigDecimal room = cap.subtract(cutTotal);
+        return capped(total, room.signum() < 0 ? BigDecimal.ZERO : room);
+    }
+
+    /**
      * A person's due-total: the sum of the dues (figure plus late charge) of their claims that count (a claim without one
      * adds nothing). Null (n/a) when their grade has no rate in force on {@code today} and no counted
      * claim keeps a fixed figure.
