@@ -51,6 +51,17 @@ import { Summary } from '../summary/summary';
           <p>Parent sheet: <strong data-testid="sheet-parent">{{ sheet.parent }}</strong></p>
           <app-consolidated />
           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
+          <form (submit)="cloneSheet($event)" aria-label="Clone sheet">
+            <label for="sheet-clone-to">Clone to sheet id</label>
+            <input
+              id="sheet-clone-to"
+              data-testid="sheet-clone-to"
+              [value]="cloneTo()"
+              (input)="onCloneInput($event)"
+            />
+            <button type="submit" data-testid="sheet-clone">Clone sheet</button>
+          </form>
+          <p>Cloned to: <strong data-testid="sheet-cloned-to">{{ clonedTo() }}</strong></p>
           <form (submit)="saveToday($event)" aria-label="Sheet today">
             <label for="sheet-today-input">Change today</label>
             <input
@@ -127,6 +138,9 @@ export class Home {
   protected readonly todayInput = signal('');
   protected readonly asOfInput = signal('');
   protected readonly asOfError = signal('');
+  protected readonly cloneTo = signal('');
+  /** The id the sheet was last cloned to ('' while a clone runs or after a refused one). */
+  protected readonly clonedTo = signal('');
 
   constructor() {
     // The today field starts at the loaded sheet's today each time the sheet (or its today) changes.
@@ -212,6 +226,36 @@ export class Home {
         this.sheets.asOf()
           ? 'The sheet cannot be archived while it is shown as of a date.'
           : 'The sheet could not be archived: only a steward may, and only once.',
+      );
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  protected onCloneInput(e: Event): void {
+    this.cloneTo.set((e.target as HTMLInputElement).value);
+    this.sheetError.set('');
+  }
+
+  protected async cloneSheet(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
+    this.sheetError.set('');
+    this.clonedTo.set('');
+    const to = this.cloneTo().trim();
+    try {
+      if (to === '') {
+        this.sheetError.set('Type the id of a sheet to clone to.');
+        return;
+      }
+      await this.sheets.cloneSheet(to);
+      this.clonedTo.set(to);
+    } catch {
+      this.sheetError.set(
+        this.sheets.asOf()
+          ? 'The sheet cannot be cloned while it is shown as of a date.'
+          : 'The sheet could not be cloned: only a steward may, and only to a sheet never used.',
       );
     } finally {
       this.busy = false;

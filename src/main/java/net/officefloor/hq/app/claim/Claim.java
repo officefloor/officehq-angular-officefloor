@@ -465,4 +465,31 @@ public class Claim {
         return !isDeferredOn(today)
                 && getStatus().countsFor((person.heldOn(getDate()) || person.retiredOn(today)) && !isBound());
     }
+
+    /** A copy of this claim on the sheet {@code sheetId} under the person {@code personId}, for a
+     *  clone: its status, figures, dates, note and logs kept; unbound (statements are not copied),
+     *  unlocked, and numbered by the caller. */
+    public Claim cloneTo(String sheetId, Long personId) {
+        Claim copy = new Claim(sheetId, personId, amount, date, note, corrects);
+        copy.status = status;
+        copy.number = number;
+        copy.settledDue = settledDue;
+        copy.openedBy = openedBy;
+        copy.editedBy = editedBy;
+        copy.correctsDate = correctsDate;
+        copy.dueBy = dueBy;
+        copy.dueTerms = dueTerms;
+        copy.batch = batch;
+        copy.statusLog = statusLog;
+        copy.deferredUntil = deferredUntil;
+        copy.ref = ref;
+        copy.tags = tags;
+        copy.voidReason = voidReason;
+        copy.remindedOn = remindedOn;
+        copy.lateEntry = lateEntry;
+        copy.splitFrom = splitFrom;
+        copy.proofs = proofs;
+        copy.comments = comments;
+        return copy;
+    }
 }

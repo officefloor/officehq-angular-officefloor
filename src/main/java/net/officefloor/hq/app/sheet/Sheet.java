@@ -636,4 +636,46 @@ public class Sheet {
     public LocalDate policyDateInForce() {
         return policyDate != null ? policyDate : today;
     }
+
+    /** A copy of this sheet under {@code id}, for a clone: its today, settings, holidays, tags, void
+     *  reasons, templates, pools and other settings (not archived; no pool members yet, see
+     *  {@link #copyPoolMembersFrom}). */
+    public Sheet cloneAs(String id) {
+        Sheet copy = new Sheet(id, today);
+        settings.forEach(s -> copy.settings.add(new SheetSetting(s.getKey(), s.getFrom(), s.getValue())));
+        copy.holidays.addAll(holidays);
+        if (tags != null) {
+            copy.tags.addAll(tags);
+        }
+        if (voidReasons != null) {
+            copy.voidReasons.addAll(voidReasons);
+        }
+        getTemplates().forEach(t -> copy.templates.add(new ClaimTemplate(t.getName(), t.getAmount(), t.getNote())));
+        getPools().forEach(p -> copy.pools.add(new Pool(p.getName(), p.getSeq())));
+        copy.policyDate = policyDate;
+        copy.periodNumberingFrom = periodNumberingFrom;
+        copy.entryDate = entryDate;
+        copy.graceDays = graceDays;
+        copy.pot = pot;
+        copy.parent = parent;
+        copy.lastBatch = lastBatch;
+        return copy;
+    }
+
+    /** Copy {@code from}'s pool members onto this sheet, each person's membership mapped to the person
+     *  of {@code personIds} (by their id on {@code from}). */
+    public void copyPoolMembersFrom(Sheet from, java.util.Map<Long, Long> personIds) {
+        if (poolMembers == null) {
+            poolMembers = new ArrayList<>();
+        }
+        if (from.poolMembers == null) {
+            return;
+        }
+        for (PoolMember m : from.poolMembers) {
+            PoolMember copy = m.getMemberPool() != null
+                    ? PoolMember.ofPool(m.getPool(), m.getMemberPool(), m.getShare(), m.getSeq())
+                    : new PoolMember(m.getPool(), personIds.get(m.getPersonId()), m.getShare(), m.getSeq());
+            poolMembers.add(copy.dated(m.getFrom(), m.getTo()));
+        }
+    }
 }

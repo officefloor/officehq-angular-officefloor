@@ -1,0 +1,16 @@
+# Clone the sheet to another, empty (never used) sheet by id (body: toSheet). Only a steward clones;
+# any other user, or a sheet already used, is refused (400).
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateClone
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: clone
+clone:
+  class: net.officefloor.hq.app.sheet.CloneSheet
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

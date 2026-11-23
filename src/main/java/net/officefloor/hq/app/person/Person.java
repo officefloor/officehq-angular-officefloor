@@ -299,4 +299,25 @@ public class Person {
                 .map(PersonAlias::getAlias)
                 .collect(java.util.stream.Collectors.joining(", "));
     }
+
+    /** A copy of this person on the sheet {@code sheetId}, for a clone: their name, grades, terms,
+     *  contact, aliases, holds, retirements, place in the list and origin. */
+    public Person cloneTo(String sheetId) {
+        Person copy = new Person();
+        copy.sheetId = sheetId;
+        copy.name = name;
+        copy.nameKey = nameKey;
+        copy.grade = grade;
+        grades.forEach(g -> copy.grades.add(new PersonGrade(g.getFrom(), g.getGrade())));
+        copy.retiredFrom = retiredFrom;
+        pastRetirements.forEach(r -> copy.pastRetirements.add(new PastRetirement(r.getFrom(), r.getTo())));
+        copy.held = held;
+        holds.forEach(h -> copy.holds.add(new PersonHold(h.getFrom(), h.getTo())));
+        aliases.forEach(a -> copy.aliases.add(new PersonAlias(sheetId, a.getAlias())));
+        copy.terms = terms;
+        copy.contact = contact;
+        copy.position = position;
+        copy.origin = origin;
+        return copy;
+    }
 }

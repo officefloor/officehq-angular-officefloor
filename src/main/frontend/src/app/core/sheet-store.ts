@@ -551,6 +551,17 @@ export class SheetStore {
     if (mine === this.seq) this.current.set(updated);
   }
 
+  /** Clone the active sheet to the sheet `toSheet`. Rejects (HTTP 400) unless the user is a steward
+   *  and that sheet is empty (never used). The active sheet stays loaded. */
+  async cloneSheet(toSheet: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const updated = await firstValueFrom(
+      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/clone`, { toSheet }),
+    );
+    if (mine === this.seq) this.current.set(updated);
+  }
+
   /** Add a person to the active sheet. Rejects (HTTP 400) when the name is empty. */
   async addPerson(person: PersonInput): Promise<void> {
     const sheet = this.requireSheet();
