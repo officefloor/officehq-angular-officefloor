@@ -375,13 +375,15 @@ export class SheetStore {
     );
   }
 
-  /** Take a statement of a person: records their due-total and binds their counting claims' figures. */
-  async takeStatement(personId: number): Promise<void> {
+  /** Take a statement of a person: records their due-total and binds their counting claims' figures.
+   *  With {@code asOf} (yyyy-MM-dd, on or before the sheet's today) it is taken as of the end of that
+   *  date; blank takes it now. */
+  async takeStatement(personId: number, asOf = ''): Promise<void> {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/statements`,
-        {},
+        { asOf },
       ),
     );
   }

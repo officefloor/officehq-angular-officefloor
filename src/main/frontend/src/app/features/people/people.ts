@@ -102,6 +102,15 @@ import { QuickAdd } from './quick-add';
               — statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
               @if (p.statementCount > 0) {— last }<span data-testid="person-stated-total">{{ p.statedTotal }}</span>
               @if (p.statementCount > 0) {on }<span data-testid="person-statement-date">{{ p.statementDate }}</span>
+              <label [for]="'person-statement-asof-' + p.id">Statement as of</label>
+              <input
+                type="text"
+                placeholder="yyyy-mm-dd"
+                [id]="'person-statement-asof-' + p.id"
+                data-testid="person-statement-asof"
+                [value]="statementAsOfs()[p.id] ?? ''"
+                (input)="onStatementAsOf(p.id, $event)"
+              />
               <button
                 type="button"
                 data-testid="person-statement"
@@ -233,6 +242,8 @@ export class People {
   });
   /** Each person row's typed retirement date, by person id. */
   protected readonly retireDates = signal<Record<number, string>>({});
+  /** The as-of date typed beside each person's statement button (blank: the statement now). */
+  protected readonly statementAsOfs = signal<Record<number, string>>({});
   /** The hold from- and to-dates typed per person row, by person id. */
   protected readonly holdFroms = signal<Record<number, string>>({});
   protected readonly holdTos = signal<Record<number, string>>({});
@@ -342,6 +353,12 @@ export class People {
     this.showRetired.set((e.target as HTMLInputElement).checked);
   }
 
+  protected onStatementAsOf(id: number, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.statementAsOfs.update((dates) => ({ ...dates, [id]: value }));
+    this.setRowError(id, '');
+  }
+
   protected onRetireDate(id: number, e: Event): void {
     const value = (e.target as HTMLInputElement).value;
     this.retireDates.update((dates) => ({ ...dates, [id]: value }));
@@ -435,7 +452,13 @@ export class People {
     this.setRowError(p.id, '');
     this.setPatronError(p.id, '');
     try {
-      await this.sheets.takeStatement(p.id);
+      const asOf = (this.statementAsOfs()[p.id] ?? '').trim();
+      this.statementAsOfs.update((dates) => {
+        const next = { ...dates };
+        delete next[p.id];
+        return next;
+      });
+      await this.sheets.takeStatement(p.id, asOf);
     } catch (err) {
       const reason =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'

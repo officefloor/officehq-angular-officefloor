@@ -1,4 +1,8 @@
-# Take a statement of a person: record their due-total and bind their counting claims' figures.
+# Take a statement of a person (now, or as of a date on or before the sheet's today): record their
+# due-total and bind their counting claims' figures. Validate first so a bad date writes nothing.
+validate:
+  class: net.officefloor.hq.app.statement.ValidateStatement
+  next: load
 load:
   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
   govern: [ transaction ]
