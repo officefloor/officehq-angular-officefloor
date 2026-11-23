@@ -349,4 +349,11 @@ export class PeopleService {
       this.http.post<{ retired: number }>(`${this.url(sheetId)}/bulk-retire`, { user, personIds, from }),
     );
   }
+
+  /** Hold the selected people from a date (blank: the sheet's today) to an optional date, in list order: how many were held. */
+  bulkHold(sheetId: string, user: string, personIds: string[], from: string, to: string): Promise<{ held: number }> {
+    return firstValueFrom(
+      this.http.post<{ held: number }>(`${this.url(sheetId)}/bulk-hold`, { user, personIds, from, to }),
+    );
+  }
 }

@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/people/bulk-hold — hold the selected people over dates, in list order, as the row's hold does; report how many were held.
+validate:
+  class: net.officefloor.hq.app.person.ValidateBulkHold
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.ApplyBulkHold
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithBulkHold
+  govern: [ transaction ]

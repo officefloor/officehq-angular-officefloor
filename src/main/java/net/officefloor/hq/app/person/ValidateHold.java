@@ -27,15 +27,21 @@ public class ValidateHold {
         if (settings.isArchived(sheetId)) {
             throw new InvalidPersonException(SettingsRepository.ARCHIVED_REFUSED);
         }
-        LocalDate from = date(request.from(), "The hold's from-date must be yyyy-mm-dd");
+        out.set(check(id, request.user().trim(), request.from(), request.to(), sheets));
+    }
+
+    /** The hold's dates by the row hold's rules: from blank or a date (blank: the sheet's today), to blank or a date not before it. */
+    static HoldChange check(String sheetId, String user, String rawFrom, String rawTo, SheetRepository sheets)
+            throws InvalidPersonException {
+        LocalDate from = date(rawFrom, "The hold's from-date must be yyyy-mm-dd");
         if (from == null) {
-            from = sheet.today();
+            from = sheets.find(sheetId).orElseThrow().today();
         }
-        LocalDate to = date(request.to(), "The hold's to-date must be yyyy-mm-dd");
+        LocalDate to = date(rawTo, "The hold's to-date must be yyyy-mm-dd");
         if (to != null && to.isBefore(from)) {
             throw new InvalidPersonException("The hold's to-date must not be before its from-date");
         }
-        out.set(new HoldChange(id, request.user().trim(), from, to));
+        return new HoldChange(sheetId, user, from, to);
     }
 
     private static LocalDate date(String value, String message) throws InvalidPersonException {

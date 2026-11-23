@@ -396,6 +396,31 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
           <span role="alert" data-testid="person-error">{{ err }}</span>
         }
       </form>
+      <form (submit)="bulkHold($event)" aria-label="Hold selected people">
+        <label for="bulk-hold-from">Hold selected people from</label>
+        <input
+          id="bulk-hold-from"
+          type="date"
+          data-testid="bulk-hold-from"
+          [value]="bulkHoldFrom()"
+          (input)="bulkHoldFrom.set(value($event)); bulkHoldError.set(null)"
+        />
+        <label for="bulk-hold-to">to</label>
+        <input
+          id="bulk-hold-to"
+          type="date"
+          data-testid="bulk-hold-to"
+          [value]="bulkHoldTo()"
+          (input)="bulkHoldTo.set(value($event)); bulkHoldError.set(null)"
+        />
+        <button type="submit" data-testid="bulk-hold" [disabled]="bulkHoldBusy()">Hold selected people</button>
+        @if (bulkHeld() !== null) {
+          <span role="status">Held <strong data-testid="bulk-held">{{ bulkHeld() }}</strong></span>
+        }
+        @if (bulkHoldError(); as err) {
+          <span role="alert" data-testid="person-error">{{ err }}</span>
+        }
+      </form>
       <form class="inline" aria-label="Compare snapshots" (submit)="$event.preventDefault(); compareSnapshots()">
         <label for="snapshot-from">Snapshot from</label>
         <input id="snapshot-from" type="date" data-testid="snapshot-from" [value]="snapshotFrom()"
@@ -2222,6 +2247,10 @@ export class People {
       this.bulkRetireDate.set('');
       this.bulkRetired.set(null);
       this.bulkRetireError.set(null);
+      this.bulkHoldFrom.set('');
+      this.bulkHoldTo.set('');
+      this.bulkHeld.set(null);
+      this.bulkHoldError.set(null);
       if (sheet) void this.reload(sheet.id);
     });
     // a row's error replaces a bulk grade's: one person error shows at a time
@@ -2229,6 +2258,7 @@ export class People {
       if (this.rowError() !== null) {
         this.bulkGradeError.set(null);
         this.bulkRetireError.set(null);
+        this.bulkHoldError.set(null);
       }
     });
   }
@@ -2953,6 +2983,7 @@ export class People {
     });
     this.bulkGradeError.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
   }
 
   /** Give every selected person the grade from the from-date (in list order), then show the people as stored. */
@@ -2962,6 +2993,7 @@ export class People {
     this.bulkGraded.set(null);
     this.bulkGradeError.set(null);
     this.bulkRetireError.set(null);
+    this.bulkHoldError.set(null);
     this.rowError.set(null);
     const sheet = this.sheets.current();
     const user = this.session.user();
@@ -3063,6 +3095,7 @@ export class People {
     this.bulkRetired.set(null);
     this.bulkRetireError.set(null);
     this.bulkGradeError.set(null);
+    this.bulkHoldError.set(null);
     this.rowError.set(null);
     const sheet = this.sheets.current();
     const user = this.session.user();
@@ -3088,6 +3121,50 @@ export class People {
       this.bulkRetireError.set(msg ?? 'The people could not be retired.');
     } finally {
       this.bulkRetireBusy.set(false);
+    }
+  }
+
+  protected readonly bulkHoldFrom = signal('');
+  protected readonly bulkHoldTo = signal('');
+  protected readonly bulkHoldBusy = signal(false);
+  /** How many people the last bulk hold held; null while one runs or before one. */
+  protected readonly bulkHeld = signal<number | null>(null);
+  protected readonly bulkHoldError = signal<string | null>(null);
+
+  /** Hold every selected person over the dates (in list order) as the row's hold does, then show the people as stored. */
+  protected async bulkHold(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.bulkHoldBusy()) return;
+    this.bulkHeld.set(null);
+    this.bulkHoldError.set(null);
+    this.bulkGradeError.set(null);
+    this.bulkRetireError.set(null);
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.bulkHoldError.set('Load a sheet first.');
+      return;
+    }
+    const ids = this.people().filter((p) => this.selectedPeople().has(p.id)).map((p) => p.id);
+    if (ids.length === 0) {
+      this.bulkHoldError.set('Select the people to hold first.');
+      return;
+    }
+    this.bulkHoldBusy.set(true);
+    try {
+      const result = await this.service.bulkHold(sheet.id, user, ids, this.bulkHoldFrom().trim(), this.bulkHoldTo().trim());
+      if (this.sheets.current()?.id !== sheet.id) return;
+      this.selectedPeople.set(new Set());
+      this.bulkHoldFrom.set('');
+      this.bulkHoldTo.set('');
+      await this.reload(sheet.id);
+      this.bulkHeld.set(result.held);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.bulkHoldError.set(msg ?? 'The people could not be held.');
+    } finally {
+      this.bulkHoldBusy.set(false);
     }
   }
 

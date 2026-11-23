@@ -18,11 +18,16 @@ public class ApplyHold {
             throw new PersonNotFoundException(personId);
         }
         Person person = people.find(change.sheetId(), id).orElseThrow(() -> new PersonNotFoundException(personId));
+        hold(change, person, people, audit, rollup);
+        personOut.set(people.find(change.sheetId(), id).orElseThrow());
+    }
+
+    /** Add the hold to the person, with its PERSON_HELD and rollup lines: the row's hold and the bulk hold both use this. */
+    static void hold(HoldChange change, Person person, PersonRepository people, Audit audit, Rollup rollup) {
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
-        people.addHold(id, change.from(), change.to());
+        people.addHold(person.id(), change.from(), change.to());
         audit.record("PERSON_HELD sheet=" + change.sheetId() + " by=" + change.user() + " name=" + person.name()
                 + " from=" + change.from());
         rollup.record(change.sheetId(), change.user(), before);
-        personOut.set(people.find(change.sheetId(), id).orElseThrow());
     }
 }
