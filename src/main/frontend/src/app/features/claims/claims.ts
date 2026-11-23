@@ -193,6 +193,22 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             >
               Move
             </button>
+            <label [for]="'claim-inline-amount-' + c.id">New amount</label>
+            <input
+              [id]="'claim-inline-amount-' + c.id"
+              data-testid="claim-inline-amount"
+              inputmode="decimal"
+              [value]="inlineAmounts()[c.id] ?? ''"
+              (input)="onInlineAmount(c, $event)"
+            />
+            <button
+              type="button"
+              data-testid="claim-inline-save"
+              [attr.aria-label]="'Save new amount of claim of ' + c.amount + ' on ' + c.date"
+              (click)="saveInline(c)"
+            >
+              Save amount
+            </button>
             <button
               type="button"
               data-testid="claim-edit"
@@ -250,6 +266,8 @@ export class Claims {
   protected readonly redates = signal<Record<number, string>>({});
   /** Each claim row's typed amount to split off it, by claim id. */
   protected readonly splitAmounts = signal<Record<number, string>>({});
+  /** Each claim row's typed new amount, saved in the row itself, by claim id. */
+  protected readonly inlineAmounts = signal<Record<number, string>>({});
   /** Each claim row's chosen person to move it to, by claim id. */
   protected readonly reassignTo = signal<Record<number, number>>({});
   /** The other people on the sheet a claim of this person can be moved to. */
@@ -338,6 +356,42 @@ export class Claims {
           ? err.error
           : '';
       this.setRowError(c.id, reason || 'The claim\'s status could not be changed.');
+    }
+  }
+
+  protected onInlineAmount(c: ClaimDto, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.inlineAmounts.update((amounts) => ({ ...amounts, [c.id]: value }));
+    this.setRowError(c.id, '');
+  }
+
+  /** Save a draft's new amount in its row: the claim form's edit with the claim's other values kept,
+   *  under the same rules (the store refuses a claim that cannot be edited, is locked by another
+   *  user's editor, lies in a closed period, or a viewer's change). */
+  protected async saveInline(c: ClaimDto): Promise<void> {
+    this.setRowError(c.id, '');
+    const amount = (this.inlineAmounts()[c.id] ?? '').trim();
+    if (!AMOUNT.test(amount)) {
+      this.setRowError(c.id, 'The amount must be a number with up to two decimals.');
+      return;
+    }
+    if (c.status !== 'DRAFT') {
+      this.setRowError(c.id, 'Only a draft claim can be edited; void it and add a new one.');
+      return;
+    }
+    try {
+      await this.sheets.editClaim(c.id, { amount, date: c.date, note: c.note, corrects: c.corrects });
+      this.inlineAmounts.update((amounts) => {
+        const next = { ...amounts };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(c.id, reason || 'The claim could not be saved.');
     }
   }
 
