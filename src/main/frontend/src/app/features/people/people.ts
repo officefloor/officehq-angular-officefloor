@@ -8,6 +8,7 @@ import { BulkGrade } from './bulk-grade';
 import { BulkRetire } from './bulk-retire';
 import { ImportPeople } from './import-people';
 import { PersonPlans } from '../plans/person-plans';
+import { ColumnPrefs, PERSON_COLUMNS, PersonColumn } from '../../core/column-prefs';
 
 // The sheet's people: a form that adds a person, or edits one whose editor is open, and the list
 // of everyone in list order (each row moves up or down).
@@ -130,6 +131,20 @@ import { PersonPlans } from '../plans/person-plans';
           <option value="due-total">Due total</option>
         </select>
       </label>
+      <fieldset aria-label="Columns shown">
+        <legend>Columns shown</legend>
+        @for (c of columns; track c) {
+          <label>
+            <input
+              type="checkbox"
+              [attr.data-testid]="'column-' + c"
+              [checked]="col(c)"
+              (change)="onColumn(c, $event)"
+            />
+            {{ c }}
+          </label>
+        }
+      </fieldset>
       <app-bulk-grade />
       <app-bulk-retire />
       @if (people().length === 0) {
@@ -147,7 +162,7 @@ import { PersonPlans } from '../plans/person-plans';
               />
               <span data-testid="person-name">{{ p.name }}</span>
               — grade <span data-testid="person-grade">{{ p.grade }}</span>
-              — own terms <span data-testid="person-terms">{{ p.terms }}</span>
+              @if (col('terms')) {— own terms <span data-testid="person-terms">{{ p.terms }}</span>}
               <label [for]="'person-inline-grade-' + p.id">Grade from today</label>
               <select
                 [id]="'person-inline-grade-' + p.id"
@@ -166,7 +181,7 @@ import { PersonPlans } from '../plans/person-plans';
               >
                 Save grade
               </button>
-              — contact <span data-testid="person-contact">{{ p.contact }}</span>
+              @if (col('contact')) {— contact <span data-testid="person-contact">{{ p.contact }}</span>}
               — tags <span data-testid="person-tags">{{ p.tags }}</span>
               — from sheet <span data-testid="person-origin">{{ p.origin }}</span>
               <button
@@ -177,19 +192,19 @@ import { PersonPlans } from '../plans/person-plans';
               >
                 Edit
               </button>
-              — claimed <span data-testid="person-claimed">{{ p.claimed }}</span>
-              — due <span data-testid="person-due-total">{{ p.dueTotal }}</span>
+              @if (col('claimed')) {— claimed <span data-testid="person-claimed">{{ p.claimed }}</span>}
+              @if (col('due-total')) {— due <span data-testid="person-due-total">{{ p.dueTotal }}</span>}
               — settled <span data-testid="person-settled-total">{{ p.settledTotal }}</span>
               — open <span data-testid="person-open-total">{{ p.openTotal }}</span>
               — cut <span data-testid="person-cut-total">{{ cutOf(p.id) }}</span>
-              — excess over cap <span data-testid="person-excess">{{ p.excess }}</span>
+              @if (col('excess')) {— excess over cap <span data-testid="person-excess">{{ p.excess }}</span>}
               @for (t of p.periodTotals; track t.period) {
                 — {{ t.period }} due
                 <span [attr.data-testid]="'person-period-' + t.period + '-due-total'">{{ t.dueTotal }}</span>
               }
-              — statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
-              @if (p.statementCount > 0) {— last }<span data-testid="person-stated-total">{{ p.statedTotal }}</span>
-              @if (p.statementCount > 0) {on }<span data-testid="person-statement-date">{{ p.statementDate }}</span>
+              @if (col('statement-count')) {— statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>}
+              @if (col('stated-total')) {@if (p.statementCount > 0) {— last }<span data-testid="person-stated-total">{{ p.statedTotal }}</span>}
+              @if (col('statement-date')) {@if (p.statementCount > 0) {on }<span data-testid="person-statement-date">{{ p.statementDate }}</span>}
               <label [for]="'person-statement-asof-' + p.id">Statement as of</label>
               <input
                 type="text"
@@ -215,7 +230,7 @@ import { PersonPlans } from '../plans/person-plans';
               >
                 Cancel statement
               </button>
-              — retired <span data-testid="person-retired">{{ p.retired }}</span>
+              @if (col('retired')) {— retired <span data-testid="person-retired">{{ p.retired }}</span>}
               @if (p.retired === 'yes') {from }<span data-testid="person-retired-from">{{ p.retiredFrom }}</span>
               <label [for]="'person-retire-date-' + p.id">Retire from</label>
               <input
@@ -272,13 +287,13 @@ import { PersonPlans } from '../plans/person-plans';
               >
                 Down
               </button>
-              — overdue <span data-testid="person-overdue-count">{{ p.overdueCount }}</span>
-              totalling <span data-testid="person-overdue-total">{{ p.overdueTotal }}</span>
+              @if (col('overdue-count')) {— overdue <span data-testid="person-overdue-count">{{ p.overdueCount }}</span>}
+              @if (col('overdue-total')) {totalling <span data-testid="person-overdue-total">{{ p.overdueTotal }}</span>}
               — active <span data-testid="person-active">{{ p.active }}</span>
               — due by age: 0–30 days <span data-testid="person-aged-0-30">{{ p.aged0to30 }}</span>,
               31–60 days <span data-testid="person-aged-31-60">{{ p.aged31to60 }}</span>,
               61+ days <span data-testid="person-aged-61">{{ p.aged61 }}</span>
-              — on hold <span data-testid="person-hold">{{ p.hold }}</span>
+              @if (col('hold')) {— on hold <span data-testid="person-hold">{{ p.hold }}</span>}
               @if (p.holds.length > 0) {
                 <ul [attr.aria-label]="'Holds of ' + p.name">
                   @for (h of p.holds; track $index) {
@@ -325,8 +340,8 @@ import { PersonPlans } from '../plans/person-plans';
               >
                 {{ isWatched(p) ? 'Unwatch' : 'Watch' }}
               </button>
-              — patrons <span data-testid="person-patrons">{{ p.patrons }}</span>
-              backing <span data-testid="person-backing">{{ p.backing }}</span>
+              @if (col('patrons')) {— patrons <span data-testid="person-patrons">{{ p.patrons }}</span>}
+              @if (col('backing')) {backing <span data-testid="person-backing">{{ p.backing }}</span>}
               <label [for]="'person-patron-select-' + p.id">Add patron</label>
               <select
                 [id]="'person-patron-select-' + p.id"
@@ -346,7 +361,7 @@ import { PersonPlans } from '../plans/person-plans';
               >
                 Add patron
               </button>
-              — aliases <span data-testid="person-aliases">{{ p.aliases }}</span>
+              @if (col('aliases')) {— aliases <span data-testid="person-aliases">{{ p.aliases }}</span>}
               — clashing <span data-testid="person-clashing">{{ isClashing(p) ? 'yes' : 'no' }}</span>
               <label [for]="'person-alias-input-' + p.id">Add alias</label>
               <input
@@ -414,6 +429,9 @@ import { PersonPlans } from '../plans/person-plans';
 })
 export class People {
   private readonly sheets = inject(SheetStore);
+  private readonly columnPrefs = inject(ColumnPrefs);
+  /** The people-list columns this user's screen can switch off. */
+  protected readonly columns = PERSON_COLUMNS;
   protected readonly grades: Grade[] = ['A', 'B', 'C'];
   /** Whether retired people are listed; off when the screen opens, kept across sheet loads. */
   protected readonly showRetired = signal(false);
@@ -1020,6 +1038,15 @@ export class People {
         reason || (id === null ? 'The person could not be added.' : 'The person could not be saved.'),
       );
     }
+  }
+
+  /** Whether this user's screen shows the given people-list column. */
+  protected col(column: PersonColumn): boolean {
+    return this.columnPrefs.isShown(column);
+  }
+
+  protected onColumn(column: PersonColumn, event: Event): void {
+    this.columnPrefs.setShown(column, (event.target as HTMLInputElement).checked);
   }
 }
 
