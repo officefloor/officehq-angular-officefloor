@@ -1,0 +1,24 @@
+# Give the person an alias (body: alias). A blank alias, or one equal (as names are compared) to
+# any name or alias on the sheet, is refused (400) and writes nothing.
+validate:
+  class: net.officefloor.hq.app.person.ValidateAlias
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: loadPerson
+loadPerson:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: add
+add:
+  class: net.officefloor.hq.app.person.AddAlias
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.person.AuditAliasAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

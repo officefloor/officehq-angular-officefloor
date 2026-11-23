@@ -3,12 +3,12 @@ package net.officefloor.hq.app.person;
 import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.plugin.variable.Val;
 
-/** Add a new person to the sheet, refusing a name already in use on it. */
+/** Add a new person to the sheet, refusing a name already in use on it (as a name or an alias). */
 public class BuildPerson {
 
     public void build(@Val PersonRequest request, @Val Sheet sheet, PersonRepository repository)
             throws InvalidPersonException {
-        if (repository.findBySheetIdAndNameKey(sheet.getId(), Person.nameKey(request.name())).isPresent()) {
+        if (repository.nameOrAliasTaken(sheet.getId(), request.name())) {
             throw new InvalidPersonException(ApplyPerson.NAME_IN_USE);
         }
         if (ApplyPerson.contactTaken(repository, sheet.getId(), request.contact(), null)) {

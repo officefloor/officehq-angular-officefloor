@@ -63,6 +63,12 @@ public class Person {
     @CollectionTable(name = "person_hold", joinColumns = @JoinColumn(name = "person_id"))
     private List<PersonHold> holds = new ArrayList<>();
 
+    /** The person's aliases: other names they are found by. Adding one does not raise the version. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "person_alias", joinColumns = @JoinColumn(name = "person_id"))
+    @org.hibernate.annotations.OptimisticLock(excluded = true)
+    private List<PersonAlias> aliases = new ArrayList<>();
+
     /** The person's own terms in days (null: none); they take over from their grade's and the sheet's. */
     @Column(name = "terms")
     private Integer terms;
@@ -209,5 +215,27 @@ public class Person {
 
     public void addHold(PersonHold hold) {
         holds.add(hold);
+    }
+
+    /** The person's aliases, in the order they were added. */
+    public List<PersonAlias> getAliases() {
+        return aliases;
+    }
+
+    public void addAlias(String alias) {
+        aliases.add(new PersonAlias(sheetId, alias));
+    }
+
+    /** Whether {@code key} (see {@link #nameKey}) is one of the person's aliases. */
+    public boolean hasAliasKey(String key) {
+        return aliases.stream().anyMatch(a -> a.getAliasKey().equals(key));
+    }
+
+    /** The person's aliases sorted as names are compared, comma and space separated ("" when none). */
+    public String aliasesShown() {
+        return aliases.stream()
+                .sorted(java.util.Comparator.comparing(PersonAlias::getAliasKey).thenComparing(PersonAlias::getAlias))
+                .map(PersonAlias::getAlias)
+                .collect(java.util.stream.Collectors.joining(", "));
     }
 }

@@ -262,6 +262,22 @@ import { BulkGrade } from './bulk-grade';
               >
                 Add patron
               </button>
+              — aliases <span data-testid="person-aliases">{{ p.aliases }}</span>
+              <label [for]="'person-alias-input-' + p.id">Add alias</label>
+              <input
+                [id]="'person-alias-input-' + p.id"
+                data-testid="person-alias-input"
+                [value]="aliasInputs()[p.id] ?? ''"
+                (input)="onAlias(p.id, $event)"
+              />
+              <button
+                type="button"
+                data-testid="person-alias-add"
+                [attr.aria-label]="'Add alias of ' + p.name"
+                (click)="addAlias(p)"
+              >
+                Add alias
+              </button>
               @if (patronErrors()[p.id]; as patronError) {
                 <p role="alert" data-testid="person-patron-error">{{ patronError }}</p>
               }
@@ -318,6 +334,8 @@ export class People {
   protected readonly rowErrors = signal<Record<number, string>>({});
   /** Each person row's chosen patron (a person id, '' for none), by person id. */
   protected readonly patronChoices = signal<Record<number, string>>({});
+  /** Each person row's alias being typed, by person id. */
+  protected readonly aliasInputs = signal<Record<number, string>>({});
   /** Each person row's error from its last refused patron, by person id. */
   protected readonly patronErrors = signal<Record<number, string>>({});
   /** The version of the person the open editor loaded. */
@@ -384,6 +402,36 @@ export class People {
           ? err.error
           : '';
       this.setPatronError(p.id, reason || 'The patron could not be added.');
+    }
+  }
+
+  protected onAlias(id: number, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.aliasInputs.update((inputs) => ({ ...inputs, [id]: value }));
+    this.setRowError(id, '');
+  }
+
+  protected async addAlias(p: PersonDto): Promise<void> {
+    this.setRowError(p.id, '');
+    this.setPatronError(p.id, '');
+    const alias = (this.aliasInputs()[p.id] ?? '').trim();
+    if (alias === '') {
+      this.setRowError(p.id, 'Give the alias.');
+      return;
+    }
+    try {
+      await this.sheets.addAlias(p.id, alias);
+      this.aliasInputs.update((inputs) => {
+        const next = { ...inputs };
+        delete next[p.id];
+        return next;
+      });
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(p.id, reason || 'The alias could not be added.');
     }
   }
 

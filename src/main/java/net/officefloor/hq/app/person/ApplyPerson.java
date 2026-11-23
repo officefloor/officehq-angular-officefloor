@@ -28,7 +28,8 @@ public class ApplyPerson {
         }
         boolean taken = repository.findBySheetIdAndNameKey(person.getSheetId(), Person.nameKey(request.name()))
                 .filter(other -> !other.getId().equals(person.getId()))
-                .isPresent();
+                .isPresent()
+                || !repository.findBySheetIdAndAliasKey(person.getSheetId(), Person.nameKey(request.name())).isEmpty();
         if (taken) {
             throw new InvalidPersonException(NAME_IN_USE);
         }

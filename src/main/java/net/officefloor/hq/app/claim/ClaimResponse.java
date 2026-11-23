@@ -17,7 +17,7 @@ import net.officefloor.hq.app.sheet.Sheet;
  *  person's grade in force on its date, when set) is before the sheet's
  *  today, else "no"; corrects is, for a correction, the number of the claim it corrects, else "";
  *  log is the claim's status log, oldest first; deferred is "yes" while the claim is deferred (see
- *  {@link Claim#isDeferredOn}), else "no"; deferredUntil is the date the claim was last deferred
+ *  {@link Claim#isDeferredOn}), or a claim voided while deferred is still before its deferral date, else "no"; deferredUntil is the date the claim was last deferred
  *  until (still shown once that date has passed or the claim has left OPEN), else ""; proofs is the claim's proofs count;
  *  splitFrom is, for a claim split off another, the number of that claim, else "";
  *  lockedBy is the user whose open editor locks the claim, else "";
@@ -46,7 +46,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
                 claim.isStated() ? "yes" : "no", period, dueBy(claim, sheet).toString(),
                 isOverdue(claim, sheet, grade) ? "yes" : "no",
                 claim.getCorrects() == null ? "" : claim.getCorrects().toString(), claim.getStatusLog(),
-                claim.isDeferredOn(sheet.getToday()) ? "yes" : "no",
+                shownDeferred(claim, sheet.getToday()) ? "yes" : "no",
                 claim.getDeferredUntil() != null ? claim.getDeferredUntil().toString() : "",
                 claim.getProofs(), claim.getSplitFrom() == null ? "" : claim.getSplitFrom(),
                 claim.getLockedBy() == null ? "" : claim.getLockedBy(), claim.isLateEntry() ? "yes" : "no",
@@ -152,5 +152,12 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         }
         BigDecimal due = Rate.due(amount, pct, mode);
         return floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due;
+    }
+
+    /** Whether the claim shows as deferred on {@code today}: deferred (see {@link Claim#isDeferredOn}),
+     *  or VOID with its deferral date still after {@code today} (a VOID claim counts in no total). */
+    static boolean shownDeferred(Claim claim, java.time.LocalDate today) {
+        return claim.isDeferredOn(today) || (claim.getStatus() == ClaimStatus.VOID && claim.getDeferredUntil() != null
+                && today != null && today.isBefore(claim.getDeferredUntil()));
     }
 }

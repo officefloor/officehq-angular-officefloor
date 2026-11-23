@@ -34,7 +34,8 @@ export interface ClaimDto {
   /** The claim's status log, oldest first: "<STATUS> by <user> on <date> due=<due>". */
   log: string[];
   /** 'yes' while the claim is OPEN and deferred until a date after the sheet's today: it then
-   *  counts in no total, is not overdue and cannot be settled. */
+   *  counts in no total, is not overdue and cannot be settled. Also 'yes' for a claim voided while
+   *  deferred, until that date. */
   deferred: 'yes' | 'no';
   /** The date an OPEN claim was last deferred until (kept once passed); else ''. */
   deferredUntil: string;
@@ -120,6 +121,8 @@ export interface PersonDto {
   terms: string;
   /** The person's contact, trimmed and lower-cased ('' when none). */
   contact: string;
+  /** The person's aliases, sorted as names are compared, comma and space separated ('' when none). */
+  aliases: string;
   /** 'yes' when they have an OPEN or PENDING claim that counts dated within the 30 days up to and
    *  including the sheet's today. */
   active: 'yes' | 'no';
@@ -562,6 +565,18 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/patrons`,
         { patronId },
+      ),
+    );
+  }
+
+  /** Give a person an alias. Rejects (HTTP 400) for a blank alias or one equal (as names are
+   *  compared) to any name or alias on the sheet. */
+  async addAlias(personId: number, alias: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/aliases`,
+        { alias },
       ),
     );
   }

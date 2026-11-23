@@ -14,15 +14,15 @@ import net.officefloor.hq.app.statement.StatementRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
-/** The person the quick-add names (matched as the person form matches names: trimmed, ignoring
- *  case); when none is on the sheet, add them as the person form would, audited the same way. The
+/** The person the quick-add names (by name or alias, matched as the person form matches names: trimmed,
+ *  ignoring case); when none is on the sheet, add them as the person form would, audited the same way. The
  *  addition is part of the quick-add's transaction, so a refused claim takes it back. */
 public class FindOrAddPerson {
 
     public void find(@Val PersonRequest request, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
             RateRepository rates, StatementRepository statements, Audit audit, HttpServletRequest http,
             Out<Person> personOut) {
-        Person found = people.findBySheetIdAndNameKey(sheet.getId(), Person.nameKey(request.name())).orElse(null);
+        Person found = people.findBySheetIdAndNameOrAlias(sheet.getId(), request.name()).orElse(null);
         if (found == null) {
             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
             found = people.save(new Person(sheet.getId(), request.name(), request.grade()));

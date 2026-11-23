@@ -16,8 +16,8 @@ import net.officefloor.hq.app.statement.StatementRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
-/** Add a DRAFT claim per pasted line, in order, for the person it names (matched as names are
- *  compared: trimmed, ignoring case). Every line is first checked as the claim form checks an add (the
+/** Add a DRAFT claim per pasted line, in order, for the person it names (by name or alias, matched as
+ *  names are compared: trimmed, ignoring case). Every line is first checked as the claim form checks an add (the
  *  person must be on the sheet, the date not in a closed period nor after the person's retirement);
  *  when any line fails nothing is written. Each added claim is written as CLAIM_ADDED, then the
  *  figures the paste moved. */
@@ -28,7 +28,7 @@ public class PasteClaims {
             HttpServletRequest http, Out<PasteClaimsResult> resultOut) throws InvalidClaimException {
         List<Person> persons = new ArrayList<>();
         for (PastedClaim line : pasted.lines()) {
-            Person person = people.findBySheetIdAndNameKey(sheet.getId(), Person.nameKey(line.name()))
+            Person person = people.findBySheetIdAndNameOrAlias(sheet.getId(), line.name())
                     .orElseThrow(() -> new InvalidClaimException(
                             "Line " + line.line() + ": " + line.name() + " is not on this sheet."));
             try {
