@@ -1,0 +1,64 @@
+{
+  "checkpoint": 229,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp229_grades-editable",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Grades can be added (an entry and a button; GRADE_ADDED grade=<grade>): a code of one to three\ncapital letters not yet a grade; anything else is refused. A new grade appears in every grade\nselect, the summary, the rates and the rate calendar.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nGrades can be added (an entry and a button; GRADE_ADDED grade=<grade>): a code of one to three\ncapital letters not yet a grade; anything else is refused. A new grade appears in every grade\nselect, the summary, the rates and the rate calendar.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3e046799b9ed177e956f8218d8ca8c12070c7d4e",
+  "reset_sha": "",
+  "preagent_sha": "6e0e2f266bd99cb468cd66f0b8addfd580599db4",
+  "prev_sha": "6e0e2f266bd99cb468cd66f0b8addfd580599db4",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.9910328000000004,
+    "input_tokens": 82,
+    "output_tokens": 22186,
+    "cache_read_tokens": 3276084,
+    "cache_creation_tokens": 111471,
+    "num_turns": 43,
+    "duration_ms": 720262,
+    "duration_api_ms": 209165,
+    "model": "claude-opus-5-5",
+    "session_id": "ed79ede8-7d77-40bc-99e1-3823975e1b53",
+    "stop_reason": "success",
+    "result_text": "Grades can now be added, and all 4 Playwright tests pass with `bin/e2e`.\n\n**How it behaves**\n- The Grades section has a new entry (`grade-add-code`) and button (`grade-add`). Surrounding spaces are trimmed, so ` XY ` is accepted as `XY`.\n- A code must be one to three capital letters and not already a grade on that sheet. Anything else (`dd`, `ABCD`, `E1`, a duplicate `D`) shows `grade-error` and writes nothing. An accepted grade is recorded as `GRADE_ADDED sheet=<id> by=<user> grade=<grade>`.\n- Grades belong to one sheet: every sheet has A, B and C, then its own added grades in the order they were added.\n- A new grade shows up in every grade select (person form, inline grade, bulk grade, rate form, rate preview, retire and merge), the grade summary, the consolidated grade totals, the current rates and the rate calendar. It can also be used as the default grade in settings.\n\n**What changed**\n- **Database** (`V100__sheet_grade.java`): adds a new `sheet_grade` table. The old database checks that only allowed A, B or C are removed, and the grade columns are widened to 3 characters. Cloning a sheet now copies its added grades too.\n- **Server:** a new `POST /api/sheets/{sheetId}/grades` endpoint adds a grade. Every check that used the fixed A/B/C list now asks the sheet for its grades instead: people, rates, rate preview, rate import, retire, merge and default grade.\n- **Front end:** a new shared `core/grades.service.ts` holds the sheet's grades and re-reads them whenever the sheet is loaded. All the screens listed above use it.\n\n**Decision for you:** added grades are read from the live store even when the sheet is shown as of a past date. Without that, a grade added today disappeared from the past-date view, and test scenario 2 expects it to stay listed. The catch is that a grade shows even in a view dated before it existed. If you'd rather grades follow the as-of date, that test expectation would need to change.\n\n**Limit:** the per-grade settings (terms, grace days, proof threshold, clerk limit) still only cover A, B and C. The request didn't ask for them, and they are typed-in fields rather than grade selects.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.9910328000000004,
+        "num_turns": 43,
+        "duration_ms": 720262,
+        "duration_api_ms": 209165,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp229.agent.jsonl",
+  "agent_diff_file": "cp229.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
