@@ -1,6 +1,7 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Grade, PersonDto, SheetStore } from '../../core/sheet-store';
+import { downloadCsv } from '../../core/csv';
 import { Claims } from '../claims/claims';
 import { QuickAdd } from './quick-add';
 import { BulkGrade } from './bulk-grade';
@@ -644,7 +645,7 @@ export class People {
     const lines = [['name', 'grade', 'retired-from', 'due-total']].concat(
       all.map((p) => [p.name, p.grade, p.retiredFrom, p.dueTotal]),
     );
-    this.download(lines, 'people-' + (this.sheetId() || 'sheet') + '.csv');
+    downloadCsv(lines, 'people-' + (this.sheetId() || 'sheet') + '.csv');
   }
 
   /** Downloads every claim (retired people included; people in list order, each person's claims
@@ -657,19 +658,7 @@ export class People {
         lines.push([p.name, c.number, c.date, c.amount, c.due, c.status, c.period]);
       }
     }
-    this.download(lines, 'claims-' + (this.sheetId() || 'sheet') + '.csv');
-  }
-
-  private download(lines: string[][], filename: string): void {
-    const csv = lines.map((row) => row.map(csvField).join(',') + '\n').join('');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadCsv(lines, 'claims-' + (this.sheetId() || 'sheet') + '.csv');
   }
 
   protected onSortBy(e: Event): void {
@@ -974,11 +963,6 @@ export class People {
       );
     }
   }
-}
-
-/** A CSV field: wrapped in double quotes, inner quotes doubled, when it holds a comma, quote or line break. */
-function csvField(value: string): string {
-  return /[",\r\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
 }
 
 /** The orders the screen can list people in. */

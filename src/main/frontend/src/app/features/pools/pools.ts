@@ -1,6 +1,7 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { PersonDto, PoolDto, PoolMemberDto, SheetStore } from '../../core/sheet-store';
+import { downloadCsv } from '../../core/csv';
 
 const SHARE = /^\d{1,3}(\.\d{1,2})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -182,6 +183,7 @@ export class PoolRow {
   template: `
     <section aria-label="Pools">
       <h2>Pools</h2>
+      <button type="button" data-testid="export-pools" (click)="exportPools()">Export pools (CSV)</button>
       @for (p of pools(); track p.name) {
         <app-pool-row [attr.data-testid]="'pool-row-' + p.name" [pool]="p" [people]="people()" [pools]="pools()" />
       } @empty {
@@ -221,6 +223,18 @@ export class Pools {
   protected onName(e: Event): void {
     this.name.set((e.target as HTMLInputElement).value);
     this.error.set('');
+  }
+
+  /** Downloads the pools (in the order added, each one's members in the order added) as a CSV file:
+   *  one line per member, a pool member as pool:<name>, the cut as shown ('' when none). */
+  protected exportPools(): void {
+    const lines = [['pool', 'member', 'share', 'cut']];
+    for (const p of this.pools()) {
+      for (const m of p.members) {
+        lines.push([p.name, m.memberPool ? 'pool:' + m.memberPool : m.name, m.share, m.cut]);
+      }
+    }
+    downloadCsv(lines, 'pools-' + (this.sheetId() || 'sheet') + '.csv');
   }
 
   protected async add(e: Event): Promise<void> {
