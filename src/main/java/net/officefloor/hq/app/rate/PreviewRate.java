@@ -31,7 +31,7 @@ public class PreviewRate {
         int count = 0;
         BigDecimal diff = BigDecimal.ZERO;
         if (sheet != null) {
-            Map<Long, Person> byId = people.findBySheetIdOrderByIdAsc(id).stream()
+            Map<Long, Person> byId = people.findBySheetIdOrderByPositionAscIdAsc(id).stream()
                     .collect(Collectors.toMap(Person::getId, Function.identity()));
             List<Rate> sheetRates = rates.findInForce(id);
             for (Claim claim : claims.findBySheetIdOrderByListedDescIdDesc(id)) {

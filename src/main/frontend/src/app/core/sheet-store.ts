@@ -216,7 +216,7 @@ export interface SheetDto {
   id: string;
   /** The sheet's today (yyyy-MM-dd): every date-dependent rule and default date uses it. */
   today: string;
-  /** The sheet's people, in the order they were added. */
+  /** The sheet's people, in list order (by position; a new person goes to the end). */
   people: PersonDto[];
   /** Everyone's claimed added up, with two decimals. */
   claimedTotal: string;
@@ -577,6 +577,18 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/unstate`,
         {},
+      ),
+    );
+  }
+
+  /** Swap a person with the one above (up) or below (down) in the list. Rejects (HTTP 400) when the
+   *  top person moves up or the bottom one down. */
+  async movePerson(personId: number, direction: 'up' | 'down'): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/move`,
+        { direction },
       ),
     );
   }

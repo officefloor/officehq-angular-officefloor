@@ -22,7 +22,7 @@ import net.officefloor.hq.app.statement.StatementRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
-/** Settle each selected claim in list order (people in the order they were added, each person's claims
+/** Settle each selected claim in list order (people in list order, by position, each person's claims
  *  newest first), each as its own change by exactly the rules of settling one claim (see
  *  {@link ApplyClaimAction}), by the signed-in user: it writes its CLAIM_SETTLED (or CLAIM_PENDING) line and
  *  the ROLLUP and TOTALS lines it moved. A claim that goes PENDING counts as settled; a selected claim that
@@ -39,7 +39,7 @@ public class BulkSettleClaims {
             net.officefloor.hq.app.sheet.SheetRepository sheets) {
         String user = Audit.user(http);
         Set<Long> ids = new HashSet<>(selected.claimIds());
-        List<Person> persons = people.findBySheetIdOrderByIdAsc(sheet.getId());
+        List<Person> persons = people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId());
         Map<Long, List<Claim>> byPerson = claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()).stream()
                 .filter(c -> ids.contains(c.getId()))
                 .collect(Collectors.groupingBy(Claim::getPersonId));

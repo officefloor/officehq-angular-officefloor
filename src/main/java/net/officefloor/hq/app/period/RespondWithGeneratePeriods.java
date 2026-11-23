@@ -21,7 +21,7 @@ public class RespondWithGeneratePeriods {
             ClaimRepository claims, RateRepository rates, StatementRepository statements, PeriodRepository periods,
             SheetRoleRepository roles, PatronRepository patrons, PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
             net.officefloor.hq.app.person.SheetTree tree, HttpServletRequest http, ObjectResponse<GeneratePeriodsResponse> response) {
-        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()),
                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()

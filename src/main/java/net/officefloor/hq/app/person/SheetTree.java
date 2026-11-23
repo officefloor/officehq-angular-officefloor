@@ -80,7 +80,7 @@ public class SheetTree {
 
     /** The ids of the people on {@code sheetId} clashing with its tree, as the store holds them now. */
     public List<Long> clashingOn(String sheetId) {
-        return clashing(sheetId, people.findBySheetIdOrderByIdAsc(sheetId));
+        return clashing(sheetId, people.findBySheetIdOrderByPositionAscIdAsc(sheetId));
     }
 
     /** The ids of the people on {@code sheetId} whose name or an alias is used on another sheet of its

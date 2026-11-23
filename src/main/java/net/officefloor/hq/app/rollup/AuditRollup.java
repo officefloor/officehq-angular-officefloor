@@ -10,7 +10,7 @@ import net.officefloor.hq.app.statement.StatementRepository;
 import net.officefloor.plugin.variable.Val;
 
 /** Follow a change, after its own lines, by one ROLLUP line per person whose claimed, due-total or
- *  overdue-total it moved (people in the order they were added; a person new to the sheet counts as moved), then a
+ *  overdue-total it moved (people in list order, by position; a person new to the sheet counts as moved), then a
  *  TOTALS line when the sheet's claimed-total, due-total or overdue-total moved. A change that moves no figure
  *  adds nothing. */
 public class AuditRollup {

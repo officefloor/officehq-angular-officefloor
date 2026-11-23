@@ -12,7 +12,7 @@ import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.hq.app.sheet.SheetResponse;
 import net.officefloor.hq.app.statement.StatementRepository;
 
-/** The sheet's figures at one moment: each person's (by id, in the order they were added) name,
+/** The sheet's figures at one moment: each person's (in list order, by position) name,
  *  claimed, due-total and overdue-total, and the sheet's claimed-total, due-total and overdue-total, as shown. */
 public record RollupSnapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal) {
 
@@ -28,7 +28,7 @@ public record RollupSnapshot(Map<Long, Figures> people, String claimedTotal, Str
     /** The sheet's figures as the store holds them now. */
     public static RollupSnapshot of(Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates,
             StatementRepository statements) {
-        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()),
                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), List.of());
         Map<Long, Figures> figures = new LinkedHashMap<>();

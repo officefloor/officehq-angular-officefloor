@@ -14,7 +14,7 @@ import net.officefloor.hq.app.statement.StatementRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
-/** Give each selected person on the sheet, in list order (the order they were added), the grade from
+/** Give each selected person on the sheet, in list order (by position), the grade from
  *  the from-date exactly as the person form would (see {@link ApplyPerson}), each as its own change:
  *  its PERSON_EDITED line, then the ROLLUP and TOTALS lines it moved. A selected id not on the sheet is
  *  skipped. On an archived sheet, or for a viewer, nobody is graded (0) and nothing is written. */
@@ -32,7 +32,7 @@ public class BulkGradePeople {
         Set<Long> ids = new HashSet<>(selected.personIds());
         LocalDate today = sheet.getToday();
         int graded = 0;
-        for (Person person : people.findBySheetIdOrderByIdAsc(sheet.getId())) {
+        for (Person person : people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId())) {
             if (!ids.contains(person.getId())) {
                 continue;
             }

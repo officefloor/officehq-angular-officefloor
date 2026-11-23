@@ -53,7 +53,7 @@ public class SheetHistories {
         SheetState state = new SheetState();
         state.sheet = sheet;
         state.rates = new ArrayList<>(rates.findBySheetId(id));
-        state.people = new ArrayList<>(people.findBySheetIdOrderByIdAsc(id));
+        state.people = new ArrayList<>(people.findBySheetIdOrderByPositionAscIdAsc(id));
         state.claims = new ArrayList<>(claims.findBySheetIdOrderByListedDescIdDesc(id));
         state.statements = new ArrayList<>(statements.findBySheetIdOrderByIdAsc(id));
         state.periods = new ArrayList<>(periods.findBySheetIdOrderByFromAsc(id));

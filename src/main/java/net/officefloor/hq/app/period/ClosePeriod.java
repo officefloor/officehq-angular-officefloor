@@ -46,7 +46,7 @@ public class ClosePeriod {
     static void fixNow(Period period, boolean soft, Sheet sheet, java.util.List<Period> all, PeriodRepository periods,
             PersonRepository people, ClaimRepository claims, RateRepository rates, StatementRepository statements) {
         period.reopen();
-        SheetResponse now = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+        SheetResponse now = SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()),
                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), all);
         BigDecimal total = now.periods().stream().filter(r -> r.name().equals(period.getName()))

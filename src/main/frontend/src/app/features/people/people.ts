@@ -7,7 +7,7 @@ import { BulkGrade } from './bulk-grade';
 import { ImportPeople } from './import-people';
 
 // The sheet's people: a form that adds a person, or edits one whose editor is open, and the list
-// of everyone in the order they were added.
+// of everyone in list order (each row moves up or down).
 @Component({
   selector: 'app-people',
   imports: [Claims, QuickAdd, BulkGrade, ImportPeople],
@@ -189,6 +189,22 @@ import { ImportPeople } from './import-people';
                 (click)="retire(p)"
               >
                 Retire
+              </button>
+              <button
+                type="button"
+                data-testid="person-move-up"
+                [attr.aria-label]="'Move ' + p.name + ' up the list'"
+                (click)="move(p, 'up')"
+              >
+                Up
+              </button>
+              <button
+                type="button"
+                data-testid="person-move-down"
+                [attr.aria-label]="'Move ' + p.name + ' down the list'"
+                (click)="move(p, 'down')"
+              >
+                Down
               </button>
               — overdue <span data-testid="person-overdue-count">{{ p.overdueCount }}</span>
               totalling <span data-testid="person-overdue-total">{{ p.overdueTotal }}</span>
@@ -391,6 +407,12 @@ export class People {
       this.sheetId();
       untracked(() => this.reset());
     });
+    // A change that went through (the sheet answered anew) clears the refusals left on the rows:
+    // a refused action changes nothing, so it never answers a new sheet.
+    effect(() => {
+      this.sheets.current();
+      untracked(() => this.rowErrors.set({}));
+    });
   }
 
   private setRowError(id: number, message: string): void {
@@ -572,6 +594,21 @@ export class People {
     const value = (e.target as HTMLInputElement).value;
     this.retireDates.update((dates) => ({ ...dates, [id]: value }));
     this.setRowError(id, '');
+  }
+
+  /** Swap the person with the one above or below in the list; the server refuses the top moving up
+   *  and the bottom moving down. */
+  protected async move(p: PersonDto, direction: 'up' | 'down'): Promise<void> {
+    this.setRowError(p.id, '');
+    try {
+      await this.sheets.movePerson(p.id, direction);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(p.id, reason || 'The person could not be moved.');
+    }
   }
 
   protected async retire(p: PersonDto): Promise<void> {

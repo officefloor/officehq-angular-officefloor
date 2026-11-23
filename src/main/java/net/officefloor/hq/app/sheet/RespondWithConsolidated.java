@@ -36,7 +36,7 @@ public class RespondWithConsolidated {
                 continue;
             }
             String id = sheet.getId();
-            SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(id),
+            SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(id),
                     claims.findBySheetIdOrderByListedDescIdDesc(id), rates.findInForce(id),
                     statements.findBySheetIdOrderByIdAsc(id), periods.findBySheetIdOrderByFromAsc(id), List.of(),
                     patrons.findBySheetIdOrderByIdAsc(id));

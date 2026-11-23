@@ -77,7 +77,20 @@ public class Person {
     @Column(name = "contact")
     private String contact;
 
+    /** The person's place in the sheet's list (lower first); not part of an edit's version. */
+    @Column(nullable = false)
+    @org.hibernate.annotations.OptimisticLock(excluded = true)
+    private long position;
+
     protected Person() {
+    }
+
+    public long getPosition() {
+        return position;
+    }
+
+    public void setPosition(long position) {
+        this.position = position;
     }
 
     public String getContact() {

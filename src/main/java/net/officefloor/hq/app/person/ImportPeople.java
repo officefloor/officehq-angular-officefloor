@@ -65,6 +65,7 @@ public class ImportPeople {
                 Person person = new Person(sheet.getId(), request.name(), request.grade());
                 person.setTerms(request.termDays());
                 person.setContact(request.contact());
+                person.setPosition(people.nextPosition(sheet.getId()));
                 people.save(person);
                 people.flush();
                 List<String> fields = new ArrayList<>(List.of("name=" + request.name(), "grade=" + request.grade()));

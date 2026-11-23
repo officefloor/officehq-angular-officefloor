@@ -13,7 +13,7 @@ import net.officefloor.hq.app.statement.StatementRepository;
 import net.officefloor.plugin.variable.Val;
 import net.officefloor.web.ObjectResponse;
 
-/** Respond with the sheet as the store holds it now, its people in the order they were added and
+/** Respond with the sheet as the store holds it now, its people in list order (by position) and
  *  each person's claims newest first, with the sheet's rates and the dues they give, each person's patrons and backing,
  *  and the people the signed-in user watches. */
 public class RespondWithSheet {
@@ -21,7 +21,7 @@ public class RespondWithSheet {
     public void respond(@Val Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates,
             StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles, PatronRepository patrons,
             PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations, net.officefloor.hq.app.person.SheetTree tree, HttpServletRequest http, ObjectResponse<SheetResponse> response) {
-        response.send(SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+        response.send(SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()),
                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()

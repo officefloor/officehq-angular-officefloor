@@ -21,7 +21,7 @@ import net.officefloor.hq.app.statement.StatementRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
-/** Open each selected claim in list order (people in the order they were added, each person's claims
+/** Open each selected claim in list order (people in list order, by position, each person's claims
  *  newest first), each as its own change: it takes the sheet's next number and records who opened it,
  *  then its CLAIM_OPENED line and the ROLLUP and TOTALS lines it moved. A selected claim that cannot be
  *  opened (not a draft, dated in a closed period, not on the sheet, the user's role may not open, or its due is above the note threshold with an empty note)
@@ -35,7 +35,7 @@ public class BulkOpenClaims {
             net.officefloor.hq.app.setting.SheetRoleRepository roles) {
         String user = Audit.user(http);
         Set<Long> ids = new HashSet<>(selected.claimIds());
-        List<Person> persons = people.findBySheetIdOrderByIdAsc(sheet.getId());
+        List<Person> persons = people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId());
         Map<Long, List<Claim>> byPerson = claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()).stream()
                 .filter(c -> ids.contains(c.getId()))
                 .collect(Collectors.groupingBy(Claim::getPersonId));

@@ -21,7 +21,7 @@ import net.officefloor.hq.app.statement.StatementRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
-/** Move each selected claim to the chosen person in list order (people in the order they were added,
+/** Move each selected claim to the chosen person in list order (people in list order, by position,
  *  each person's claims newest first), each as its own change by the rules of moving one claim: only a
  *  role the permission matrix allows moves; a SETTLED or VOID claim, a correction, a claim whose due-by
  *  falls in a closed period or that is dated after the new person's retirement is left as it is and
@@ -34,7 +34,7 @@ public class BulkReassignClaims {
             SheetRoleRepository roles, ClaimNumbering numbering, Audit audit, HttpServletRequest http, Out<BulkReassignResult> resultOut) {
         String user = Audit.user(http);
         Set<Long> ids = new HashSet<>(selected.claimIds());
-        List<Person> persons = people.findBySheetIdOrderByIdAsc(sheet.getId());
+        List<Person> persons = people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId());
         Map<Long, List<Claim>> byPerson = claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()).stream()
                 .filter(c -> ids.contains(c.getId()))
                 .collect(Collectors.groupingBy(Claim::getPersonId));

@@ -116,6 +116,7 @@ public class TransferPerson {
                 .filter(s -> s.getPersonId().equals(personId)).toList());
         watches.deleteAll(watches.findByPersonIdOrderByIdAsc(personId));
         person.transferTo(toId);
+        person.setPosition(people.nextPosition(toId));
         people.save(person);
         sheets.save(to);
         transferOut.set(new Transfer(person.getName(), to, toBefore));
