@@ -1,0 +1,128 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+index 96ac89a..8a2a6f6 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+@@ -95,10 +95,10 @@ public class ApplyClaimAction {
+         return ClaimResponse.shownDue(claim, pct, sheet, grade);
+     }
+ 
+-    /** Make the change to the claim by {@code user} (or refuse it, changing nothing); the number to audit. */
+-    static ClaimNumber change(ClaimAction action, Claim claim, Sheet sheet, ClaimRepository repository,
+-            PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
+-            SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
++    /** Refuse the change to the claim by {@code user} that {@link #change} would refuse, changing nothing
++     *  (going PENDING is not a refusal). */
++    static void refuse(ClaimAction action, Claim claim, Sheet sheet, PersonRepository people, RateRepository rates,
++            String user, PeriodRepository periods, SheetRoleRepository roles) throws InvalidClaimException {
+         ClosedPeriods.refuseIfClosed(periods, sheet.getId(), switch (action) {
+             case OPEN -> "opened";
+             case SETTLE -> "settled";
+@@ -167,6 +167,16 @@ public class ApplyClaimAction {
+                         + " without a proof.");
+             }
+         }
++    }
++
++    /** Make the change to the claim by {@code user} (or refuse it, changing nothing); the number to audit. */
++    static ClaimNumber change(ClaimAction action, Claim claim, Sheet sheet, ClaimRepository repository,
++            PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
++            SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
++        refuse(action, claim, sheet, people, rates, user, periods, roles);
++        boolean steward = SheetRole.STEWARD.equals(roles.roleOf(sheet.getId(), user));
++        BigDecimal due = action == ClaimAction.SETTLE || action == ClaimAction.APPROVE
++                ? liveDue(claim, sheet, people, rates) : null;
+         boolean pending = action == ClaimAction.SETTLE && sheet.getClerkLimit() != null && due != null
+                 && due.compareTo(sheet.getClerkLimit()) > 0 && !steward;
+         switch (action) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+index f4e4ae7..a223d0d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+@@ -1,6 +1,7 @@
+ package net.officefloor.hq.app.claim;
+ 
+ import jakarta.servlet.http.HttpServletRequest;
++import java.math.BigDecimal;
+ import java.util.ArrayList;
+ import java.util.HashSet;
+ import java.util.List;
+@@ -25,8 +26,10 @@ import net.officefloor.plugin.variable.Val;
+  *  newest first), each as its own change by exactly the rules of settling one claim (see
+  *  {@link ApplyClaimAction}), by the signed-in user: it writes its CLAIM_SETTLED (or CLAIM_PENDING) line and
+  *  the ROLLUP and TOTALS lines it moved. A claim that goes PENDING counts as settled; a selected claim that
+- *  cannot be settled (or is not on the sheet) is left as it is and counted as refused. A bulk settle that
+- *  settles at least one claim is the sheet's next batch: each claim it settled carries the batch number. */
++ *  cannot be settled (or is not on the sheet) refuses the whole bulk settle: none is settled, every selected
++ *  claim counts as refused and nothing is written. Otherwise the bulk settle is the sheet's next batch: each
++ *  claim carries the batch number, and after the claims' own lines BATCH_SETTLED is written with the batch,
++ *  the count of claims and the frozen dues of those SETTLED added up. */
+ public class BulkSettleClaims {
+ 
+     public void settle(@Val BulkSettleRequest selected, @Val Sheet sheet, ClaimRepository claims,
+@@ -45,10 +48,21 @@ public class BulkSettleClaims {
+             ordered.addAll(byPerson.getOrDefault(p.getId(), List.of()));
+         }
+         int settled = 0;
+-        Integer batch = null; // numbered once the first claim is settled: a bulk settle settling none is no batch
+-        if (sheet.isArchived()) {
+-            ordered = List.of(); // an archived sheet changes nothing: every selected claim is refused
++        boolean refused = sheet.isArchived() // an archived sheet changes nothing
++                || ordered.size() != selected.claimIds().size(); // a selected claim not on the sheet
++        for (Claim claim : refused ? List.<Claim>of() : ordered) {
++            try {
++                ApplyClaimAction.refuse(ClaimAction.SETTLE, claim, sheet, people, rates, user, periods, roles);
++            } catch (InvalidClaimException e) {
++                refused = true; // all or nothing: one refusal refuses them all
++                break;
++            }
+         }
++        if (refused) {
++            ordered = List.of();
++        }
++        Integer batch = null;
++        BigDecimal total = BigDecimal.ZERO.setScale(2);
+         for (Claim claim : ordered) {
+             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
+             ClaimNumber number;
+@@ -56,7 +70,7 @@ public class BulkSettleClaims {
+                 number = ApplyClaimAction.change(ClaimAction.SETTLE, claim, sheet, claims, people, rates, user,
+                         periods, roles, numbering);
+             } catch (InvalidClaimException e) {
+-                continue;
++                throw new IllegalStateException("Claim " + claim.getId() + " passed its settle check", e);
+             }
+             if (batch == null) {
+                 batch = (sheet.getLastBatch() == null ? 0 : sheet.getLastBatch()) + 1;
+@@ -65,12 +79,19 @@ public class BulkSettleClaims {
+             }
+             claim.setBatch(batch);
+             claims.flush();
++            if (claim.getStatus() == ClaimStatus.SETTLED && claim.getSettledDue() != null) {
++                total = total.add(claim.getSettledDue());
++            }
+             AuditClaimAction.record(ClaimAction.SETTLE, claim, number, new ClaimReason(""), sheet, people, audit,
+                     user);
+             AuditClaimAction.notifyWatchers(ClaimAction.SETTLE, claim, number, sheet, people, watches, audit, user);
+             RollupLines.record(before, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit, user);
+             settled++;
+         }
++        if (batch != null) {
++            audit.change("BATCH_SETTLED", sheet.getId(), user, "batch=" + batch, "count=" + settled,
++                    "total=" + total.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString());
++        }
+         resultOut.set(new BulkSettleResult(settled, selected.claimIds().size() - settled));
+     }
+ }
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-settle.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-settle.POST.yml
+index a2e6467..bf66c2e 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-settle.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/bulk-settle.POST.yml
+@@ -1,6 +1,7 @@
+ # Settle the selected claims together (body: claimIds), each in list order (people in the order they were
+ # added, newest claim first within a person) by exactly the rules of settling one claim, by the signed-in
+-# user. A claim that goes PENDING counts as settled; one that cannot be settled is left as it is.
++# user. A claim that goes PENDING counts as settled. All or nothing: if any selected claim cannot be settled,
++# none is, every one counts as refused and nothing is written; otherwise BATCH_SETTLED follows the claims' lines.
+ # Answers with the sheet and how many were settled and refused.
+ validate:
+   class: net.officefloor.hq.app.claim.ValidateBulkSettle
