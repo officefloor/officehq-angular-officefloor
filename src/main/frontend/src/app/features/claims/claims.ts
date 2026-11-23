@@ -73,6 +73,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             @if (c.period) {— period }<span data-testid="claim-period">{{ c.period }}</span>
             — due by <span data-testid="claim-due-by">{{ c.dueBy }}</span>
             — overdue <span data-testid="claim-overdue">{{ c.overdue }}</span>
+            — deferred <span data-testid="claim-deferred">{{ c.deferred }}</span>
+            @if (c.deferredUntil) {until }<span data-testid="claim-deferred-until">{{ c.deferredUntil }}</span>
             <ol aria-label="Status log">
               @for (line of c.log; track $index) {
                 <li data-testid="claim-log-line">{{ line }}</li>
@@ -95,6 +97,22 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
                 {{ a.label }}
               </button>
             }
+            <label [for]="'claim-defer-date-' + c.id">Defer until</label>
+            <input
+              [id]="'claim-defer-date-' + c.id"
+              type="date"
+              data-testid="claim-defer-date"
+              [value]="deferDates()[c.id] ?? ''"
+              (input)="onDeferDate(c, $event)"
+            />
+            <button
+              type="button"
+              data-testid="claim-defer"
+              [attr.aria-label]="'Defer claim of ' + c.amount + ' on ' + c.date"
+              (click)="defer(c)"
+            >
+              Defer
+            </button>
             <button
               type="button"
               data-testid="claim-resettle"
@@ -157,6 +175,8 @@ export class Claims {
   protected readonly rowErrors = signal<Record<number, string>>({});
   /** Each claim row's typed reason for rejecting it, by claim id. */
   protected readonly rejectReasons = signal<Record<number, string>>({});
+  /** Each claim row's typed date to defer it until, by claim id. */
+  protected readonly deferDates = signal<Record<number, string>>({});
   /** Each claim row's chosen person to move it to, by claim id. */
   protected readonly reassignTo = signal<Record<number, number>>({});
   /** The other people on the sheet a claim of this person can be moved to. */
@@ -254,6 +274,35 @@ export class Claims {
           ? err.error
           : '';
       this.setRowError(c.id, reason || 'The claim could not be moved.');
+    }
+  }
+
+  protected onDeferDate(c: ClaimDto, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.deferDates.update((dates) => ({ ...dates, [c.id]: value }));
+    this.setRowError(c.id, '');
+  }
+
+  protected async defer(c: ClaimDto): Promise<void> {
+    this.setRowError(c.id, '');
+    const until = (this.deferDates()[c.id] ?? '').trim();
+    if (!until) {
+      this.setRowError(c.id, 'Give the date the claim is deferred until.');
+      return;
+    }
+    try {
+      await this.sheets.deferClaim(c.id, until);
+      this.deferDates.update((dates) => {
+        const next = { ...dates };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(c.id, reason || 'The claim could not be deferred.');
     }
   }
 

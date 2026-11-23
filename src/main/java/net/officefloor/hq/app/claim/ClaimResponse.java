@@ -14,11 +14,13 @@ import net.officefloor.hq.app.sheet.Sheet;
  *  dates contain the claim's date, or "" when none does; dueBy is the due-by fixed when the claim
  *  was created: its date plus the terms of its person's grade in force on that date (yyyy-MM-dd); overdue is "yes" when the claim is OPEN or PENDING and its due-by is before the sheet's
  *  today, else "no"; corrects is, for a correction, the number of the claim it corrects, else "";
- *  log is the claim's status log, oldest first.
+ *  log is the claim's status log, oldest first; deferred is "yes" while the claim is deferred (see
+ *  {@link Claim#isDeferredOn}), else "no"; deferredUntil is the date it is deferred until while it
+ *  is deferred, else "".
  *  A correction (a negative amount) has its amount times the rate, with no floor and no late charge. */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
         String status, String number, String openedBy, String stated, String period, String dueBy,
-        String overdue, String corrects, java.util.List<String> log) {
+        String overdue, String corrects, java.util.List<String> log, String deferred, String deferredUntil) {
 
     /** {@code pct} is the rate for the claim's person's grade on the claim's date, or null when none;
      *  {@code period} is the name of the period containing the claim's date ("" when none). The
@@ -33,7 +35,9 @@ public record ClaimResponse(long id, String amount, String date, String note, St
                 claim.getOpenedBy() == null ? "" : claim.getOpenedBy(),
                 claim.isStated() ? "yes" : "no", period, dueBy(claim, sheet).toString(),
                 isOverdue(claim, sheet) ? "yes" : "no",
-                claim.getCorrects() == null ? "" : claim.getCorrects().toString(), claim.getStatusLog());
+                claim.getCorrects() == null ? "" : claim.getCorrects().toString(), claim.getStatusLog(),
+                claim.isDeferredOn(sheet.getToday()) ? "yes" : "no",
+                claim.isDeferredOn(sheet.getToday()) ? claim.getDeferredUntil().toString() : "");
     }
 
     /** The claim's due-by: the one fixed when it was created (or, for a claim without one, its date
@@ -42,10 +46,10 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         return claim.getDueBy() != null ? claim.getDueBy() : claim.getDate().plusDays(sheet.termsOn(claim.getDate()));
     }
 
-    /** Whether the claim is OPEN or PENDING and its due-by is before the sheet's today. */
+    /** Whether the claim is OPEN or PENDING, not deferred, and its due-by is before the sheet's today. */
     public static boolean isOverdue(Claim claim, Sheet sheet) {
         LocalDate today = sheet.getToday();
-        return today != null && claim.getStatus().isOpen() && dueBy(claim, sheet).isBefore(today);
+        return today != null && claim.getStatus().isOpen() && !claim.isDeferredOn(today) && dueBy(claim, sheet).isBefore(today);
     }
 
     /** The due the claim shows: its {@link #figure} plus, while it is overdue, its late charge; null

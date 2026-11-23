@@ -31,6 +31,11 @@ export interface ClaimDto {
   corrects: string;
   /** The claim's status log, oldest first: "<STATUS> by <user> on <date> due=<due>". */
   log: string[];
+  /** 'yes' while the claim is OPEN and deferred until a date after the sheet's today: it then
+   *  counts in no total, is not overdue and cannot be settled. */
+  deferred: 'yes' | 'no';
+  /** The date the claim is deferred until while it is deferred; else ''. */
+  deferredUntil: string;
 }
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
@@ -402,6 +407,17 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/reassign`,
         { toPersonId: String(toPersonId) },
+      ),
+    );
+  }
+
+  /** Defer an OPEN claim until a date after the sheet's today. Rejects (HTTP 400) when refused. */
+  async deferClaim(claimId: number, until: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/defer`,
+        { until },
       ),
     );
   }

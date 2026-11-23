@@ -49,6 +49,10 @@ public class ApplyClaimAction {
             throw new InvalidClaimException("A " + status + " claim cannot be "
                     + action.to().name().toLowerCase(Locale.ROOT) + ".");
         }
+        if ((action == ClaimAction.SETTLE || action == ClaimAction.APPROVE) && claim.isDeferredOn(sheet.getToday())) {
+            throw new InvalidClaimException("A claim deferred until " + claim.getDeferredUntil()
+                    + " cannot be settled before then.");
+        }
         if (action == ClaimAction.SETTLE && claim.getOpenedBy() != null && claim.getOpenedBy().equals(user)) {
             throw new InvalidClaimException("The user who opened a claim cannot settle it.");
         }

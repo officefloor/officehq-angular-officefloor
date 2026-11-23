@@ -25,7 +25,7 @@ public class TakeStatement {
                 .withCap(sheet.getCap()).dueTotal();
         int counting = 0;
         for (Claim claim : theirs) {
-            if (claim.countsFor(person)) {
+            if (claim.countsFor(person, sheet.getToday())) {
                 counting++;
                 claim.bind(ClaimResponse.figure(claim, Rate.pctOn(sheetRates, person.gradeOn(claim.getDate()), claim.getDate()),
                         sheet));

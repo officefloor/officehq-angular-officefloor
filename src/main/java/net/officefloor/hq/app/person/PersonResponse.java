@@ -61,6 +61,9 @@ public record PersonResponse(long id, String name, String grade, long version, S
         net.officefloor.hq.app.claim.ClaimStatus status = net.officefloor.hq.app.claim.ClaimStatus.valueOf(claim.status());
         boolean bound = "yes".equals(claim.stated()) && status != net.officefloor.hq.app.claim.ClaimStatus.PENDING;
         LocalDate date = LocalDate.parse(claim.date());
+        if ("yes".equals(claim.deferred())) {
+            return false;
+        }
         return status.countsFor(!bound && holds.stream().anyMatch(h -> h.covers(date)));
     }
 
@@ -103,13 +106,13 @@ public record PersonResponse(long id, String name, String grade, long version, S
             List<Statement> statements, List<Period> periods) {
         LocalDate today = sheet.getToday();
         List<Claim> overdue = claims.stream()
-                .filter(c -> c.countsFor(person) && ClaimResponse.isOverdue(c, sheet)).toList();
+                .filter(c -> c.countsFor(person, sheet.getToday()) && ClaimResponse.isOverdue(c, sheet)).toList();
         BigDecimal overdueTotal = overdue.stream()
                 .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet))
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
         Statement last = statements.isEmpty() ? null : statements.get(statements.size() - 1);
-        BigDecimal claimed = claimed(person, claims);
+        BigDecimal claimed = claimed(person, claims, sheet);
         BigDecimal pct = Rate.pctOn(rates, person.gradeOn(today), today);
         return new PersonResponse(person.getId(), person.getName(), person.gradeOn(today), person.getVersion(),
                 claimed.toPlainString(),
@@ -127,7 +130,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
     private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday,
             Sheet sheet) {
         LocalDate today = sheet.getToday();
-        List<Claim> counting = claims.stream().filter(c -> c.countsFor(person)).toList();
+        List<Claim> counting = claims.stream().filter(c -> c.countsFor(person, sheet.getToday())).toList();
         // n/a when no rate of today's grade is in force, unless a claim keeps a fixed figure or one
         // dated under another grade has a rate of that grade, or one dated by today had a rate on its
         // date (a rate since ended by its to-date)
@@ -146,7 +149,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
 
     /** The sum of the amounts of the person's claims that count (OPEN, PENDING and SETTLED; SETTLED only
      *  while the person is held), with two decimals. */
-    public static BigDecimal claimed(Person person, List<Claim> claims) {
-        return claims.stream().filter(c -> c.countsFor(person)).map(Claim::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+    public static BigDecimal claimed(Person person, List<Claim> claims, Sheet sheet) {
+        return claims.stream().filter(c -> c.countsFor(person, sheet.getToday())).map(Claim::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
     }
 }

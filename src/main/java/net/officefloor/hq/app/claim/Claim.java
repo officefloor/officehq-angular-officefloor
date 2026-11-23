@@ -79,6 +79,11 @@ public class Claim {
     @Column(name = "status_log", nullable = false, length = 1000000)
     private String statusLog = "";
 
+    /** The date the claim is deferred until (set while OPEN, to a date after the sheet's today then);
+     *  null when never deferred. See {@link #isDeferredOn}. */
+    @Column(name = "deferred_until")
+    private LocalDate deferredUntil;
+
     protected Claim() {
     }
 
@@ -247,14 +252,31 @@ public class Claim {
         return stated && getStatus() != ClaimStatus.PENDING;
     }
 
+    public LocalDate getDeferredUntil() {
+        return deferredUntil;
+    }
+
+    public void setDeferredUntil(LocalDate deferredUntil) {
+        this.deferredUntil = deferredUntil;
+    }
+
+    /** Whether the claim is deferred on {@code today}: it is OPEN and deferred until a date after
+     *  {@code today} (it then counts in no total, is not overdue, cannot be settled and is left
+     *  unbound by a statement); from that date on it is an OPEN claim like any other. */
+    public boolean isDeferredOn(LocalDate today) {
+        return deferredUntil != null && today != null && getStatus() == ClaimStatus.OPEN
+                && today.isBefore(deferredUntil);
+    }
+
     /** Whether the claim counts toward claimed, due-total and every total. */
     public boolean counts() {
         return getStatus().counts();
     }
 
-    /** Whether the claim counts toward live totals for its {@code person}: an OPEN or PENDING claim
-     *  dated within one of their holds counts in none, unless a statement binds it. */
-    public boolean countsFor(net.officefloor.hq.app.person.Person person) {
-        return getStatus().countsFor(person.heldOn(getDate()) && !isBound());
+    /** Whether the claim counts toward live totals for its {@code person} on the sheet's {@code today}:
+     *  a deferred claim counts in none; an OPEN or PENDING claim dated within one of their holds counts
+     *  in none, unless a statement binds it. */
+    public boolean countsFor(net.officefloor.hq.app.person.Person person, LocalDate today) {
+        return !isDeferredOn(today) && getStatus().countsFor(person.heldOn(getDate()) && !isBound());
     }
 }
