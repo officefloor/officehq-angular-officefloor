@@ -175,6 +175,12 @@ export interface BulkSettleResult {
   refused: number;
 }
 
+/** The answer to a bulk move: how many of the selected claims were moved and how many refused. */
+export interface BulkReassignResult {
+  reassigned: number;
+  refused: number;
+}
+
 export interface PersonInput {
   name: string;
   grade: Grade;
@@ -765,6 +771,23 @@ export class SheetStore {
     if (mine === this.seq) this.current.set(answer.sheet);
     this.selectedClaims.set(new Set());
     return { settled: answer.settled, refused: answer.refused };
+  }
+
+  /** Move the selected claims to another person together: each in list order by the rules of moving
+   *  one claim; each that cannot be moved is left as it is. Clears the selection once answered.
+   *  Rejects (HTTP 400) when nothing is selected or no person is chosen. */
+  async bulkReassign(claimIds: number[], toPersonId: number): Promise<BulkReassignResult> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const answer = await firstValueFrom(
+      this.http.post<{ sheet: SheetDto } & BulkReassignResult>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-reassign`,
+        { claimIds, toPersonId: String(toPersonId) },
+      ),
+    );
+    if (mine === this.seq) this.current.set(answer.sheet);
+    this.selectedClaims.set(new Set());
+    return { reassigned: answer.reassigned, refused: answer.refused };
   }
 
   /** Set the rate (a percent) for a grade from a from-date ('' for none) through a to-date ('' for none), replacing the grade's rate

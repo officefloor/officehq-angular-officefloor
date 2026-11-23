@@ -1,0 +1,18 @@
+# Move the selected claims to another person together (body: claimIds, toPersonId). Each is moved in
+# list order (people in the order they were added, newest claim first within a person) by the rules of
+# moving one claim; each that cannot is left as it is. Answers with the sheet and how many were moved
+# and refused.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateBulkReassign
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: reassign
+reassign:
+  class: net.officefloor.hq.app.claim.BulkReassignClaims
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithBulkReassign
+  govern: [ transaction ]

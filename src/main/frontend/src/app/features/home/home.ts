@@ -3,6 +3,7 @@ import { Session } from '../../core/session';
 import { SheetStore } from '../../core/sheet-store';
 import { BulkOpen } from '../claims/bulk-open';
 import { BulkSettle } from '../claims/bulk-settle';
+import { BulkReassign } from '../claims/bulk-reassign';
 import { PasteClaims } from '../claims/paste-claims';
 import { Delegations } from '../delegations/delegations';
 import { Holidays } from '../holidays/holidays';
@@ -17,7 +18,7 @@ import { Summary } from '../summary/summary';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [BulkOpen, BulkSettle, PasteClaims, Delegations, Holidays, VoidReasons, Header, People, Periods, Rates, Settings, Summary],
+  imports: [BulkOpen, BulkSettle, BulkReassign, PasteClaims, Delegations, Holidays, VoidReasons, Header, People, Periods, Rates, Settings, Summary],
   template: `
     @if (session.user(); as user) {
       <app-header />
@@ -79,6 +80,7 @@ import { Summary } from '../summary/summary';
           <app-periods />
           <app-bulk-open />
           <app-bulk-settle />
+          <app-bulk-reassign />
           <app-paste-claims />
           <app-people />
         } @else {
