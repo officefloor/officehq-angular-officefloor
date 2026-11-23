@@ -372,6 +372,15 @@ public class ClaimRepository {
         return moved;
     }
 
+    /**
+     * Set a DRAFT, OPEN or PENDING claim's due-by directly; it then stays as set (no terms, so a holiday added later
+     * does not move it). False when it is none of those (nothing changes).
+     */
+    public boolean setDueBy(String sheetId, long id, LocalDate dueBy) {
+        return jdbc.update("UPDATE claim SET due_by = ?, due_terms = NULL WHERE sheet_id = ? AND id = ? AND status IN (?, ?, ?)",
+                dueBy, sheetId, id, ClaimStatus.DRAFT.name(), ClaimStatus.OPEN.name(), ClaimStatus.PENDING.name()) == 1;
+    }
+
     /** Change an OPEN or PENDING claim's date (its due-by and statement binding stay); false when it is neither (nothing changes). */
     public boolean redate(String sheetId, long id, LocalDate date) {
         return jdbc.update("UPDATE claim SET claim_date = ? WHERE sheet_id = ? AND id = ? AND status IN (?, ?)",

@@ -324,6 +324,24 @@ import { TemplatesService } from '../../core/templates.service';
           >
             Re-date
           </button>
+          <label class="claim-due-by-new">
+            Due by
+            <input
+              type="date"
+              data-testid="claim-due-by-new"
+              [value]="dueByDates()[c.id] ?? ''"
+              (input)="setDueByDate(c.id, value($event))"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="claim-set-due-by"
+            [attr.aria-label]="'Set due-by of claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="busyId() === c.id"
+            (click)="setDueBy(c)"
+          >
+            Set due-by
+          </button>
           <button
             type="button"
             data-testid="claim-resettle"
@@ -555,6 +573,7 @@ export class PersonClaims {
   protected readonly settleDates = signal<Record<string, string>>({});
   /** The new date typed to re-date each claim to, by claim id. */
   protected readonly redateDates = signal<Record<string, string>>({});
+  protected readonly dueByDates = signal<Record<string, string>>({});
   /** The amount typed to part-settle each claim, by claim id. */
   protected readonly settlePartAmounts = signal<Record<string, string>>({});
   /** The amount typed to split off each claim, by claim id. */
@@ -719,6 +738,41 @@ export class PersonClaims {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be re-dated.' });
+    } finally {
+      this.busyId.set(null);
+    }
+  }
+
+  protected setDueByDate(id: string, date: string): void {
+    this.dueByDates.update((r) => ({ ...r, [id]: date }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /**
+   * Set a DRAFT, OPEN or PENDING claim's due-by to the typed date; it then stays as set. The store refuses anyone
+   * but a steward, any other status, and a claim or new due-by in a closed period.
+   */
+  protected async setDueBy(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const dueBy = (this.dueByDates()[c.id] ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dueBy)) {
+      this.rowError.set({ id: c.id, message: 'Pick the new due-by for the claim.' });
+      return;
+    }
+    this.busyId.set(c.id);
+    try {
+      this.saved.emit(await this.service.setDueBy(sheet.id, c.id, user, dueBy));
+      this.dueByDates.update((r) => ({ ...r, [c.id]: '' }));
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: c.id, message: msg ?? "The claim's due-by could not be set." });
     } finally {
       this.busyId.set(null);
     }

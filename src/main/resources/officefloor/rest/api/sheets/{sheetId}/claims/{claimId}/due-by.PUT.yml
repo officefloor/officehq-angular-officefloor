@@ -1,0 +1,11 @@
+# PUT /api/sheets/{sheetId}/claims/{claimId}/due-by — a steward sets a DRAFT, OPEN or PENDING claim's due-by directly.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaimDueBy
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyClaimDueBy
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]

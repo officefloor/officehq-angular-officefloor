@@ -378,6 +378,13 @@ export class ClaimsService {
     );
   }
 
+  /** Set a DRAFT, OPEN or PENDING claim's due-by directly (stewards only); it then stays as set. */
+  setDueBy(sheetId: string, claimId: string, user: string, dueBy: string): Promise<Claim> {
+    return firstValueFrom(
+      this.http.put<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/due-by`, { user, dueBy }),
+    );
+  }
+
   /** Open a claim's editor: lock it for other users; refused for a claim that cannot be edited or another user holds. */
   lock(sheetId: string, claimId: string, user: string): Promise<Claim> {
     return firstValueFrom(
