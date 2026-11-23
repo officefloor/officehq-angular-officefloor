@@ -12,7 +12,7 @@ const ASSIGNABLE_ROLES = ['clerk', 'steward', 'viewer'];
 const GRADES = ['A', 'B', 'C'] as const;
 type GradeKey = (typeof GRADES)[number];
 /** The settings that carry a figure: each is saved from a from-date (blank: the sheet's today). */
-const DATED = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'rounding'] as const;
+const DATED = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'grace-A', 'grace-B', 'grace-C', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C', 'rounding'] as const;
 type DatedKey = (typeof DATED)[number];
 /** The request field carrying each dated setting's from-date. */
 const FROM_FIELD: Record<DatedKey, keyof SettingsChange> = {
@@ -26,6 +26,7 @@ const FROM_FIELD: Record<DatedKey, keyof SettingsChange> = {
   cap: 'capFrom',
   'proof-threshold': 'proofThresholdFrom',
   'note-threshold': 'noteThresholdFrom',
+  'review-threshold': 'reviewThresholdFrom',
   'grace-A': 'graceAFrom',
   'grace-B': 'graceBFrom',
   'grace-C': 'graceCFrom',
@@ -56,7 +57,7 @@ const PERM_DEFAULT: Record<PermAction, string> = {
 const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
 
 const NO_FROM: Record<DatedKey, string> = {
-  'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '',
+  'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'review-threshold': '',
   'grace-A': '', 'grace-B': '', 'grace-C': '',
   'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '',
   rounding: '',
@@ -159,6 +160,13 @@ function reasonOf(err: unknown, fallback: string): string {
         Note threshold (a claim due above it needs a note to be opened):
         <strong data-testid="setting-note-threshold-current">{{ noteThreshold() }}</strong>
         @if (noteThreshold() === '') {
+          <span>(none)</span>
+        }
+      </p>
+      <p>
+        Review threshold (a claim due above it goes to review when opened):
+        <strong data-testid="setting-review-threshold-current">{{ reviewThreshold() }}</strong>
+        @if (reviewThreshold() === '') {
           <span>(none)</span>
         }
       </p>
@@ -415,6 +423,22 @@ function reasonOf(err: unknown, fallback: string): string {
           [value]="fromField()['note-threshold']"
           (input)="onFrom('note-threshold', $event)"
         />
+        <label for="setting-review-threshold">Review threshold (blank: none)</label>
+        <input
+          id="setting-review-threshold"
+          data-testid="setting-review-threshold"
+          inputmode="decimal"
+          [value]="reviewThresholdField()"
+          (input)="onReviewThreshold($event)"
+          (focus)="reviewThresholdTouched = true"
+        />
+        <label for="setting-review-threshold-from">Review threshold from, yyyy-MM-dd (blank: the sheet's today)</label>
+        <input
+          id="setting-review-threshold-from"
+          data-testid="setting-review-threshold-from"
+          [value]="fromField()['review-threshold']"
+          (input)="onFrom('review-threshold', $event)"
+        />
         <label for="setting-rounding">Rounding mode, half-up or half-even (blank: none)</label>
         <input
           id="setting-rounding"
@@ -580,6 +604,9 @@ export class Settings {
   protected readonly noteThreshold = computed(() => this.sheets.current()?.noteThreshold ?? '');
   protected readonly noteThresholdField = signal('');
   protected noteThresholdTouched = false;
+  protected readonly reviewThreshold = computed(() => this.sheets.current()?.reviewThreshold ?? '');
+  protected readonly reviewThresholdField = signal('');
+  protected reviewThresholdTouched = false;
   protected readonly rounding = computed(() => this.sheets.current()?.rounding ?? '');
   protected readonly roundingField = signal('');
   protected roundingTouched = false;
@@ -655,6 +682,8 @@ export class Settings {
         this.proofThresholdTouched = false;
         this.noteThresholdField.set(this.noteThreshold());
         this.noteThresholdTouched = false;
+        this.reviewThresholdField.set(this.reviewThreshold());
+        this.reviewThresholdTouched = false;
         this.roundingField.set(this.rounding());
         this.roundingTouched = false;
         this.graceDaysField.set(this.graceDays());
@@ -756,6 +785,12 @@ export class Settings {
   protected onNoteThreshold(e: Event): void {
     this.noteThresholdField.set((e.target as HTMLInputElement).value);
     this.noteThresholdTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onReviewThreshold(e: Event): void {
+    this.reviewThresholdField.set((e.target as HTMLInputElement).value);
+    this.reviewThresholdTouched = true;
     this.settingsError.set('');
   }
 
@@ -905,6 +940,11 @@ export class Settings {
         this.settingsError.set('The note threshold must be a number of 0.00 or more, with up to two decimals, or blank.');
         return;
       }
+      const reviewThreshold = this.reviewThresholdField().trim();
+      if (this.reviewThresholdTouched && reviewThreshold !== '' && !LIMIT.test(reviewThreshold)) {
+        this.settingsError.set('The review threshold must be a number of 0.00 or more, with up to two decimals, or blank for none.');
+        return;
+      }
       const rounding = this.roundingField().trim();
       if (this.roundingTouched && rounding !== '' && rounding !== 'half-up' && rounding !== 'half-even') {
         this.settingsError.set('The rounding mode must be half-up or half-even, or blank for none.');
@@ -946,7 +986,7 @@ export class Settings {
         this.limitTouched ||
         (!this.floorTouched && !this.termsTouched && !this.latePctTouched && !this.policyDateTouched &&
           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
-          !this.proofThresholdTouched && !this.noteThresholdTouched && !this.roundingTouched && this.permTouched.size === 0 &&
+          !this.proofThresholdTouched && !this.noteThresholdTouched && !this.reviewThresholdTouched && !this.roundingTouched && this.permTouched.size === 0 &&
           !this.graceDaysTouched && !this.entryDateTouched && this.gradeGraceTouched.size === 0 &&
           this.gradeProofTouched.size === 0 && !this.potTouched && !this.alertThresholdTouched && !this.parentTouched &&
           !this.fiscalStartMonthTouched)
@@ -957,6 +997,7 @@ export class Settings {
       if (this.capTouched) settings.cap = cap;
       if (this.proofThresholdTouched) settings.proofThreshold = proofThreshold;
       if (this.noteThresholdTouched) settings.noteThreshold = noteThreshold;
+      if (this.reviewThresholdTouched) settings.reviewThreshold = reviewThreshold;
       if (this.roundingTouched) settings.rounding = rounding;
       if (this.termsTouched) settings.terms = terms;
       if (this.latePctTouched) settings.latePct = latePct;
@@ -992,6 +1033,7 @@ export class Settings {
         cap: settings.cap !== undefined,
         'proof-threshold': settings.proofThreshold !== undefined,
         'note-threshold': settings.noteThreshold !== undefined,
+        'review-threshold': settings.reviewThreshold !== undefined,
         'grace-A': settings.graceA !== undefined,
         'grace-B': settings.graceB !== undefined,
         'grace-C': settings.graceC !== undefined,
@@ -1020,6 +1062,8 @@ export class Settings {
         this.proofThresholdField.set(this.proofThreshold());
         this.noteThresholdTouched = false;
         this.noteThresholdField.set(this.noteThreshold());
+        this.reviewThresholdTouched = false;
+        this.reviewThresholdField.set(this.reviewThreshold());
         this.roundingTouched = false;
         this.roundingField.set(this.rounding());
         this.latePctTouched = false;

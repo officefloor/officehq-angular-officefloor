@@ -3,7 +3,7 @@ import { ClaimStatus, Grade, PersonDto, SheetStore } from '../../core/sheet-stor
 
 const GRADES: Grade[] = ['A', 'B', 'C'];
 /** The statuses the summary counts. */
-export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
 
 /** Per status, how many of the people's claims have it (in STATUSES order). */
 export function statusCounts(people: readonly PersonDto[]): { status: ClaimStatus; count: number }[] {

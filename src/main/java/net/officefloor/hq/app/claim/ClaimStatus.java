@@ -7,6 +7,9 @@ package net.officefloor.hq.app.claim;
  *  SETTLED claims count toward totals. */
 public enum ClaimStatus {
     DRAFT, OPEN, PENDING, SETTLED, VOID,
+    /** Opened with a due above the sheet's review threshold in force on its date: awaits a steward's
+     *  review (then OPEN, numbered); counts in no total, cannot be edited, settled or split; can be voided. */
+    REVIEW,
     /** A deleted DRAFT: counts nowhere; restorable (to DRAFT) on the sheet-today it was deleted. */
     DELETED;
 

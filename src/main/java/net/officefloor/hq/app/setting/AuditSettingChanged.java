@@ -69,6 +69,10 @@ public class AuditSettingChanged {
         if (input.roundingGiven()) {
             dated(audit, sheet, user, input, Sheet.ROUNDING, input.rounding() == null ? "" : input.rounding());
         }
+        if (input.reviewThresholdGiven()) {
+            dated(audit, sheet, user, input, Sheet.REVIEW_THRESHOLD,
+                    input.reviewThreshold() == null ? "" : input.reviewThreshold().toPlainString());
+        }
         if (input.potGiven()) {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=pot",
                     "value=" + (input.pot() == null ? "" : input.pot().toPlainString()));

@@ -83,6 +83,17 @@ public class ApplyClaimAction {
         }
     }
 
+    /** Whether opening the claim sends it to REVIEW: its live due is above the sheet's review threshold
+     *  in force on its date (no threshold: never; a due of n/a is within any). */
+    static boolean needsReview(Claim claim, Sheet sheet, PersonRepository people, RateRepository rates) {
+        BigDecimal threshold = sheet.reviewThresholdOn(claim.getDate());
+        if (threshold == null) {
+            return false;
+        }
+        BigDecimal due = liveDue(claim, sheet, people, rates);
+        return due != null && due.compareTo(threshold) > 0;
+    }
+
     /** The due the claim shows now (null: n/a). */
     static BigDecimal liveDue(Claim claim, Sheet sheet, PersonRepository people, RateRepository rates) {
         Person person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).orElse(null);
@@ -107,6 +118,7 @@ public class ApplyClaimAction {
             case VOID -> "voided";
             case DELETE -> "deleted";
             case RESTORE -> "restored";
+            case REVIEW -> "reviewed";
         }, ClaimResponse.dueBy(claim, sheet));
         ClaimStatus status = claim.getStatus();
         if (!action.allowedFrom(status)) {
@@ -152,6 +164,9 @@ public class ApplyClaimAction {
                         + " days of its settlement.");
             }
         }
+        if (action == ClaimAction.REVIEW && !steward) {
+            throw new InvalidClaimException("Only a steward can review a claim.");
+        }
         if ((action == ClaimAction.APPROVE || action == ClaimAction.REJECT) && !steward) {
             throw new InvalidClaimException("Only a steward can " + action.name().toLowerCase(Locale.ROOT)
                     + " a pending claim.");
@@ -182,7 +197,7 @@ public class ApplyClaimAction {
             PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
             SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
         refuse(action, claim, sheet, people, rates, user, periods, roles);
-        if (action == ClaimAction.OPEN) {
+        if (action == ClaimAction.OPEN || action == ClaimAction.REVIEW) {
             ClosedPeriods.refuseIfOverCap(periods, repository, sheet, claim);
         }
         boolean steward = SheetRole.STEWARD.equals(roles.roleOf(sheet.getId(), user));
@@ -190,11 +205,15 @@ public class ApplyClaimAction {
                 ? liveDue(claim, sheet, people, rates) : null;
         boolean pending = action == ClaimAction.SETTLE && sheet.getClerkLimit() != null && due != null
                 && due.compareTo(sheet.getClerkLimit()) > 0 && !steward;
+        boolean review = action == ClaimAction.OPEN && needsReview(claim, sheet, people, rates);
         switch (action) {
             case OPEN -> {
-                claim.setNumber(numbering.next(sheet, ClaimResponse.dueBy(claim, sheet)));
+                if (!review) {
+                    claim.setNumber(numbering.next(sheet, ClaimResponse.dueBy(claim, sheet)));
+                }
                 claim.setOpenedBy(user);
             }
+            case REVIEW -> claim.setNumber(numbering.next(sheet, ClaimResponse.dueBy(claim, sheet)));
             case VOID -> {
                 // its number and who opened it are kept
             }
@@ -211,7 +230,7 @@ public class ApplyClaimAction {
                 // open again: bound by the last statement again if it included the claim
             }
         }
-        claim.setStatus(pending ? ClaimStatus.PENDING : action.to());
+        claim.setStatus(pending ? ClaimStatus.PENDING : review ? ClaimStatus.REVIEW : action.to());
         ClaimLog.record(claim, sheet, people, rates, user);
         repository.save(claim);
         return new ClaimNumber(claim.getNumber());

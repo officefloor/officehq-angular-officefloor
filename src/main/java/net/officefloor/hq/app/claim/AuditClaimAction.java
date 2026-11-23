@@ -43,6 +43,14 @@ public class AuditClaimAction {
     static void record(ClaimAction action, Claim claim, ClaimNumber number, ClaimReason reason, Sheet sheet,
             PersonRepository people, Audit audit, String user) {
         String person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
+        if (action == ClaimAction.REVIEW) {
+            String[] base = { "person=" + person, "amount=" + claim.getAmount().setScale(2).toPlainString(),
+                    "date=" + claim.getDate() };
+            audit.change(ClaimAction.REVIEW.event(), sheet.getId(), user, base);
+            audit.change(ClaimAction.OPEN.event(), sheet.getId(), user, base[0], base[1], base[2],
+                    "number=" + number.value());
+            return;
+        }
         List<String> fields = new ArrayList<>(List.of("person=" + person,
                 "amount=" + claim.getAmount().setScale(2).toPlainString(), "date=" + claim.getDate()));
         if (number.value() != null) {
@@ -58,6 +66,9 @@ public class AuditClaimAction {
         if (action == ClaimAction.REJECT || (action == ClaimAction.VOID && !reason.value().isEmpty())) {
             fields.add("reason=" + reason.value());
         }
-        audit.change(pending && action == ClaimAction.SETTLE ? ClaimAction.PENDING_EVENT : action.event(), sheet.getId(), user, fields.toArray(String[]::new));
+        String event = pending && action == ClaimAction.SETTLE ? ClaimAction.PENDING_EVENT
+                : action == ClaimAction.OPEN && claim.getStatus() == ClaimStatus.REVIEW ? ClaimAction.REVIEW_EVENT
+                : action.event();
+        audit.change(event, sheet.getId(), user, fields.toArray(String[]::new));
     }
 }

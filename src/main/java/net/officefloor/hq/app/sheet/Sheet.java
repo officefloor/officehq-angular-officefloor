@@ -322,6 +322,7 @@ public class Sheet {
     public static final String CAP = "cap";
     public static final String PROOF_THRESHOLD = "proof-threshold";
     public static final String NOTE_THRESHOLD = "note-threshold";
+    public static final String REVIEW_THRESHOLD = "review-threshold";
     public static final String ROUNDING = "rounding";
     public static final String HALF_UP = "half-up";
     public static final String HALF_EVEN = "half-even";
@@ -600,6 +601,16 @@ public class Sheet {
     /** The note threshold in force on {@code date} (null: none). */
     public BigDecimal noteThresholdOn(LocalDate date) {
         return moneyOn(NOTE_THRESHOLD, date);
+    }
+
+    /** The review threshold in force on {@code date} (null: none). */
+    public BigDecimal reviewThresholdOn(LocalDate date) {
+        return moneyOn(REVIEW_THRESHOLD, date);
+    }
+
+    /** The review threshold in force on the sheet's today (null: none). */
+    public BigDecimal getReviewThreshold() {
+        return reviewThresholdOn(today);
     }
 
     /** The note threshold in force on the sheet's today (null: none). */

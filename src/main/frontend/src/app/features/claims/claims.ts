@@ -402,6 +402,7 @@ export class Claims {
     { action: 'void', label: 'Void' },
     { action: 'delete', label: 'Delete' },
     { action: 'restore', label: 'Restore' },
+    { action: 'review', label: 'Review' },
   ];
   protected readonly formLabel = computed(
     () => (this.editingId() === null ? 'Add claim for ' : 'Edit claim of ') + this.person().name,

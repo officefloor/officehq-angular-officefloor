@@ -60,6 +60,9 @@ public class ApplySettings {
         if (input.roundingGiven()) {
             record(sheet, input, Sheet.ROUNDING, input.rounding());
         }
+        if (input.reviewThresholdGiven()) {
+            record(sheet, input, Sheet.REVIEW_THRESHOLD, money(input.reviewThreshold()));
+        }
         if (input.potGiven()) {
             sheet.setPot(input.pot());
         }

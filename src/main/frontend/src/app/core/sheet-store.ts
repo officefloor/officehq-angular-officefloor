@@ -61,11 +61,13 @@ export interface ClaimDto {
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
  *  DELETED: a deleted DRAFT; it counts nowhere and can be restored on the sheet-today it was deleted.
- *  PENDING: a clerk settled it above the clerk limit; it awaits a steward's approval. */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
+ *  PENDING: a clerk settled it above the clerk limit; it awaits a steward's approval.
+ *  REVIEW: opened with a due above the review threshold; it awaits a steward's review (then OPEN).
+ *  It counts in no total and has no number yet. */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
 
 /** A change of a claim's status. */
-export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'delete' | 'restore';
+export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void' | 'delete' | 'restore' | 'review';
 
 export interface ClaimInput {
   amount: string;
@@ -296,6 +298,9 @@ export interface SheetDto {
   /** The note threshold in force on the sheet's today, two decimals ('' when none): a claim due above
    *  the one in force on its date cannot be opened with an empty note. */
   noteThreshold: string;
+  /** The review threshold in force on the sheet's today, two decimals ('' when none): a claim whose
+   *  due is above the one in force on its date goes to REVIEW when opened. */
+  reviewThreshold: string;
   /** The permission matrix: each action's roles, comma separated ('' when blank: the standing rule). */
   perms: Record<string, string>;
   /** Grace days: on a today change, an open period whose to-date plus these days is before the new
@@ -439,6 +444,8 @@ export interface SettingsChange {
   proofThreshold?: string;
   noteThresholdFrom?: string;
   noteThreshold?: string;
+  reviewThresholdFrom?: string;
+  reviewThreshold?: string;
   permOpen?: string;
   permSettle?: string;
   permVoid?: string;
