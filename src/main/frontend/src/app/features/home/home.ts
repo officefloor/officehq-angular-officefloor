@@ -1,6 +1,7 @@
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, effect, inject, linkedSignal, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetStore } from '../../core/sheet-store';
+import { LOCALES, UserLocale } from '../../core/user-locale';
 import { BulkOpen } from '../claims/bulk-open';
 import { BulkSettle } from '../claims/bulk-settle';
 import { BulkReassign } from '../claims/bulk-reassign';
@@ -32,6 +33,19 @@ import { Summary } from '../summary/summary';
       <app-header />
       <section aria-label="Session">
         <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
+        <form (submit)="saveLocale($event)" aria-label="Locale">
+          <label for="user-locale">Locale</label>
+          <select id="user-locale" data-testid="user-locale" (change)="onLocaleChoice($event)">
+            @for (l of locales; track l) {
+              <option [value]="l" [selected]="l === localeChoice()">{{ l }}</option>
+            }
+          </select>
+          <button type="submit" data-testid="user-locale-save">Save locale</button>
+          <span>Locale: <strong data-testid="user-locale-current">{{ userLocale.locale() }}</strong></span>
+        </form>
+        @if (localeError()) {
+          <p role="alert" data-testid="user-locale-error">{{ localeError() }}</p>
+        }
       </section>
       <section aria-label="Sheet">
         <form (submit)="loadSheet($event)">
@@ -135,6 +149,11 @@ import { Summary } from '../summary/summary';
 export class Home {
   protected readonly session = inject(Session);
   protected readonly sheets = inject(SheetStore);
+  protected readonly userLocale = inject(UserLocale);
+  protected readonly locales = LOCALES;
+  /** The locale chosen in the select, starting at (and following) the user's stored locale. */
+  protected readonly localeChoice = linkedSignal<string>(() => this.userLocale.locale());
+  protected readonly localeError = signal('');
   protected readonly name = signal('');
   /** A submit is waiting for its answer: another submit meanwhile is ignored. */
   private busy = false;
@@ -265,6 +284,22 @@ export class Home {
       );
     } finally {
       this.busy = false;
+    }
+  }
+
+  protected onLocaleChoice(e: Event): void {
+    this.localeChoice.set((e.target as HTMLSelectElement).value);
+    this.localeError.set('');
+  }
+
+  /** Keep the chosen locale for the signed-in user (no audit line). */
+  protected async saveLocale(e: Event): Promise<void> {
+    e.preventDefault();
+    this.localeError.set('');
+    try {
+      await this.userLocale.save(this.localeChoice());
+    } catch {
+      this.localeError.set('The locale could not be saved: choose en or de.');
     }
   }
 

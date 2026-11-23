@@ -11,6 +11,8 @@ import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.hq.app.rollup.RollupLines;
+import net.officefloor.hq.app.setting.SheetRole;
+import net.officefloor.hq.app.setting.SheetRoleRepository;
 import net.officefloor.hq.app.rollup.RollupSnapshot;
 import net.officefloor.hq.app.sheet.Plan;
 import net.officefloor.hq.app.sheet.Sheet;
@@ -28,8 +30,12 @@ public class GeneratePlans {
 
     public void generate(@Val Sheet sheet, PersonRepository people, ClaimRepository claims, PeriodRepository periods,
             RateRepository rates, StatementRepository statements, Audit audit, HttpServletRequest http,
-            Out<GeneratePlansResult> resultOut) {
+            SheetRoleRepository roles, Out<GeneratePlansResult> resultOut) {
         String user = Audit.user(http);
+        if (sheet.isArchived() || SheetRole.VIEWER.equals(roles.roleOf(sheet.getId(), user))) {
+            resultOut.set(new GeneratePlansResult(0)); // like a bulk action: nothing made, nothing written
+            return;
+        }
         RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
         record Made(Person person, BigDecimal amount, LocalDate date, boolean late) {
         }

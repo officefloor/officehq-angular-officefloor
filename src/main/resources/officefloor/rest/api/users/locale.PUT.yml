@@ -1,0 +1,11 @@
+# Choose the signed-in user's locale (en or de), kept per user across sheets. No audit line.
+validate:
+  class: net.officefloor.hq.app.user.ValidateLocale
+  next: save
+save:
+  class: net.officefloor.hq.app.user.SaveLocale
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.user.RespondWithLocale
+  govern: [ transaction ]

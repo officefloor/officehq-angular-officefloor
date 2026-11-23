@@ -1,0 +1,4 @@
+# The signed-in user's locale (en unless chosen). A read: nothing is saved or audited.
+respond:
+  class: net.officefloor.hq.app.user.RespondWithLocale
+  govern: [ readonly-transaction ]
