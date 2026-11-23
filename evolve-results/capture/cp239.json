@@ -1,0 +1,64 @@
+{
+  "checkpoint": 239,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp239_period-claim-counts",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each period the count of claims belonging to it (VOID and DELETED claims left out).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each period the count of claims belonging to it (VOID and DELETED claims left out).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "fe59a831a9dfd09aec1292e8d866bf8427576c80",
+  "reset_sha": "",
+  "preagent_sha": "7967778a3c8d20ad2a0e636d5abcf41039d0e305",
+  "prev_sha": "7967778a3c8d20ad2a0e636d5abcf41039d0e305",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5438642000000001,
+    "input_tokens": 26,
+    "output_tokens": 4185,
+    "cache_read_tokens": 481421,
+    "cache_creation_tokens": 45472,
+    "num_turns": 13,
+    "duration_ms": 291409,
+    "duration_api_ms": 46399,
+    "model": "claude-opus-5-5",
+    "session_id": "99ef0199-9676-4b5e-8224-5a99969c1a4a",
+    "stop_reason": "success",
+    "result_text": "Each period row now shows how many claims belong to it, and `bin/e2e` passes all 4 tests.\n\n**How it works:** a claim belongs to the period its due-by date falls in (or its own date, if it has no due-by). That's the same rule the app already uses for a claim's period and for period due-totals. VOID and DELETED claims are not counted. The number is in a new \"Claims\" column, under the `period-claims-count` id the test expects.\n\n**What changed** (front end only):\n- `src/main/frontend/src/app/features/people/people.ts`: a new `periodClaimCounts` value that counts each period's claims from the claims already loaded for the sheet, passed into the periods table.\n- `src/main/frontend/src/app/features/periods/periods.ts`: a new `claimCounts` input and the new column.\n\nThe server, the stored data and the audit file are unchanged: the test expects no new audit records, and everything needed was already on the client.\n\n**Behaviour to be aware of:** a closed or soft-closed period shows a live count. Its due-total stays fixed at the figure from when it was closed, but its claim count keeps changing as claims change. The tests don't check this either way. If closed periods should also show a fixed count, the server would need to store it at close time.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5438642000000001,
+        "num_turns": 13,
+        "duration_ms": 291409,
+        "duration_api_ms": 46399,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp239.agent.jsonl",
+  "agent_diff_file": "cp239.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

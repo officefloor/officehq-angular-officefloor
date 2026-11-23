@@ -1,0 +1,60 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 988ba2f..2e9a2b2 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -70,7 +70,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+         }
+       </p>
+     </header>
+-    <app-periods [dueTotals]="periodDue()" />
++    <app-periods [dueTotals]="periodDue()" [claimCounts]="periodClaimCounts()" />
+     <app-pools [people]="people()" />
+     <app-crews [people]="people()" [due]="due()" />
+     <section aria-labelledby="people-heading">
+@@ -2023,6 +2023,17 @@ export class People {
+     }
+     return out;
+   });
++  /** Each period's claim count, by name: the claims whose due-by (else date) falls in it, VOID and DELETED left out. */
++  protected readonly periodClaimCounts = computed(() => {
++    const periods = this.periods.periods();
++    const out = new Map<string, number>(periods.map((p) => [p.name, 0]));
++    for (const c of this.claims()) {
++      if (c.status === 'VOID' || c.status === 'DELETED') continue;
++      const period = periodOf(periods, c.dueBy || c.date);
++      if (period) out.set(period.name, (out.get(period.name) ?? 0) + 1);
++    }
++    return out;
++  });
+   /** Each period's due-total, with two decimals: the sum of the people's figures for it. */
+   protected readonly periodDue = computed(() => {
+     const out = new Map<string, string>();
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index b623ee5..a9baaf6 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -149,6 +149,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+             <th scope="col">Fiscal year</th>
+             <th scope="col">Cap</th>
+             <th scope="col">Locked</th>
++            <th scope="col">Claims</th>
+             <th scope="col">Actions</th>
+           </tr>
+         </thead>
+@@ -165,6 +166,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+               <td data-testid="period-fy">{{ fy(p.from) }}</td>
+               <td data-testid="period-cap">{{ p.cap ?? '' }}</td>
+               <td data-testid="period-locked">{{ p.locked ? 'yes' : 'no' }}</td>
++              <td data-testid="period-claims-count">{{ claimCounts().get(p.name) ?? 0 }}</td>
+               <td>
+                 @if (!p.closed) {
+                   <button
+@@ -227,6 +229,8 @@ export class Periods {
+ 
+   /** Each period's due-total (two decimals), by name: the sum of the people's figures for it. */
+   readonly dueTotals = input<ReadonlyMap<string, string>>(new Map());
++  /** Each period's claim count, by name: its claims, VOID and DELETED left out. */
++  readonly claimCounts = input<ReadonlyMap<string, number>>(new Map());
+ 
+   protected readonly name = signal('');
+   protected readonly from = signal('');
