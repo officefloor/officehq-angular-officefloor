@@ -34,8 +34,10 @@ export interface ClaimDto {
   /** 'yes' while the claim is OPEN and deferred until a date after the sheet's today: it then
    *  counts in no total, is not overdue and cannot be settled. */
   deferred: 'yes' | 'no';
-  /** The date the claim is deferred until while it is deferred; else ''. */
+  /** The date an OPEN claim was last deferred until (kept once passed); else ''. */
   deferredUntil: string;
+  /** How many proofs the claim has. */
+  proofs: number;
 }
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
@@ -184,6 +186,8 @@ export interface SheetDto {
   gradeTerms: Record<string, string>;
   /** The cap with two decimals: each person's due-total is at most it ('' when none). */
   cap: string;
+  /** The proof threshold in force on the sheet's today, two decimals ('' when none). */
+  proofThreshold: string;
 }
 
 /** Settings to save; a setting left out is kept. termsA/termsB/termsC: a grade's own terms in days
@@ -198,6 +202,8 @@ export interface SettingsChange {
   termsBFrom?: string;
   termsCFrom?: string;
   capFrom?: string;
+  proofThresholdFrom?: string;
+  proofThreshold?: string;
   clerkLimit?: string;
   floor?: string;
   terms?: string;
@@ -418,6 +424,17 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/defer`,
         { until },
+      ),
+    );
+  }
+
+  /** Add a proof to a claim (not a SETTLED or VOID one). Rejects (HTTP 400) when refused. */
+  async addProof(claimId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/proof`,
+        {},
       ),
     );
   }

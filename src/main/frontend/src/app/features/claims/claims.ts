@@ -75,6 +75,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             — overdue <span data-testid="claim-overdue">{{ c.overdue }}</span>
             — deferred <span data-testid="claim-deferred">{{ c.deferred }}</span>
             @if (c.deferredUntil) {until }<span data-testid="claim-deferred-until">{{ c.deferredUntil }}</span>
+            — proofs <span data-testid="claim-proofs">{{ c.proofs }}</span>
             <ol aria-label="Status log">
               @for (line of c.log; track $index) {
                 <li data-testid="claim-log-line">{{ line }}</li>
@@ -112,6 +113,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               (click)="defer(c)"
             >
               Defer
+            </button>
+            <button
+              type="button"
+              data-testid="claim-proof"
+              [attr.aria-label]="'Add proof to claim of ' + c.amount + ' on ' + c.date"
+              (click)="addProof(c)"
+            >
+              Add proof
             </button>
             <button
               type="button"
@@ -303,6 +312,19 @@ export class Claims {
           ? err.error
           : '';
       this.setRowError(c.id, reason || 'The claim could not be deferred.');
+    }
+  }
+
+  protected async addProof(c: ClaimDto): Promise<void> {
+    this.setRowError(c.id, '');
+    try {
+      await this.sheets.addProof(c.id);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(c.id, reason || 'The proof could not be added.');
     }
   }
 

@@ -36,6 +36,9 @@ public class ApplySettings {
         if (input.capGiven()) {
             record(sheet, input, Sheet.CAP, money(input.cap()));
         }
+        if (input.proofThresholdGiven()) {
+            record(sheet, input, Sheet.PROOF_THRESHOLD, money(input.proofThreshold()));
+        }
         repository.save(sheet);
     }
 

@@ -25,6 +25,7 @@ public class ValidateSettings {
         String rawPolicy = request == null ? null : request.policyDate();
         String rawNumbering = request == null ? null : request.periodNumberingFrom();
         String rawCap = request == null ? null : request.cap();
+        String rawProof = request == null ? null : request.proofThreshold();
         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
         if (request != null) {
             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
@@ -33,7 +34,7 @@ public class ValidateSettings {
         }
         boolean limitGiven = rawLimit != null
                 || (rawFloor == null && rawTerms == null && rawLate == null && rawPolicy == null && rawNumbering == null
-                        && rawGradeTerms.isEmpty() && rawCap == null);
+                        && rawGradeTerms.isEmpty() && rawCap == null && rawProof == null);
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -128,6 +129,17 @@ public class ValidateSettings {
                 cap = new BigDecimal(text).setScale(2);
             }
         }
+        BigDecimal proofThreshold = null;
+        if (rawProof != null) {
+            String text = rawProof.trim();
+            if (!text.isEmpty()) {
+                if (!MONEY.matcher(text).matches()) {
+                    throw new InvalidSettingException(
+                            "The proof threshold must be a number of 0.00 or more, with up to two decimals, or blank.");
+                }
+                proofThreshold = new BigDecimal(text).setScale(2);
+            }
+        }
         java.util.Map<String, java.time.LocalDate> from = new java.util.HashMap<>();
         if (request != null) {
             if (limitGiven) fromDate(from, Sheet.CLERK_LIMIT, request.clerkLimitFrom());
@@ -138,10 +150,11 @@ public class ValidateSettings {
             if (gradeTerms.containsKey("B")) fromDate(from, Sheet.gradeTermsKey("B"), request.termsBFrom());
             if (gradeTerms.containsKey("C")) fromDate(from, Sheet.gradeTermsKey("C"), request.termsCFrom());
             if (rawCap != null) fromDate(from, Sheet.CAP, request.capFrom());
+            if (rawProof != null) fromDate(from, Sheet.PROOF_THRESHOLD, request.proofThresholdFrom());
         }
         body.set(new SettingsInput(limitGiven, limit, floor, terms, latePct, rawPolicy != null, policyDate,
                 rawNumbering != null, numberingFrom, gradeTerms,
-                rawCap != null, cap, from));
+                rawCap != null, cap, from, rawProof != null, proofThreshold));
     }
 
     /** Put {@code key}'s from-date into {@code from} when one is given (blank: none, the sheet's today). */

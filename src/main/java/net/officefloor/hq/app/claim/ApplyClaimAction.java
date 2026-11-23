@@ -71,6 +71,14 @@ public class ApplyClaimAction {
                                 claim.getDate()))
                         .map(pct -> ClaimResponse.shownDue(claim, pct, sheet))
                         .orElseGet(() -> claim.isBound() ? ClaimResponse.shownDue(claim, null, sheet) : null);
+        if (fixes && claim.getProofs() == 0 && due != null) {
+            BigDecimal threshold = sheet.proofThresholdOn(claim.getDate());
+            if (threshold != null && due.compareTo(threshold) > 0) {
+                throw new InvalidClaimException("A claim whose due is above the proof threshold (" + threshold
+                        + ") cannot be " + (action == ClaimAction.SETTLE ? "settled" : "approved")
+                        + " without a proof.");
+            }
+        }
         boolean pending = action == ClaimAction.SETTLE && sheet.getClerkLimit() != null && due != null
                 && due.compareTo(sheet.getClerkLimit()) > 0 && !steward;
         switch (action) {

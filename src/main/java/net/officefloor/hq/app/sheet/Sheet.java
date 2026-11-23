@@ -36,6 +36,7 @@ public class Sheet {
     public static final String TERMS = "terms";
     public static final String LATE_PCT = "late-pct";
     public static final String CAP = "cap";
+    public static final String PROOF_THRESHOLD = "proof-threshold";
 
     /** The key of {@code grade}'s own terms. */
     public static String gradeTermsKey(String grade) {
@@ -122,6 +123,16 @@ public class Sheet {
     /** The cap in force on the sheet's today (null: no cap). */
     public BigDecimal getCap() {
         return moneyOn(CAP, today);
+    }
+
+    /** The proof threshold in force on {@code date} (null: none). */
+    public BigDecimal proofThresholdOn(LocalDate date) {
+        return moneyOn(PROOF_THRESHOLD, date);
+    }
+
+    /** The proof threshold in force on the sheet's today (null: none). */
+    public BigDecimal getProofThreshold() {
+        return proofThresholdOn(today);
     }
 
     /** The floor in force on {@code date} (the starting 1.00 before any is recorded). */

@@ -7,12 +7,14 @@ import java.math.BigDecimal;
  *  they are kept; the late percent with two decimals, or null when it is kept; whether the policy
  *  date is saved and its value (null: blank, the sheet's today); gradeTerms: each grade whose own
  *  terms are saved, with its days (null: none, the sheet's terms), in grade order; whether the cap is saved and its value with two decimals (null: no cap);
- *  from: the from-date given for each dated setting saved, by its key (absent: the sheet's today). */
+ *  from: the from-date given for each dated setting saved, by its key (absent: the sheet's today);
+ *  whether the proof threshold is saved and its value with two decimals (null: none). */
 public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigDecimal floor, Integer terms, BigDecimal latePct,
         boolean policyDateGiven, java.time.LocalDate policyDate,
         boolean periodNumberingFromGiven, java.time.LocalDate periodNumberingFrom,
         java.util.SortedMap<String, java.util.Optional<Integer>> gradeTerms,
-        boolean capGiven, BigDecimal cap, java.util.Map<String, java.time.LocalDate> from) {
+        boolean capGiven, BigDecimal cap, java.util.Map<String, java.time.LocalDate> from,
+        boolean proofThresholdGiven, BigDecimal proofThreshold) {
 
     /** The from-date given for {@code key}, or null when none was (the sheet's today). */
     public java.time.LocalDate fromOf(String key) {

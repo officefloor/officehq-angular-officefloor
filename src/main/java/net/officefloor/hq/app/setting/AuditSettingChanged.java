@@ -43,6 +43,10 @@ public class AuditSettingChanged {
         if (input.capGiven()) {
             dated(audit, sheet, user, input, Sheet.CAP, input.cap() == null ? "" : input.cap().toPlainString());
         }
+        if (input.proofThresholdGiven()) {
+            dated(audit, sheet, user, input, Sheet.PROOF_THRESHOLD,
+                    input.proofThreshold() == null ? "" : input.proofThreshold().toPlainString());
+        }
     }
 
     private static void dated(Audit audit, Sheet sheet, String user, SettingsInput input, String key, String value) {

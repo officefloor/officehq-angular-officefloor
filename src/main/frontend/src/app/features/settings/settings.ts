@@ -10,7 +10,7 @@ const ROLES = ['clerk', 'steward'];
 const GRADES = ['A', 'B', 'C'] as const;
 type GradeKey = (typeof GRADES)[number];
 /** The settings that carry a figure: each is saved from a from-date (blank: the sheet's today). */
-const DATED = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap'] as const;
+const DATED = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold'] as const;
 type DatedKey = (typeof DATED)[number];
 /** The request field carrying each dated setting's from-date. */
 const FROM_FIELD: Record<DatedKey, keyof SettingsChange> = {
@@ -22,9 +22,10 @@ const FROM_FIELD: Record<DatedKey, keyof SettingsChange> = {
   'terms-C': 'termsCFrom',
   'late-pct': 'latePctFrom',
   cap: 'capFrom',
+  'proof-threshold': 'proofThresholdFrom',
 };
 const NO_FROM: Record<DatedKey, string> = {
-  'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '',
+  'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '',
 };
 
 /** The reason a 400 gave, or `fallback`. */
@@ -95,6 +96,13 @@ function reasonOf(err: unknown, fallback: string): string {
         <strong data-testid="setting-cap-current">{{ cap() }}</strong>
         @if (cap() === '') {
           <span>(no cap)</span>
+        }
+      </p>
+      <p>
+        Proof threshold (a claim due above it needs a proof to be settled or approved):
+        <strong data-testid="setting-proof-threshold-current">{{ proofThreshold() }}</strong>
+        @if (proofThreshold() === '') {
+          <span>(none)</span>
         }
       </p>
       <form (submit)="saveSettings($event)" aria-label="Save settings">
@@ -207,6 +215,22 @@ function reasonOf(err: unknown, fallback: string): string {
           [value]="fromField()['cap']"
           (input)="onFrom('cap', $event)"
         />
+        <label for="setting-proof-threshold">Proof threshold (blank: none)</label>
+        <input
+          id="setting-proof-threshold"
+          data-testid="setting-proof-threshold"
+          inputmode="decimal"
+          [value]="proofThresholdField()"
+          (input)="onProofThreshold($event)"
+          (focus)="proofThresholdTouched = true"
+        />
+        <label for="setting-proof-threshold-from">Proof threshold from, yyyy-MM-dd (blank: the sheet's today)</label>
+        <input
+          id="setting-proof-threshold-from"
+          data-testid="setting-proof-threshold-from"
+          [value]="fromField()['proof-threshold']"
+          (input)="onFrom('proof-threshold', $event)"
+        />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError()) {
           <p role="alert" data-testid="settings-error">{{ settingsError() }}</p>
@@ -280,6 +304,9 @@ export class Settings {
   protected readonly cap = computed(() => this.sheets.current()?.cap ?? '');
   protected readonly capField = signal('');
   protected capTouched = false;
+  protected readonly proofThreshold = computed(() => this.sheets.current()?.proofThreshold ?? '');
+  protected readonly proofThresholdField = signal('');
+  protected proofThresholdTouched = false;
   protected readonly limit = signal('');
   protected readonly floorField = signal('');
   /** Which settings were typed into since the last save: only those are saved. */
@@ -316,6 +343,8 @@ export class Settings {
         this.termsTouched = false;
         this.capField.set(this.cap());
         this.capTouched = false;
+        this.proofThresholdField.set(this.proofThreshold());
+        this.proofThresholdTouched = false;
         this.fromField.set({ ...NO_FROM });
         this.settingsError.set('');
         this.user.set('');
@@ -371,6 +400,12 @@ export class Settings {
   protected onCap(e: Event): void {
     this.capField.set((e.target as HTMLInputElement).value);
     this.capTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onProofThreshold(e: Event): void {
+    this.proofThresholdField.set((e.target as HTMLInputElement).value);
+    this.proofThresholdTouched = true;
     this.settingsError.set('');
   }
 
@@ -440,17 +475,24 @@ export class Settings {
         this.settingsError.set('The cap must be a number of 0.00 or more, with up to two decimals, or blank.');
         return;
       }
+      const proofThreshold = this.proofThresholdField().trim();
+      if (this.proofThresholdTouched && proofThreshold !== '' && !LIMIT.test(proofThreshold)) {
+        this.settingsError.set('The proof threshold must be a number of 0.00 or more, with up to two decimals, or blank.');
+        return;
+      }
       // Save the settings typed into; with none, the clerk limit as shown.
       const settings: SettingsChange = {};
       if (
         this.limitTouched ||
         (!this.floorTouched && !this.termsTouched && !this.latePctTouched && !this.policyDateTouched &&
-          !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched)
+          !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
+          !this.proofThresholdTouched)
       ) {
         settings.clerkLimit = limit;
       }
       if (this.floorTouched) settings.floor = floor;
       if (this.capTouched) settings.cap = cap;
+      if (this.proofThresholdTouched) settings.proofThreshold = proofThreshold;
       if (this.termsTouched) settings.terms = terms;
       if (this.latePctTouched) settings.latePct = latePct;
       if (this.policyDateTouched) settings.policyDate = policyDate;
@@ -468,6 +510,7 @@ export class Settings {
         'terms-C': settings.termsC !== undefined,
         'late-pct': settings.latePct !== undefined,
         cap: settings.cap !== undefined,
+        'proof-threshold': settings.proofThreshold !== undefined,
       };
       for (const key of DATED) {
         const from = this.fromField()[key].trim();
@@ -485,6 +528,8 @@ export class Settings {
         this.termsTouched = false;
         this.capTouched = false;
         this.capField.set(this.cap());
+        this.proofThresholdTouched = false;
+        this.proofThresholdField.set(this.proofThreshold());
         this.latePctTouched = false;
         this.policyDateTouched = false;
         this.periodNumberingFromTouched = false;
