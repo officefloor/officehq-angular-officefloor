@@ -3,6 +3,17 @@ import { Component, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { SheetService } from '../../core/sheet.service';
 
+interface TreePersonLine {
+  sheet: string;
+  name: string;
+  grade: string;
+  dueTotal: string;
+}
+
+function csvField(value: string): string {
+  return /[",\r\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
+}
+
 interface TreeSearchLine {
   sheet: string;
   name: string;
@@ -29,6 +40,12 @@ interface TreeSearchLine {
       @if (error(); as err) {
         <p role="alert" data-testid="search-error">{{ err }}</p>
       }
+      <p>
+        <button type="button" data-testid="export-tree" (click)="exportTree()">Export the tree's people (CSV)</button>
+      </p>
+      @if (exportError(); as err) {
+        <p role="alert" data-testid="export-tree-error">{{ err }}</p>
+      }
       <p>Found: <strong data-testid="search-count">{{ count() ?? '' }}</strong></p>
       <ul aria-label="Search results">
         @for (l of lines(); track $index) {
@@ -46,6 +63,7 @@ export class TreeSearch {
   protected readonly error = signal<string | null>(null);
   protected readonly count = signal<number | null>(null);
   protected readonly lines = signal<TreeSearchLine[]>([]);
+  protected readonly exportError = signal<string | null>(null);
   private seq = 0;
 
   constructor() {
@@ -55,6 +73,7 @@ export class TreeSearch {
       this.error.set(null);
       this.count.set(null);
       this.lines.set([]);
+      this.exportError.set(null);
     });
   }
 
@@ -84,6 +103,36 @@ export class TreeSearch {
       this.count.set(found.length);
     } catch {
       if (seq === this.seq) this.error.set('The tree could not be searched.');
+    }
+  }
+
+  /** Download every person of the sheet's tree as a CSV file: this sheet first, then the others by sheet id. */
+  protected async exportTree(): Promise<void> {
+    this.exportError.set(null);
+    const sheet = this.sheets.current();
+    if (!sheet) {
+      this.exportError.set('Load a sheet first.');
+      return;
+    }
+    try {
+      const people = await firstValueFrom(
+        this.http.get<TreePersonLine[]>(`/api/sheets/${encodeURIComponent(sheet.id)}/tree-people`),
+      );
+      const lines = ['sheet,name,grade,due-total'];
+      for (const p of people) {
+        lines.push([p.sheet, p.name, p.grade, p.dueTotal].map(csvField).join(','));
+      }
+      const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'tree-people.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      this.exportError.set("The tree's people could not be exported.");
     }
   }
 }

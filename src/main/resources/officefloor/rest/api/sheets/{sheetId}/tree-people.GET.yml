@@ -1,0 +1,5 @@
+# GET /api/sheets/{sheetId}/tree-people — every person of the sheet's tree, with sheet id, name, grade and
+# due-total: this sheet's people first in list order, then the other sheets' by sheet id.
+list:
+  class: net.officefloor.hq.app.rollup.ListTreePeople
+  govern: [ readonly-transaction ]

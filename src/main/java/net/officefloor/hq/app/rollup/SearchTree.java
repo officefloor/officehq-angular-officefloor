@@ -28,33 +28,7 @@ public class SearchTree {
         String own = sheetId == null ? "" : sheetId.trim();
         String text = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
 
-        // the tree's root: follow parents up, stopping at a cycle
-        String root = own;
-        Set<String> up = new LinkedHashSet<>();
-        up.add(root);
-        while (true) {
-            String parent = settings.parent(root);
-            if (parent == null || parent.isBlank() || !up.add(parent.trim())) {
-                break;
-            }
-            root = parent.trim();
-        }
-
-        // every sheet of the tree
-        Set<String> tree = new LinkedHashSet<>();
-        Deque<String> queue = new ArrayDeque<>();
-        queue.add(root);
-        while (!queue.isEmpty()) {
-            String id = queue.poll();
-            if (tree.add(id)) {
-                queue.addAll(settings.children(id));
-            }
-        }
-        tree.addAll(up); // a sheet up a cycle is still part of the tree
-        tree.remove(own);
-        List<String> order = new ArrayList<>();
-        order.add(own);
-        order.addAll(tree.stream().sorted().toList());
+        List<String> order = treeOrder(own, settings);
 
         List<TreeSearchLine> out = new ArrayList<>();
         for (String id : order) {
@@ -70,6 +44,38 @@ public class SearchTree {
             }
         }
         response.send(out);
+    }
+
+    /**
+     * The sheets of the sheet's tree (the root found by following parents, stopping at a cycle, and every sheet below
+     * it): the sheet itself first, then the others by sheet id.
+     */
+    static List<String> treeOrder(String own, SettingsRepository settings) {
+        String root = own;
+        Set<String> up = new LinkedHashSet<>();
+        up.add(root);
+        while (true) {
+            String parent = settings.parent(root);
+            if (parent == null || parent.isBlank() || !up.add(parent.trim())) {
+                break;
+            }
+            root = parent.trim();
+        }
+        Set<String> tree = new LinkedHashSet<>();
+        Deque<String> queue = new ArrayDeque<>();
+        queue.add(root);
+        while (!queue.isEmpty()) {
+            String id = queue.poll();
+            if (tree.add(id)) {
+                queue.addAll(settings.children(id));
+            }
+        }
+        tree.addAll(up); // a sheet up a cycle is still part of the tree
+        tree.remove(own);
+        List<String> order = new ArrayList<>();
+        order.add(own);
+        order.addAll(tree.stream().sorted().toList());
+        return order;
     }
 
     private static boolean matches(Person p, String text) {
