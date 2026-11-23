@@ -15,6 +15,7 @@ import { Pools } from '../pools/pools';
 import { AuditViewer } from '../audit/audit-viewer';
 import { Header } from '../header/header';
 import { Consolidated } from '../consolidated/consolidated';
+import { TreeSearch } from '../consolidated/tree-search';
 import { People } from '../people/people';
 import { Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
@@ -25,7 +26,7 @@ import { Summary } from '../summary/summary';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [AuditViewer, ImportRates, Consolidated, BulkOpen, BulkSettle, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Templates, Pools, Header, People, Periods, Rates, Settings, Summary],
+  imports: [AuditViewer, ImportRates, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Templates, Pools, Header, People, Periods, Rates, Settings, Summary],
   template: `
     @if (session.user(); as user) {
       <app-header />
@@ -52,6 +53,7 @@ import { Summary } from '../summary/summary';
           <p>Archived: <strong data-testid="sheet-archived">{{ sheet.archived }}</strong></p>
           <p>Parent sheet: <strong data-testid="sheet-parent">{{ sheet.parent }}</strong></p>
           <app-consolidated />
+          <app-tree-search />
           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
           <form (submit)="cloneSheet($event)" aria-label="Clone sheet">
             <label for="sheet-clone-to">Clone to sheet id</label>

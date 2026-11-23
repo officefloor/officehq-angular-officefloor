@@ -1,0 +1,6 @@
+# Search the sheet's tree (this sheet, then its ancestors and descendants by sheet id) for every person
+# whose name or an alias contains the text, case ignored: one line per person, sheet id, name and
+# due-total as that sheet shows it. A read: nothing is saved and nothing is audited.
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithTreeSearch
+  govern: [ readonly-transaction ]

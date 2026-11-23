@@ -1099,6 +1099,15 @@ export class SheetStore {
     return firstValueFrom(this.http.get<ConsolidatedDto>(`/api/sheets/${encodeURIComponent(id)}/consolidated`));
   }
 
+  /** Every person of the sheet's tree whose name or an alias contains the text (case ignored), one
+   *  line each as "sheet-id name due-total": this sheet's people first, then the other sheets' by id. */
+  async treeSearch(id: string, text: string): Promise<string[]> {
+    const res = await firstValueFrom(
+      this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(id)}/search`, { params: { text } }),
+    );
+    return res.lines;
+  }
+
   /** The active sheet's audit lines as the audit file holds them, newest first; with a name, only the
    *  lines about that person (name=… or person=…). Saves nothing. */
   async auditLines(name: string): Promise<string[]> {
