@@ -1,0 +1,132 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 49c4479..f23e560 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -96,8 +96,8 @@ export interface PersonDto {
+   excess: string;
+   /** The person's due-total for each of the sheet's periods, by from-date (fixed once closed). */
+   periodTotals: PersonPeriodTotalDto[];
+-  /** The late percent with two decimals: an overdue claim's due gains it of its figure for every
+-   *  full 30 days it is overdue (starts at 0.00). */
++  /** The late percent with two decimals: an overdue claim's due gains, for each full 30 days it is overdue, the
++   *  percent in force on that boundary date of its figure (starts at 0.00). */
+   latePct: string;
+ }
+ 
+@@ -175,8 +175,8 @@ export interface SheetDto {
+   overdueCount: number;
+   /** Everyone's overdue-total added up, with two decimals. */
+   overdueTotal: string;
+-  /** The late percent with two decimals: an overdue claim's due gains it of its figure for every
+-   *  full 30 days it is overdue (starts at 0.00). */
++  /** The late percent with two decimals: an overdue claim's due gains, for each full 30 days it is overdue, the
++   *  percent in force on that boundary date of its figure (starts at 0.00). */
+   latePct: string;
+   /** The policy date (yyyy-MM-dd; '' when blank, the sheet's today then): a claim dated before it
+    *  rounds half up, one on or after it half to even. */
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 0a3f4f7..2fe583e 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -61,7 +61,7 @@ function reasonOf(err: unknown, fallback: string): string {
+ // The sheet's settings: the clerk limit (a clerk settles only a claim whose due is at or below it),
+ // the floor (a claim's live due is at least it), the terms (a claim's due-by is fixed when it is
+ // created: its date plus the terms of its person's grade then, a grade's own or else the sheet's),
+-// the late percent (an overdue claim's due gains it of its figure for every full 30 days overdue)
++// the late percent (an overdue claim's due gains, per full 30 days overdue, the percent in force on that boundary date of its figure)
+ // the policy date (a claim dated before it rounds half up, on or after it half to even; blank: the
+ // sheet's today) and the roles assigned to user names (clerk, the default for any name, or steward).
+ // The clerk limit, floor, terms (the sheet's and each grade's), late percent and cap are dated: each
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyResettle.java b/src/main/java/net/officefloor/hq/app/claim/ApplyResettle.java
+index 5849dd8..5bc9e0a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyResettle.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyResettle.java
+@@ -15,8 +15,8 @@ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /** Re-settle a SETTLED claim: fix it again at the figure it would show today as an open claim bound
+- *  by no statement (today's rates and grades, the floor and late percent in force on its date, and its late charge as of the sheet's
+- *  today), and log a SETTLED line for it. Only a steward re-settles; any other status, or a claim dated
++ *  by no statement (today's rates and grades, the floor in force on its date, and its late charge as of the sheet's
++ *  today, per 30-day boundary), and log a SETTLED line for it. Only a steward re-settles; any other status, or a claim dated
+  *  in a closed period, is refused and nothing is written. */
+ public class ApplyResettle {
+ 
+@@ -51,20 +51,14 @@ public class ApplyResettle {
+         java.math.RoundingMode mode = claim.roundingMode(sheet.policyDateInForce());
+         BigDecimal figure = ClaimResponse.liveDue(claim.getAmount(), pct,
+                 claim.isCorrection() ? null : sheet.floorOn(claim.getDate()), mode);
+-        BigDecimal latePct = sheet.latePctOn(claim.getDate());
+-        if (figure == null || claim.isCorrection() || latePct == null || latePct.signum() == 0
+-                || sheet.getToday() == null) {
++        if (figure == null || claim.isCorrection() || sheet.getToday() == null) {
+             return figure;
+         }
+         java.time.LocalDate dueBy = ClaimResponse.dueBy(claim, sheet);
+         if (!dueBy.isBefore(sheet.getToday())) {
+             return figure;
+         }
+-        long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy, sheet.getToday()) / 30;
+-        if (periods <= 0) {
+-            return figure;
+-        }
+-        return figure.add(Rate.due(figure, latePct.multiply(BigDecimal.valueOf(periods)), mode));
++        return figure.add(ClaimResponse.chargeByBoundary(figure, dueBy, sheet, mode));
+     }
+ 
+     private static String shown(BigDecimal due) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 8f28edd..dda89c8 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -62,23 +62,36 @@ public record ClaimResponse(long id, String amount, String date, String note, St
+         return figure == null ? null : figure.add(lateCharge(claim, figure, sheet));
+     }
+ 
+-    /** The late charge of an overdue claim whose figure is {@code figure}: the late percent in force on
+-     *  the claim's date, of it, for every full 30 days it is overdue (past its due-by, up to the
+-     *  sheet's today), rounded like due (by the claim's rounding mode under the policy date in force,
+-     *  two decimals); 0.00 when it is not overdue. Never bound by a statement: it follows the sheet's
+-     *  today until the claim is settled. */
++    /** The late charge of an overdue claim whose figure is {@code figure}: for each full 30 days it is
++     *  overdue (each boundary date: its due-by plus 30, 60, 90 ... days, up to the sheet's today), the
++     *  late percent in force on that boundary date, of the figure, rounded like due (by the claim's
++     *  rounding mode under the policy date in force, two decimals), added up; a boundary whose percent
++     *  is 0.00 adds nothing. 0.00 when it is not overdue. Never bound by a statement: it follows the
++     *  sheet's today until the claim is settled. */
+     public static BigDecimal lateCharge(Claim claim, BigDecimal figure, Sheet sheet) {
+-        BigDecimal zero = BigDecimal.ZERO.setScale(2);
+-        BigDecimal latePct = sheet.latePctOn(claim.getDate());
+-        if (figure == null || claim.isCorrection() || latePct == null || latePct.signum() == 0 || !isOverdue(claim, sheet)) {
+-            return zero;
++        if (figure == null || claim.isCorrection() || !isOverdue(claim, sheet)) {
++            return BigDecimal.ZERO.setScale(2);
+         }
+-        long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy(claim, sheet), sheet.getToday()) / 30;
+-        if (periods <= 0) {
+-            return zero;
++        return chargeByBoundary(figure, dueBy(claim, sheet), sheet, claim.roundingMode(sheet.policyDateInForce()));
++    }
++
++    /** The late charges of {@code figure} at each full-30-day boundary after {@code dueBy} up to the
++     *  sheet's today, each at the late percent in force on its boundary date, added up. */
++    static BigDecimal chargeByBoundary(BigDecimal figure, LocalDate dueBy, Sheet sheet, java.math.RoundingMode mode) {
++        BigDecimal total = BigDecimal.ZERO.setScale(2);
++        LocalDate today = sheet.getToday();
++        if (today == null) {
++            return total;
+         }
+-        return Rate.due(figure, latePct.multiply(BigDecimal.valueOf(periods)),
+-                claim.roundingMode(sheet.policyDateInForce()));
++        long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy, today) / 30;
++        for (long i = 1; i <= periods; i++) {
++            BigDecimal latePct = sheet.latePctOn(dueBy.plusDays(30 * i));
++            if (latePct == null || latePct.signum() == 0) {
++                continue;
++            }
++            total = total.add(Rate.due(figure, latePct, mode));
++        }
++        return total;
+     }
+ 
+     /** The claim's due figure: the due fixed when it was settled, else the figure a statement bound
