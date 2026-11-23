@@ -21,6 +21,8 @@ import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rate.Rate;
 import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.rate.RateVersion;
+import net.officefloor.hq.app.rate.RateVersionRepository;
 import net.officefloor.hq.app.rollup.RollupSnapshot;
 import net.officefloor.hq.app.setting.SheetRole;
 import net.officefloor.hq.app.setting.SheetRoleRepository;
@@ -47,6 +49,7 @@ public class CloneSheet {
 
     public void cloneSheet(@Val CloneInput input, @Val Sheet sheet, SheetRepository sheets, SheetRoleRepository roles,
             PersonRepository people, ClaimRepository claims, PatronRepository patrons, RateRepository rates,
+            RateVersionRepository rateVersions,
             PeriodRepository periods, StatementRepository statements, ClaimNumbering numbering, Audit audit,
             HttpServletRequest http) throws CloneRefusedException {
         String user = Audit.user(http);
@@ -67,7 +70,11 @@ public class CloneSheet {
         for (Rate rate : rates.findBySheetId(fromId)) {
             Rate copy = new Rate(toId, rate.getGrade(), rate.getFrom(), rate.getPct());
             copy.setTo(rate.getTo());
-            rates.save(copy);
+            copy.setVersion(rate.getVersion());
+            copy = rates.save(copy);
+            for (RateVersion older : rateVersions.findByRateIdOrderByVersionAsc(rate.getId())) {
+                rateVersions.save(new RateVersion(copy.getId(), older.getVersion(), older.getPct(), older.getTo()));
+            }
         }
         for (Period period : periods.findBySheetIdOrderByFromAsc(fromId)) {
             periods.save(new Period(toId, period.getName(), period.getFrom(), period.getTo(), period.getCap()));

@@ -130,8 +130,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public record PeriodRow(String name, String from, String to, String dueTotal, String closed, String fy, String cap) {
     }
 
-    /** One of the sheet's rates: its grade, from-date ("" when none) and percent with two decimals and to-date ("" when none). */
-    public record RateRow(String grade, String from, String pct, String to) {
+    /** One of the sheet's rates: its grade, from-date ("" when none) and percent with two decimals and to-date ("" when none), and how many
+     *  versions it has had (the values shown are the newest, the one in force). */
+    public record RateRow(String grade, String from, String pct, String to, int version) {
     }
 
     /** As {@link #from(Sheet, List, List, List, List, List, List, List)} with no patrons. */
@@ -173,7 +174,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 .sorted(Comparator.comparing(Rate::getGrade)
                         .thenComparing(Rate::getFrom, Comparator.nullsFirst(Comparator.naturalOrder())))
                 .map(r -> new RateRow(r.getGrade(), r.getFrom() == null ? "" : r.getFrom().toString(),
-                        r.getPct().setScale(2).toPlainString(), r.getTo() == null ? "" : r.getTo().toString()))
+                        r.getPct().setScale(2).toPlainString(), r.getTo() == null ? "" : r.getTo().toString(), r.getVersion()))
                 .toList();
         List<Period> sortedPeriods = periods.stream().sorted(Comparator.comparing(Period::getFrom)).toList();
         shown = shown.stream().map(p -> p.withPeriodTotals(sortedPeriods.stream()

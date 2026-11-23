@@ -517,6 +517,8 @@ export interface RateRowDto {
   pct: string;
   /** The last date it applies through (yyyy-MM-dd; '' open-ended). */
   to: string;
+  /** How many versions it has had; the values shown are the newest, the one in force. */
+  version: number;
 }
 
 /** A sheet's consolidated figures over itself and all its descendants. */

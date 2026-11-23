@@ -11,17 +11,18 @@ import net.officefloor.hq.app.statement.StatementRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
-/** Set every imported rate in order exactly as the rate form would: each replaces the grade's rate
- *  for its from-date, is written as RATE_SET, then followed by the figures it moved. */
+/** Set every imported rate in order exactly as the rate form would: each adds a new version of the
+ *  grade's rate for its from-date, is written as RATE_SET, then followed by the figures it moved. */
 public class ImportRates {
 
-    public void importRates(@Val ImportedRates imported, @Val Sheet sheet, RateRepository rates, PersonRepository people,
+    public void importRates(@Val ImportedRates imported, @Val Sheet sheet, RateRepository rates,
+            RateVersionRepository versions, PersonRepository people,
             ClaimRepository claims, StatementRepository statements, Audit audit, HttpServletRequest http,
             Out<ImportRatesResult> resultOut) {
         String user = Audit.user(http);
         for (RateInput input : imported.lines()) {
             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
-            RateRules.set(input, sheet, rates);
+            RateRules.set(input, sheet, rates, versions);
             rates.flush();
             RateRules.record(input, sheet, audit, user);
             RollupLines.record(before, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit, user);

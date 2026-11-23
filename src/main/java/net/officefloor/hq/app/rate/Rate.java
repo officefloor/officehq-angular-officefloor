@@ -37,6 +37,11 @@ public class Rate {
     @Column(nullable = false, precision = 7, scale = 2)
     private BigDecimal pct;
 
+    /** How many versions the rate has had (its older values are kept as {@link RateVersion}s); the
+     *  values on this row are always the newest version, the one in force. */
+    @Column(nullable = false)
+    private int version = 1;
+
     /** How many sheets up the rate comes from: 0 this sheet's own, 1 its parent's, and so on. Never stored. */
     private transient int level;
 
@@ -82,6 +87,14 @@ public class Rate {
         this.pct = pct;
     }
 
+    public int getVersion() {
+        return version < 1 ? 1 : version;
+    }
+
+    public void setVersion(int version) {
+        this.version = version;
+    }
+
     /** Whether this rate is inherited from a sheet further up rather than the sheet's own. */
     public boolean isInherited() {
         return level > 0;
@@ -91,6 +104,7 @@ public class Rate {
     public Rate inherited(int level) {
         Rate copy = new Rate(sheetId, grade, from, pct);
         copy.to = to;
+        copy.version = version;
         copy.level = level;
         return copy;
     }

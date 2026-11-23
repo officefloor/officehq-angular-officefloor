@@ -58,10 +58,18 @@ public final class RateRules {
         return new RateInput(grade, new BigDecimal(pct).setScale(2), from, to);
     }
 
-    /** Set the rate as the rate form does. */
-    public static void set(RateInput input, Sheet sheet, RateRepository repository) {
-        Rate rate = repository.findRate(sheet.getId(), input.grade(), input.from())
-                .orElseGet(() -> new Rate(sheet.getId(), input.grade(), input.from(), input.pct()));
+    /** Set the rate as the rate form does: a grade and from-date that already have a rate keep the value
+     *  it replaces as an older version, and the new value becomes the rate's newest version. */
+    public static void set(RateInput input, Sheet sheet, RateRepository repository, RateVersionRepository versions) {
+        java.util.Optional<Rate> existing = repository.findRate(sheet.getId(), input.grade(), input.from());
+        Rate rate;
+        if (existing.isPresent()) {
+            rate = existing.get();
+            versions.save(new RateVersion(rate.getId(), rate.getVersion(), rate.getPct(), rate.getTo()));
+            rate.setVersion(rate.getVersion() + 1);
+        } else {
+            rate = new Rate(sheet.getId(), input.grade(), input.from(), input.pct());
+        }
         rate.setPct(input.pct());
         rate.setTo(input.to());
         repository.save(rate);

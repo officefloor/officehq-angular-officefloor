@@ -15,7 +15,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
       <table>
         <caption>In force on {{ today() }}</caption>
         <thead>
-          <tr><th scope="col">Grade</th><th scope="col">Rate (%)</th></tr>
+          <tr><th scope="col">Grade</th><th scope="col">Rate (%)</th><th scope="col">Versions</th></tr>
         </thead>
         <tbody>
           @for (g of grades; track g) {
@@ -38,6 +38,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               <td data-testid="rate-from">{{ r.from || 'start' }}</td>
               <td data-testid="rate-to">{{ r.to }}</td>
               <td data-testid="rate-pct">{{ r.pct }}</td>
+              <td data-testid="rate-version">{{ r.version }}</td>
             </tr>
           }
         </tbody>
