@@ -249,6 +249,13 @@ import { PersonPlans } from '../plans/person-plans';
                   }
                 </ul>
               }
+              @if (p.snapshots.length > 0) {
+                <ul class="snapshots" [attr.aria-label]="'Snapshots of ' + p.name">
+                  @for (line of p.snapshots; track $index) {
+                    <li data-testid="person-snapshot-line">{{ line }}</li>
+                  }
+                </ul>
+              }
               <button
                 type="button"
                 data-testid="person-move-up"

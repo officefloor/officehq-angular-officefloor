@@ -132,6 +132,9 @@ export interface PersonDto {
   origin: string;
   /** The person's past retirements, one "<from> to <the day unretired>" line each. */
   retirements: string[];
+  /** The person's snapshot lines, "<the day being left> <due-total>", one per SNAPSHOT written for
+   *  them, oldest first. */
+  snapshots: string[];
   /** 'yes' when they have an OPEN or PENDING claim that counts dated within the 30 days up to and
    *  including the sheet's today. */
   active: 'yes' | 'no';

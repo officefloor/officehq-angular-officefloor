@@ -59,6 +59,14 @@ public class Person {
     @CollectionTable(name = "person_past_retirement", joinColumns = @JoinColumn(name = "person_id"))
     private List<PastRetirement> pastRetirements = new ArrayList<>();
 
+    /** The person's snapshots, oldest first: one per SNAPSHOT written for them. Not an edit, so the
+     *  version is not raised. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "person_snapshot", joinColumns = @JoinColumn(name = "person_id"))
+    @jakarta.persistence.OrderColumn(name = "seq")
+    @org.hibernate.annotations.OptimisticLock(excluded = true)
+    private List<PersonSnapshot> snapshots = new ArrayList<>();
+
     /** The retired single on-hold flag; kept for the column, never read (see {@link #holds}). */
     @Column(nullable = false)
     private boolean held;
@@ -245,6 +253,16 @@ public class Person {
     public void unretire(LocalDate on) {
         pastRetirements.add(new PastRetirement(retiredFrom, on));
         retiredFrom = null;
+    }
+
+    /** Keep a snapshot of the person's {@code dueTotal} on {@code dayLeft}, the day the sheet's today leaves. */
+    public void snapshot(LocalDate dayLeft, String dueTotal) {
+        snapshots.add(new PersonSnapshot(dayLeft, dueTotal));
+    }
+
+    /** The person's snapshot lines, oldest first. */
+    public List<String> snapshotLines() {
+        return snapshots.stream().map(PersonSnapshot::line).toList();
     }
 
     /** The person's past retirements, in the order they ended. */

@@ -16,10 +16,16 @@ import net.officefloor.plugin.variable.Val;
 public class ApplyToday {
 
     public void apply(@Val LocalDate today, @Val Sheet sheet, SheetRepository repository, ClaimRepository claims,
-            SheetHistories history, @Val RollupSnapshot before, Audit audit, HttpServletRequest http) {
+            SheetHistories history, @Val RollupSnapshot before, Audit audit, HttpServletRequest http,
+            net.officefloor.hq.app.person.PersonRepository people) {
         if (!today.equals(sheet.getToday())) {
             String user = Audit.user(http);
-            for (RollupSnapshot.Figures person : before.people().values()) {
+            for (java.util.Map.Entry<Long, RollupSnapshot.Figures> entry : before.people().entrySet()) {
+                RollupSnapshot.Figures person = entry.getValue();
+                people.findById(entry.getKey()).ifPresent(p -> {
+                    p.snapshot(sheet.getToday(), person.dueTotal());
+                    people.save(p);
+                });
                 audit.change("SNAPSHOT", sheet.getId(), user, "name=" + person.name(),
                         "due-total=" + person.dueTotal());
             }
