@@ -1,0 +1,35 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 389f8ba..6805dd0 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -95,7 +95,8 @@ public record ClaimResponse(long id, String amount, String date, String note, St
+ 
+     /** The late charge of an overdue claim whose figure is {@code figure}: for each full 30 days it is
+      *  overdue (each boundary date: its due-by plus its grade's grace, plus 30, 60, 90 ... days, up to the sheet's today), the
+-     *  late percent in force on that boundary date, of the figure, rounded like due (by the claim's
++     *  late percent in force on that boundary date, of the figure plus the charges of the boundaries
++     *  before it (compounding), rounded like due (by the claim's
+      *  rounding mode under the policy date in force, two decimals), added up; a boundary whose percent
+      *  is 0.00 adds nothing. 0.00 when it is not overdue. Never bound by a statement: it follows the
+      *  sheet's today until the claim is settled. */
+@@ -106,8 +107,9 @@ public record ClaimResponse(long id, String amount, String date, String note, St
+         return chargeByBoundary(figure, graceDueBy(claim, sheet, grade), sheet, claim.roundingMode(sheet.policyDateInForce()));
+     }
+ 
+-    /** The late charges of {@code figure} at each full-30-day boundary after {@code dueBy} up to the
+-     *  sheet's today, each at the late percent in force on its boundary date, added up. */
++    /** The late charges at each full-30-day boundary after {@code dueBy} up to the sheet's today, each
++     *  at the late percent in force on its boundary date of {@code figure} plus the charges of the
++     *  boundaries before it (compounding), each rounded, added up. */
+     static BigDecimal chargeByBoundary(BigDecimal figure, LocalDate dueBy, Sheet sheet, java.math.RoundingMode mode) {
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
+         LocalDate today = sheet.getToday();
+@@ -120,7 +122,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
+             if (latePct == null || latePct.signum() == 0) {
+                 continue;
+             }
+-            total = total.add(Rate.due(figure, latePct, mode));
++            total = total.add(Rate.due(figure.add(total), latePct, mode));
+         }
+         return total;
+     }
