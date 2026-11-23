@@ -1,0 +1,79 @@
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index f2c8c99..2161b32 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -119,28 +119,60 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         return status.counts();
+     }
+ 
+-    /** The person with their {@code patrons}' names (sorted, comma and space separated) and backing:
+-     *  the sum of those patrons' SETTLED claims dated within the 90 days up to and including the
+-     *  sheet's {@code today}, each at its frozen (settled) figure, skipping n/a (0.00 with none). */
++    /** The person with their {@code patrons} (in the order they were named) and backing. Each patron
++     *  carries a share: 100.00 split equally, each rounded half to even to two decimals, with the
++     *  remainder given to the first-named. The patrons show as "<name> <share>", sorted by name, comma
++     *  and space separated. Backing is the sum over the patrons of the patron's figure (their SETTLED
++     *  claims dated within the 90 days up to and including the sheet's {@code today}, each at its
++     *  frozen (settled) figure, skipping n/a) times their share / 100, rounded half to even. */
+     public PersonResponse withPatrons(List<PersonResponse> patronsOf, LocalDate today) {
+-        String names = patronsOf.stream().map(PersonResponse::name)
+-                .sorted(java.util.Comparator.comparing((String n) -> n.toLowerCase(java.util.Locale.ROOT))
+-                        .thenComparing(java.util.Comparator.naturalOrder()))
++        List<BigDecimal> shares = shares(patronsOf.size());
++        List<String[]> entries = new java.util.ArrayList<>();
++        for (int i = 0; i < patronsOf.size(); i++) {
++            entries.add(new String[] { patronsOf.get(i).name(), shares.get(i).toPlainString() });
++        }
++        String names = entries.stream()
++                .sorted(java.util.Comparator.comparing((String[] e) -> e[0].toLowerCase(java.util.Locale.ROOT))
++                        .thenComparing(e -> e[0]))
++                .map(e -> e[0] + " " + e[1])
+                 .collect(java.util.stream.Collectors.joining(", "));
+         LocalDate from = today == null ? null : today.minusDays(89);
+-        BigDecimal backingTotal = today == null ? BigDecimal.ZERO.setScale(2) : patronsOf.stream()
+-                .flatMap(p -> p.claims().stream())
+-                .filter(c -> "SETTLED".equals(c.status()) && !"n/a".equals(c.due()))
+-                .filter(c -> {
+-                    LocalDate d = LocalDate.parse(c.date());
+-                    return !d.isBefore(from) && !d.isAfter(today);
+-                })
+-                .map(c -> new BigDecimal(c.due())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
++        BigDecimal backingSum = BigDecimal.ZERO;
++        if (today != null) {
++            for (int i = 0; i < patronsOf.size(); i++) {
++                BigDecimal figure = patronsOf.get(i).claims().stream()
++                        .filter(c -> "SETTLED".equals(c.status()) && !"n/a".equals(c.due()))
++                        .filter(c -> {
++                            LocalDate d = LocalDate.parse(c.date());
++                            return !d.isBefore(from) && !d.isAfter(today);
++                        })
++                        .map(c -> new BigDecimal(c.due())).reduce(BigDecimal.ZERO, BigDecimal::add);
++                backingSum = backingSum.add(figure.multiply(shares.get(i)).divide(BigDecimal.valueOf(100)));
++            }
++        }
++        BigDecimal backingTotal = backingSum.setScale(2, java.math.RoundingMode.HALF_EVEN);
+         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, names,
+                 backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases);
+     }
+ 
++    /** Shares of 100.00 among {@code n} patrons in the order they were named: each the equal split
++     *  rounded half to even to two decimals, the first-named also taking the remainder. */
++    static List<BigDecimal> shares(int n) {
++        List<BigDecimal> out = new java.util.ArrayList<>();
++        if (n == 0) {
++            return out;
++        }
++        BigDecimal hundred = new BigDecimal("100.00");
++        BigDecimal each = hundred.divide(BigDecimal.valueOf(n), 2, java.math.RoundingMode.HALF_EVEN);
++        BigDecimal rest = each.multiply(BigDecimal.valueOf(n - 1));
++        out.add(hundred.subtract(rest).setScale(2));
++        for (int i = 1; i < n; i++) {
++            out.add(each);
++        }
++        return out;
++    }
++
+     /** The person with their due-total held to the sheet's {@code cap} (null: no cap): above it, the
+      *  due-total shows the cap and excess the difference; otherwise excess is 0.00. An n/a due-total
+      *  is not capped. */
