@@ -66,6 +66,8 @@ export interface Settings {
   perms: Record<string, string>;
   /** Every dated setting's recorded values, by key, oldest from-date first (a value '' is blank). */
   history: Record<string, DatedValue[]>;
+  /** The from-date (yyyy-mm-dd) of each policy version, in version order; '' for none (it counts on every date). */
+  policyVersions?: string[];
 }
 
 /** A dated setting's value from a from-date (yyyy-mm-dd). */
@@ -197,6 +199,24 @@ export class SettingsService {
 
   /** The cap in force on the loaded sheet ('' when blank: no cap). */
   readonly cap = computed(() => this.settings()?.cap ?? '');
+
+  /** The cap in force on a date, in whole cents (null: no cap, or no date). */
+  readonly capCentsOn = computed(() => {
+    const history = this.settings()?.history?.['cap'];
+    return (date: string | null) => {
+      const cap = date ? valueOn(history, date) : '';
+      return cap ? toCents(cap) : null;
+    };
+  });
+
+  /** The current policy version: how many policy versions have been made on the loaded sheet. */
+  readonly policyVersion = computed(() => this.settings()?.policyVersions?.length ?? 0);
+
+  /** The policy version in force on a date: the versions whose from-date is on or before it (or have none). */
+  readonly policyVersionOn = computed(() => {
+    const versions = this.settings()?.policyVersions ?? [];
+    return (date: string) => versions.filter((from) => !from || from <= date).length;
+  });
 
   private base(sheetId: string): string {
     return `/api/sheets/${encodeURIComponent(sheetId)}`;

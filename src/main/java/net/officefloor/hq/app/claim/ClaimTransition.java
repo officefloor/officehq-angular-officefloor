@@ -157,10 +157,11 @@ public final class ClaimTransition {
                 && settings.roleOf(change.sheetId(), change.user()) == Role.CLERK) {
             // A clerk settles only a claim whose due is at or below the clerk limit (a due of n/a is within any limit);
             // above it, the claim goes to PENDING a steward's approval.
-            // The limit in force is the person's grade's own limit on the sheet's today when one is set, else the sheet's.
+            // The limit is the one in force on the claim's date: the person's grade's own limit then when one is set,
+            // else the sheet's.
             Person person = people.find(change.sheetId(), before.personId()).orElseThrow();
             BigDecimal limit = settings.clerkLimit(change.sheetId(),
-                    person.gradeOn(settings.today(change.sheetId()))).orElse(null);
+                    person.gradeOn(settings.today(change.sheetId())), before.date()).orElse(null);
             if (limit != null) {
                 BigDecimal due = Dues.due(before, rates.findOn(change.sheetId(), person.gradeOn(before.date()), before.date(), before.id()).orElse(null),
                         settings.floor(change.sheetId()), late);

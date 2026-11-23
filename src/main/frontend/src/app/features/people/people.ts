@@ -1447,34 +1447,50 @@ export class People {
     }
     return by;
   });
-  /** The sheet's cap in whole cents; null for no cap. */
-  private readonly capCents = computed(() => {
-    const cap = this.settings.cap();
-    return cap ? toCents(cap) : null;
+  /**
+   * Each person's cap in whole cents: the cap in force on the date of their latest claim that counts (null for no
+   * cap, or no claim that counts).
+   */
+  private readonly capCentsByPerson = computed(() => {
+    const capOn = this.settings.capCentsOn();
+    const today = this.sheets.current()?.today ?? '';
+    const claims = this.claimsByPerson();
+    const by = new Map<string, number | null>();
+    for (const p of this.people()) {
+      let latest: string | null = null;
+      for (const c of claims.get(p.id) ?? []) {
+        if (!c.date || !countsLive(c, (d) => leftOutLive(p, d, today), today)) continue;
+        if (latest === null || c.date > latest) latest = c.date;
+      }
+      by.set(p.id, capOn(latest));
+    }
+    return by;
   });
   /**
-   * Each person's due-total in whole cents, held to the sheet's cap less their cut total, not below 0.00 (the cap
+   * Each person's due-total in whole cents, held to their cap less their cut total, not below 0.00 (the cap
    * covers the due-total plus the cut total; n/a is not capped).
    */
   private readonly dueCentsByPerson = computed(() => {
-    const cap = this.capCents();
+    const caps = this.capCentsByPerson();
     const cuts = this.cutTotals();
     const by = new Map<string, number>();
     for (const [id, cents] of this.uncappedCentsByPerson()) {
+      const cap = caps.get(id) ?? null;
       const room = cap === null ? null : Math.max(0, cap - (cuts.get(id) ?? 0));
       by.set(id, room !== null && cents > room ? room : cents);
     }
     return by;
   });
   /**
-   * Each person's excess: how much of their due-total the cap held back (the cap covers the due-total plus the cut
+   * Each person's excess: how much of their due-total their cap held back (the cap covers the due-total plus the cut
    * total, so the due-total's room is the cap less the cut total, not below 0.00); 0.00 otherwise.
    */
   protected readonly excess = computed(() => {
-    const cap = this.capCents();
+    const caps = this.capCentsByPerson();
     const cuts = this.cutTotals();
     const out = new Map<string, string>();
     for (const [id, cents] of this.uncappedCentsByPerson()) {
+      const cap = caps.get(id) ?? null;
       const over = cap === null ? 0 : cents - Math.max(0, cap - (cuts.get(id) ?? 0));
       out.set(id, formatCents(Math.max(0, over)));
     }

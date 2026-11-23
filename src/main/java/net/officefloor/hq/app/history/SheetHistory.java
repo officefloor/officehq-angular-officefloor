@@ -183,9 +183,9 @@ public class SheetHistory {
             return on -> new BigDecimal(SettingsRepository.on(h, on).orElse(SettingsRepository.DEFAULT_FLOOR));
         }
 
-        /** The cap in force on the date (null: none). */
-        public BigDecimal cap() {
-            return SettingsRepository.on(history(SettingsRepository.CAP), date).map(BigDecimal::new).orElse(null);
+        /** The cap in force on a date (null: none). */
+        public BigDecimal capOn(LocalDate on) {
+            return SettingsRepository.on(history(SettingsRepository.CAP), on).map(BigDecimal::new).orElse(null);
         }
 
         /** What makes the late charge with the date standing in for the sheet's today. */

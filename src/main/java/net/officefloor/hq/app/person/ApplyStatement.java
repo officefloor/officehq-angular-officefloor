@@ -54,7 +54,7 @@ public class ApplyStatement {
         if (part != null && (own != null || part.signum() > 0)) {
             own = (own == null ? BigDecimal.ZERO.setScale(2) : own).add(part);
         }
-        BigDecimal total = Dues.capped(own, settings.cap(change.sheetId()).orElse(null),
+        BigDecimal total = Dues.capped(own, settings.capOn(change.sheetId()).apply(Dues.latestCounted(theirs, person.leftOutLive(today))),
                 poolCuts.personTotals(change.sheetId()).getOrDefault(id, BigDecimal.ZERO));
         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
         int counted = 0;
@@ -95,7 +95,7 @@ public class ApplyStatement {
         var floor = past.floor();
         BigDecimal total = Dues.capped(Dues.total(theirsThen, then.leftOutLive(date), date,
                 on -> past.rateOn(then.gradeOn(on), on), floor, late,
-                on -> !then.gradeOn(on).equals(then.gradeOn(date))), past.cap());
+                on -> !then.gradeOn(on).equals(then.gradeOn(date))), past.capOn(Dues.latestCounted(theirsThen, then.leftOutLive(date))));
         Map<Long, Claim> counted = new HashMap<>();
         for (Claim c : theirsThen) {
             if (Dues.countsLive(c, then.leftOutLive(date))) {

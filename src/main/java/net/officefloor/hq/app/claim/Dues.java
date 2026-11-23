@@ -240,6 +240,20 @@ public final class Dues {
         return figure.add(lateCharge(c, figure, late));
     }
 
+    /**
+     * The date of a person's latest claim that counts (as toward the due-total; null when none does): the date whose
+     * cap holds their due-total.
+     */
+    public static LocalDate latestCounted(List<Claim> claims, Predicate<LocalDate> heldOn) {
+        LocalDate latest = null;
+        for (Claim c : claims) {
+            if (c.date() != null && countsLive(c, heldOn) && (latest == null || c.date().isAfter(latest))) {
+                latest = c.date();
+            }
+        }
+        return latest;
+    }
+
     /** A due-total held to the cap (null cap: none; a null total, n/a, is not capped). */
     public static BigDecimal capped(BigDecimal total, BigDecimal cap) {
         return total == null || cap == null || total.compareTo(cap) <= 0 ? total : cap.setScale(2);

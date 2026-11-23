@@ -63,6 +63,7 @@ import { TreeSearch } from '../people/tree-search';
         </p>
         @if (sheets.current(); as sheet) {
           <p>Today: <strong data-testid="sheet-today">{{ sheet.realToday }}</strong></p>
+          <p>Policy version: <strong data-testid="policy-version">{{ settings.policyVersion() }}</strong></p>
           <p>
             Archived: <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong>
             <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>

@@ -96,6 +96,7 @@ import { TemplatesService } from '../../core/templates.service';
           <span data-testid="claim-amount">{{ c.amount }}</span>
           <span data-testid="claim-date">{{ c.date }}</span>
           <span>due <span data-testid="claim-due">{{ due(c) }}</span></span>
+          <span class="claim-policy">policy <span data-testid="claim-policy">{{ policyOn()(c.date) }}</span></span>
           <span class="claim-due-by">due by <span data-testid="claim-due-by">{{ c.dueBy }}</span></span>
           <span class="claim-overdue">overdue <span data-testid="claim-overdue">{{ overdue(c) ? 'yes' : 'no' }}</span></span>
           <span class="claim-review-late">review late <span data-testid="claim-review-late">{{ reviewLate(c) ? 'yes' : 'no' }}</span></span>
@@ -505,6 +506,8 @@ export class PersonClaims {
   private readonly service = inject(ClaimsService);
   private readonly periods = inject(PeriodsService);
   private readonly settings = inject(SettingsService);
+  /** The policy version in force on a date. */
+  protected readonly policyOn = this.settings.policyVersionOn;
   protected readonly templates = inject(TemplatesService);
 
   readonly person = input.required<Person>();

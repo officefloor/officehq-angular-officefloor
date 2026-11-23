@@ -251,21 +251,51 @@ public class SettingsRepository {
         return on(history(sheetId, key), today(sheetId));
     }
 
-    /** The clerk limit in force on the sheet's today (empty: no limit). */
-    public Optional<BigDecimal> clerkLimit(String sheetId) {
-        return current(sheetId, CLERK_LIMIT).map(BigDecimal::new);
+    /** The clerk limit in force on a date (empty: no limit). */
+    public Optional<BigDecimal> clerkLimit(String sheetId, LocalDate date) {
+        return on(history(sheetId, CLERK_LIMIT), date).map(BigDecimal::new);
     }
 
     /**
-     * The clerk limit in force on the sheet's today for a claim whose person holds a grade: the grade's own limit when
-     * one is set, else the sheet's (empty: no limit).
+     * The clerk limit of a claim of a date whose person holds a grade: the grade's own limit in force on the date when
+     * one is set, else the sheet's in force on the date (empty: no limit).
      */
-    public Optional<BigDecimal> clerkLimit(String sheetId, String grade) {
+    public Optional<BigDecimal> clerkLimit(String sheetId, String grade, LocalDate date) {
         if (grade != null) {
-            Optional<BigDecimal> own = current(sheetId, clerkKey(grade)).map(BigDecimal::new);
+            Optional<BigDecimal> own = on(history(sheetId, clerkKey(grade)), date).map(BigDecimal::new);
             if (own.isPresent()) return own;
         }
-        return clerkLimit(sheetId);
+        return clerkLimit(sheetId, date);
+    }
+
+    /** The settings versioned together as the sheet's policy: every change to one of them is a new policy version. */
+    public static final List<String> POLICY = List.of(ROUNDING, FLOOR, CAP, TERMS, LATE_PCT, CLERK_LIMIT);
+
+    /** Whether the key is one of the policy settings. */
+    public static boolean isPolicy(String key) {
+        return POLICY.contains(key);
+    }
+
+    /** Record a change to a policy setting as the sheet's next policy version (a null from-date counts always). */
+    public void addPolicyVersion(String sheetId, String key, LocalDate from, String value) {
+        jdbc.update("INSERT INTO policy_version (sheet_id, version_no, setting_key, from_date, setting_value)"
+                + " SELECT ?, COALESCE(MAX(version_no), 0) + 1, ?, ?, ? FROM policy_version WHERE sheet_id = ?",
+                sheetId, key, from, value == null ? "" : value, sheetId);
+    }
+
+    /** The from-dates of the sheet's policy versions, in version order (null: no from-date). */
+    public List<LocalDate> policyVersions(String sheetId) {
+        return jdbc.query("SELECT from_date FROM policy_version WHERE sheet_id = ? ORDER BY version_no",
+                (rs, n) -> rs.getObject(1, LocalDate.class), sheetId);
+    }
+
+    /** The policy version in force on a date: how many versions have a from-date on or before it (or none). */
+    public static int policyVersionOn(List<LocalDate> versions, LocalDate date) {
+        int n = 0;
+        for (LocalDate from : versions) {
+            if (from == null || (date != null && !from.isAfter(date))) n++;
+        }
+        return n;
     }
 
     /** The alert threshold: a person's due-total above it is alerted (empty: off; undated). */
@@ -275,9 +305,10 @@ public class SettingsRepository {
                 .filter(v -> !v.isBlank()).map(BigDecimal::new);
     }
 
-    /** The cap in force on the sheet's today: the most a person's due-total can be (empty: no cap). */
-    public Optional<BigDecimal> cap(String sheetId) {
-        return current(sheetId, CAP).map(BigDecimal::new);
+    /** The cap by date: the most a person's due-total can be, as in force on a date (null: no cap). */
+    public Function<LocalDate, BigDecimal> capOn(String sheetId) {
+        NavigableMap<LocalDate, String> h = history(sheetId, CAP);
+        return date -> on(h, date).map(BigDecimal::new).orElse(null);
     }
 
     /** The grade a new person takes when added without one: the default grade, or A while it is blank or retired. */

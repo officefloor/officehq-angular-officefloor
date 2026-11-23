@@ -107,7 +107,7 @@ public class Rollup {
         List<Claim> sheetClaims = claims.list(sheetId);
         var floor = settings.floor(sheetId);
         Dues.Late late = settings.late(sheetId, today);
-        BigDecimal cap = settings.cap(sheetId).orElse(null);
+        var capOn = settings.capOn(sheetId);
         Map<Long, BigDecimal> cutTotals = poolCuts.personTotals(sheetId);
         Map<Long, Figures> out = new LinkedHashMap<>();
         List<Person> sheetPeople = people.list(sheetId);
@@ -161,7 +161,7 @@ public class Rollup {
             if (part != null && (due != null || part.signum() > 0)) { // a holder with no due-total of their own gets their part
                 due = (due == null ? BigDecimal.ZERO.setScale(2) : due).add(part);
             }
-            out.put(p.id(), new Figures(p.name(), claimed.setScale(2), Dues.capped(due, cap, cutTotals.getOrDefault(p.id(), BigDecimal.ZERO)), overdue.setScale(2),
+            out.put(p.id(), new Figures(p.name(), claimed.setScale(2), Dues.capped(due, capOn.apply(Dues.latestCounted(theirs, leftOut)), cutTotals.getOrDefault(p.id(), BigDecimal.ZERO)), overdue.setScale(2),
                     p.aliases() == null ? List.of() : List.copyOf(p.aliases()), overdueCount,
                     settled.add(settledParts.getOrDefault(p.id(), BigDecimal.ZERO)).setScale(2),
                     open.add(openParts.getOrDefault(p.id(), BigDecimal.ZERO)).setScale(2),

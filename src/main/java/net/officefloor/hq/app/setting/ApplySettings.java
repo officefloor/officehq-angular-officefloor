@@ -157,7 +157,11 @@ public class ApplySettings {
     private static void dated(SettingsChange change, SettingsRepository repository, Audit audit, LocalDate today,
             String key, String value) {
         LocalDate given = change.from() == null ? null : change.from().get(key);
-        repository.setFrom(change.sheetId(), key, given != null ? given : today, value);
+        LocalDate from = given != null ? given : today;
+        repository.setFrom(change.sheetId(), key, from, value);
+        if (SettingsRepository.isPolicy(key)) {
+            repository.addPolicyVersion(change.sheetId(), key, from, value);
+        }
         record(audit, change, key, value, given);
     }
 
