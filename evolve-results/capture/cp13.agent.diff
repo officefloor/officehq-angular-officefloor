@@ -1,0 +1,145 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 1f9c2fe..e6f40cc 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -16,6 +16,8 @@ export interface ClaimDto {
+   status: ClaimStatus;
+   /** The claim's number on the sheet, given when it is opened; '' for a draft or a voided claim. */
+   number: string;
++  /** The user who opened the claim; '' for a draft or a voided claim. */
++  openedBy: string;
+ }
+ 
+ /** A claim starts DRAFT; only OPEN and SETTLED claims count toward claimed and due totals. */
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 9552d78..d7f13eb 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -51,6 +51,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+             <span data-testid="claim-note">{{ c.note }}</span>
+             — due <span data-testid="claim-due">{{ c.due }}</span>
+             <span data-testid="claim-status">{{ c.status }}</span>
++            @if (c.openedBy) {opened by }<span data-testid="claim-opened-by">{{ c.openedBy }}</span>
+             @for (a of actions; track a.action) {
+               <button
+                 type="button"
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+index 118421e..e0d946f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+@@ -8,23 +8,36 @@ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
+ 
+ /** Change the claim's status, refusing a change its current status does not allow. Opening gives the
+  *  claim the sheet's next number; voiding clears it. Settling fixes the claim's due at what its
+- *  person's grade's rate in force on the claim's date gives (left unfixed when none is). */
++ *  person's grade's rate in force on the claim's date gives (left unfixed when none is). Opening
++ *  records who opened the claim; that user cannot settle it (four eyes). Voiding clears it. */
+ public class ApplyClaimAction {
+ 
+     public void apply(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
+-            SheetRepository sheets, PersonRepository people, RateRepository rates, Out<ClaimNumber> numberOut) throws InvalidClaimException {
++            SheetRepository sheets, PersonRepository people, RateRepository rates, Out<ClaimNumber> numberOut, HttpServletRequest http) throws InvalidClaimException {
+         ClaimStatus status = claim.getStatus();
+         if (!action.allowedFrom(status)) {
+             throw new InvalidClaimException("A " + status + " claim cannot be "
+                     + action.to().name().toLowerCase(Locale.ROOT) + ".");
+         }
++        String user = Audit.user(http);
++        if (action == ClaimAction.SETTLE && claim.getOpenedBy() != null && claim.getOpenedBy().equals(user)) {
++            throw new InvalidClaimException("The user who opened a claim cannot settle it.");
++        }
+         Long had = claim.getNumber();
+         switch (action) {
+-            case OPEN -> claim.setNumber(sheets.nextClaimNumber(sheet.getId()));
+-            case VOID -> claim.setNumber(null);
++            case OPEN -> {
++                claim.setNumber(sheets.nextClaimNumber(sheet.getId()));
++                claim.setOpenedBy(user);
++            }
++            case VOID -> {
++                claim.setNumber(null);
++                claim.setOpenedBy(null);
++            }
+             case SETTLE -> claim.setSettledDue(people.findByIdAndSheetId(claim.getPersonId(), sheet.getId())
+                     .map(p -> Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), p.getGrade()), p.getGrade(),
+                             claim.getDate()))
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 55af28f..56e750d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -44,6 +44,10 @@ public class Claim {
+     @Column(name = "settled_due", precision = 14, scale = 2)
+     private BigDecimal settledDue;
+ 
++    /** The user who opened the claim; null for a draft or a voided claim. */
++    @Column(name = "opened_by")
++    private String openedBy;
++
+     protected Claim() {
+     }
+ 
+@@ -116,6 +120,14 @@ public class Claim {
+         this.settledDue = settledDue;
+     }
+ 
++    public String getOpenedBy() {
++        return openedBy;
++    }
++
++    public void setOpenedBy(String openedBy) {
++        this.openedBy = openedBy;
++    }
++
+     /** Whether the claim counts toward claimed, due-total and every total. */
+     public boolean counts() {
+         return getStatus().counts();
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 70f891a..9b9490b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -6,16 +6,17 @@ import net.officefloor.hq.app.rate.Rate;
+ /** A claim as the screen shows it: the amount with two decimals, the date as yyyy-MM-dd, and due:
+  *  the amount times its person's grade's rate in force on the claim's date, divided by 100 (two
+  *  decimals), or "n/a" when no rate of that grade is in force then (a claim settled with a rate shows the due fixed when it was settled); status is DRAFT, OPEN, SETTLED or VOID; number is the claim's number on the
+- *  sheet, or "" when it has none. */
++ *  sheet, or "" when it has none; openedBy is the user who opened it, or "" when none. */
+ public record ClaimResponse(long id, String amount, String date, String note, String due,
+-        String status, String number) {
++        String status, String number, String openedBy) {
+ 
+     /** {@code pct} is the rate for the claim's person's grade on the claim's date, or null when none. */
+     public static ClaimResponse from(Claim claim, BigDecimal pct) {
+         return new ClaimResponse(claim.getId(), claim.getAmount().setScale(2).toPlainString(),
+                 claim.getDate().toString(), claim.getNote(),
+                 due(claim, pct),
+-                claim.getStatus().name(), claim.getNumber() == null ? "" : claim.getNumber().toString());
++                claim.getStatus().name(), claim.getNumber() == null ? "" : claim.getNumber().toString(),
++                claim.getOpenedBy() == null ? "" : claim.getOpenedBy());
+     }
+ 
+     private static String due(Claim claim, BigDecimal pct) {
+diff --git a/src/main/resources/db/migration/V11__claim_opened_by.sql b/src/main/resources/db/migration/V11__claim_opened_by.sql
+new file mode 100644
+index 0000000..bd1a7ed
+--- /dev/null
++++ b/src/main/resources/db/migration/V11__claim_opened_by.sql
+@@ -0,0 +1,3 @@
++-- Who opened a claim (the signed-in user's name). Null for a draft; voiding a claim clears it, as it
++-- clears the number. The user who opened a claim cannot settle it.
++ALTER TABLE claim ADD COLUMN opened_by VARCHAR(255);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml
+index b6d5318..ef4e8e8 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml
+@@ -1,5 +1,5 @@
+ # Change a claim's status (body: action open, settle or void). A change the claim's status does not
+-# allow is refused (400) and writes nothing.
++# allow is refused (400) and writes nothing; so is settling by the user who opened the claim.
+ validate:
+   class: net.officefloor.hq.app.claim.ValidateClaimAction
+   next: load
