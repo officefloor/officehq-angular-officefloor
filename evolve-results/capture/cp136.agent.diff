@@ -1,0 +1,139 @@
+diff --git a/src/main/java/net/officefloor/hq/app/person/MergePerson.java b/src/main/java/net/officefloor/hq/app/person/MergePerson.java
+index f8d3fa1..f735024 100644
+--- a/src/main/java/net/officefloor/hq/app/person/MergePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/MergePerson.java
+@@ -21,13 +21,16 @@ import net.officefloor.plugin.variable.Val;
+  *  themselves, or when either is retired, is refused.
+  *  <ul>
+  *  <li>The merged person's claims move to the other (numbers and dates kept), listed after the other's
+- *  claims in the order they were added, each losing any figure a statement bound it to.</li>
++ *  claims in the order they were added, each keeping any figure a statement bound it to.</li>
++ *  <li>The merged person's statements go to the other: the other's statement count becomes their own plus
++ *  the merged person's, and the other's last statement stays theirs (or, having none, becomes the merged
++ *  person's).</li>
+  *  <li>The merged person's name and aliases become aliases of the other.</li>
+  *  <li>The merged person's patrons are added to the other's (never the other themselves, no repeats);
+  *  anyone naming the merged person as patron names the other instead (no repeats).</li>
+  *  <li>The merged person's pool memberships move to the other (shares added when the other is already
+  *  a member).</li>
+- *  <li>Their statements, holds, watchers and contact are dropped, and the merged person is removed.</li>
++ *  <li>Their holds, watchers and contact are dropped, and the merged person is removed.</li>
+  *  </ul> */
+ public class MergePerson {
+ 
+@@ -57,7 +60,6 @@ public class MergePerson {
+                 .thenComparing(Claim::getId));
+         for (Claim claim : moving) {
+             claim.setPersonId(intoId);
+-            claim.unbind();
+             claims.save(claim);
+             claims.relist(claim.getId());
+         }
+@@ -90,9 +92,8 @@ public class MergePerson {
+         sheet.mergePlans(fromId, intoId);
+         sheets.saveAndFlush(sheet);
+ 
+-        // Statements and watchers are dropped; holds, grades, aliases and contact go with the person.
+-        statements.deleteAll(statements.findBySheetIdOrderByIdAsc(sheetId).stream()
+-                .filter(s -> s.getPersonId().equals(fromId)).toList());
++        // Statements join the other's; watchers are dropped; holds, grades, aliases and contact go with the person.
++        statements.joinInto(sheetId, fromId, sheetId, intoId);
+         watches.deleteAll(watches.findByPersonIdOrderByIdAsc(fromId));
+         List<String> names = new ArrayList<>();
+         names.add(person.getName());
+diff --git a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+index 878685d..bca5256 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+@@ -29,7 +29,7 @@ import net.officefloor.plugin.variable.Val;
+  *  sheet's own id, or a contact of the person already on the other sheet is refused.
+  *  <p>When a name or alias of the person (compared as names are) is already someone's name or alias on
+  *  the other sheet, the person arrives and is merged into them, as a merge does: their claims are
+- *  listed after the other's (numbered on the other sheet as below, bound figures lost), their name and
++ *  listed after the other's (numbered on the other sheet as below, bound figures kept), their statements join the other's (the other's last stays theirs, or having none becomes the arriving person's), their name and
+  *  aliases join the other's aliases, and they are removed. Matching more than one person, or a retired
+  *  one, is refused.
+  *  <ul>
+@@ -38,8 +38,8 @@ import net.officefloor.plugin.variable.Val;
+  *  <li>Their claims go with them (status, dates, notes, tags, frozen figures and logs kept); each claim
+  *  that had a number takes the other sheet's next number, in the order the claims were opened (the
+  *  sheet's today when each was opened, then the order they were added). Figures a statement bound are
+- *  lost; references are not carried.</li>
+- *  <li>Their statements, patron links, pool memberships and watches are dropped.</li>
++ *  kept; references are not carried.</li>
++ *  <li>Their statements go with them; their patron links, pool memberships and watches are dropped.</li>
+  *  </ul> */
+ public class TransferPerson {
+ 
+@@ -99,7 +99,7 @@ public class TransferPerson {
+         String fromId = sheet.getId();
+         Long personId = person.getId();
+ 
+-        // Claims: numbered on the other sheet in the order they were opened; bound figures and refs lost.
++        // Claims: numbered on the other sheet in the order they were opened; bound figures kept, refs lost.
+         List<Claim> moving = new ArrayList<>(claims.findBySheetIdAndPersonIdOrderByIdDesc(fromId, personId));
+         List<Claim> numbered = new ArrayList<>(moving.stream().filter(c -> c.getNumber() != null).toList());
+         numbered.sort(Comparator.comparing(TransferPerson::openedOn).thenComparing(Claim::getId));
+@@ -118,7 +118,6 @@ public class TransferPerson {
+             if (claim.getSplitFrom() != null) {
+                 claim.setSplitFrom(renumbered.get(claim.getSplitFrom()));
+             }
+-            claim.unbind();
+             claim.setRef(null);
+             claim.setBatch(null);
+             claim.setLockedBy(null);
+@@ -146,8 +145,7 @@ public class TransferPerson {
+                 .filter(p -> p.getPersonId().equals(personId) || p.getPatronId().equals(personId)).toList());
+         sheet.removePoolMembers(personId);
+         sheets.save(sheet);
+-        statements.deleteAll(statements.findBySheetIdOrderByIdAsc(fromId).stream()
+-                .filter(s -> s.getPersonId().equals(personId)).toList());
++        statements.joinInto(fromId, personId, toId, into != null ? into.getId() : personId);
+         watches.deleteAll(watches.findByPersonIdOrderByIdAsc(personId));
+         String name = person.getName();
+         if (into != null) {
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Statement.java b/src/main/java/net/officefloor/hq/app/statement/Statement.java
+index 2411bee..8055c7e 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Statement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Statement.java
+@@ -45,6 +45,11 @@ public class Statement {
+         this.claims = claims;
+     }
+ 
++    /** A copy of this statement, for the person on the sheet (a new statement, taken after any existing). */
++    public Statement copyFor(String sheetId, Long personId) {
++        return new Statement(sheetId, personId, takenOn, dueTotal, claims);
++    }
++
+     public Long getId() {
+         return id;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/StatementRepository.java b/src/main/java/net/officefloor/hq/app/statement/StatementRepository.java
+index 1956ed6..14982e2 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/StatementRepository.java
++++ b/src/main/java/net/officefloor/hq/app/statement/StatementRepository.java
+@@ -11,4 +11,24 @@ public interface StatementRepository extends JpaRepository<Statement, Long> {
+ 
+     /** The person's last statement, if any was taken. */
+     Optional<Statement> findFirstBySheetIdAndPersonIdOrderByIdDesc(String sheetId, Long personId);
++
++    /** The person's statements, in the order they were taken. */
++    List<Statement> findBySheetIdAndPersonIdOrderByIdAsc(String sheetId, Long personId);
++
++    /** Give the receiving person (on the sheet {@code intoSheet}) the other person's statements as well
++     *  as their own: the other's are taken before the receiver's, so the receiver's last statement stays
++     *  theirs (or, having none, becomes the other's). Statements are kept in the order taken. */
++    default void joinInto(String fromSheet, Long fromId, String intoSheet, Long intoId) {
++        List<Statement> others = findBySheetIdAndPersonIdOrderByIdAsc(fromSheet, fromId);
++        List<Statement> own = intoId.equals(fromId) && intoSheet.equals(fromSheet) ? List.of()
++                : findBySheetIdAndPersonIdOrderByIdAsc(intoSheet, intoId);
++        List<Statement> joined = new java.util.ArrayList<>();
++        others.forEach(s -> joined.add(s.copyFor(intoSheet, intoId)));
++        own.forEach(s -> joined.add(s.copyFor(intoSheet, intoId)));
++        deleteAll(others);
++        deleteAll(own);
++        flush();
++        saveAll(joined);
++        flush();
++    }
+ }

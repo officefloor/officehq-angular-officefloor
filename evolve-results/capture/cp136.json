@@ -1,0 +1,74 @@
+{
+  "checkpoint": 136,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp136_bindings-follow",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    107,
+    108,
+    111,
+    128
+  ],
+  "replaced_tests": [
+    "cp107_merge-people.spec.ts::merge people",
+    "cp108_patron-shares.spec.ts::patron shares scenario 1",
+    "cp111_transfer-person.spec.ts::transfer person",
+    "cp128_transfer-merges.spec.ts::transfer merges"
+  ],
+  "request": {
+    "spec": "Claims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7158231bc6c3dfcc14ae2749f99f3cf30892edfc",
+  "reset_sha": "",
+  "preagent_sha": "6d0ccc866c946878989fb97008c346dfc35c3603",
+  "prev_sha": "6d0ccc866c946878989fb97008c346dfc35c3603",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7182086000000001,
+    "input_tokens": 38,
+    "output_tokens": 7149,
+    "cache_read_tokens": 881783,
+    "cache_creation_tokens": 49840,
+    "num_turns": 19,
+    "duration_ms": 297906,
+    "duration_api_ms": 77338,
+    "model": "claude-opus-5-5",
+    "session_id": "74fdf1b5-a110-4ac2-a68b-828b29978c67",
+    "stop_reason": "success",
+    "result_text": "Merged and transferred claims now keep the figure a statement bound them to, and their statements move to the receiving person. `bin/e2e` passes all 4 tests in the spec.\n\n**What changed** (server only; the screen already shows statement count and stated-total from the server, and no database change was needed):\n\n- **Merge** (`person/MergePerson.java`): moved claims are no longer unbound. The merged person's statements used to be deleted; now they go to the receiving person.\n- **Transfer** (`person/TransferPerson.java`): claims keep their bound figures here too. The person's statements now go to the other sheet instead of being deleted. When the transfer merges them into someone already there, the statements join that person's.\n- **Keeping the right \"last\" statement** (`statement/StatementRepository.java`, new `joinInto`): the app treats a person's statement with the highest id as their last. To put the other person's statements *before* the receiver's, `joinInto` deletes both sets and saves them again as copies: the other's first, then the receiver's own. The receiver's last statement stays theirs, or becomes the other's if they had none. A small `copyFor` helper in `statement/Statement.java` makes the copies.\n\nTwo side effects you might care about:\n- Statement ids change during a merge or transfer, because the statements are re-created. Nothing in the app keeps a statement id, so this doesn't break anything today.\n- A plain transfer (no one with that name on the other sheet) now takes the person's statements with them. The request doesn't say this outright; I took it to follow from \"claims keep their figures\", since a bound figure without its statement would look odd. The current tests don't cover this case.\n\nI updated the comments in both person classes that said bound figures were lost and statements dropped.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7182086000000001,
+        "num_turns": 19,
+        "duration_ms": 297906,
+        "duration_api_ms": 77338,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp136.agent.jsonl",
+  "agent_diff_file": "cp136.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
