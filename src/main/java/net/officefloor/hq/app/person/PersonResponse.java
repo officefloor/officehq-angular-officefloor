@@ -11,7 +11,7 @@ import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.hq.app.statement.Statement;
 
 /** A person with their claims (newest first), claimed: the sum of the amounts of their
- *  claims that count (OPEN and SETTLED), and
+ *  claims that count (OPEN, PENDING and SETTLED), and
  *  dueTotal: the sum of the (already rounded) due figures of their claims that count, skipping those
  *  that are n/a (0.00 when none); "n/a" when no rate of their grade is in force on the sheet's today,
  *  unless a counting settled or stated claim keeps a fixed figure, or a counting claim dated under
@@ -104,7 +104,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
         // dated under another grade has a rate of that grade
         String gradeToday = person.gradeOn(today);
         if (pctToday == null && counting.stream()
-                .noneMatch(c -> c.getSettledDue() != null || (c.isStated() && c.getStatedDue() != null)
+                .noneMatch(c -> c.getSettledDue() != null || (c.isBound() && c.getStatedDue() != null)
                         || (!gradeToday.equals(person.gradeOn(c.getDate()))
                                 && Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()) != null))) {
             return "n/a";
@@ -116,7 +116,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
     }
 
-    /** The sum of the amounts of the person's claims that count (OPEN and SETTLED; SETTLED only
+    /** The sum of the amounts of the person's claims that count (OPEN, PENDING and SETTLED; SETTLED only
      *  while the person is held), with two decimals. */
     public static BigDecimal claimed(Person person, List<Claim> claims) {
         return claims.stream().filter(c -> c.countsFor(person.isHeld())).map(Claim::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);

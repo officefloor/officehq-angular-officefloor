@@ -3,11 +3,17 @@ package net.officefloor.hq.app.claim;
 import java.util.Set;
 
 /** A change of a claim's status: the statuses it may be taken from, the status it gives and the
- *  audit event it records. */
+ *  audit event it records. (A clerk's SETTLE above the clerk limit gives PENDING instead, recorded
+ *  as CLAIM_PENDING.) */
 public enum ClaimAction {
     OPEN(Set.of(ClaimStatus.DRAFT), ClaimStatus.OPEN, "CLAIM_OPENED"),
     SETTLE(Set.of(ClaimStatus.OPEN), ClaimStatus.SETTLED, "CLAIM_SETTLED"),
-    VOID(Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN), ClaimStatus.VOID, "CLAIM_VOIDED");
+    APPROVE(Set.of(ClaimStatus.PENDING), ClaimStatus.SETTLED, "CLAIM_APPROVED"),
+    REJECT(Set.of(ClaimStatus.PENDING), ClaimStatus.OPEN, "CLAIM_REJECTED"),
+    VOID(Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING), ClaimStatus.VOID, "CLAIM_VOIDED");
+
+    /** The event recorded when a clerk's settle leaves the claim PENDING. */
+    public static final String PENDING_EVENT = "CLAIM_PENDING";
 
     private final Set<ClaimStatus> from;
     private final ClaimStatus to;

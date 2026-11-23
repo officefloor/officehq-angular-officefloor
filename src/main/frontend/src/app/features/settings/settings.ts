@@ -97,6 +97,7 @@ function reasonOf(err: unknown, fallback: string): string {
           data-testid="setting-policy-date"
           [value]="policyDateField()"
           (input)="onPolicyDate($event)"
+          (focus)="policyDateTouched = true"
         />
         <label for="setting-period-numbering-from">Period numbering from, yyyy-MM-dd (blank: off)</label>
         <input
@@ -104,6 +105,7 @@ function reasonOf(err: unknown, fallback: string): string {
           data-testid="setting-period-numbering-from"
           [value]="periodNumberingFromField()"
           (input)="onPeriodNumberingFrom($event)"
+          (focus)="periodNumberingFromTouched = true"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError()) {
@@ -161,10 +163,11 @@ export class Settings {
   private latePctTouched = false;
   protected readonly policyDate = computed(() => this.sheets.current()?.policyDate ?? '');
   protected readonly policyDateField = signal('');
-  private policyDateTouched = false;
+  /** Typed into, or focused (clearing an already blank field types nothing yet means blank). */
+  protected policyDateTouched = false;
   protected readonly periodNumberingFrom = computed(() => this.sheets.current()?.periodNumberingFrom ?? '');
   protected readonly periodNumberingFromField = signal('');
-  private periodNumberingFromTouched = false;
+  protected periodNumberingFromTouched = false;
   private termsTouched = false;
   protected readonly limit = signal('');
   protected readonly floorField = signal('');

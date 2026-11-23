@@ -200,13 +200,19 @@ public class Claim {
         this.statedDue = null;
     }
 
+    /** Whether the claim's figure is bound by a statement now: it is stated and not PENDING (a
+     *  PENDING claim shows and totals its live figure; rejected, it is bound again). */
+    public boolean isBound() {
+        return stated && getStatus() != ClaimStatus.PENDING;
+    }
+
     /** Whether the claim counts toward claimed, due-total and every total. */
     public boolean counts() {
         return getStatus().counts();
     }
 
     /** Whether the claim counts toward live totals when its person is {@code held} or not: a held
-     *  person's OPEN claims count in none. */
+     *  person's OPEN and PENDING claims count in none. */
     public boolean countsFor(boolean held) {
         return getStatus().countsFor(held);
     }

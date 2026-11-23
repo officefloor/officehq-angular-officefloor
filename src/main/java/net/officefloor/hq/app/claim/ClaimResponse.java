@@ -7,12 +7,12 @@ import net.officefloor.hq.app.sheet.Sheet;
 
 /** A claim as the screen shows it: the amount with two decimals, the date as yyyy-MM-dd, and due:
  *  the amount times its person's grade's rate in force on the claim's date, divided by 100 (two
- *  decimals), at least the sheet's floor, or "n/a" when no rate of that grade is in force then (a claim settled with a rate shows the due fixed when it was settled); status is DRAFT, OPEN, SETTLED or VOID; number is the claim's number on the
+ *  decimals), at least the sheet's floor, or "n/a" when no rate of that grade is in force then (a claim settled with a rate shows the due fixed when it was settled); status is DRAFT, OPEN, PENDING, SETTLED or VOID; number is the claim's number on the
  *  sheet, or "" when it has none; openedBy is the user who opened it, or "" when none; stated is
  *  "yes" while the person's last statement binds the claim to the figure it showed then (shown and
  *  totalled instead of the live figure), else "no"; period is the name of the sheet's period whose
  *  dates contain the claim's date, or "" when none does; dueBy is the claim's date plus the sheet's
- *  terms (yyyy-MM-dd); overdue is "yes" when the claim is OPEN and its due-by is before the sheet's
+ *  terms (yyyy-MM-dd); overdue is "yes" when the claim is OPEN or PENDING and its due-by is before the sheet's
  *  today, else "no"; corrects is, for a correction, the number of the claim it corrects, else "".
  *  A correction (a negative amount) has its amount times the rate, with no floor and no late charge. */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
@@ -62,9 +62,9 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         return claim.getDate().plusDays(terms);
     }
 
-    /** Whether the claim is OPEN and its due-by is before {@code today}. */
+    /** Whether the claim is OPEN or PENDING and its due-by is before {@code today}. */
     public static boolean isOverdue(Claim claim, int terms, LocalDate today) {
-        return today != null && claim.getStatus() == ClaimStatus.OPEN && dueBy(claim, terms).isBefore(today);
+        return today != null && claim.getStatus().isOpen() && dueBy(claim, terms).isBefore(today);
     }
 
     /** The due the claim shows: its {@link #figure} plus, while it is overdue, its late charge; null
@@ -99,7 +99,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         if (claim.getSettledDue() != null) {
             return claim.getSettledDue().setScale(2);
         }
-        if (claim.isStated()) {
+        if (claim.isBound()) {
             return claim.getStatedDue() == null ? null : claim.getStatedDue().setScale(2);
         }
         return liveDue(claim.getAmount(), pct, claim.isCorrection() ? null : floor, claim.roundingMode(policyDate));

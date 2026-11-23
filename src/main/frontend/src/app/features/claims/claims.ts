@@ -73,6 +73,13 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             @if (c.period) {— period }<span data-testid="claim-period">{{ c.period }}</span>
             — due by <span data-testid="claim-due-by">{{ c.dueBy }}</span>
             — overdue <span data-testid="claim-overdue">{{ c.overdue }}</span>
+            <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
+            <input
+              [id]="'claim-reject-reason-' + c.id"
+              data-testid="claim-reject-reason"
+              [value]="rejectReasons()[c.id] ?? ''"
+              (input)="onRejectReason(c, $event)"
+            />
             @for (a of actions; track a.action) {
               <button
                 type="button"
@@ -116,9 +123,13 @@ export class Claims {
   protected readonly error = signal('');
   /** Each claim row's error from its last refused status change, by claim id. */
   protected readonly rowErrors = signal<Record<number, string>>({});
+  /** Each claim row's typed reason for rejecting it, by claim id. */
+  protected readonly rejectReasons = signal<Record<number, string>>({});
   protected readonly actions: { action: ClaimAction; label: string }[] = [
     { action: 'open', label: 'Open' },
     { action: 'settle', label: 'Settle' },
+    { action: 'approve', label: 'Approve' },
+    { action: 'reject', label: 'Reject' },
     { action: 'void', label: 'Void' },
   ];
   protected readonly formLabel = computed(
@@ -138,6 +149,12 @@ export class Claims {
     this.sheets.selectClaim(c.id, (e.target as HTMLInputElement).checked);
   }
 
+  protected onRejectReason(c: ClaimDto, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.rejectReasons.update((reasons) => ({ ...reasons, [c.id]: value }));
+    this.setRowError(c.id, '');
+  }
+
   private setRowError(id: number, message: string): void {
     this.rowErrors.update((errors) => {
       const next = { ...errors };
@@ -150,7 +167,15 @@ export class Claims {
   protected async act(c: ClaimDto, action: ClaimAction): Promise<void> {
     this.setRowError(c.id, '');
     try {
-      await this.sheets.claimAction(c.id, action);
+      const reason = action === 'reject' ? (this.rejectReasons()[c.id] ?? '').trim() : '';
+      await this.sheets.claimAction(c.id, action, reason);
+      if (action === 'reject') {
+        this.rejectReasons.update((reasons) => {
+          const next = { ...reasons };
+          delete next[c.id];
+          return next;
+        });
+      }
     } catch (err) {
       const reason =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'

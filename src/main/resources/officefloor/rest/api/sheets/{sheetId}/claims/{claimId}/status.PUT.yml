@@ -1,4 +1,5 @@
-# Change a claim's status (body: action open, settle or void). A change the claim's status does not
+# Change a claim's status (body: action open, settle, approve,
+# reject or void, and a reason for reject). A change the claim's status does not
 # allow is refused (400) and writes nothing; so is settling by the user who opened the claim.
 validate:
   class: net.officefloor.hq.app.claim.ValidateClaimAction

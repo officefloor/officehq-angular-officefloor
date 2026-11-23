@@ -24,17 +24,18 @@ export interface ClaimDto {
   period: string;
   /** The claim's date plus the sheet's terms (yyyy-MM-dd). */
   dueBy: string;
-  /** 'yes' when the claim is OPEN and its due-by is before the sheet's today. */
+  /** 'yes' when the claim is OPEN or PENDING and its due-by is before the sheet's today. */
   overdue: 'yes' | 'no';
   /** For a correction (a negative amount), the number of the settled claim it corrects; else ''. */
   corrects: string;
 }
 
-/** A claim starts DRAFT; only OPEN and SETTLED claims count toward claimed and due totals. */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+/** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
+ *  PENDING: a clerk settled it above the clerk limit; it awaits a steward's approval. */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
 /** A change of a claim's status. */
-export type ClaimAction = 'open' | 'settle' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
 
 export interface ClaimInput {
   amount: string;
@@ -315,13 +316,14 @@ export class SheetStore {
     );
   }
 
-  /** Change a claim's status. Rejects (HTTP 400) when its current status does not allow it. */
-  async claimAction(claimId: number, action: ClaimAction): Promise<void> {
+  /** Change a claim's status ({@code reason}: why a pending claim is rejected). Rejects (HTTP 400)
+   *  when its current status does not allow it. */
+  async claimAction(claimId: number, action: ClaimAction, reason = ''): Promise<void> {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.put<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/status`,
-        { action },
+        { action, reason },
       ),
     );
   }

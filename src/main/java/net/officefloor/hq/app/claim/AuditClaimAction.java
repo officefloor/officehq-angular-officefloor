@@ -14,7 +14,8 @@ import jakarta.servlet.http.HttpServletRequest;
  *  (n/a when its grade had no rate). */
 public class AuditClaimAction {
 
-    public void audit(@Val ClaimAction action, @Val Claim claim, @Val ClaimNumber number, @Val Sheet sheet,
+    public void audit(@Val ClaimAction action, @Val Claim claim, @Val ClaimNumber number, @Val ClaimReason reason,
+            @Val Sheet sheet,
             ClaimRepository repository, PersonRepository people, Audit audit, HttpServletRequest http) {
         repository.flush(); // a refused write fails here, before anything is audited
         String person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
@@ -23,9 +24,13 @@ public class AuditClaimAction {
         if (number.value() != null) {
             fields.add("number=" + number.value());
         }
-        if (action == ClaimAction.SETTLE) {
+        boolean pending = claim.getStatus() == ClaimStatus.PENDING;
+        if ((action == ClaimAction.SETTLE && !pending) || action == ClaimAction.APPROVE) {
             fields.add("due=" + (claim.getSettledDue() == null ? "n/a" : claim.getSettledDue().toPlainString()));
         }
-        audit.change(action.event(), sheet.getId(), Audit.user(http), fields.toArray(String[]::new));
+        if (action == ClaimAction.REJECT) {
+            fields.add("reason=" + reason.value());
+        }
+        audit.change(pending && action == ClaimAction.SETTLE ? ClaimAction.PENDING_EVENT : action.event(), sheet.getId(), Audit.user(http), fields.toArray(String[]::new));
     }
 }

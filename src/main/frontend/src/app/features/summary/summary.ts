@@ -2,8 +2,8 @@ import { Component, computed, inject } from '@angular/core';
 import { ClaimStatus, Grade, SheetStore } from '../../core/sheet-store';
 
 const GRADES: Grade[] = ['A', 'B', 'C'];
-/** The statuses the summary counts. PENDING is listed (no claim takes it today, so it counts 0). */
-const STATUSES: (ClaimStatus | 'PENDING')[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+/** The statuses the summary counts. */
+const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
 
 /** Two-decimal text to whole cents. */
 function cents(text: string): number {

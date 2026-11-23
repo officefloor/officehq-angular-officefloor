@@ -21,7 +21,9 @@ import net.officefloor.hq.app.Audit;
  *  plus its late charge while it is overdue (frozen in). Opening
  *  records who opened the claim; that user cannot settle it (four eyes). Voiding keeps who opened it. A claim dated
  *  inside a closed period cannot change status. A clerk (any user not assigned steward) settles only a
- *  claim whose due is at or below the sheet's clerk limit (no limit: any; a due of n/a is within any). */
+ *  claim whose due is at or below the sheet's clerk limit (no limit: any; a due of n/a is within any);
+ *  a claim above it goes PENDING instead. A steward other than its opener approves a PENDING claim (SETTLED,
+ *  its live due fixed then); a steward rejects it (OPEN again). */
 public class ApplyClaimAction {
 
     public void apply(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
@@ -30,6 +32,8 @@ public class ApplyClaimAction {
         ClosedPeriods.refuseIfClosed(periods, sheet.getId(), switch (action) {
             case OPEN -> "opened";
             case SETTLE -> "settled";
+            case APPROVE -> "approved";
+            case REJECT -> "rejected";
             case VOID -> "voided";
         }, claim.getDate());
         ClaimStatus status = claim.getStatus();
@@ -41,20 +45,25 @@ public class ApplyClaimAction {
         if (action == ClaimAction.SETTLE && claim.getOpenedBy() != null && claim.getOpenedBy().equals(user)) {
             throw new InvalidClaimException("The user who opened a claim cannot settle it.");
         }
-        BigDecimal due = action != ClaimAction.SETTLE ? null
+        boolean steward = SheetRole.STEWARD.equals(roles.roleOf(sheet.getId(), user));
+        if ((action == ClaimAction.APPROVE || action == ClaimAction.REJECT) && !steward) {
+            throw new InvalidClaimException("Only a steward can " + action.name().toLowerCase(Locale.ROOT)
+                    + " a pending claim.");
+        }
+        if (action == ClaimAction.APPROVE && claim.getOpenedBy() != null && claim.getOpenedBy().equals(user)) {
+            throw new InvalidClaimException("The user who opened a claim cannot approve it.");
+        }
+        boolean fixes = action == ClaimAction.SETTLE || action == ClaimAction.APPROVE;
+        BigDecimal due = !fixes ? null
                 : people.findByIdAndSheetId(claim.getPersonId(), sheet.getId())
                         .map(p -> Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), p.gradeOn(claim.getDate())), p.gradeOn(claim.getDate()),
                                 claim.getDate()))
                         .map(pct -> ClaimResponse.shownDue(claim, pct, sheet.getFloor(), sheet.getTerms(),
                                 sheet.getToday(), sheet.getLatePct(), sheet.policyDateInForce()))
-                        .orElseGet(() -> claim.isStated() ? ClaimResponse.shownDue(claim, null, sheet.getFloor(),
+                        .orElseGet(() -> claim.isBound() ? ClaimResponse.shownDue(claim, null, sheet.getFloor(),
                                 sheet.getTerms(), sheet.getToday(), sheet.getLatePct(), sheet.policyDateInForce()) : null);
-        if (action == ClaimAction.SETTLE && sheet.getClerkLimit() != null && due != null
-                && due.compareTo(sheet.getClerkLimit()) > 0
-                && !SheetRole.STEWARD.equals(roles.roleOf(sheet.getId(), user))) {
-            throw new InvalidClaimException("A clerk can settle a claim only when its due is at or below the clerk limit ("
-                    + sheet.getClerkLimit().setScale(2).toPlainString() + ").");
-        }
+        boolean pending = action == ClaimAction.SETTLE && sheet.getClerkLimit() != null && due != null
+                && due.compareTo(sheet.getClerkLimit()) > 0 && !steward;
         switch (action) {
             case OPEN -> {
                 claim.setNumber(numbering.next(sheet, claim.getDate()));
@@ -63,9 +72,17 @@ public class ApplyClaimAction {
             case VOID -> {
                 // its number and who opened it are kept
             }
-            case SETTLE -> claim.setSettledDue(due);
+            case SETTLE -> {
+                if (!pending) {
+                    claim.setSettledDue(due);
+                }
+            }
+            case APPROVE -> claim.setSettledDue(due);
+            case REJECT -> {
+                // open again: bound by the last statement again if it included the claim
+            }
         }
-        claim.setStatus(action.to());
+        claim.setStatus(pending ? ClaimStatus.PENDING : action.to());
         repository.save(claim);
         numberOut.set(new ClaimNumber(claim.getNumber()));
     }
