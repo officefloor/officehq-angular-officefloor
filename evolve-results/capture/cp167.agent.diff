@@ -1,0 +1,55 @@
+diff --git a/src/main/frontend/src/app/features/header/header.ts b/src/main/frontend/src/app/features/header/header.ts
+index 0c60dd5..4a196e7 100644
+--- a/src/main/frontend/src/app/features/header/header.ts
++++ b/src/main/frontend/src/app/features/header/header.ts
+@@ -6,7 +6,8 @@ import { statusCounts } from '../summary/summary';
+ // Counters shown at all times: the people on the sheet (retired included), the claims in each
+ // status (the same figures as the summary) and the sheet's due- and overdue-totals; and the
+ // signed-in user's own due- and overdue-totals when a person on the sheet has the user's name (by
+-// name or alias, as names are compared), blank when none does.
++// name or alias, as names are compared), blank when none does; and, when that person leads a crew,
++// the due-totals of the crews they lead added up, blank otherwise.
+ @Component({
+   selector: 'app-header',
+   template: `
+@@ -23,6 +24,7 @@ import { statusCounts } from '../summary/summary';
+         <li>Overdue total: <strong data-testid="header-overdue-total">{{ overdueTotal() }}</strong></li>
+         <li>My due total: <strong data-testid="my-due-total">{{ me()?.dueTotal ?? '' }}</strong></li>
+         <li>My overdue total: <strong data-testid="my-overdue-total">{{ me()?.overdueTotal ?? '' }}</strong></li>
++        <li>My crew due total: <strong data-testid="my-crew-due-total">{{ myCrewDueTotal() }}</strong></li>
+       </ul>
+     </header>
+   `,
+@@ -45,6 +47,32 @@ export class Header {
+       (p) => nameKey(p.name) === key || (p.aliases !== '' && p.aliases.split(', ').some((a) => nameKey(a) === key)),
+     );
+   });
++  /** The due-totals of the crews the signed-in user's person leads, added up; '' when none. */
++  protected readonly myCrewDueTotal = computed(() => {
++    const me = this.me();
++    if (me === undefined) {
++      return '';
++    }
++    const led = (this.sheets.current()?.crews ?? []).filter((c) => c.leadId === me.id);
++    if (led.length === 0) {
++      return '';
++    }
++    const cents = led.reduce((sum, c) => sum + toCents(c.dueTotal), 0);
++    return fromCents(cents);
++  });
++}
++
++/** A two-decimal amount as whole cents. */
++function toCents(amount: string): number {
++  const n = Number(amount);
++  return Number.isFinite(n) ? Math.round(n * 100) : 0;
++}
++
++/** Whole cents as a two-decimal amount. */
++function fromCents(cents: number): string {
++  const sign = cents < 0 ? '-' : '';
++  const abs = Math.abs(cents);
++  return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+ }
+ 
+ /** The key two names are compared by: trimmed and lower-cased (as the server compares them). */
