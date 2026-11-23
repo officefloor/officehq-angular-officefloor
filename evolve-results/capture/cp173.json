@@ -1,0 +1,64 @@
+{
+  "checkpoint": 173,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp173_opening-balances",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Opening balances can be pasted as lines of name,period,amount (a person on the sheet by name or\nalias, a period on the sheet, an amount of two decimals, 0.00 or more). All lines are checked\nfirst; any error refuses the whole paste. Each line adds its amount to the person's carried figure\nfor that period (OPENING_SET name=<name> period=<period> amount=<amount>). Show how many lines went\nthrough.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nOpening balances can be pasted as lines of name,period,amount (a person on the sheet by name or\nalias, a period on the sheet, an amount of two decimals, 0.00 or more). All lines are checked\nfirst; any error refuses the whole paste. Each line adds its amount to the person's carried figure\nfor that period (OPENING_SET name=<name> period=<period> amount=<amount>). Show how many lines went\nthrough.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "be3fa44e86ca0925492ac02f5e7a7cf5609c1e2f",
+  "reset_sha": "",
+  "preagent_sha": "a1b00063e9dfc543c5653ab178f915e62b7cbfc4",
+  "prev_sha": "a1b00063e9dfc543c5653ab178f915e62b7cbfc4",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9587732,
+    "input_tokens": 14,
+    "output_tokens": 1803,
+    "cache_read_tokens": 417637,
+    "cache_creation_tokens": 5946,
+    "num_turns": 6,
+    "duration_ms": 235314,
+    "duration_api_ms": 103771,
+    "model": "claude-opus-5-5",
+    "session_id": "e1cdbbe9-fbb3-46f0-a30f-85a715ed0a4e",
+    "stop_reason": "success",
+    "result_text": "You can now paste opening balances, and all 4 acceptance tests pass.\n\n**One thing to know about `bin/e2e`:** the first time I ran it, 3 of the 4 tests failed with \"connection refused\". The app took about 85 seconds to start, but `bin/e2e` only waits 60 seconds before starting the tests. I'm not allowed to edit `bin/e2e`, so I ran the same steps it runs (start the app, wait until it reports healthy, run the tests, stop it). The second time the app was up after about 76 seconds, and all 4 tests passed. If `bin/e2e` fails the same way for you, the app was probably just slow to start rather than broken.\n\n**How it works**\n- **Storage:** a new table, `period_person_opening` (migration `V86`), stores each person's opening balance for each period. Pasted amounts for the same person and period are added together.\n- **Server:** the new endpoint is `POST /api/sheets/{sheetId}/openings/import`.\n  - **Checks first:** each line must be `name,period,amount`, with an amount like `5.00` (two decimals, 0.00 or more). The name must match a person on the sheet, by name or alias (`benny` finds Ben), and the period must be on the sheet.\n  - **All or nothing:** if any line fails, the whole paste is refused and nothing is saved or written to the audit file.\n  - **Saving:** otherwise each line is added and writes `OPENING_SET name=<name> period=<period> amount=<amount>`, using the person's real name even if the line used an alias. Blank lines are skipped.\n- **Carried figure:** while a period is open, a person's carried figure for it now includes their opening balance. Closing a period freezes the figure as it is at that moment, opening balance included. So a balance pasted into a period that is already closed is saved and audited but doesn't change the figure shown, which is what the test expects for P2. If the period is reopened, the figure shows it again.\n- **Front end:** a new paste box sits under the periods section, in `features/periods/import-openings.ts`. It shows how many lines went through and shows an error when the paste is refused.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9587732,
+        "num_turns": 6,
+        "duration_ms": 235314,
+        "duration_api_ms": 103771,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp173.agent.jsonl",
+  "agent_diff_file": "cp173.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
