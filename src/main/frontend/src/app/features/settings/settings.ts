@@ -24,6 +24,27 @@ const FROM_FIELD: Record<DatedKey, keyof SettingsChange> = {
   cap: 'capFrom',
   'proof-threshold': 'proofThresholdFrom',
 };
+/** The actions of the permission matrix, the request field carrying each, and its standing rule. */
+const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+type PermAction = (typeof PERM_ACTIONS)[number];
+const PERM_FIELD: Record<PermAction, keyof SettingsChange> = {
+  open: 'permOpen',
+  settle: 'permSettle',
+  void: 'permVoid',
+  reassign: 'permReassign',
+  close: 'permClose',
+  reopen: 'permReopen',
+};
+const PERM_DEFAULT: Record<PermAction, string> = {
+  open: 'clerk and steward',
+  settle: 'clerk and steward',
+  void: 'clerk and steward',
+  reassign: 'steward',
+  close: 'clerk and steward',
+  reopen: 'steward',
+};
+const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
+
 const NO_FROM: Record<DatedKey, string> = {
   'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '',
 };
@@ -105,6 +126,25 @@ function reasonOf(err: unknown, fallback: string): string {
           <span>(none)</span>
         }
       </p>
+      <table>
+        <caption>Permissions (roles that may take each action; blank: the standing rule)</caption>
+        <thead>
+          <tr><th scope="col">Action</th><th scope="col">Roles</th></tr>
+        </thead>
+        <tbody>
+          @for (a of permActions; track a) {
+            <tr>
+              <th scope="row">{{ a }}</th>
+              <td>
+                <strong [attr.data-testid]="'setting-perm-' + a + '-current'">{{ perms()[a] }}</strong>
+                @if (perms()[a] === '') {
+                  <span>({{ permDefault[a] }})</span>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
       <form (submit)="saveSettings($event)" aria-label="Save settings">
         <label for="setting-clerk-limit">Clerk limit (blank: no limit)</label>
         <input
@@ -231,6 +271,16 @@ function reasonOf(err: unknown, fallback: string): string {
           [value]="fromField()['proof-threshold']"
           (input)="onFrom('proof-threshold', $event)"
         />
+        @for (a of permActions; track a) {
+          <label [for]="'setting-perm-' + a">Roles that may {{ a }}, comma separated (blank: {{ permDefault[a] }})</label>
+          <input
+            [id]="'setting-perm-' + a"
+            [attr.data-testid]="'setting-perm-' + a"
+            [value]="permField()[a]"
+            (input)="onPerm(a, $event)"
+            (focus)="permTouched.add(a)"
+          />
+        }
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError()) {
           <p role="alert" data-testid="settings-error">{{ settingsError() }}</p>
@@ -307,6 +357,17 @@ export class Settings {
   protected readonly proofThreshold = computed(() => this.sheets.current()?.proofThreshold ?? '');
   protected readonly proofThresholdField = signal('');
   protected proofThresholdTouched = false;
+  protected readonly permActions = PERM_ACTIONS;
+  protected readonly permDefault = PERM_DEFAULT;
+  protected readonly perms = computed(() => {
+    const own = this.sheets.current()?.perms ?? {};
+    const shown = { ...NO_PERMS };
+    for (const a of PERM_ACTIONS) shown[a] = own[a] ?? '';
+    return shown;
+  });
+  protected readonly permField = signal<Record<PermAction, string>>({ ...NO_PERMS });
+  /** The permission entries typed into or focused since the last save: only those are saved. */
+  protected permTouched = new Set<PermAction>();
   protected readonly limit = signal('');
   protected readonly floorField = signal('');
   /** Which settings were typed into since the last save: only those are saved. */
@@ -346,6 +407,8 @@ export class Settings {
         this.proofThresholdField.set(this.proofThreshold());
         this.proofThresholdTouched = false;
         this.fromField.set({ ...NO_FROM });
+        this.permField.set(this.perms());
+        this.permTouched = new Set();
         this.settingsError.set('');
         this.user.set('');
         this.role.set('');
@@ -406,6 +469,13 @@ export class Settings {
   protected onProofThreshold(e: Event): void {
     this.proofThresholdField.set((e.target as HTMLInputElement).value);
     this.proofThresholdTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onPerm(action: PermAction, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.permField.update((f) => ({ ...f, [action]: value }));
+    this.permTouched.add(action);
     this.settingsError.set('');
   }
 
@@ -480,13 +550,20 @@ export class Settings {
         this.settingsError.set('The proof threshold must be a number of 0.00 or more, with up to two decimals, or blank.');
         return;
       }
+      for (const a of this.permTouched) {
+        const roles = this.permField()[a].trim();
+        if (roles !== '' && !roles.split(',').every((r) => ROLES.includes(r.trim().toLowerCase()))) {
+          this.settingsError.set(`The roles that may ${a} must be clerk or steward, comma separated, or blank for the standing rule.`);
+          return;
+        }
+      }
       // Save the settings typed into; with none, the clerk limit as shown.
       const settings: SettingsChange = {};
       if (
         this.limitTouched ||
         (!this.floorTouched && !this.termsTouched && !this.latePctTouched && !this.policyDateTouched &&
           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
-          !this.proofThresholdTouched)
+          !this.proofThresholdTouched && this.permTouched.size === 0)
       ) {
         settings.clerkLimit = limit;
       }
@@ -499,6 +576,9 @@ export class Settings {
       if (this.periodNumberingFromTouched) settings.periodNumberingFrom = periodNumberingFrom;
       for (const g of this.gradeTermsTouched) {
         settings[`terms${g}`] = this.gradeTermsField()[g].trim();
+      }
+      for (const a of this.permTouched) {
+        settings[PERM_FIELD[a]] = this.permField()[a].trim();
       }
       // Each dated setting saved carries its from-date, when one is given.
       const saved: Record<DatedKey, boolean> = {
@@ -542,6 +622,8 @@ export class Settings {
         this.gradeTermsTouched = new Set();
         this.gradeTermsField.set(this.gradeTerms());
         this.fromField.set({ ...NO_FROM });
+        this.permTouched = new Set();
+        this.permField.set(this.perms());
       } catch (err) {
         this.settingsError.set(reasonOf(err, 'The settings could not be saved.'));
       }

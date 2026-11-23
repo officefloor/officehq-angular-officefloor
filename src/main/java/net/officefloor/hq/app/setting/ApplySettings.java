@@ -39,6 +39,7 @@ public class ApplySettings {
         if (input.proofThresholdGiven()) {
             record(sheet, input, Sheet.PROOF_THRESHOLD, money(input.proofThreshold()));
         }
+        input.perms().forEach(sheet::setPermission);
         repository.save(sheet);
     }
 

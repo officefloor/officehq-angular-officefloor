@@ -5,13 +5,12 @@ import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
-import net.officefloor.hq.app.setting.SheetRole;
 import net.officefloor.hq.app.setting.SheetRoleRepository;
 import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
-/** Move a DRAFT, OPEN or PENDING claim to another person on the sheet. Only a steward moves a claim;
+/** Move a DRAFT, OPEN or PENDING claim to another person on the sheet. Only the roles the permission matrix allows (by default stewards) move a claim;
  *  a SETTLED or VOID claim cannot move, nor a correction (it corrects a claim of its own person), nor
  *  a claim dated in a closed period or after its new person's retirement. The claim keeps its number
  *  and date, loses any figure a statement bound it to (live again until its new person's next
@@ -22,8 +21,9 @@ public class ApplyReassign {
             PersonRepository people, SheetRoleRepository roles, PeriodRepository periods, HttpServletRequest http,
             Out<Reassignment> reassignmentOut) throws InvalidClaimException {
         String user = Audit.user(http);
-        if (!SheetRole.STEWARD.equals(roles.roleOf(sheet.getId(), user))) {
-            throw new InvalidClaimException("Only a steward can move a claim to another person.");
+        String role = roles.roleOf(sheet.getId(), user);
+        if (!sheet.allows("reassign", role)) {
+            throw new InvalidClaimException("A " + role + " may not move a claim to another person on this sheet.");
         }
         ClaimStatus status = claim.getStatus();
         if (status != ClaimStatus.DRAFT && status != ClaimStatus.OPEN && status != ClaimStatus.PENDING) {

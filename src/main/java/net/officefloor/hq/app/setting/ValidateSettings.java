@@ -32,9 +32,10 @@ public class ValidateSettings {
             if (request.termsB() != null) rawGradeTerms.put("B", request.termsB());
             if (request.termsC() != null) rawGradeTerms.put("C", request.termsC());
         }
+        java.util.Map<String, String> rawPerms = request == null ? java.util.Map.of() : request.perms();
         boolean limitGiven = rawLimit != null
                 || (rawFloor == null && rawTerms == null && rawLate == null && rawPolicy == null && rawNumbering == null
-                        && rawGradeTerms.isEmpty() && rawCap == null && rawProof == null);
+                        && rawGradeTerms.isEmpty() && rawCap == null && rawProof == null && rawPerms.isEmpty());
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -140,6 +141,27 @@ public class ValidateSettings {
                 proofThreshold = new BigDecimal(text).setScale(2);
             }
         }
+        java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
+        for (String action : Sheet.PERM_ACTIONS) {
+            String raw = rawPerms.get(action);
+            if (raw == null) {
+                continue;
+            }
+            java.util.List<String> roles = new java.util.ArrayList<>();
+            if (!raw.trim().isEmpty()) {
+                for (String part : raw.split(",", -1)) {
+                    String role = part.trim().toLowerCase(java.util.Locale.ROOT);
+                    if (!SheetRole.CLERK.equals(role) && !SheetRole.STEWARD.equals(role)) {
+                        throw new InvalidSettingException("The roles that may " + action
+                                + " must be clerk or steward, comma separated, or blank for the standing rule.");
+                    }
+                    if (!roles.contains(role)) {
+                        roles.add(role);
+                    }
+                }
+            }
+            perms.put(action, String.join(",", roles));
+        }
         java.util.Map<String, java.time.LocalDate> from = new java.util.HashMap<>();
         if (request != null) {
             if (limitGiven) fromDate(from, Sheet.CLERK_LIMIT, request.clerkLimitFrom());
@@ -154,7 +176,7 @@ public class ValidateSettings {
         }
         body.set(new SettingsInput(limitGiven, limit, floor, terms, latePct, rawPolicy != null, policyDate,
                 rawNumbering != null, numberingFrom, gradeTerms,
-                rawCap != null, cap, from, rawProof != null, proofThreshold));
+                rawCap != null, cap, from, rawProof != null, proofThreshold, perms));
     }
 
     /** Put {@code key}'s from-date into {@code from} when one is given (blank: none, the sheet's today). */

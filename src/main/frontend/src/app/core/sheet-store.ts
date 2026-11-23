@@ -188,6 +188,8 @@ export interface SheetDto {
   cap: string;
   /** The proof threshold in force on the sheet's today, two decimals ('' when none). */
   proofThreshold: string;
+  /** The permission matrix: each action's roles, comma separated ('' when blank: the standing rule). */
+  perms: Record<string, string>;
 }
 
 /** Settings to save; a setting left out is kept. termsA/termsB/termsC: a grade's own terms in days
@@ -204,6 +206,12 @@ export interface SettingsChange {
   capFrom?: string;
   proofThresholdFrom?: string;
   proofThreshold?: string;
+  permOpen?: string;
+  permSettle?: string;
+  permVoid?: string;
+  permReassign?: string;
+  permClose?: string;
+  permReopen?: string;
   clerkLimit?: string;
   floor?: string;
   terms?: string;

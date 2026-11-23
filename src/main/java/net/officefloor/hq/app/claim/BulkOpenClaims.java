@@ -24,13 +24,15 @@ import net.officefloor.plugin.variable.Val;
 /** Open each selected claim in list order (people in the order they were added, each person's claims
  *  newest first), each as its own change: it takes the sheet's next number and records who opened it,
  *  then its CLAIM_OPENED line and the ROLLUP and TOTALS lines it moved. A selected claim that cannot be
- *  opened (not a draft, dated in a closed period, or not on the sheet) is left as it is and counted as
+ *  opened (not a draft, dated in a closed period, not on the sheet, or the user's role may not open)
+ *  is left as it is and counted as
  *  refused. */
 public class BulkOpenClaims {
 
     public void open(@Val BulkOpenRequest selected, @Val Sheet sheet, ClaimRepository claims, SheetRepository sheets,
             PersonRepository people, RateRepository rates, StatementRepository statements, PeriodRepository periods,
-            Audit audit, HttpServletRequest http, Out<BulkOpenResult> resultOut, ClaimNumbering numbering) {
+            Audit audit, HttpServletRequest http, Out<BulkOpenResult> resultOut, ClaimNumbering numbering,
+            net.officefloor.hq.app.setting.SheetRoleRepository roles) {
         String user = Audit.user(http);
         Set<Long> ids = new HashSet<>(selected.claimIds());
         List<Person> persons = people.findBySheetIdOrderByIdAsc(sheet.getId());
@@ -44,6 +46,9 @@ public class BulkOpenClaims {
         Map<Long, String> names = persons.stream().collect(Collectors.toMap(Person::getId, Person::getName,
                 (a, b) -> a));
         int opened = 0;
+        if (!sheet.allows("open", roles.roleOf(sheet.getId(), user))) {
+            ordered = List.of();
+        }
         for (Claim claim : ordered) {
             try {
                 ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "opened", claim.getDate());

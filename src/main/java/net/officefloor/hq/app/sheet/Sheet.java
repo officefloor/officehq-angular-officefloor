@@ -38,6 +38,50 @@ public class Sheet {
     public static final String CAP = "cap";
     public static final String PROOF_THRESHOLD = "proof-threshold";
 
+    /** The actions the permission matrix covers, in the order they are saved and shown. */
+    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+
+    /** The key of {@code action}'s permitted roles (not dated: recorded from the beginning of time). */
+    public static String permKey(String action) {
+        return "perm-" + action;
+    }
+
+    /** The roles {@code action} is by when its entry is blank: reassign and reopen by stewards, the
+     *  rest by clerks and stewards. */
+    public static List<String> defaultRoles(String action) {
+        return switch (action) {
+            case "reassign", "reopen" -> List.of("steward");
+            default -> List.of("clerk", "steward");
+        };
+    }
+
+    /** The permission matrix entry for {@code action}: its roles as saved, comma separated ("" when
+     *  blank: the standing rule). */
+    public String getPermission(String action) {
+        String v = valueOn(permKey(action), today);
+        return v == null ? "" : v;
+    }
+
+    /** The roles that may take {@code action} now: its entry, or the standing rule when blank. */
+    public List<String> permittedRoles(String action) {
+        String v = getPermission(action).trim();
+        if (v.isEmpty()) {
+            return defaultRoles(action);
+        }
+        return java.util.Arrays.stream(v.split(",")).map(String::trim).filter(r -> !r.isEmpty()).toList();
+    }
+
+    /** Whether {@code role} may take {@code action}. */
+    public boolean allows(String action, String role) {
+        return permittedRoles(action).contains(role);
+    }
+
+    /** Record {@code action}'s permitted roles (text; "" blank: the standing rule), undated. */
+    public void setPermission(String action, String roles) {
+        settings.removeIf(v -> v.getKey().equals(permKey(action)));
+        settings.add(new SheetSetting(permKey(action), null, roles == null || roles.isEmpty() ? null : roles));
+    }
+
     /** The key of {@code grade}'s own terms. */
     public static String gradeTermsKey(String grade) {
         return "terms-" + grade;

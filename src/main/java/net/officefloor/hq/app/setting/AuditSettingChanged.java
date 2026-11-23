@@ -47,6 +47,8 @@ public class AuditSettingChanged {
             dated(audit, sheet, user, input, Sheet.PROOF_THRESHOLD,
                     input.proofThreshold() == null ? "" : input.proofThreshold().toPlainString());
         }
+        input.perms().forEach((action, roles) -> audit.change("SETTING_CHANGED", sheet.getId(), user,
+                "key=" + Sheet.permKey(action), "value=" + roles));
     }
 
     private static void dated(Audit audit, Sheet sheet, String user, SettingsInput input, String key, String value) {

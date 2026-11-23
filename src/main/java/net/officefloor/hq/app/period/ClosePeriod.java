@@ -12,16 +12,21 @@ import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /** Close the named period, fixing its due-total at what it is now; a period already closed is
- *  refused. */
+ *  refused, as is a user whose role the permission matrix does not allow to close. */
 public class ClosePeriod {
 
     public void close(@PathVariable("name") String name, @Val Sheet sheet, PeriodRepository periods,
             PersonRepository people, ClaimRepository claims, RateRepository rates, StatementRepository statements,
-            Out<Period> periodOut) throws PeriodNotFoundException, InvalidPeriodException {
+            Out<Period> periodOut, net.officefloor.hq.app.setting.SheetRoleRepository roles,
+            jakarta.servlet.http.HttpServletRequest http) throws PeriodNotFoundException, InvalidPeriodException {
         periods.lockSheet(sheet.getId());
         var all = periods.findBySheetIdOrderByFromAsc(sheet.getId());
         Period period = all.stream().filter(p -> p.getName().equals(name.trim())).findFirst()
                 .orElseThrow(() -> new PeriodNotFoundException("No such period on this sheet."));
+        String role = roles.roleOf(sheet.getId(), net.officefloor.hq.app.Audit.user(http));
+        if (!sheet.allows("close", role)) {
+            throw new InvalidPeriodException("A " + role + " may not close a period on this sheet.");
+        }
         if (period.isClosed()) {
             throw new InvalidPeriodException("The period " + period.getName() + " is already closed.");
         }

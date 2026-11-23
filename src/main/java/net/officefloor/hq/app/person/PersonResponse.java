@@ -88,16 +88,21 @@ public record PersonResponse(long id, String name, String grade, long version, S
     }
 
     /** Whether the shown {@code claim} of this person counts toward a period ending {@code end}: by the
-     *  status it had at the end of that day (see {@link #statusAsOf}), a deferred claim and one held
-     *  left out as the live rules say. */
+     *  status it had at the end of that day (see {@link #statusAsOf}), a deferred claim left out, and a
+     *  claim still open now (OPEN or PENDING), unbound and dated within a hold, left out as the live
+     *  rules say. */
     public boolean countsAsOf(ClaimResponse claim, LocalDate end) {
         net.officefloor.hq.app.claim.ClaimStatus status = statusAsOf(claim, end);
         if (status == null || "yes".equals(claim.deferred())) {
             return false;
         }
-        boolean bound = "yes".equals(claim.stated()) && status != net.officefloor.hq.app.claim.ClaimStatus.PENDING;
+        net.officefloor.hq.app.claim.ClaimStatus now = net.officefloor.hq.app.claim.ClaimStatus.valueOf(claim.status());
+        boolean bound = "yes".equals(claim.stated()) && now != net.officefloor.hq.app.claim.ClaimStatus.PENDING;
         LocalDate date = LocalDate.parse(claim.date());
-        return status.countsFor(!bound && holds.stream().anyMatch(h -> h.covers(date)));
+        if (now.isOpen() && !bound && holds.stream().anyMatch(h -> h.covers(date))) {
+            return false; // a hold takes a claim still open out of totals
+        }
+        return status.counts();
     }
 
     /** The person with their {@code patrons}' names (sorted, comma and space separated) and backing:

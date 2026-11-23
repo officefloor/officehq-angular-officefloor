@@ -2,14 +2,13 @@ package net.officefloor.hq.app.period;
 
 import jakarta.servlet.http.HttpServletRequest;
 import net.officefloor.hq.app.Audit;
-import net.officefloor.hq.app.setting.SheetRole;
 import net.officefloor.hq.app.setting.SheetRoleRepository;
 import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
-/** Reopen the named closed period, making its due-total live again; only a steward may, and a period
+/** Reopen the named closed period, making its due-total live again; only the roles the permission matrix allows may (by default stewards), and a period
  *  not closed is refused. */
 public class ReopenPeriod {
 
@@ -20,8 +19,9 @@ public class ReopenPeriod {
         Period period = periods.findBySheetIdOrderByFromAsc(sheet.getId()).stream()
                 .filter(p -> p.getName().equals(name.trim())).findFirst()
                 .orElseThrow(() -> new PeriodNotFoundException("No such period on this sheet."));
-        if (!SheetRole.STEWARD.equals(roles.roleOf(sheet.getId(), Audit.user(http)))) {
-            throw new InvalidPeriodException("Only a steward can reopen a period.");
+        String role = roles.roleOf(sheet.getId(), Audit.user(http));
+        if (!sheet.allows("reopen", role)) {
+            throw new InvalidPeriodException("A " + role + " may not reopen a period on this sheet.");
         }
         if (!period.isClosed()) {
             throw new InvalidPeriodException("The period " + period.getName() + " is not closed.");

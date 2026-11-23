@@ -31,13 +31,14 @@ import net.officefloor.hq.app.statement.Statement;
  *  sheet's today is in force), periodNumberingFrom (yyyy-MM-dd, "" when off), gradeTerms (each grade's own terms in days, ""
  *  when it has none and uses the sheet's terms), cap (two decimals, "" when none: each person's due-total
  *  is at most it, and every sum of due-totals uses the capped figure), proofThreshold (two decimals, "" when none,
- *  the value in force on the sheet's today). Each person shows their
+ *  the value in force on the sheet's today), perms (the permission matrix: each action's roles, comma
+ *  separated, "" when blank and the standing rule applies). Each person shows their
  *  patrons and backing (see {@link PersonResponse#withPatrons}). */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
         String clerkLimit, List<RoleRow> roles, String floor, int terms, int overdueCount, String overdueTotal, String latePct,
         String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms,
-        String cap, String proofThreshold) {
+        String cap, String proofThreshold, Map<String, String> perms) {
 
     /** A role assigned on the sheet: the user name and the role (clerk or steward). */
     public record RoleRow(String user, String role) {
@@ -124,7 +125,15 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sheet.getPolicyDate() == null ? "" : sheet.getPolicyDate().toString(),
                 sheet.getPeriodNumberingFrom() == null ? "" : sheet.getPeriodNumberingFrom().toString(),
                 gradeTerms(sheet), sheet.getCap() == null ? "" : sheet.getCap().setScale(2).toPlainString(),
-                sheet.getProofThreshold() == null ? "" : sheet.getProofThreshold().toPlainString());
+                sheet.getProofThreshold() == null ? "" : sheet.getProofThreshold().toPlainString(),
+                permsOf(sheet));
+    }
+
+    /** The permission matrix: each action's entry, its roles comma separated ("" when blank). */
+    private static Map<String, String> permsOf(Sheet sheet) {
+        Map<String, String> m = new java.util.LinkedHashMap<>();
+        Sheet.PERM_ACTIONS.forEach(a -> m.put(a, sheet.getPermission(a)));
+        return m;
     }
 
     /** The person's due-total for the period: fixed when it was closed (0.00 for a person added since),

@@ -23,7 +23,8 @@ import net.officefloor.hq.app.Audit;
  *  inside a closed period cannot change status. A clerk (any user not assigned steward) settles only a
  *  claim whose due is at or below the sheet's clerk limit in force on its today (no limit: any; a due of n/a is within any);
  *  a claim above it goes PENDING instead. A steward other than its opener approves a PENDING claim (SETTLED,
- *  its live due fixed then); a steward rejects it (OPEN again). */
+ *  its live due fixed then); a steward rejects it (OPEN again). Opening, settling and voiding are
+ *  only for the roles the sheet's permission matrix allows. */
 public class ApplyClaimAction {
 
     public void apply(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
@@ -56,7 +57,17 @@ public class ApplyClaimAction {
         if (action == ClaimAction.SETTLE && claim.getOpenedBy() != null && claim.getOpenedBy().equals(user)) {
             throw new InvalidClaimException("The user who opened a claim cannot settle it.");
         }
-        boolean steward = SheetRole.STEWARD.equals(roles.roleOf(sheet.getId(), user));
+        String role = roles.roleOf(sheet.getId(), user);
+        boolean steward = SheetRole.STEWARD.equals(role);
+        String perm = switch (action) {
+            case OPEN -> "open";
+            case SETTLE -> "settle";
+            case VOID -> "void";
+            default -> null;
+        };
+        if (perm != null && !sheet.allows(perm, role)) {
+            throw new InvalidClaimException("A " + role + " may not " + perm + " a claim on this sheet.");
+        }
         if ((action == ClaimAction.APPROVE || action == ClaimAction.REJECT) && !steward) {
             throw new InvalidClaimException("Only a steward can " + action.name().toLowerCase(Locale.ROOT)
                     + " a pending claim.");
