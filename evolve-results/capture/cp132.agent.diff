@@ -1,0 +1,97 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimNumbering.java b/src/main/java/net/officefloor/hq/app/claim/ClaimNumbering.java
+index 82fc429..c66d09d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimNumbering.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimNumbering.java
+@@ -4,6 +4,10 @@ import jakarta.persistence.EntityManager;
+ import jakarta.persistence.PersistenceContext;
+ import java.time.LocalDate;
+ import java.util.List;
++import java.util.ArrayDeque;
++import java.util.Deque;
++import java.util.Set;
++import java.util.TreeSet;
+ import net.officefloor.hq.app.period.Period;
+ import net.officefloor.hq.app.period.PeriodRepository;
+ import net.officefloor.hq.app.sheet.Sheet;
+@@ -13,7 +17,8 @@ import org.springframework.stereotype.Service;
+ /** The number a claim takes when it is opened. While the sheet's period numbering is on (a from-date
+  *  on or before the sheet's today) it is {@code <period name>-<n>}, counting from 1 in the period the
+  *  claim's date falls in, or {@code X-<n>} in a sequence of its own for a claim in no period; else
+- *  the sheet's next sheet-wide number (which continues where it left off). Each sequence is taken
++ *  the next sheet-wide number of the sheet's tree (its root and every sheet below it): one after the last
++ *  number given on any sheet of the tree, which continues where it left off. Each sequence is taken
+  *  under the sheet row's lock, so concurrent openings take their numbers one after the other. */
+ @Service
+ public class ClaimNumbering {
+@@ -33,7 +38,7 @@ public class ClaimNumbering {
+     /** Take the next number for a claim dated {@code date} on {@code sheet} (within the caller's transaction). */
+     public String next(Sheet sheet, LocalDate date) {
+         if (!sheet.periodNumberingOn()) {
+-            return String.valueOf(sheets.nextClaimNumber(sheet.getId()));
++            return String.valueOf(nextInTree(sheet.getId()));
+         }
+         periods.lockSheet(sheet.getId());
+         Period period = periods.findBySheetIdOrderByFromAsc(sheet.getId()).stream()
+@@ -57,4 +62,39 @@ public class ClaimNumbering {
+         }
+         return prefix + "-" + n;
+     }
++
++    /** The next sheet-wide number of the sheet's tree, kept as the sheet's last claim number. The tree's
++     *  rows are locked (in id order) so concurrent openings anywhere in the tree go one after the other. */
++    private long nextInTree(String sheetId) {
++        Set<String> ids = wholeTree(sheetId);
++        sheets.lockSheets(ids);
++        long n = sheets.maxLastClaimNumber(ids) + 1;
++        sheets.setLastClaimNumber(sheetId, n);
++        return n;
++    }
++
++    /** All the sheets of the tree {@code sheetId} is in: its root (the top of its parent chain) and every
++     *  sheet below the root. */
++    private Set<String> wholeTree(String sheetId) {
++        Set<String> up = new TreeSet<>();
++        String root = sheetId;
++        up.add(root);
++        for (String p = sheets.findById(root).map(Sheet::getParent).orElse(null); p != null && up.add(p);
++                p = sheets.findById(p).map(Sheet::getParent).orElse(null)) {
++            root = p;
++        }
++        Set<String> ids = new TreeSet<>();
++        ids.add(root);
++        Deque<String> queue = new ArrayDeque<>();
++        queue.add(root);
++        while (!queue.isEmpty()) {
++            for (Sheet child : sheets.findByParentOrderByIdAsc(queue.poll())) {
++                if (ids.add(child.getId())) {
++                    queue.add(child.getId());
++                }
++            }
++        }
++        ids.add(sheetId);
++        return ids;
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index b5fd672..52b682a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -19,6 +19,18 @@ public interface SheetRepository extends JpaRepository<Sheet, String> {
+     @Query(value = "SELECT last_claim_number FROM sheet WHERE id = :id", nativeQuery = true)
+     long lastClaimNumber(@Param("id") String id);
+ 
++    /** Lock the sheets' rows, in id order, until the transaction ends. */
++    @Query(value = "SELECT id FROM sheet WHERE id IN (:ids) ORDER BY id FOR UPDATE", nativeQuery = true)
++    java.util.List<String> lockSheets(@Param("ids") java.util.Collection<String> ids);
++
++    /** The highest last claim number among the sheets. */
++    @Query(value = "SELECT COALESCE(MAX(last_claim_number), 0) FROM sheet WHERE id IN (:ids)", nativeQuery = true)
++    long maxLastClaimNumber(@Param("ids") java.util.Collection<String> ids);
++
++    @Modifying
++    @Query(value = "UPDATE sheet SET last_claim_number = :n WHERE id = :id", nativeQuery = true)
++    int setLastClaimNumber(@Param("id") String id, @Param("n") long n);
++
+     /** Take the next claim number on the sheet (within the caller's transaction). */
+     default long nextClaimNumber(String id) {
+         incrementLastClaimNumber(id);
