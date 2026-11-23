@@ -580,7 +580,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     }
 
     /** The due carried into the period: fixed when it was closed (0.00 for a person added since), else
-     *  of the person's claims belonging to a period ending before it
+     *  the person's opening balance for it plus the due of the person's claims belonging to a period ending before it
      *  starts, those that count at the end of its last day (see {@link PersonResponse#countsAsOf}) and were
      *  then still OPEN or PENDING by their status log, each at the due shown now, skipping n/a (two decimals). */
     private static BigDecimal carriedInto(PersonResponse person, Period period, List<Period> periods, LocalDate today) {
@@ -596,7 +596,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                     net.officefloor.hq.app.claim.ClaimStatus s = PersonResponse.statusAsOf(c, period.getTo());
                     return s != null && s.isOpen();
                 })
-                .map(c -> new BigDecimal(c.due())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+                .map(c -> new BigDecimal(c.due())).reduce(period.openingOf(person.id()), BigDecimal::add).setScale(2);
     }
 
     private static Map<String, String> gradeProof(Sheet sheet) {

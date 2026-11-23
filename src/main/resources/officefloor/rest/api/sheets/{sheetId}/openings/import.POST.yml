@@ -1,0 +1,19 @@
+# Paste opening balances (body: text of name,period,amount lines). Every line is checked first (the
+# person on the sheet by name or alias, the period on the sheet, the amount of two decimals, 0.00 or
+# more); if any fails the paste is refused (400) and nothing is written. Otherwise each line adds its
+# amount to the person's carried figure for the period (OPENING_SET), and the answer carries the sheet
+# and how many lines went through.
+validate:
+  class: net.officefloor.hq.app.period.ValidateImportOpenings
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: import
+import:
+  class: net.officefloor.hq.app.period.ImportOpenings
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithImportOpenings
+  govern: [ transaction ]

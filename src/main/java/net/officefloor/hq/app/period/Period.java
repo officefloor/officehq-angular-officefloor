@@ -61,6 +61,14 @@ public class Period {
     @Column(name = "carried", nullable = false)
     private java.util.Map<Long, BigDecimal> closedPersonCarried = new java.util.HashMap<>();
 
+    /** Each person's opening balance for the period (by person id): the pasted amounts added together. */
+    @jakarta.persistence.ElementCollection(fetch = jakarta.persistence.FetchType.EAGER)
+    @jakarta.persistence.CollectionTable(name = "period_person_opening",
+            joinColumns = @jakarta.persistence.JoinColumn(name = "period_id"))
+    @jakarta.persistence.MapKeyColumn(name = "person_id")
+    @Column(name = "amount", nullable = false)
+    private java.util.Map<Long, BigDecimal> personOpenings = new java.util.HashMap<>();
+
     protected Period() {
     }
 
@@ -149,6 +157,17 @@ public class Period {
     public BigDecimal closedCarriedOf(long personId) {
         BigDecimal carried = closedPersonCarried == null ? null : closedPersonCarried.get(personId);
         return (carried == null ? BigDecimal.ZERO : carried).setScale(2);
+    }
+
+    /** The person's opening balance for the period: 0.00 when none was pasted. */
+    public BigDecimal openingOf(long personId) {
+        BigDecimal opening = personOpenings == null ? null : personOpenings.get(personId);
+        return (opening == null ? BigDecimal.ZERO : opening).setScale(2);
+    }
+
+    /** Add {@code amount} to the person's opening balance for the period. */
+    public void addOpening(long personId, BigDecimal amount) {
+        personOpenings.merge(personId, amount.setScale(2), BigDecimal::add);
     }
 
     /** The person's due-total fixed when the period was closed: 0.00 when they had none then (added later). */

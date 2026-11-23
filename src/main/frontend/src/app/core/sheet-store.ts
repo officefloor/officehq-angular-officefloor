@@ -207,6 +207,11 @@ export interface ImportRatesResult {
   set: number;
 }
 
+/** The answer to a paste of opening balances: how many lines went through. */
+export interface ImportOpeningsResult {
+  set: number;
+}
+
 /** The answer to a generate of periods: how many monthly periods were made. */
 export interface GeneratePeriodsResult {
   made: number;
@@ -1203,6 +1208,21 @@ export class SheetStore {
     const answer = await firstValueFrom(
       this.http.post<{ sheet: SheetDto } & ImportRatesResult>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/rates/import`,
+        { text },
+      ),
+    );
+    if (mine === this.seq) this.current.set(answer.sheet);
+    return { set: answer.set };
+  }
+
+  /** Paste opening balances: lines of name,period,amount, each adding its amount to the person's
+   *  carried figure for the period. Rejects (HTTP 400), writing nothing, when any line is refused. */
+  async importOpenings(text: string): Promise<ImportOpeningsResult> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const answer = await firstValueFrom(
+      this.http.post<{ sheet: SheetDto } & ImportOpeningsResult>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/openings/import`,
         { text },
       ),
     );
