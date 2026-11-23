@@ -1,0 +1,736 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 9896ba0..6e17504 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -204,6 +204,18 @@ export interface SheetDto {
+   graceDays: string;
+   /** The ids of the people the signed-in user watches. */
+   watched: number[];
++  /** The delegations of the steward role, in the order they were made. */
++  delegations: DelegationDto[];
++}
++
++/** A steward (by) delegating the steward role to a user from a from-date to a to-date (yyyy-MM-dd),
++ *  inclusive, by the sheet's today. */
++export interface DelegationDto {
++  id: number;
++  by: string;
++  user: string;
++  from: string;
++  to: string;
+ }
+ 
+ /** Settings to save; a setting left out is kept. termsA/termsB/termsC: a grade's own terms in days
+@@ -623,6 +635,16 @@ export class SheetStore {
+     );
+   }
+ 
++  /** Delegate the steward role to a user from a from-date to a to-date ('' for the sheet's today and
++   *  the from-date). Rejects (HTTP 400) when the signed-in user is not a steward or the to-date is
++   *  before the from-date. */
++  async delegate(user: string, from: string, to: string): Promise<void> {
++    const sheet = this.requireSheet();
++    await this.apply(
++      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/delegations`, { user, from, to }),
++    );
++  }
++
+   private requireSheet(): SheetDto {
+     const sheet = this.current();
+     if (!sheet) throw new Error('No sheet loaded.');
+diff --git a/src/main/frontend/src/app/features/delegations/delegations.ts b/src/main/frontend/src/app/features/delegations/delegations.ts
+new file mode 100644
+index 0000000..608b1aa
+--- /dev/null
++++ b/src/main/frontend/src/app/features/delegations/delegations.ts
+@@ -0,0 +1,106 @@
++import { Component, WritableSignal, computed, effect, inject, signal, untracked } from '@angular/core';
++import { HttpErrorResponse } from '@angular/common/http';
++import { SheetStore } from '../../core/sheet-store';
++
++const DATE = /^\d{4}-\d{2}-\d{2}$/;
++
++/** The reason a 400 gave, or `fallback`. */
++function reasonOf(err: unknown, fallback: string): string {
++  const reason =
++    err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' ? err.error : '';
++  return reason || fallback;
++}
++
++// The sheet's delegations of the steward role, and a form with which a steward delegates it to a user
++// from a from-date to a to-date, inclusive, by the sheet's today (blank from: the sheet's today; blank
++// to: the from-date). While the sheet's today is inside the range the user acts as a steward.
++@Component({
++  selector: 'app-delegations',
++  template: `
++    <section aria-label="Delegations">
++      <h2>Delegations</h2>
++      <ul>
++        @for (d of delegations(); track d.id) {
++          <li data-testid="delegate-line">
++            <span data-testid="delegate-line-user">{{ d.user }}</span> acts as steward for
++            <span data-testid="delegate-line-by">{{ d.by }}</span> from
++            <span data-testid="delegate-line-from">{{ d.from }}</span> to
++            <span data-testid="delegate-line-to">{{ d.to }}</span>
++          </li>
++        } @empty {
++          <li>No delegations.</li>
++        }
++      </ul>
++      <form (submit)="save($event)" aria-label="Delegate steward role">
++        <label for="delegate-user">User</label>
++        <input id="delegate-user" data-testid="delegate-user" [value]="user()" (input)="onInput(user, $event)" />
++        <label for="delegate-from">From (yyyy-mm-dd; blank: today)</label>
++        <input id="delegate-from" data-testid="delegate-from" [value]="from()" (input)="onInput(from, $event)" />
++        <label for="delegate-to">To (yyyy-mm-dd; blank: the from-date)</label>
++        <input id="delegate-to" data-testid="delegate-to" [value]="to()" (input)="onInput(to, $event)" />
++        <button type="submit" data-testid="delegate-submit">Delegate</button>
++        @if (error()) {
++          <p role="alert" data-testid="delegate-error">{{ error() }}</p>
++        }
++      </form>
++    </section>
++  `,
++})
++export class Delegations {
++  private readonly sheets = inject(SheetStore);
++  protected readonly delegations = computed(() => this.sheets.current()?.delegations ?? []);
++  protected readonly user = signal('');
++  protected readonly from = signal('');
++  protected readonly to = signal('');
++  protected readonly error = signal('');
++  private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
++  private busy = false;
++
++  constructor() {
++    // A different sheet empties the form.
++    effect(() => {
++      this.sheetId();
++      untracked(() => {
++        this.user.set('');
++        this.from.set('');
++        this.to.set('');
++        this.error.set('');
++      });
++    });
++  }
++
++  protected onInput(field: WritableSignal<string>, e: Event): void {
++    field.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
++  protected async save(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy) return;
++    this.busy = true;
++    try {
++      this.error.set('');
++      const user = this.user().trim();
++      const from = this.from().trim();
++      const to = this.to().trim();
++      if (user === '') {
++        this.error.set('Give the user name the steward role is delegated to.');
++        return;
++      }
++      if ((from !== '' && !DATE.test(from)) || (to !== '' && !DATE.test(to))) {
++        this.error.set('The dates must be real dates (yyyy-mm-dd).');
++        return;
++      }
++      try {
++        await this.sheets.delegate(user, from, to);
++        this.user.set('');
++        this.from.set('');
++        this.to.set('');
++      } catch (err) {
++        this.error.set(reasonOf(err, 'The steward role could not be delegated.'));
++      }
++    } finally {
++      this.busy = false;
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index a849588..a13b343 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -4,6 +4,7 @@ import { SheetStore } from '../../core/sheet-store';
+ import { BulkOpen } from '../claims/bulk-open';
+ import { BulkSettle } from '../claims/bulk-settle';
+ import { PasteClaims } from '../claims/paste-claims';
++import { Delegations } from '../delegations/delegations';
+ import { Header } from '../header/header';
+ import { People } from '../people/people';
+ import { Periods } from '../periods/periods';
+@@ -14,7 +15,7 @@ import { Summary } from '../summary/summary';
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [BulkOpen, BulkSettle, PasteClaims, Header, People, Periods, Rates, Settings, Summary],
++  imports: [BulkOpen, BulkSettle, PasteClaims, Delegations, Header, People, Periods, Rates, Settings, Summary],
+   template: `
+     @if (session.user(); as user) {
+       <app-header />
+@@ -51,6 +52,7 @@ import { Summary } from '../summary/summary';
+           </form>
+           <app-summary />
+           <app-settings />
++          <app-delegations />
+           <app-rates />
+           <app-periods />
+           <app-bulk-open />
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index 8986a17..2765202 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -8,6 +8,9 @@ import java.nio.charset.StandardCharsets;
+ import java.nio.file.Files;
+ import java.nio.file.Path;
+ import java.nio.file.StandardOpenOption;
++import java.util.Set;
++import net.officefloor.hq.app.setting.SheetRoleRepository;
++import org.springframework.beans.factory.ObjectProvider;
+ import org.springframework.beans.factory.annotation.Value;
+ import org.springframework.stereotype.Service;
+ import org.springframework.transaction.support.TransactionSynchronization;
+@@ -25,10 +28,16 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
+ @Service
+ public class Audit {
+ 
++    /** The lines that only report figures: they never carry who a delegated user acts for. */
++    private static final Set<String> FIGURES_ONLY = Set.of("ROLLUP", "TOTALS", "ALERT");
++
+     private final Path file;
+ 
+-    public Audit(@Value("${app.audit.file:.run/audit.log}") String path) {
++    private final ObjectProvider<SheetRoleRepository> roles;
++
++    public Audit(@Value("${app.audit.file:.run/audit.log}") String path, ObjectProvider<SheetRoleRepository> roles) {
+         this.file = Path.of(path);
++        this.roles = roles;
+     }
+ 
+     /** Append one audit record. Tests assert the exact line(s) in the file. */
+@@ -48,13 +57,18 @@ public class Audit {
+     /**
+      * Append a record of a change to a sheet: {@code <event> sheet=<id> by=<user> <fields...>}, separated
+      * by single spaces. Within a transaction it is written only once that transaction commits, so a
+-     * refused or rolled-back change writes no line.
++     * refused or rolled-back change writes no line. A change by a user acting as a steward by a
++     * delegation covering the sheet's today ends with {@code for=<the steward who delegated>}, unless
++     * the line only reports figures (ROLLUP, TOTALS, ALERT).
+      */
+     public void change(String event, String sheetId, String user, String... fields) {
+         StringBuilder entry = new StringBuilder(event).append(" sheet=").append(sheetId).append(" by=").append(user);
+         for (String field : fields) {
+             entry.append(' ').append(field);
+         }
++        if (!FIGURES_ONLY.contains(event)) {
++            roles.getObject().delegatorOf(sheetId, user).ifPresent(d -> entry.append(" for=").append(d));
++        }
+         String line = entry.toString();
+         if (TransactionSynchronizationManager.isSynchronizationActive()) {
+             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpen.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpen.java
+index 8410155..7bbf0ed 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpen.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpen.java
+@@ -16,7 +16,7 @@ public class RespondWithBulkOpen {
+ 
+     public void respond(@Val BulkOpenResult result, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
+             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
+-            PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches,
++            PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
+             jakarta.servlet.http.HttpServletRequest http, ObjectResponse<BulkOpenResponse> response) {
+         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
+@@ -24,7 +24,7 @@ public class RespondWithBulkOpen {
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
+                 patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
+-                .withWatchesOf(net.officefloor.hq.app.Audit.user(http), watches);
++                .forUser(net.officefloor.hq.app.Audit.user(http), watches, delegations);
+         response.send(new BulkOpenResponse(shown, result.opened(), result.refused()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java
+index ce4bfad..07731ea 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java
+@@ -16,7 +16,7 @@ public class RespondWithBulkSettle {
+ 
+     public void respond(@Val BulkSettleResult result, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
+             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
+-            PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches,
++            PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
+             jakarta.servlet.http.HttpServletRequest http, ObjectResponse<BulkSettleResponse> response) {
+         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
+@@ -24,7 +24,7 @@ public class RespondWithBulkSettle {
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
+                 patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
+-                .withWatchesOf(net.officefloor.hq.app.Audit.user(http), watches);
++                .forUser(net.officefloor.hq.app.Audit.user(http), watches, delegations);
+         response.send(new BulkSettleResponse(shown, result.settled(), result.refused()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithPasteClaims.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithPasteClaims.java
+index c791cf5..0afe878 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithPasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithPasteClaims.java
+@@ -16,7 +16,7 @@ public class RespondWithPasteClaims {
+ 
+     public void respond(@Val PasteClaimsResult result, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
+             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
+-            PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches,
++            PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
+             jakarta.servlet.http.HttpServletRequest http, ObjectResponse<PasteClaimsResponse> response) {
+         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
+@@ -24,7 +24,7 @@ public class RespondWithPasteClaims {
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
+                 patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
+-                .withWatchesOf(net.officefloor.hq.app.Audit.user(http), watches);
++                .forUser(net.officefloor.hq.app.Audit.user(http), watches, delegations);
+         response.send(new PasteClaimsResponse(shown, result.added()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/RespondWithGeneratePeriods.java b/src/main/java/net/officefloor/hq/app/period/RespondWithGeneratePeriods.java
+index 9fcd920..6dd219c 100644
+--- a/src/main/java/net/officefloor/hq/app/period/RespondWithGeneratePeriods.java
++++ b/src/main/java/net/officefloor/hq/app/period/RespondWithGeneratePeriods.java
+@@ -19,7 +19,7 @@ public class RespondWithGeneratePeriods {
+ 
+     public void respond(@Val GeneratePeriodsResult result, @Val Sheet sheet, PersonRepository people,
+             ClaimRepository claims, RateRepository rates, StatementRepository statements, PeriodRepository periods,
+-            SheetRoleRepository roles, PatronRepository patrons, PersonWatchRepository watches,
++            SheetRoleRepository roles, PatronRepository patrons, PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
+             HttpServletRequest http, ObjectResponse<GeneratePeriodsResponse> response) {
+         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
+@@ -27,7 +27,7 @@ public class RespondWithGeneratePeriods {
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
+                 patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
+-                .withWatchesOf(Audit.user(http), watches);
++                .forUser(Audit.user(http), watches, delegations);
+         response.send(new GeneratePeriodsResponse(shown, result.made()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ApplyDelegation.java b/src/main/java/net/officefloor/hq/app/setting/ApplyDelegation.java
+new file mode 100644
+index 0000000..2e95707
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ApplyDelegation.java
+@@ -0,0 +1,42 @@
++package net.officefloor.hq.app.setting;
++
++import jakarta.servlet.http.HttpServletRequest;
++import java.time.LocalDate;
++import java.time.format.DateTimeFormatter;
++import java.time.format.DateTimeParseException;
++import java.time.format.ResolverStyle;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/** Record the delegation. Only a user assigned the steward role delegates (a delegated user does
++ *  not pass it on), and the to-date may not be before the from-date. */
++public class ApplyDelegation {
++
++    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
++            .withResolverStyle(ResolverStyle.STRICT);
++
++    public void apply(@Val DelegationInput input, @Val Sheet sheet, SheetRoleRepository roles,
++            DelegationRepository delegations, HttpServletRequest http, Out<Delegation> delegationOut)
++            throws InvalidSettingException {
++        String by = Audit.user(http);
++        if (!SheetRole.STEWARD.equals(roles.assignedRoleOf(sheet.getId(), by))) {
++            throw new InvalidSettingException("Only a steward can delegate the steward role.");
++        }
++        LocalDate from = input.from().isEmpty() ? sheet.getToday() : date(input.from(), "from-date");
++        LocalDate to = input.to().isEmpty() ? from : date(input.to(), "to-date");
++        if (to.isBefore(from)) {
++            throw new InvalidSettingException("The to-date must be on or after the from-date.");
++        }
++        delegationOut.set(delegations.save(new Delegation(sheet.getId(), by, input.user(), from, to)));
++    }
++
++    private static LocalDate date(String text, String what) throws InvalidSettingException {
++        try {
++            return LocalDate.parse(text, ISO);
++        } catch (DateTimeParseException e) {
++            throw new InvalidSettingException("The " + what + " must be a real date (yyyy-mm-dd).");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/AuditDelegated.java b/src/main/java/net/officefloor/hq/app/setting/AuditDelegated.java
+new file mode 100644
+index 0000000..9ce67ed
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/AuditDelegated.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.setting;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Record the delegation in the audit file (once it is written). */
++public class AuditDelegated {
++
++    public void audit(@Val Delegation delegation, @Val Sheet sheet, DelegationRepository repository, Audit audit) {
++        repository.flush(); // a refused write fails here, before anything is audited
++        audit.change("DELEGATED", sheet.getId(), delegation.getDelegator(), "user=" + delegation.getUser(),
++                "from=" + delegation.getFromDate(), "to=" + delegation.getToDate());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/Delegation.java b/src/main/java/net/officefloor/hq/app/setting/Delegation.java
+new file mode 100644
+index 0000000..803df3a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/Delegation.java
+@@ -0,0 +1,71 @@
++package net.officefloor.hq.app.setting;
++
++import jakarta.persistence.Column;
++import jakarta.persistence.Entity;
++import jakarta.persistence.GeneratedValue;
++import jakarta.persistence.GenerationType;
++import jakarta.persistence.Id;
++import jakarta.persistence.Table;
++import java.time.LocalDate;
++
++/** A steward (the delegator) delegating the steward role to a user from a from-date to a to-date,
++ *  inclusive, by the sheet's today. */
++@Entity
++@Table(name = "delegation")
++public class Delegation {
++
++    @Id
++    @GeneratedValue(strategy = GenerationType.IDENTITY)
++    private Long id;
++
++    @Column(name = "sheet_id", nullable = false)
++    private String sheetId;
++
++    @Column(nullable = false)
++    private String delegator;
++
++    @Column(name = "user_name", nullable = false)
++    private String user;
++
++    @Column(name = "from_date", nullable = false)
++    private LocalDate fromDate;
++
++    @Column(name = "to_date", nullable = false)
++    private LocalDate toDate;
++
++    protected Delegation() {
++    }
++
++    public Delegation(String sheetId, String delegator, String user, LocalDate fromDate, LocalDate toDate) {
++        this.sheetId = sheetId;
++        this.delegator = delegator;
++        this.user = user;
++        this.fromDate = fromDate;
++        this.toDate = toDate;
++    }
++
++    public Long getId() {
++        return id;
++    }
++
++    public String getDelegator() {
++        return delegator;
++    }
++
++    public String getUser() {
++        return user;
++    }
++
++    public LocalDate getFromDate() {
++        return fromDate;
++    }
++
++    public LocalDate getToDate() {
++        return toDate;
++    }
++
++    /** Whether {@code day} is inside the range. */
++    public boolean covers(LocalDate day) {
++        return !day.isBefore(fromDate) && !day.isAfter(toDate);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/DelegationInput.java b/src/main/java/net/officefloor/hq/app/setting/DelegationInput.java
+new file mode 100644
+index 0000000..64ee83f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/DelegationInput.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.setting;
++
++/** A bound delegation: the trimmed user name and the dates as typed ("" when blank). */
++public record DelegationInput(String user, String from, String to) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/DelegationRepository.java b/src/main/java/net/officefloor/hq/app/setting/DelegationRepository.java
+new file mode 100644
+index 0000000..8bd8914
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/DelegationRepository.java
+@@ -0,0 +1,9 @@
++package net.officefloor.hq.app.setting;
++
++import java.util.List;
++import org.springframework.data.jpa.repository.JpaRepository;
++
++public interface DelegationRepository extends JpaRepository<Delegation, Long> {
++
++    List<Delegation> findBySheetIdOrderByIdAsc(String sheetId);
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/DelegationRequest.java b/src/main/java/net/officefloor/hq/app/setting/DelegationRequest.java
+new file mode 100644
+index 0000000..1086980
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/DelegationRequest.java
+@@ -0,0 +1,6 @@
++package net.officefloor.hq.app.setting;
++
++/** Body of delegating the steward role: the user, from-date and to-date (yyyy-MM-dd; a blank
++ *  from-date is the sheet's today, a blank to-date the from-date). */
++public record DelegationRequest(String user, String from, String to) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SheetRoleRepository.java b/src/main/java/net/officefloor/hq/app/setting/SheetRoleRepository.java
+index 5d7e0de..1c7c4d3 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SheetRoleRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SheetRoleRepository.java
+@@ -4,14 +4,14 @@ import java.util.List;
+ import java.util.Optional;
+ import org.springframework.data.jpa.repository.JpaRepository;
+ 
+-public interface SheetRoleRepository extends JpaRepository<SheetRole, Long> {
++public interface SheetRoleRepository extends JpaRepository<SheetRole, Long>, SheetRoleRepositoryCustom {
+ 
+     List<SheetRole> findBySheetIdOrderByUserAsc(String sheetId);
+ 
+     Optional<SheetRole> findBySheetIdAndUser(String sheetId, String user);
+ 
+-    /** The user's role on the sheet: the one assigned, or clerk when none is. */
+-    default String roleOf(String sheetId, String user) {
++    /** The role assigned to the user on the sheet, or clerk when none is (no delegation counted). */
++    default String assignedRoleOf(String sheetId, String user) {
+         return findBySheetIdAndUser(sheetId, user).map(SheetRole::getRole).orElse(SheetRole.CLERK);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SheetRoleRepositoryCustom.java b/src/main/java/net/officefloor/hq/app/setting/SheetRoleRepositoryCustom.java
+new file mode 100644
+index 0000000..5d8a1eb
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/SheetRoleRepositoryCustom.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.setting;
++
++import java.util.Optional;
++
++/** The role rules that look past the assigned role: a delegation in force makes its user a steward. */
++public interface SheetRoleRepositoryCustom {
++
++    /** The user's role on the sheet: steward while a delegation to them covers the sheet's today,
++     *  else the one assigned, or clerk when none is. */
++    String roleOf(String sheetId, String user);
++
++    /** The steward who delegated to the user by a delegation covering the sheet's today (the latest
++     *  made when several do), or empty when none does. */
++    Optional<String> delegatorOf(String sheetId, String user);
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SheetRoleRepositoryCustomImpl.java b/src/main/java/net/officefloor/hq/app/setting/SheetRoleRepositoryCustomImpl.java
+new file mode 100644
+index 0000000..e625309
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/SheetRoleRepositoryCustomImpl.java
+@@ -0,0 +1,44 @@
++package net.officefloor.hq.app.setting;
++
++import jakarta.persistence.EntityManager;
++import jakarta.persistence.FlushModeType;
++import jakarta.persistence.PersistenceContext;
++import java.util.List;
++import java.util.Optional;
++import net.officefloor.hq.app.sheet.Sheet;
++
++/** Looks up the sheet as the current transaction holds it (its today may have just changed) and its
++ *  delegations without flushing pending writes, so a check never moves where a write fails. */
++public class SheetRoleRepositoryCustomImpl implements SheetRoleRepositoryCustom {
++
++    @PersistenceContext
++    private EntityManager em;
++
++    @Override
++    public String roleOf(String sheetId, String user) {
++        if (delegatorOf(sheetId, user).isPresent()) {
++            return SheetRole.STEWARD;
++        }
++        List<String> assigned = em.createQuery(
++                "select r.role from SheetRole r where r.sheetId = :sheetId and r.user = :user", String.class)
++                .setParameter("sheetId", sheetId).setParameter("user", user)
++                .setFlushMode(FlushModeType.COMMIT).getResultList();
++        return assigned.isEmpty() ? SheetRole.CLERK : assigned.get(0);
++    }
++
++    @Override
++    public Optional<String> delegatorOf(String sheetId, String user) {
++        if (sheetId == null || user == null || user.isBlank()) {
++            return Optional.empty();
++        }
++        Sheet sheet = em.find(Sheet.class, sheetId);
++        if (sheet == null) {
++            return Optional.empty();
++        }
++        List<String> delegators = em.createQuery("select d.delegator from Delegation d where d.sheetId = :sheetId"
++                + " and d.user = :user and d.fromDate <= :today and d.toDate >= :today order by d.id desc", String.class)
++                .setParameter("sheetId", sheetId).setParameter("user", user).setParameter("today", sheet.getToday())
++                .setFlushMode(FlushModeType.COMMIT).getResultList();
++        return delegators.stream().findFirst();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateDelegation.java b/src/main/java/net/officefloor/hq/app/setting/ValidateDelegation.java
+new file mode 100644
+index 0000000..23999ea
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateDelegation.java
+@@ -0,0 +1,18 @@
++package net.officefloor.hq.app.setting;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Bind the delegation and check the user is named before anything is loaded or written. */
++public class ValidateDelegation {
++
++    public void validate(@RequestBody DelegationRequest request, Out<DelegationInput> body)
++            throws InvalidSettingException {
++        String user = request == null || request.user() == null ? "" : request.user().trim();
++        if (user.isEmpty()) {
++            throw new InvalidSettingException("Give the user name the steward role is delegated to.");
++        }
++        body.set(new DelegationInput(user, request.from() == null ? "" : request.from().trim(),
++                request.to() == null ? "" : request.to().trim()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
+index b90bfef..599b8f4 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
+@@ -20,13 +20,13 @@ public class RespondWithSheet {
+ 
+     public void respond(@Val Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates,
+             StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles, PatronRepository patrons,
+-            PersonWatchRepository watches, HttpServletRequest http, ObjectResponse<SheetResponse> response) {
++            PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations, HttpServletRequest http, ObjectResponse<SheetResponse> response) {
+         response.send(SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
+                 patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
+-                .withWatchesOf(Audit.user(http), watches));
++                .forUser(Audit.user(http), watches, delegations));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index d260465..18a2ecc 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -39,13 +39,34 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
+         String clerkLimit, List<RoleRow> roles, String floor, int terms, int overdueCount, String overdueTotal, String latePct,
+         String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms,
+-        String cap, String proofThreshold, Map<String, String> perms, String graceDays, List<Long> watched) {
++        String cap, String proofThreshold, Map<String, String> perms, String graceDays, List<Long> watched,
++        List<DelegationRow> delegations) {
+ 
+     /** The sheet with the ids of the people the signed-in user watches. */
+     public SheetResponse withWatched(List<Long> ids) {
+         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
+                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+-                proofThreshold, perms, graceDays, ids);
++                proofThreshold, perms, graceDays, ids, delegations);
++    }
++
++    /** The sheet with its delegations, in the order they were made. */
++    public SheetResponse withDelegations(List<DelegationRow> rows) {
++        return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
++                floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
++                proofThreshold, perms, graceDays, watched, rows);
++    }
++
++    /** The sheet with the people {@code user} watches and the sheet's delegations. */
++    public SheetResponse forUser(String user, net.officefloor.hq.app.person.PersonWatchRepository watches,
++            net.officefloor.hq.app.setting.DelegationRepository delegations) {
++        return withWatchesOf(user, watches).withDelegations(delegations.findBySheetIdOrderByIdAsc(id).stream()
++                .map(d -> new DelegationRow(d.getId(), d.getDelegator(), d.getUser(), d.getFromDate().toString(),
++                        d.getToDate().toString()))
++                .toList());
++    }
++
++    /** A delegation of the steward role: who delegated, to whom, and its from- and to-dates (yyyy-MM-dd). */
++    public record DelegationRow(long id, String by, String user, String from, String to) {
+     }
+ 
+     /** The sheet with the ids of the people {@code user} watches on it. */
+@@ -139,7 +160,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 sheet.getPeriodNumberingFrom() == null ? "" : sheet.getPeriodNumberingFrom().toString(),
+                 gradeTerms(sheet), sheet.getCap() == null ? "" : sheet.getCap().setScale(2).toPlainString(),
+                 sheet.getProofThreshold() == null ? "" : sheet.getProofThreshold().toPlainString(),
+-                permsOf(sheet), sheet.getGraceDays() == null ? "" : String.valueOf(sheet.getGraceDays()), List.of());
++                permsOf(sheet), sheet.getGraceDays() == null ? "" : String.valueOf(sheet.getGraceDays()), List.of(),
++                List.of());
+     }
+ 
+     /** The figures added up (two decimals), leaving out the single highest and the single lowest
+diff --git a/src/main/resources/db/migration/V40__delegation.sql b/src/main/resources/db/migration/V40__delegation.sql
+new file mode 100644
+index 0000000..03927ab
+--- /dev/null
++++ b/src/main/resources/db/migration/V40__delegation.sql
+@@ -0,0 +1,11 @@
++-- A steward delegating the steward role to a user for a from-date to a to-date, inclusive, by the
++-- sheet's today. While the sheet's today is inside the range the user acts as a steward.
++CREATE TABLE delegation (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet(id),
++    delegator VARCHAR(200) NOT NULL,
++    user_name VARCHAR(200) NOT NULL,
++    from_date DATE NOT NULL,
++    to_date DATE NOT NULL
++);
++CREATE INDEX delegation_sheet_user ON delegation(sheet_id, user_name);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/delegations.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/delegations.POST.yml
+new file mode 100644
+index 0000000..ec0fa54
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/delegations.POST.yml
+@@ -0,0 +1,20 @@
++# A steward delegates the steward role to a user for a from-date to a to-date. Validate first so a
++# bad body is refused (400) and nothing is written.
++validate:
++  class: net.officefloor.hq.app.setting.ValidateDelegation
++  next: load
++load:
++  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
++  govern: [ transaction ]
++  next: apply
++apply:
++  class: net.officefloor.hq.app.setting.ApplyDelegation
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.setting.AuditDelegated
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
++  govern: [ transaction ]
