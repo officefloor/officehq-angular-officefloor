@@ -38,6 +38,30 @@ public class ApplyClaimAction {
                 numbering));
     }
 
+    /** Refuse opening a claim with an empty note whose live due is above the sheet's note threshold in
+     *  force on its date (no threshold: any; a due of n/a is within any). */
+    static void refuseIfNoteRequired(Claim claim, Sheet sheet, PersonRepository people, RateRepository rates)
+            throws InvalidClaimException {
+        BigDecimal threshold = sheet.noteThresholdOn(claim.getDate());
+        if (threshold == null || (claim.getNote() != null && !claim.getNote().isBlank())) {
+            return;
+        }
+        BigDecimal due = liveDue(claim, sheet, people, rates);
+        if (due != null && due.compareTo(threshold) > 0) {
+            throw new InvalidClaimException("A claim whose due is above the note threshold (" + threshold
+                    + ") cannot be opened without a note.");
+        }
+    }
+
+    /** The due the claim shows now (null: n/a). */
+    static BigDecimal liveDue(Claim claim, Sheet sheet, PersonRepository people, RateRepository rates) {
+        return people.findByIdAndSheetId(claim.getPersonId(), sheet.getId())
+                .map(p -> Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), p.gradeOn(claim.getDate())),
+                        p.gradeOn(claim.getDate()), claim.getDate()))
+                .map(pct -> ClaimResponse.shownDue(claim, pct, sheet))
+                .orElseGet(() -> claim.isBound() ? ClaimResponse.shownDue(claim, null, sheet) : null);
+    }
+
     /** Make the change to the claim by {@code user} (or refuse it, changing nothing); the number to audit. */
     static ClaimNumber change(ClaimAction action, Claim claim, Sheet sheet, ClaimRepository repository,
             PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
@@ -88,6 +112,9 @@ public class ApplyClaimAction {
         }
         if (action == ClaimAction.APPROVE && claim.getOpenedBy() != null && claim.getOpenedBy().equals(user)) {
             throw new InvalidClaimException("The user who opened a claim cannot approve it.");
+        }
+        if (action == ClaimAction.OPEN) {
+            refuseIfNoteRequired(claim, sheet, people, rates);
         }
         boolean fixes = action == ClaimAction.SETTLE || action == ClaimAction.APPROVE;
         BigDecimal due = !fixes ? null

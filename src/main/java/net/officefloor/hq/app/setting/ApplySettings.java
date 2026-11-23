@@ -39,6 +39,9 @@ public class ApplySettings {
         if (input.proofThresholdGiven()) {
             record(sheet, input, Sheet.PROOF_THRESHOLD, money(input.proofThreshold()));
         }
+        if (input.noteThresholdGiven()) {
+            record(sheet, input, Sheet.NOTE_THRESHOLD, money(input.noteThreshold()));
+        }
         input.perms().forEach(sheet::setPermission);
         if (input.graceDaysGiven()) {
             sheet.setGraceDays(input.graceDays());

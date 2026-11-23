@@ -213,6 +213,9 @@ export interface SheetDto {
   cap: string;
   /** The proof threshold in force on the sheet's today, two decimals ('' when none). */
   proofThreshold: string;
+  /** The note threshold in force on the sheet's today, two decimals ('' when none): a claim due above
+   *  the one in force on its date cannot be opened with an empty note. */
+  noteThreshold: string;
   /** The permission matrix: each action's roles, comma separated ('' when blank: the standing rule). */
   perms: Record<string, string>;
   /** Grace days: on a today change, an open period whose to-date plus these days is before the new
@@ -250,6 +253,8 @@ export interface SettingsChange {
   capFrom?: string;
   proofThresholdFrom?: string;
   proofThreshold?: string;
+  noteThresholdFrom?: string;
+  noteThreshold?: string;
   permOpen?: string;
   permSettle?: string;
   permVoid?: string;

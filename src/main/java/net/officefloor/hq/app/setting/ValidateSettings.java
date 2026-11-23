@@ -27,6 +27,7 @@ public class ValidateSettings {
         String rawCap = request == null ? null : request.cap();
         String rawProof = request == null ? null : request.proofThreshold();
         String rawGrace = request == null ? null : request.graceDays();
+        String rawNote = request == null ? null : request.noteThreshold();
         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
         if (request != null) {
             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
@@ -37,7 +38,7 @@ public class ValidateSettings {
         boolean limitGiven = rawLimit != null
                 || (rawFloor == null && rawTerms == null && rawLate == null && rawPolicy == null && rawNumbering == null
                         && rawGradeTerms.isEmpty() && rawCap == null && rawProof == null && rawPerms.isEmpty()
-                        && rawGrace == null);
+                        && rawGrace == null && rawNote == null);
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -143,6 +144,17 @@ public class ValidateSettings {
                 proofThreshold = new BigDecimal(text).setScale(2);
             }
         }
+        BigDecimal noteThreshold = null;
+        if (rawNote != null) {
+            String text = rawNote.trim();
+            if (!text.isEmpty()) {
+                if (!MONEY.matcher(text).matches()) {
+                    throw new InvalidSettingException(
+                            "The note threshold must be a number of 0.00 or more, with up to two decimals, or blank.");
+                }
+                noteThreshold = new BigDecimal(text).setScale(2);
+            }
+        }
         Integer graceDays = null;
         if (rawGrace != null) {
             String text = rawGrace.trim();
@@ -186,11 +198,12 @@ public class ValidateSettings {
             if (gradeTerms.containsKey("C")) fromDate(from, Sheet.gradeTermsKey("C"), request.termsCFrom());
             if (rawCap != null) fromDate(from, Sheet.CAP, request.capFrom());
             if (rawProof != null) fromDate(from, Sheet.PROOF_THRESHOLD, request.proofThresholdFrom());
+            if (rawNote != null) fromDate(from, Sheet.NOTE_THRESHOLD, request.noteThresholdFrom());
         }
         body.set(new SettingsInput(limitGiven, limit, floor, terms, latePct, rawPolicy != null, policyDate,
                 rawNumbering != null, numberingFrom, gradeTerms,
                 rawCap != null, cap, from, rawProof != null, proofThreshold, perms,
-                rawGrace != null, graceDays));
+                rawGrace != null, graceDays, rawNote != null, noteThreshold));
     }
 
     /** Put {@code key}'s from-date into {@code from} when one is given (blank: none, the sheet's today). */

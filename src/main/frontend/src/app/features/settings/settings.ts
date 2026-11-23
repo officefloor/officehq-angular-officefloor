@@ -12,7 +12,7 @@ const ASSIGNABLE_ROLES = ['clerk', 'steward', 'viewer'];
 const GRADES = ['A', 'B', 'C'] as const;
 type GradeKey = (typeof GRADES)[number];
 /** The settings that carry a figure: each is saved from a from-date (blank: the sheet's today). */
-const DATED = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold'] as const;
+const DATED = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold'] as const;
 type DatedKey = (typeof DATED)[number];
 /** The request field carrying each dated setting's from-date. */
 const FROM_FIELD: Record<DatedKey, keyof SettingsChange> = {
@@ -25,6 +25,7 @@ const FROM_FIELD: Record<DatedKey, keyof SettingsChange> = {
   'late-pct': 'latePctFrom',
   cap: 'capFrom',
   'proof-threshold': 'proofThresholdFrom',
+  'note-threshold': 'noteThresholdFrom',
 };
 /** The actions of the permission matrix, the request field carrying each, and its standing rule. */
 const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
@@ -48,7 +49,7 @@ const PERM_DEFAULT: Record<PermAction, string> = {
 const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
 
 const NO_FROM: Record<DatedKey, string> = {
-  'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '',
+  'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '',
 };
 
 /** The reason a 400 gave, or `fallback`. */
@@ -125,6 +126,13 @@ function reasonOf(err: unknown, fallback: string): string {
         Proof threshold (a claim due above it needs a proof to be settled or approved):
         <strong data-testid="setting-proof-threshold-current">{{ proofThreshold() }}</strong>
         @if (proofThreshold() === '') {
+          <span>(none)</span>
+        }
+      </p>
+      <p>
+        Note threshold (a claim due above it needs a note to be opened):
+        <strong data-testid="setting-note-threshold-current">{{ noteThreshold() }}</strong>
+        @if (noteThreshold() === '') {
           <span>(none)</span>
         }
       </p>
@@ -280,6 +288,22 @@ function reasonOf(err: unknown, fallback: string): string {
           [value]="fromField()['proof-threshold']"
           (input)="onFrom('proof-threshold', $event)"
         />
+        <label for="setting-note-threshold">Note threshold (blank: none)</label>
+        <input
+          id="setting-note-threshold"
+          data-testid="setting-note-threshold"
+          inputmode="decimal"
+          [value]="noteThresholdField()"
+          (input)="onNoteThreshold($event)"
+          (focus)="noteThresholdTouched = true"
+        />
+        <label for="setting-note-threshold-from">Note threshold from, yyyy-MM-dd (blank: the sheet's today)</label>
+        <input
+          id="setting-note-threshold-from"
+          data-testid="setting-note-threshold-from"
+          [value]="fromField()['note-threshold']"
+          (input)="onFrom('note-threshold', $event)"
+        />
         <label for="setting-grace-days">Grace days (blank: off)</label>
         <input
           id="setting-grace-days"
@@ -375,6 +399,9 @@ export class Settings {
   protected readonly proofThreshold = computed(() => this.sheets.current()?.proofThreshold ?? '');
   protected readonly proofThresholdField = signal('');
   protected proofThresholdTouched = false;
+  protected readonly noteThreshold = computed(() => this.sheets.current()?.noteThreshold ?? '');
+  protected readonly noteThresholdField = signal('');
+  protected noteThresholdTouched = false;
   protected readonly graceDays = computed(() => this.sheets.current()?.graceDays ?? '');
   protected readonly graceDaysField = signal('');
   protected graceDaysTouched = false;
@@ -427,6 +454,8 @@ export class Settings {
         this.capTouched = false;
         this.proofThresholdField.set(this.proofThreshold());
         this.proofThresholdTouched = false;
+        this.noteThresholdField.set(this.noteThreshold());
+        this.noteThresholdTouched = false;
         this.graceDaysField.set(this.graceDays());
         this.graceDaysTouched = false;
         this.fromField.set({ ...NO_FROM });
@@ -492,6 +521,12 @@ export class Settings {
   protected onProofThreshold(e: Event): void {
     this.proofThresholdField.set((e.target as HTMLInputElement).value);
     this.proofThresholdTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onNoteThreshold(e: Event): void {
+    this.noteThresholdField.set((e.target as HTMLInputElement).value);
+    this.noteThresholdTouched = true;
     this.settingsError.set('');
   }
 
@@ -579,6 +614,11 @@ export class Settings {
         this.settingsError.set('The proof threshold must be a number of 0.00 or more, with up to two decimals, or blank.');
         return;
       }
+      const noteThreshold = this.noteThresholdField().trim();
+      if (this.noteThresholdTouched && noteThreshold !== '' && !LIMIT.test(noteThreshold)) {
+        this.settingsError.set('The note threshold must be a number of 0.00 or more, with up to two decimals, or blank.');
+        return;
+      }
       const graceDays = this.graceDaysField().trim();
       if (this.graceDaysTouched && graceDays !== '' && !DAYS.test(graceDays)) {
         this.settingsError.set('The grace days must be a whole number of days, 0 or more, or blank for off.');
@@ -597,13 +637,15 @@ export class Settings {
         this.limitTouched ||
         (!this.floorTouched && !this.termsTouched && !this.latePctTouched && !this.policyDateTouched &&
           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
-          !this.proofThresholdTouched && this.permTouched.size === 0 && !this.graceDaysTouched)
+          !this.proofThresholdTouched && !this.noteThresholdTouched && this.permTouched.size === 0 &&
+          !this.graceDaysTouched)
       ) {
         settings.clerkLimit = limit;
       }
       if (this.floorTouched) settings.floor = floor;
       if (this.capTouched) settings.cap = cap;
       if (this.proofThresholdTouched) settings.proofThreshold = proofThreshold;
+      if (this.noteThresholdTouched) settings.noteThreshold = noteThreshold;
       if (this.termsTouched) settings.terms = terms;
       if (this.latePctTouched) settings.latePct = latePct;
       if (this.policyDateTouched) settings.policyDate = policyDate;
@@ -626,6 +668,7 @@ export class Settings {
         'late-pct': settings.latePct !== undefined,
         cap: settings.cap !== undefined,
         'proof-threshold': settings.proofThreshold !== undefined,
+        'note-threshold': settings.noteThreshold !== undefined,
       };
       for (const key of DATED) {
         const from = this.fromField()[key].trim();
@@ -645,6 +688,8 @@ export class Settings {
         this.capField.set(this.cap());
         this.proofThresholdTouched = false;
         this.proofThresholdField.set(this.proofThreshold());
+        this.noteThresholdTouched = false;
+        this.noteThresholdField.set(this.noteThreshold());
         this.latePctTouched = false;
         this.policyDateTouched = false;
         this.periodNumberingFromTouched = false;

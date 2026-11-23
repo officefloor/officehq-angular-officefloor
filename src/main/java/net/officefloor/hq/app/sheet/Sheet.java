@@ -37,6 +37,7 @@ public class Sheet {
     public static final String LATE_PCT = "late-pct";
     public static final String CAP = "cap";
     public static final String PROOF_THRESHOLD = "proof-threshold";
+    public static final String NOTE_THRESHOLD = "note-threshold";
 
     /** The actions the permission matrix covers, in the order they are saved and shown. */
     public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
@@ -194,6 +195,16 @@ public class Sheet {
     /** The proof threshold in force on the sheet's today (null: none). */
     public BigDecimal getProofThreshold() {
         return proofThresholdOn(today);
+    }
+
+    /** The note threshold in force on {@code date} (null: none). */
+    public BigDecimal noteThresholdOn(LocalDate date) {
+        return moneyOn(NOTE_THRESHOLD, date);
+    }
+
+    /** The note threshold in force on the sheet's today (null: none). */
+    public BigDecimal getNoteThreshold() {
+        return noteThresholdOn(today);
     }
 
     /** The floor in force on {@code date} (the starting 1.00 before any is recorded). */

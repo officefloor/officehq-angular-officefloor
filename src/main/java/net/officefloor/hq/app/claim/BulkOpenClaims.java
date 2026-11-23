@@ -24,7 +24,7 @@ import net.officefloor.plugin.variable.Val;
 /** Open each selected claim in list order (people in the order they were added, each person's claims
  *  newest first), each as its own change: it takes the sheet's next number and records who opened it,
  *  then its CLAIM_OPENED line and the ROLLUP and TOTALS lines it moved. A selected claim that cannot be
- *  opened (not a draft, dated in a closed period, not on the sheet, or the user's role may not open)
+ *  opened (not a draft, dated in a closed period, not on the sheet, the user's role may not open, or its due is above the note threshold with an empty note)
  *  is left as it is and counted as
  *  refused. */
 public class BulkOpenClaims {
@@ -56,6 +56,11 @@ public class BulkOpenClaims {
                 continue;
             }
             if (!ClaimAction.OPEN.allowedFrom(claim.getStatus())) {
+                continue;
+            }
+            try {
+                ApplyClaimAction.refuseIfNoteRequired(claim, sheet, people, rates);
+            } catch (InvalidClaimException e) {
                 continue;
             }
             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);

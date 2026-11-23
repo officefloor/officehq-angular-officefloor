@@ -10,13 +10,14 @@ package net.officefloor.hq.app.setting;
  *  proofThreshold: up to two decimals, blank for none; dated by proofThresholdFrom like the rest.
  *  permOpen ... permReopen: the permission matrix, the roles (clerk, steward) that may take each
  *  action, comma separated; blank for the standing rule. Not dated.
- *  graceDays: a whole number of days, 0 or more, blank for off. Not dated. */
+ *  graceDays: a whole number of days, 0 or more, blank for off. Not dated.
+ *  noteThreshold: up to two decimals, blank for none; dated by noteThresholdFrom like the rest. */
 public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
         String periodNumberingFrom, String termsA, String termsB, String termsC, String cap,
         String clerkLimitFrom, String floorFrom, String termsFrom, String latePctFrom, String termsAFrom,
         String termsBFrom, String termsCFrom, String capFrom, String proofThreshold, String proofThresholdFrom,
         String permOpen, String permSettle, String permVoid, String permReassign, String permClose,
-        String permReopen, String graceDays) {
+        String permReopen, String graceDays, String noteThreshold, String noteThresholdFrom) {
 
     /** The permission matrix entries given, by action (an entry left out is absent). */
     public java.util.Map<String, String> perms() {

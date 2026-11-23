@@ -33,27 +33,27 @@ import net.officefloor.hq.app.statement.Statement;
  *  when it has none and uses the sheet's terms), cap (two decimals, "" when none: each person's due-total
  *  is at most it, and every sum of due-totals uses the capped figure), proofThreshold (two decimals, "" when none,
  *  the value in force on the sheet's today), perms (the permission matrix: each action's roles, comma
- *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), watched (the ids of the people the signed-in user watches). Each person shows their
+ *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), watched (the ids of the people the signed-in user watches). Each person shows their
  *  patrons and backing (see {@link PersonResponse#withPatrons}). */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
         String clerkLimit, List<RoleRow> roles, String floor, int terms, int overdueCount, String overdueTotal, String latePct,
         String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms,
         String cap, String proofThreshold, Map<String, String> perms, String graceDays, List<Long> watched,
-        List<DelegationRow> delegations, String archived) {
+        List<DelegationRow> delegations, String archived, String noteThreshold) {
 
     /** The sheet with the ids of the people the signed-in user watches. */
     public SheetResponse withWatched(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, ids, delegations, archived);
+                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold);
     }
 
     /** The sheet with its delegations, in the order they were made. */
     public SheetResponse withDelegations(List<DelegationRow> rows) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, rows, archived);
+                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold);
     }
 
     /** The sheet with the people {@code user} watches and the sheet's delegations. */
@@ -181,7 +181,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 gradeTerms(sheet), sheet.getCap() == null ? "" : sheet.getCap().setScale(2).toPlainString(),
                 sheet.getProofThreshold() == null ? "" : sheet.getProofThreshold().toPlainString(),
                 permsOf(sheet), sheet.getGraceDays() == null ? "" : String.valueOf(sheet.getGraceDays()), List.of(),
-                List.of(), sheet.isArchived() ? "yes" : "no");
+                List.of(), sheet.isArchived() ? "yes" : "no",
+                sheet.getNoteThreshold() == null ? "" : sheet.getNoteThreshold().toPlainString());
     }
 
     /** The figures added up (two decimals), leaving out the single highest and the single lowest
