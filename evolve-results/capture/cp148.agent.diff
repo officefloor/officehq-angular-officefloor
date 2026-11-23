@@ -1,0 +1,37 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 24b1c7b..114f909 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -87,7 +87,7 @@ export interface PersonDto {
+   grade: Grade;
+   /** Raised by one each time the person is edited; an edit sends the version its form loaded. */
+   version: number;
+-  /** The sum of the amounts of the person's OPEN and SETTLED claims, with two decimals. */
++  /** The sum of the amounts of the person's claims that count, leaving out corrections, with two decimals. */
+   claimed: string;
+   /** The person's claims, newest first. */
+   claims: ClaimDto[];
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index db392bd..412231e 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -11,7 +11,7 @@ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.hq.app.statement.Statement;
+ 
+ /** A person with their claims (newest first), claimed: the sum of the amounts of their
+- *  claims that count (OPEN, PENDING and SETTLED), and
++ *  claims that count (OPEN, PENDING and SETTLED), leaving out corrections (claims that correct another), and
+  *  dueTotal: the sum of the (already rounded) due figures of their claims that count, skipping those
+  *  that are n/a (0.00 when none); "n/a" when no rate of their grade is in force on the sheet's today,
+  *  unless a counting settled or stated claim keeps a fixed figure, or a counting claim dated under
+@@ -300,8 +300,8 @@ public record PersonResponse(long id, String name, String grade, long version, S
+     }
+ 
+     /** The sum of the amounts of the person's claims that count (OPEN, PENDING and SETTLED; SETTLED only
+-     *  while the person is held), with two decimals. */
++     *  while the person is held), leaving out corrections (claims that correct another), with two decimals. */
+     public static BigDecimal claimed(Person person, List<Claim> claims, Sheet sheet) {
+-        return claims.stream().filter(c -> c.countsFor(person, sheet.getToday())).map(Claim::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
++        return claims.stream().filter(c -> c.countsFor(person, sheet.getToday()) && c.getCorrects() == null).map(Claim::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+     }
+ }
