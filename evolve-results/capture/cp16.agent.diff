@@ -1,0 +1,314 @@
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/AuditRollup.java b/src/main/java/net/officefloor/hq/app/rollup/AuditRollup.java
+new file mode 100644
+index 0000000..dccf47f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rollup/AuditRollup.java
+@@ -0,0 +1,35 @@
++package net.officefloor.hq.app.rollup;
++
++import jakarta.servlet.http.HttpServletRequest;
++import java.util.Map;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.statement.StatementRepository;
++import net.officefloor.plugin.variable.Val;
++
++/** Follow a change, after its own lines, by one ROLLUP line per person whose claimed or due-total it
++ *  moved (people in the order they were added; a person new to the sheet counts as moved), then a
++ *  TOTALS line when the sheet's claimed-total or due-total moved. A change that moves no figure
++ *  adds nothing. */
++public class AuditRollup {
++
++    public void audit(@Val RollupSnapshot before, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
++            RateRepository rates, StatementRepository statements, Audit audit, HttpServletRequest http) {
++        RollupSnapshot after = RollupSnapshot.of(sheet, people, claims, rates, statements);
++        String user = Audit.user(http);
++        for (Map.Entry<Long, RollupSnapshot.Figures> entry : after.people().entrySet()) {
++            RollupSnapshot.Figures now = entry.getValue();
++            if (!now.sameFiguresAs(before.people().get(entry.getKey()))) {
++                audit.change("ROLLUP", sheet.getId(), user, "person=" + now.name(), "claimed=" + now.claimed(),
++                        "due-total=" + now.dueTotal());
++            }
++        }
++        if (!after.claimedTotal().equals(before.claimedTotal()) || !after.dueTotal().equals(before.dueTotal())) {
++            audit.change("TOTALS", sheet.getId(), user, "claimed-total=" + after.claimedTotal(),
++                    "due-total=" + after.dueTotal());
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/RollupSnapshot.java b/src/main/java/net/officefloor/hq/app/rollup/RollupSnapshot.java
+new file mode 100644
+index 0000000..22890d6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rollup/RollupSnapshot.java
+@@ -0,0 +1,38 @@
++package net.officefloor.hq.app.rollup;
++
++import java.util.LinkedHashMap;
++import java.util.Map;
++import java.util.Objects;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonResponse;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.sheet.SheetResponse;
++import net.officefloor.hq.app.statement.StatementRepository;
++
++/** The sheet's figures at one moment: each person's (by id, in the order they were added) name,
++ *  claimed and due-total, and the sheet's claimed-total and due-total, as shown. */
++public record RollupSnapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal) {
++
++    /** One person's figures, as shown. */
++    public record Figures(String name, String claimed, String dueTotal) {
++
++        boolean sameFiguresAs(Figures other) {
++            return other != null && Objects.equals(claimed, other.claimed) && Objects.equals(dueTotal, other.dueTotal);
++        }
++    }
++
++    /** The sheet's figures as the store holds them now. */
++    public static RollupSnapshot of(Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates,
++            StatementRepository statements) {
++        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
++                claims.findBySheetIdOrderByIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
++                statements.findBySheetIdOrderByIdAsc(sheet.getId()));
++        Map<Long, Figures> figures = new LinkedHashMap<>();
++        for (PersonResponse p : shown.people()) {
++            figures.put(p.id(), new Figures(p.name(), p.claimed(), p.dueTotal()));
++        }
++        return new RollupSnapshot(figures, shown.claimedTotal(), shown.dueTotal());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/SnapshotRollup.java b/src/main/java/net/officefloor/hq/app/rollup/SnapshotRollup.java
+new file mode 100644
+index 0000000..877d88b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rollup/SnapshotRollup.java
+@@ -0,0 +1,18 @@
++package net.officefloor.hq.app.rollup;
++
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.statement.StatementRepository;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/** Take the sheet's figures before a change, so the change can be followed by the figures it moved. */
++public class SnapshotRollup {
++
++    public void snapshot(@Val Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates,
++            StatementRepository statements, Out<RollupSnapshot> before) {
++        before.set(RollupSnapshot.of(sheet, people, claims, rates, statements));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
+index 3f2b934..063d400 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
+@@ -5,6 +5,10 @@ validate:
+ load:
+   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+   govern: [ transaction ]
++  next: rollupBefore
++rollupBefore:
++  class: net.officefloor.hq.app.rollup.SnapshotRollup
++  govern: [ transaction ]
+   next: loadClaim
+ loadClaim:
+   class: net.officefloor.hq.app.claim.LoadClaim
+@@ -17,6 +21,10 @@ apply:
+ audit:
+   class: net.officefloor.hq.app.claim.AuditClaimEdited
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.AuditRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.sheet.RespondWithSheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml
+index ef4e8e8..97415fc 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/status.PUT.yml
+@@ -6,6 +6,10 @@ validate:
+ load:
+   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+   govern: [ transaction ]
++  next: rollupBefore
++rollupBefore:
++  class: net.officefloor.hq.app.rollup.SnapshotRollup
++  govern: [ transaction ]
+   next: loadClaim
+ loadClaim:
+   class: net.officefloor.hq.app.claim.LoadClaim
+@@ -18,6 +22,10 @@ apply:
+ audit:
+   class: net.officefloor.hq.app.claim.AuditClaimAction
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.AuditRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.sheet.RespondWithSheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+index 84e8887..7d05383 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+@@ -6,6 +6,10 @@ validate:
+ load:
+   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+   govern: [ transaction ]
++  next: rollupBefore
++rollupBefore:
++  class: net.officefloor.hq.app.rollup.SnapshotRollup
++  govern: [ transaction ]
+   next: build
+ build:
+   class: net.officefloor.hq.app.person.BuildPerson
+@@ -14,6 +18,10 @@ build:
+ audit:
+   class: net.officefloor.hq.app.person.AuditPersonAdded
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.AuditRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.sheet.RespondWithSheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
+index 974f215..7c71772 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
+@@ -5,6 +5,10 @@ validate:
+ load:
+   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+   govern: [ transaction ]
++  next: rollupBefore
++rollupBefore:
++  class: net.officefloor.hq.app.rollup.SnapshotRollup
++  govern: [ transaction ]
+   next: loadPerson
+ loadPerson:
+   class: net.officefloor.hq.app.person.LoadPerson
+@@ -17,6 +21,10 @@ apply:
+ audit:
+   class: net.officefloor.hq.app.person.AuditPersonEdited
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.AuditRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.sheet.RespondWithSheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
+index 7c862fc..d22669f 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
+@@ -6,6 +6,10 @@ validate:
+ load:
+   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+   govern: [ transaction ]
++  next: rollupBefore
++rollupBefore:
++  class: net.officefloor.hq.app.rollup.SnapshotRollup
++  govern: [ transaction ]
+   next: loadPerson
+ loadPerson:
+   class: net.officefloor.hq.app.person.LoadPerson
+@@ -18,6 +22,10 @@ build:
+ audit:
+   class: net.officefloor.hq.app.claim.AuditClaimAdded
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.AuditRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.sheet.RespondWithSheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statements.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statements.POST.yml
+index eb47872..2b90693 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statements.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statements.POST.yml
+@@ -2,6 +2,10 @@
+ load:
+   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+   govern: [ transaction ]
++  next: rollupBefore
++rollupBefore:
++  class: net.officefloor.hq.app.rollup.SnapshotRollup
++  govern: [ transaction ]
+   next: loadPerson
+ loadPerson:
+   class: net.officefloor.hq.app.person.LoadPerson
+@@ -14,6 +18,10 @@ take:
+ audit:
+   class: net.officefloor.hq.app.statement.AuditStatement
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.AuditRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.sheet.RespondWithSheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates.PUT.yml
+index 01918cf..7c276e2 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates.PUT.yml
+@@ -6,6 +6,10 @@ validate:
+ load:
+   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+   govern: [ transaction ]
++  next: rollupBefore
++rollupBefore:
++  class: net.officefloor.hq.app.rollup.SnapshotRollup
++  govern: [ transaction ]
+   next: apply
+ apply:
+   class: net.officefloor.hq.app.rate.ApplyRate
+@@ -14,6 +18,10 @@ apply:
+ audit:
+   class: net.officefloor.hq.app.rate.AuditRateSet
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.AuditRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.sheet.RespondWithSheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
+index 41b9a34..31e451a 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
+@@ -5,10 +5,18 @@ validate:
+ load:
+   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+   govern: [ transaction ]
++  next: rollupBefore
++rollupBefore:
++  class: net.officefloor.hq.app.rollup.SnapshotRollup
++  govern: [ transaction ]
+   next: apply
+ apply:
+   class: net.officefloor.hq.app.sheet.ApplyToday
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.AuditRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.sheet.RespondWithSheet
