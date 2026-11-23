@@ -14,6 +14,9 @@ public class ApplyCrew {
             Out<AddedCrew> added) throws InvalidCrewException {
         Person lead = people.findByIdAndSheetId(crew.leadId(), sheet.getId())
                 .orElseThrow(() -> new InvalidCrewException("That lead is not on this sheet."));
+        if (sheet.hasPool(crew.name())) {
+            throw new InvalidCrewException("There is already a pool named \"" + crew.name() + "\".");
+        }
         if (!sheet.addCrew(crew.name(), lead.getId())) {
             throw new InvalidCrewException("There is already a crew named \"" + crew.name() + "\".");
         }

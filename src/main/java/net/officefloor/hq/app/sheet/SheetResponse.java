@@ -286,14 +286,17 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
             boolean balanced, List<BigDecimal> cuts) {
     }
 
-    /** The sheet's pools in the order they were added, each with its members among {@code people}. A pool
+    /** The sheet's pools in the order they were added, then its crews as pools (in the order they were
+     *  added, members from {@link Sheet#crewPoolMembers}), each with its members among {@code people}. A pool
      *  that is a member of none splits the sheet's pot; a pool that is a member of another splits its cut
      *  there (none when that pool has no cuts). */
     static List<PoolRow> pools(Sheet sheet, List<Person> people) {
         Map<Long, Person> byId = people.stream().collect(Collectors.toMap(Person::getId, p -> p, (a, b) -> a));
         Map<String, PoolWork> done = new java.util.HashMap<>();
-        return sheet.getPools().stream().map(pool -> {
-            PoolWork work = work(sheet, pool.getName(), byId, done, new java.util.HashSet<>());
+        List<String> names = new java.util.ArrayList<>(sheet.getPools().stream().map(Pool::getName).toList());
+        sheet.getCrews().forEach(c -> names.add(c.getName()));
+        return names.stream().map(poolName -> {
+            PoolWork work = work(sheet, poolName, byId, done, new java.util.HashSet<>());
             List<PoolMemberRow> members = new java.util.ArrayList<>();
             for (int i = 0; i < work.shown().size(); i++) {
                 PoolMember m = work.shown().get(i);
@@ -302,7 +305,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                         work.cuts() == null || work.cuts().get(i) == null ? "" : work.cuts().get(i).toPlainString(),
                         m.getMemberPool() == null ? "" : m.getMemberPool()));
             }
-            return new PoolRow(pool.getName(), work.total().toPlainString(), work.balanced() ? "yes" : "no", members);
+            return new PoolRow(poolName, work.total().toPlainString(), work.balanced() ? "yes" : "no", members);
         }).toList();
     }
 
@@ -335,7 +338,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<Boolean> held = new java.util.ArrayList<>();
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         List<Boolean> inDates = new java.util.ArrayList<>();
-        for (PoolMember m : sheet.poolMembers(name)) {
+        for (PoolMember m : sheet.hasPool(name) ? sheet.poolMembers(name) : sheet.crewPoolMembers(name)) {
             boolean gone;
             boolean onHold = false;
             if (m.getMemberPool() != null) {

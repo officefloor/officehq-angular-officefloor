@@ -166,7 +166,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
 
     /** Shares of 100.00 among {@code n} patrons in the order they were named: each the equal split
      *  rounded half to even to two decimals, the first-named also taking the remainder. */
-    static List<BigDecimal> shares(int n) {
+    public static List<BigDecimal> shares(int n) {
         List<BigDecimal> out = new java.util.ArrayList<>();
         if (n == 0) {
             return out;

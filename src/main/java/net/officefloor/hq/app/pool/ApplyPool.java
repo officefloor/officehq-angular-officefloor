@@ -8,6 +8,9 @@ import net.officefloor.plugin.variable.Val;
 public class ApplyPool {
 
     public void apply(@Val NewPool pool, @Val Sheet sheet, SheetRepository sheets) throws InvalidPoolException {
+        if (sheet.crew(pool.name()) != null) {
+            throw new InvalidPoolException("There is already a crew named \"" + pool.name() + "\".");
+        }
         if (!sheet.addPool(pool.name())) {
             throw new InvalidPoolException("There is already a pool named \"" + pool.name() + "\".");
         }

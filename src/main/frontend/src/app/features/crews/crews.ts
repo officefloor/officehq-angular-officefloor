@@ -165,6 +165,10 @@ export class Crews {
         this.error.set(`There is already a crew named "${name}".`);
         return;
       }
+      if ((this.sheets.current()?.pools ?? []).some((p) => p.name === name)) {
+        this.error.set(`There is already a pool named "${name}".`);
+        return;
+      }
       if (!this.leadId() || !Number.isFinite(id)) {
         this.error.set("Choose the crew's lead.");
         return;

@@ -17,6 +17,9 @@ public class ApplyPoolMember {
 
     public void apply(@Val NewPoolMember member, @Val Sheet sheet, PersonRepository people, SheetRepository sheets,
             Out<AddedPoolMember> added) throws InvalidPoolException {
+        if (sheet.crew(member.pool()) != null) {
+            throw new InvalidPoolException("Pool \"" + member.pool() + "\" is a crew: its members are the crew's.");
+        }
         if (!sheet.hasPool(member.pool())) {
             throw new InvalidPoolException("There is no pool named \"" + member.pool() + "\".");
         }
@@ -40,7 +43,7 @@ public class ApplyPoolMember {
     private static void addPool(NewPoolMember member, Sheet sheet) throws InvalidPoolException {
         String pool = member.pool();
         String child = member.memberPool();
-        if (!sheet.hasPool(child)) {
+        if (!sheet.hasPool(child) && sheet.crew(child) == null) {
             throw new InvalidPoolException("There is no pool named \"" + child + "\".");
         }
         if (sheet.poolContains(child, pool)) {

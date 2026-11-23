@@ -334,7 +334,7 @@ export interface SheetDto {
   voidReasons: VoidReasonDto[];
   /** The sheet's claim templates, sorted by name. */
   templates: TemplateDto[];
-  /** The sheet's pools, in the order they were added. */
+  /** The sheet's pools, in the order they were added, then its crews as pools (lead and members at equal shares). */
   pools: PoolDto[];
   /** The sheet's crews, in the order they were added. */
   crews?: CrewDto[];

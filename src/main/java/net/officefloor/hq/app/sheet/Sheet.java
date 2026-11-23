@@ -243,6 +243,24 @@ public class Sheet {
         return true;
     }
 
+    /** The members of the crew named {@code crew} as a pool: its lead then its members in the order added,
+     *  at equal shares of 100.00 (split as patrons' shares are, the remainder on the lead). Not stored. */
+    public List<PoolMember> crewPoolMembers(String crew) {
+        Crew c = crew(crew);
+        if (c == null) {
+            return List.of();
+        }
+        List<Long> ids = new ArrayList<>();
+        ids.add(c.getLeadId());
+        crewMembers(crew).forEach(m -> ids.add(m.getPersonId()));
+        List<BigDecimal> shares = net.officefloor.hq.app.person.PersonResponse.shares(ids.size());
+        List<PoolMember> out = new ArrayList<>();
+        for (int i = 0; i < ids.size(); i++) {
+            out.add(new PoolMember(crew, ids.get(i), shares.get(i), i + 1));
+        }
+        return out;
+    }
+
     /** The sheet's crews, in the order they were added. */
     public List<Crew> getCrews() {
         return crews == null ? List.of()
