@@ -43,7 +43,7 @@ public class ApplyClaimAction {
         }
         BigDecimal due = action != ClaimAction.SETTLE ? null
                 : people.findByIdAndSheetId(claim.getPersonId(), sheet.getId())
-                        .map(p -> Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), p.getGrade()), p.getGrade(),
+                        .map(p -> Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), p.gradeOn(claim.getDate())), p.gradeOn(claim.getDate()),
                                 claim.getDate()))
                         .map(pct -> ClaimResponse.shownDue(claim, pct, sheet.getFloor(), sheet.getTerms(),
                                 sheet.getToday(), sheet.getLatePct()))

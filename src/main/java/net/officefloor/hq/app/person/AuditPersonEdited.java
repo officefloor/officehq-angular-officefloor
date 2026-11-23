@@ -12,6 +12,6 @@ public class AuditPersonEdited {
             HttpServletRequest http) {
         repository.flush(); // a refused write fails here, before anything is audited
         audit.change("PERSON_EDITED", sheet.getId(), Audit.user(http),
-                "name=" + person.getName(), "grade=" + person.getGrade());
+                "name=" + person.getName(), "grade=" + person.gradeOn(sheet.getToday()));
     }
 }

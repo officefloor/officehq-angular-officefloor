@@ -14,7 +14,8 @@ import net.officefloor.hq.app.statement.Statement;
  *  claims that count (OPEN and SETTLED), and
  *  dueTotal: the sum of the (already rounded) due figures of their claims that count, skipping those
  *  that are n/a (0.00 when none); "n/a" when no rate of their grade is in force on the sheet's today,
- *  unless a counting settled or stated claim keeps a fixed figure. Each claim's due uses the rate in
+ *  unless a counting settled or stated claim keeps a fixed figure, or a counting claim dated under
+ *  another of their grades has a rate. The grade is the one in force on the sheet's today. Each claim's due uses the rate in
  *  force on the claim's date. statementCount is how many statements were taken of the person;
  *  statedTotal and statementDate are the last statement's due-total and the sheet's today when it
  *  was taken ("" when none was). retired is yes once a retirement date is set (whatever the date),
@@ -70,16 +71,16 @@ public record PersonResponse(long id, String name, String grade, long version, S
         List<Claim> overdue = claims.stream()
                 .filter(c -> c.countsFor(person.isHeld()) && ClaimResponse.isOverdue(c, terms, today)).toList();
         BigDecimal overdueTotal = overdue.stream()
-                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.getGrade(), c.getDate()), floor,
+                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), floor,
                         terms, today, latePct))
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
         Statement last = statements.isEmpty() ? null : statements.get(statements.size() - 1);
         BigDecimal claimed = claimed(person, claims);
-        BigDecimal pct = Rate.pctOn(rates, person.getGrade(), today);
-        return new PersonResponse(person.getId(), person.getName(), person.getGrade(), person.getVersion(),
+        BigDecimal pct = Rate.pctOn(rates, person.gradeOn(today), today);
+        return new PersonResponse(person.getId(), person.getName(), person.gradeOn(today), person.getVersion(),
                 claimed.toPlainString(),
-                claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.getGrade(), c.getDate()), floor,
+                claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), floor,
                         Period.nameOn(periods, c.getDate()), terms, today, latePct)).toList(),
                 dueTotal(person, claims, rates, pct, floor, terms, today, latePct), statements.size(),
                 last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString(),
@@ -91,12 +92,17 @@ public record PersonResponse(long id, String name, String grade, long version, S
     private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday,
             BigDecimal floor, int terms, LocalDate today, BigDecimal latePct) {
         List<Claim> counting = claims.stream().filter(c -> c.countsFor(person.isHeld())).toList();
+        // n/a when no rate of today's grade is in force, unless a claim keeps a fixed figure or one
+        // dated under another grade has a rate of that grade
+        String gradeToday = person.gradeOn(today);
         if (pctToday == null && counting.stream()
-                .noneMatch(c -> c.getSettledDue() != null || (c.isStated() && c.getStatedDue() != null))) {
+                .noneMatch(c -> c.getSettledDue() != null || (c.isStated() && c.getStatedDue() != null)
+                        || (!gradeToday.equals(person.gradeOn(c.getDate()))
+                                && Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()) != null))) {
             return "n/a";
         }
         return counting.stream()
-                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.getGrade(), c.getDate()), floor,
+                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), floor,
                         terms, today, latePct))
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();

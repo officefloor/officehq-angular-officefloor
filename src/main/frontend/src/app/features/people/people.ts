@@ -37,6 +37,14 @@ import { QuickAdd } from './quick-add';
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
+        <label for="person-form-grade-from">Grade from (blank: today)</label>
+        <input
+          id="person-form-grade-from"
+          type="date"
+          data-testid="person-form-grade-from"
+          [value]="gradeFrom()"
+          (input)="onGradeFrom($event)"
+        />
         <button type="submit" data-testid="person-form-submit">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -168,6 +176,8 @@ export class People {
   protected readonly overdueTotal = computed(() => this.sheets.current()?.overdueTotal ?? '0.00');
   protected readonly name = signal('');
   protected readonly grade = signal<Grade>('A');
+  /** The from-date of the form's grade (yyyy-MM-dd; '' for the sheet's today). */
+  protected readonly gradeFrom = signal('');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal('');
   /** Each person row's error from its last refused action, by person id. */
@@ -315,7 +325,13 @@ export class People {
     this.error.set('');
   }
 
+  protected onGradeFrom(e: Event): void {
+    this.gradeFrom.set((e.target as HTMLInputElement).value);
+    this.error.set('');
+  }
+
   protected openEditor(p: PersonDto): void {
+    this.gradeFrom.set('');
     this.editingId.set(p.id);
     this.name.set(p.name);
     this.grade.set(p.grade);
@@ -344,6 +360,7 @@ export class People {
     this.editingId.set(null);
     this.name.set('');
     this.grade.set('A');
+    this.gradeFrom.set('');
     this.error.set('');
   }
 
@@ -360,7 +377,7 @@ export class People {
 
   private async save(): Promise<void> {
     this.error.set('');
-    const person = { name: this.name().trim(), grade: this.grade() };
+    const person = { name: this.name().trim(), grade: this.grade(), gradeFrom: this.gradeFrom() };
     if (person.name.trim() === '') {
       this.error.set('Type a name for the person.');
       return;

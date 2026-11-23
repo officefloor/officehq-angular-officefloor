@@ -1,5 +1,7 @@
 package net.officefloor.hq.app.person;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Set;
 
 /** The checks of a person's values, shared by every form that takes them. */
@@ -20,6 +22,15 @@ public final class PersonChecks {
         if (!GRADES.contains(grade)) {
             throw new InvalidPersonException("The grade must be A, B or C.");
         }
-        return new PersonRequest(name, grade, request.version());
+        String gradeFrom = request.gradeFrom() == null ? "" : request.gradeFrom().trim();
+        LocalDate from = null;
+        if (!gradeFrom.isEmpty()) {
+            try {
+                from = LocalDate.parse(gradeFrom);
+            } catch (DateTimeParseException e) {
+                throw new InvalidPersonException("The grade's from-date must be a date (yyyy-MM-dd).");
+            }
+        }
+        return new PersonRequest(name, grade, request.version(), gradeFrom, from);
     }
 }

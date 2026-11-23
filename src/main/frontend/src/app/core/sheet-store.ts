@@ -81,6 +81,9 @@ export interface PersonDto {
 export interface PersonInput {
   name: string;
   grade: Grade;
+  /** The grade's from-date (yyyy-MM-dd; '' for the sheet's today). A new person's first grade
+   *  applies from the beginning of time. */
+  gradeFrom?: string;
 }
 
 /** An edit of a person: the new values and the version of the person the editor loaded. */

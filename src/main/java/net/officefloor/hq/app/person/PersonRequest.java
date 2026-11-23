@@ -1,6 +1,14 @@
 package net.officefloor.hq.app.person;
 
-/** Body of an add or edit of a person: a name and a grade (A, B or C). An edit also names the
- *  version of the person its form loaded (null on an add). */
-public record PersonRequest(String name, String grade, Long version) {
+import java.time.LocalDate;
+
+/** Body of an add or edit of a person: a name, a grade (A, B or C) and the grade's from-date
+ *  (yyyy-MM-dd; blank: the sheet's today; an add's first grade applies from the beginning of time
+ *  whatever it says). An edit also names the version of the person its form loaded (null on an add).
+ *  {@code from} is the checked from-date (null when blank), set by {@link PersonChecks}. */
+public record PersonRequest(String name, String grade, Long version, String gradeFrom, LocalDate from) {
+
+    public PersonRequest(String name, String grade, Long version) {
+        this(name, grade, version, null, null);
+    }
 }

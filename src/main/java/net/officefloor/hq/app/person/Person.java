@@ -1,6 +1,10 @@
 package net.officefloor.hq.app.person;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -8,9 +12,12 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
-/** A person on a sheet: a name and a grade (A, B or C). */
+/** A person on a sheet: a name and their dated grades (A, B or C), see {@link #gradeOn}. */
 @Entity
 @Table(name = "person")
 public class Person {
@@ -29,8 +36,14 @@ public class Person {
     @Column(name = "name_key", nullable = false)
     private String nameKey;
 
+    /** The grade last recorded; kept for the column, never read (see {@link #grades}). */
     @Column(nullable = false)
     private String grade;
+
+    /** The person's grades, each in force from its from-date until the next takes over. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "person_grade", joinColumns = @JoinColumn(name = "person_id"))
+    private List<PersonGrade> grades = new ArrayList<>();
 
     /** Raised by one on each save of an edit; an edit loaded at another version is refused. */
     @Version
@@ -52,6 +65,7 @@ public class Person {
         this.sheetId = sheetId;
         setName(name);
         this.grade = grade;
+        this.grades.add(new PersonGrade(null, grade)); // the first grade applies from the beginning of time
     }
 
     public Long getId() {
@@ -80,12 +94,32 @@ public class Person {
         return version;
     }
 
-    public String getGrade() {
-        return grade;
+    /** The grade in force on {@code date}: the one whose from-date is the latest on or before it (no
+     *  from-date counts as the earliest); the earliest one when none has started by then. */
+    public String gradeOn(LocalDate date) {
+        PersonGrade best = null;
+        PersonGrade earliest = null;
+        for (PersonGrade g : grades) {
+            if (earliest == null || (g.getFrom() == null)
+                    || (earliest.getFrom() != null && g.getFrom().isBefore(earliest.getFrom()))) {
+                earliest = g;
+            }
+            if (g.getFrom() != null && g.getFrom().isAfter(date)) {
+                continue;
+            }
+            if (best == null || (best.getFrom() == null && g.getFrom() != null)
+                    || (best.getFrom() != null && g.getFrom() != null && g.getFrom().isAfter(best.getFrom()))) {
+                best = g;
+            }
+        }
+        return best != null ? best.getGrade() : earliest != null ? earliest.getGrade() : grade;
     }
 
-    public void setGrade(String grade) {
+    /** Record {@code grade} from {@code from}, replacing the grade recorded for that same from-date. */
+    public void recordGrade(String grade, LocalDate from) {
         this.grade = grade;
+        grades.removeIf(g -> Objects.equals(g.getFrom(), from));
+        grades.add(new PersonGrade(from, grade));
     }
 
     public LocalDate getRetiredFrom() {

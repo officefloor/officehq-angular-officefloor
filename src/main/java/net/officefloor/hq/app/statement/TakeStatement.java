@@ -26,7 +26,7 @@ public class TakeStatement {
         for (Claim claim : theirs) {
             if (claim.countsFor(person.isHeld())) {
                 counting++;
-                claim.bind(ClaimResponse.figure(claim, Rate.pctOn(sheetRates, person.getGrade(), claim.getDate()),
+                claim.bind(ClaimResponse.figure(claim, Rate.pctOn(sheetRates, person.gradeOn(claim.getDate()), claim.getDate()),
                         sheet.getFloor()));
             } else {
                 claim.unbind();
