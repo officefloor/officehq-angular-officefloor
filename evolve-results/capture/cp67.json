@@ -1,0 +1,64 @@
+{
+  "checkpoint": 67,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp67_active-people",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person whether they are active: yes when they have an OPEN or PENDING claim that\ncounts dated within the 30 days up to and including the sheet's today. The summary shows per\ngrade the number of active people on that grade (retired people excluded).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person whether they are active: yes when they have an OPEN or PENDING claim that\ncounts dated within the 30 days up to and including the sheet's today. The summary shows per\ngrade the number of active people on that grade (retired people excluded).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "56fb8f36b2c5f49d5ddcd84937bdb7a55c48e828",
+  "reset_sha": "",
+  "preagent_sha": "49eb50f6bb9ea67a0ef19ce1666408d9389f574f",
+  "prev_sha": "49eb50f6bb9ea67a0ef19ce1666408d9389f574f",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6372383999999999,
+    "input_tokens": 36,
+    "output_tokens": 5199,
+    "cache_read_tokens": 685092,
+    "cache_creation_tokens": 49512,
+    "num_turns": 17,
+    "duration_ms": 193793,
+    "duration_api_ms": 52028,
+    "model": "claude-opus-5-5",
+    "session_id": "96f23ff2-9ae1-4a1f-bb6e-5de0d9d04519",
+    "stop_reason": "success",
+    "result_text": "Each person now shows whether they're active, and the summary shows how many active people are on each grade. `bin/e2e` passes all 4 tests in the spec.\n\n**How \"active\" is decided:** a person is active when they have an OPEN or PENDING claim that counts and is dated from the sheet's today minus 29 days up to today. That's 30 days including today. The tests confirm the boundary: with today 2026-03-10, a claim dated 2026-02-09 makes someone active and one dated 2026-02-08 doesn't. \"Counts\" uses the app's existing rule, so a deferred claim doesn't make someone active. Neither does an open claim covered by a hold unless a statement binds it. If the sheet has no today set, nobody is active.\n\n**What changed:**\n- **Server** (`person/PersonResponse.java`): each person sent to the screen now carries `active` (`yes`/`no`), worked out by a new `isActive` method. I updated the places that copy a person record so the new field is carried along.\n- **Front end:**\n  - `core/sheet-store.ts` has the new `active` field.\n  - `features/people/people.ts` shows it on each person's row as `person-active`.\n  - `features/summary/summary.ts` has a new \"Active\" column per grade (`summary-grade-<grade>-active`). It counts only non-retired people, the same ones the grade's people count already uses.\n\nNo database change was needed, since this is worked out from data the app already stores. Nothing new is written to the audit file.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6372383999999999,
+        "num_turns": 17,
+        "duration_ms": 193793,
+        "duration_api_ms": 52028,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp67.agent.jsonl",
+  "agent_diff_file": "cp67.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
