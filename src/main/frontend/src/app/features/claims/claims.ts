@@ -48,6 +48,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <span data-testid="claim-amount">{{ c.amount }}</span>
             on <span data-testid="claim-date">{{ c.date }}</span>
             <span data-testid="claim-note">{{ c.note }}</span>
+            — due <span data-testid="claim-due">{{ c.due }}</span>
             <button
               type="button"
               data-testid="claim-edit"

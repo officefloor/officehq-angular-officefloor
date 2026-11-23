@@ -1,0 +1,20 @@
+# Set the sheet's rate for a grade. Validate first so a bad grade or percent is refused (400) and
+# nothing is written.
+validate:
+  class: net.officefloor.hq.app.rate.ValidateRate
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.rate.ApplyRate
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.rate.AuditRateSet
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

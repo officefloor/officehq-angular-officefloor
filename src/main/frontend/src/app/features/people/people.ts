@@ -12,6 +12,7 @@ import { Claims } from '../claims/claims';
     <section aria-label="People">
       <h2>People</h2>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
+      <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       <form (submit)="submit($event)" [attr.aria-label]="editingId() === null ? 'Add person' : 'Edit person'">
         <label for="person-form-name">Name</label>
         <input
@@ -58,6 +59,7 @@ import { Claims } from '../claims/claims';
                 Edit
               </button>
               — claimed <span data-testid="person-claimed">{{ p.claimed }}</span>
+              — due <span data-testid="person-due-total">{{ p.dueTotal }}</span>
               <app-claims [person]="p" />
             </li>
           }
@@ -71,6 +73,7 @@ export class People {
   protected readonly grades: Grade[] = ['A', 'B', 'C'];
   protected readonly people = computed(() => this.sheets.current()?.people ?? []);
   protected readonly claimedTotal = computed(() => this.sheets.current()?.claimedTotal ?? '0.00');
+  protected readonly dueTotal = computed(() => this.sheets.current()?.dueTotal ?? '0.00');
   protected readonly name = signal('');
   protected readonly grade = signal<Grade>('A');
   protected readonly editingId = signal<number | null>(null);

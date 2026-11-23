@@ -11,6 +11,8 @@ export interface ClaimDto {
   /** yyyy-MM-dd */
   date: string;
   note: string;
+  /** The amount times the person's grade's rate, divided by 100 (two decimals), or "n/a". */
+  due: string;
 }
 
 export interface ClaimInput {
@@ -28,6 +30,8 @@ export interface PersonDto {
   claimed: string;
   /** The person's claims, newest first. */
   claims: ClaimDto[];
+  /** Claimed times the grade's rate, divided by 100 (two decimals), or "n/a" with no rate. */
+  dueTotal: string;
 }
 
 export interface PersonInput {
@@ -43,6 +47,10 @@ export interface SheetDto {
   people: PersonDto[];
   /** Everyone's claimed added up, with two decimals. */
   claimedTotal: string;
+  /** Each grade's rate, a percent with two decimals; a grade with no rate is absent. */
+  rates: Partial<Record<Grade, string>>;
+  /** Everyone's due-total added up, skipping n/a, with two decimals. */
+  dueTotal: string;
 }
 
 // The active sheet. A sheet is chosen by id and re-read from the server each time it is loaded;
@@ -112,6 +120,14 @@ export class SheetStore {
         `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}`,
         claim,
       ),
+    );
+  }
+
+  /** Set the rate (a percent) for a grade. Rejects (HTTP 400) when the percent is not acceptable. */
+  async setRate(grade: Grade, pct: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/rates`, { grade, pct }),
     );
   }
 
