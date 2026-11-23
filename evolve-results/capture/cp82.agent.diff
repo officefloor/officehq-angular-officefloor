@@ -1,0 +1,190 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index f005645..968ac6d 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -116,6 +116,10 @@ export interface PersonDto {
+   aged31to60: string;
+   /** The same for claims aged 61 days or more. */
+   aged61: string;
++  /** The due of their SETTLED claims that count, at their frozen figures (two decimals). */
++  settledTotal: string;
++  /** The due of their OPEN and PENDING claims that count (two decimals). */
++  openTotal: string;
+   /** The late percent with two decimals: an overdue claim's due gains, for each full 30 days it is overdue, the
+    *  percent in force on that boundary date of its figure (starts at 0.00). */
+   latePct: string;
+@@ -218,6 +222,10 @@ export interface SheetDto {
+   periodNumberingFrom: string;
+   /** The entry date (yyyy-MM-dd; '' when off): while set, the default date of a new claim. */
+   entryDate: string;
++  /** Everyone's settled-total added up (not trimmed). */
++  settledTotal: string;
++  /** Everyone's open-total added up (not trimmed). */
++  openTotal: string;
+   /** Each grade's own terms in days; '' when the grade has none and uses the sheet's terms. */
+   gradeTerms: Record<string, string>;
+   /** The cap with two decimals: each person's due-total is at most it ('' when none). */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 424cd4e..02f6ff7 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -19,6 +19,10 @@ import { BulkGrade } from './bulk-grade';
+         Overdue: <strong data-testid="rollup-overdue-count">{{ overdueCount() }}</strong>
+         totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong>
+       </p>
++      <p>
++        Settled total: <strong data-testid="rollup-settled-total">{{ settledTotal() }}</strong>
++        — open total: <strong data-testid="rollup-open-total">{{ openTotal() }}</strong>
++      </p>
+       <form (submit)="submit($event)" [attr.aria-label]="editingId() === null ? 'Add person' : 'Edit person'">
+         <label for="person-form-name">Name</label>
+         <input
+@@ -103,6 +107,8 @@ import { BulkGrade } from './bulk-grade';
+               </button>
+               — claimed <span data-testid="person-claimed">{{ p.claimed }}</span>
+               — due <span data-testid="person-due-total">{{ p.dueTotal }}</span>
++              — settled <span data-testid="person-settled-total">{{ p.settledTotal }}</span>
++              — open <span data-testid="person-open-total">{{ p.openTotal }}</span>
+               — excess over cap <span data-testid="person-excess">{{ p.excess }}</span>
+               @for (t of p.periodTotals; track t.period) {
+                 — {{ t.period }} due
+@@ -261,6 +267,8 @@ export class People {
+   protected readonly holdTos = signal<Record<number, string>>({});
+   protected readonly claimedTotal = computed(() => this.sheets.current()?.claimedTotal ?? '0.00');
+   protected readonly dueTotal = computed(() => this.sheets.current()?.dueTotal ?? '0.00');
++  protected readonly settledTotal = computed(() => this.sheets.current()?.settledTotal ?? '0.00');
++  protected readonly openTotal = computed(() => this.sheets.current()?.openTotal ?? '0.00');
+   protected readonly overdueCount = computed(() => this.sheets.current()?.overdueCount ?? 0);
+   protected readonly overdueTotal = computed(() => this.sheets.current()?.overdueTotal ?? '0.00');
+   protected readonly name = signal('');
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 652c8ba..761c41b 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -30,12 +30,15 @@ import net.officefloor.hq.app.statement.Statement;
+  *  sheet's periods (see {@link #withPeriodTotals}). active is yes when they have an OPEN or PENDING
+  *  claim that counts dated within the 30 days up to and including the sheet's today, else no.
+  *  aged0to30, aged31to60 and aged61 split the due of their OPEN and PENDING claims that count by
+- *  age on the sheet's today (see {@link #aged}). */
++ *  age on the sheet's today (see {@link #aged}). settledTotal is the due of their SETTLED claims that
++ *  count (at their frozen figures, corrections included) and openTotal the due of their OPEN and
++ *  PENDING claims that count, each skipping n/a (two decimals): together they make the due-total
++ *  before the cap (see {@link #statusTotal}). */
+ public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
+         String dueTotal, int statementCount, String statedTotal, String statementDate,
+         String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal,
+         String patrons, String backing, List<HoldRow> holds, String excess, List<PeriodTotal> periodTotals, String terms, String active,
+-        String aged0to30, String aged31to60, String aged61) {
++        String aged0to30, String aged31to60, String aged61, String settledTotal, String openTotal) {
+ 
+     /** The person's due-total for one of the sheet's periods: the period's name and the due of their
+      *  claims that count whose due-by falls in it, skipping n/a (two decimals; the figure fixed when the period was
+@@ -47,7 +50,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+     public PersonResponse withPeriodTotals(List<PeriodTotal> totals) {
+         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, patrons, backing, holds, excess,
+-                totals, terms, active, aged0to30, aged31to60, aged61);
++                totals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal);
+     }
+ 
+     /** One of the person's holds: from (yyyy-MM-dd, "" for the beginning of time) to (yyyy-MM-dd,
+@@ -134,7 +137,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+                 .map(c -> new BigDecimal(c.due())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, names,
+-                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61);
++                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal);
+     }
+ 
+     /** The person with their due-total held to the sheet's {@code cap} (null: no cap): above it, the
+@@ -150,7 +153,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         }
+         return new PersonResponse(id, name, grade, version, claimed, claims, cap.setScale(2).toPlainString(),
+                 statementCount, statedTotal, statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal,
+-                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61);
++                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal);
+     }
+ 
+     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
+@@ -184,7 +187,8 @@ public record PersonResponse(long id, String name, String grade, long version, S
+                 person.getTerms() == null ? "" : person.getTerms().toString(),
+                 isActive(person, claims, today) ? "yes" : "no",
+                 aged(person, claims, rates, sheet, 0, 30), aged(person, claims, rates, sheet, 31, 60),
+-                aged(person, claims, rates, sheet, 61, Long.MAX_VALUE));
++                aged(person, claims, rates, sheet, 61, Long.MAX_VALUE),
++                statusTotal(person, claims, rates, sheet, false), statusTotal(person, claims, rates, sheet, true));
+     }
+ 
+     /** The sum of the due figures (skipping n/a, two decimals) of the person's OPEN and PENDING claims
+@@ -206,6 +210,18 @@ public record PersonResponse(long id, String name, String grade, long version, S
+                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
+     }
+ 
++    /** The sum of the due figures (skipping n/a, two decimals) of the person's claims that count that
++     *  are OPEN or PENDING ({@code open}) or SETTLED (not {@code open}). */
++    public static String statusTotal(Person person, List<Claim> claims, List<Rate> rates, Sheet sheet, boolean open) {
++        return claims.stream()
++                .filter(c -> c.countsFor(person, sheet.getToday()))
++                .filter(c -> open ? c.getStatus().isOpen()
++                        : c.getStatus() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED)
++                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet))
++                .filter(java.util.Objects::nonNull)
++                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
++    }
++
+     /** Whether the person is active: they have an OPEN or PENDING claim that counts, dated within the
+      *  30 days up to and including the sheet's {@code today}. */
+     public static boolean isActive(Person person, List<Claim> claims, LocalDate today) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 8196475..1b2ee77 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -33,27 +33,27 @@ import net.officefloor.hq.app.statement.Statement;
+  *  when it has none and uses the sheet's terms), cap (two decimals, "" when none: each person's due-total
+  *  is at most it, and every sum of due-totals uses the capped figure), proofThreshold (two decimals, "" when none,
+  *  the value in force on the sheet's today), perms (the permission matrix: each action's roles, comma
+- *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches). Each person shows their
++ *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), settledTotal and openTotal (everyone's settled- and open-totals simply added up, not trimmed). Each person shows their
+  *  patrons and backing (see {@link PersonResponse#withPatrons}). */
+ public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
+         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
+         String clerkLimit, List<RoleRow> roles, String floor, int terms, int overdueCount, String overdueTotal, String latePct,
+         String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms,
+         String cap, String proofThreshold, Map<String, String> perms, String graceDays, List<Long> watched,
+-        List<DelegationRow> delegations, String archived, String noteThreshold, String entryDate) {
++        List<DelegationRow> delegations, String archived, String noteThreshold, String entryDate, String settledTotal, String openTotal) {
+ 
+     /** The sheet with the ids of the people the signed-in user watches. */
+     public SheetResponse withWatched(List<Long> ids) {
+         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
+                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+-                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate);
++                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal);
+     }
+ 
+     /** The sheet with its delegations, in the order they were made. */
+     public SheetResponse withDelegations(List<DelegationRow> rows) {
+         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
+                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+-                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate);
++                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal);
+     }
+ 
+     /** The sheet with the people {@code user} watches and the sheet's delegations. */
+@@ -183,7 +183,15 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 permsOf(sheet), sheet.getGraceDays() == null ? "" : String.valueOf(sheet.getGraceDays()), List.of(),
+                 List.of(), sheet.isArchived() ? "yes" : "no",
+                 sheet.getNoteThreshold() == null ? "" : sheet.getNoteThreshold().toPlainString(),
+-                sheet.getEntryDate() == null ? "" : sheet.getEntryDate().toString());
++                sheet.getEntryDate() == null ? "" : sheet.getEntryDate().toString(),
++                plainSum(shown.stream().map(PersonResponse::settledTotal).toList()),
++                plainSum(shown.stream().map(PersonResponse::openTotal).toList()));
++    }
++
++    /** The figures added up (two decimals), none left out. */
++    static String plainSum(List<String> figures) {
++        return figures.stream().map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2)
++                .toPlainString();
+     }
+ 
+     /** The figures added up (two decimals), leaving out the single highest and the single lowest
