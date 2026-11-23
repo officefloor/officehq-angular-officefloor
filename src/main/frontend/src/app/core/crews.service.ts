@@ -40,14 +40,15 @@ export class CrewsService {
   /** Add a crew with its lead. */
   async add(sheetId: string, user: string, name: string, leadId: string): Promise<void> {
     this.take(await firstValueFrom(this.http.post<Crew[]>(`${this.base(sheetId)}/crews`, { user, name, leadId })));
-    // A crew is also a pool: re-read the pools so it shows among them.
-    await this.pools.reload(sheetId).catch(() => undefined);
+    // A crew is also a pool: re-read the pools so it shows among them. Not awaited: the crew is added once the store
+    // answers, so its form is free for the next add while the pools catch up.
+    void this.pools.reload(sheetId).catch(() => undefined);
   }
 
   /** Add a person to a crew. */
   async addMember(sheetId: string, user: string, crew: string, personId: string): Promise<void> {
     this.take(await firstValueFrom(this.http.post<Crew[]>(`${this.base(sheetId)}/crew-members`, { user, crew, personId })));
-    await this.pools.reload(sheetId).catch(() => undefined);
+    void this.pools.reload(sheetId).catch(() => undefined);
   }
 
   private take(list: Crew[]): void {

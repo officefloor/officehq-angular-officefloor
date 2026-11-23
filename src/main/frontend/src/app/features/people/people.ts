@@ -773,7 +773,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
               }
               <td data-testid="person-cut-total">{{ formatCents(cutTotals().get(p.id) ?? 0) }}</td>
               <td>
-                <app-person-plans [person]="p" />
+                <app-person-plans [person]="p" (amountChanged)="planAmountChanged()" />
               </td>
               <td>
                 <app-person-claims
@@ -3027,6 +3027,19 @@ export class People {
         ? list.map((c) => (c.id === claim.id ? claim : c))
         : [claim, ...list],
     );
+  }
+
+  /** A plan's amount changed: re-read the claims, its drafts having taken the new amount. */
+  protected async planAmountChanged(): Promise<void> {
+    const sheet = this.sheets.current();
+    if (!sheet) return;
+    const seq = this.loadSeq;
+    try {
+      const claims = await this.claimsService.list(sheet.id);
+      if (seq === this.loadSeq && this.sheets.current()?.id === sheet.id) this.claims.set(claims);
+    } catch {
+      // The claims show as they were until the sheet is next loaded.
+    }
   }
 
   /** A claim moved to another person: listed first, as that person's newest claim. */

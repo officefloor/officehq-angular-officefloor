@@ -91,4 +91,9 @@ public class PlanRepository {
             return false;
         }
     }
+
+    /** The ids of the claims the plan has made, by plan date. */
+    public List<Long> claimIds(long planId) {
+        return jdbc.queryForList("SELECT claim_id FROM plan_claim WHERE plan_id = ? ORDER BY plan_date", Long.class, planId);
+    }
 }

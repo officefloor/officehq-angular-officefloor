@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
 import { Person } from '../../core/people.service';
@@ -90,6 +90,8 @@ export class PersonPlans {
   private readonly service = inject(PlansService);
 
   readonly person = input.required<Person>();
+  /** A plan's amount changed: its claims still DRAFT were edited to it. */
+  readonly amountChanged = output<void>();
 
   protected readonly plans = computed(() => this.service.plans().filter((pl) => pl.personId === this.person().id));
   protected readonly amount = signal('');
@@ -153,6 +155,7 @@ export class PersonPlans {
     try {
       await this.service.changeAmount(sheet.id, planId, user, this.newAmounts()[planId] ?? '');
       this.newAmounts.update((all) => ({ ...all, [planId]: '' }));
+      this.amountChanged.emit();
     } catch (e) {
       this.setRowError(planId, messageOf(e) ?? 'The amount could not be changed.');
     } finally {

@@ -1,10 +1,14 @@
 # PUT /api/sheets/{sheetId}/plans/{planId} — change a plan's amount from the sheet's today (claims generated from then on
-# take it); responds with the sheet's plans.
+# take it, and its claims still DRAFT are edited to it); responds with the sheet's plans.
 validate:
   class: net.officefloor.hq.app.plan.ValidatePlanAmount
   next: apply
 apply:
   class: net.officefloor.hq.app.plan.ApplyPlanAmount
+  govern: [ transaction ]
+  next: drafts
+drafts:
+  class: net.officefloor.hq.app.claim.EditPlanDrafts
   govern: [ transaction ]
   next: respond
 respond:

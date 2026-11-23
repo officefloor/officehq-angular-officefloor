@@ -6,7 +6,7 @@ import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Val;
 
-/** Change the plan's amount from the sheet's today: claims generated from then on take it. */
+/** Change the plan's amount from the sheet's today: claims generated from then on take it (its claims still DRAFT are edited to it by the next step). */
 public class ApplyPlanAmount {
     public void apply(@Val PlanAmountChange change, PlanRepository plans, PersonRepository people, SheetRepository sheets,
             Audit audit) throws InvalidPlanException {

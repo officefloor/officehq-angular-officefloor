@@ -83,7 +83,7 @@ export class PlansService {
     );
   }
 
-  /** Change a plan's amount from the sheet's today: claims generated from then on take it. */
+  /** Change a plan's amount from the sheet's today: claims generated from then on take it, and its claims still DRAFT are edited to it. */
   async changeAmount(sheetId: string, planId: string, user: string, amount: string): Promise<void> {
     this.take(
       await firstValueFrom(
