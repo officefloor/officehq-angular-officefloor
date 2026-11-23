@@ -232,6 +232,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
       <p>
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
         <button type="button" data-testid="export-claims" (click)="exportClaimsCsv()">Export claims (CSV)</button>
+        <button type="button" data-testid="export-periods" (click)="exportPeriodsCsv()">Export period figures (CSV)</button>
       </p>
       <section aria-label="Duplicate claims">
         <button type="button" data-testid="dups-show" (click)="dupsShown.set(true)">Show duplicate claims</button>
@@ -1865,6 +1866,31 @@ export class People {
   protected async exportCsv(): Promise<void> {
     await this.reads.idle();
     this.download(this.peopleCsv(), 'people.csv');
+  }
+
+  /** The period figures as CSV: one line per person (in list order) and period (in the order added),
+   *  with the due figure and carried figure as the person's row shows them. */
+  protected periodsCsv(): string {
+    const due = this.personPeriodDue();
+    const carried = this.personPeriodCarried();
+    const periods = this.periods.periods();
+    const lines = ['person,period,figure,carried'];
+    for (const p of this.people()) {
+      for (const pd of periods) {
+        lines.push(
+          [p.name, pd.name, due.get(pd.name)?.get(p.id) ?? '0.00', carried.get(pd.name)?.get(p.id) ?? '0.00']
+            .map(csvField)
+            .join(','),
+        );
+      }
+    }
+    return lines.map((l) => l + '\n').join('');
+  }
+
+  /** Download the period figures as a CSV file, once the screen's reads (as of its date) are in. */
+  protected async exportPeriodsCsv(): Promise<void> {
+    await this.reads.idle();
+    this.download(this.periodsCsv(), 'periods.csv');
   }
 
   private download(text: string, name: string): void {
