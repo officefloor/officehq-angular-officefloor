@@ -1,0 +1,14 @@
+# Generate the plans' claims: for every plan in the order added, a DRAFT claim for each of its dates up to
+# its end and the sheet's today that it has none for yet, by the claim form's rules (a date refused is
+# skipped and tried again next time). The answer carries the sheet and how many claims were made.
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: generate
+generate:
+  class: net.officefloor.hq.app.claim.GeneratePlans
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithGeneratePlans
+  govern: [ transaction ]

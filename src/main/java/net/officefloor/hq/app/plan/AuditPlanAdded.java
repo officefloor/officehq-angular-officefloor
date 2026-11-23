@@ -1,0 +1,21 @@
+package net.officefloor.hq.app.plan;
+
+import jakarta.servlet.http.HttpServletRequest;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.person.Person;
+import net.officefloor.hq.app.sheet.Plan;
+import net.officefloor.hq.app.sheet.Sheet;
+import net.officefloor.hq.app.sheet.SheetRepository;
+import net.officefloor.plugin.variable.Val;
+
+/** Record the added plan in the audit file once the change is written. */
+public class AuditPlanAdded {
+
+    public void audit(@Val Plan plan, @Val Sheet sheet, @Val Person person, SheetRepository sheets, Audit audit,
+            HttpServletRequest http) {
+        sheets.flush(); // a refused write fails here, before anything is audited
+        audit.change("PLAN_ADDED", sheet.getId(), Audit.user(http), "name=" + person.getName(),
+                "amount=" + plan.getAmount().setScale(2).toPlainString(), "start=" + plan.getStart(),
+                "every=" + plan.getEvery(), "end=" + plan.getEnd());
+    }
+}

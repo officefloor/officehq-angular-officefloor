@@ -64,6 +64,36 @@ public class Sheet {
     @CollectionTable(name = "sheet_pool_member", joinColumns = @JoinColumn(name = "sheet_id"))
     private List<PoolMember> poolMembers = new ArrayList<>();
 
+    /** The sheet's plans (see {@link Plan}). */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "sheet_plan", joinColumns = @JoinColumn(name = "sheet_id"))
+    private List<Plan> plans = new ArrayList<>();
+
+    /** The sheet's plans, in the order they were added. */
+    public List<Plan> getPlans() {
+        return plans == null ? List.of()
+                : plans.stream().sorted(java.util.Comparator.comparingInt(Plan::getSeq)).toList();
+    }
+
+    /** Add a plan for the person of {@code personId}; the plan added. */
+    public Plan addPlan(Long personId, BigDecimal amount, LocalDate start, int every, LocalDate end) {
+        if (plans == null) {
+            plans = new ArrayList<>();
+        }
+        Plan plan = new Plan(plans.stream().mapToInt(Plan::getSeq).max().orElse(0) + 1, personId, amount, start,
+                every, end);
+        plans.add(plan);
+        return plan;
+    }
+
+    /** Move the plans of the person of {@code fromId} to the person of {@code intoId}. */
+    public void mergePlans(Long fromId, Long intoId) {
+        if (plans != null) {
+            plans.stream().filter(p -> java.util.Objects.equals(p.getPersonId(), fromId))
+                    .forEach(p -> p.setPersonId(intoId));
+        }
+    }
+
     /** The sheet's pools, in the order they were added. */
     public List<Pool> getPools() {
         return pools == null ? List.of()

@@ -6,12 +6,13 @@ import { QuickAdd } from './quick-add';
 import { BulkGrade } from './bulk-grade';
 import { BulkRetire } from './bulk-retire';
 import { ImportPeople } from './import-people';
+import { PersonPlans } from '../plans/person-plans';
 
 // The sheet's people: a form that adds a person, or edits one whose editor is open, and the list
 // of everyone in list order (each row moves up or down).
 @Component({
   selector: 'app-people',
-  imports: [Claims, QuickAdd, BulkGrade, BulkRetire, ImportPeople],
+  imports: [Claims, QuickAdd, BulkGrade, BulkRetire, ImportPeople, PersonPlans],
   template: `
     <section aria-label="People">
       <h2>People</h2>
@@ -358,6 +359,7 @@ import { ImportPeople } from './import-people';
               @if (rowErrors()[p.id]; as rowError) {
                 <p role="alert" data-testid="person-error">{{ rowError }}</p>
               }
+              <app-person-plans [person]="p" />
               <app-claims [person]="p" />
             </li>
           }

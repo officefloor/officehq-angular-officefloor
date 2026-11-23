@@ -1,0 +1,24 @@
+# Add a plan to a person (amount, start, every, end). Validate first so a bad amount, date or interval,
+# or an end before the start, is refused (400) and nothing is written.
+validate:
+  class: net.officefloor.hq.app.plan.ValidatePlan
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: loadPerson
+loadPerson:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.plan.ApplyPlan
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.plan.AuditPlanAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

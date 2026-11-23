@@ -44,13 +44,18 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<String> holidays, Map<String, String> gradeGrace, Map<String, String> tagTotals,
         List<VoidReasonRow> voidReasons, Map<String, String> gradeProof, Map<String, String> monthTotals,
         String lastBatch, List<TemplateRow> templates, List<PoolRow> pools, String pot, String parent,
-        List<Long> clashing) {
+        List<Long> clashing, List<PlanRow> plans) {
+
+    /** A person's plan: its id (its place in the order plans were added), the person's id, amount (two
+     *  decimals), start, every (days), end and how many claims it has made so far. */
+    public record PlanRow(int id, long personId, String amount, String start, int every, String end, int generated) {
+    }
 
     /** The sheet with the ids of the people the signed-in user watches. */
     public SheetResponse withWatched(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing);
+                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans);
     }
 
     /** The sheet with the ids of its people whose name or an alias is used on another sheet of its tree
@@ -58,14 +63,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withClashing(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids);
+                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans);
     }
 
     /** The sheet with its delegations, in the order they were made. */
     public SheetResponse withDelegations(List<DelegationRow> rows) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing);
+                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans);
     }
 
     /** The sheet with the people {@code user} watches and the sheet's delegations. */
@@ -204,7 +209,10 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sheet.getTemplates().stream().map(t -> new TemplateRow(t.getName(),
                         t.getAmount().setScale(2).toPlainString(), t.getNote())).toList(),
                 pools(sheet, people), sheet.getPot() == null ? "" : sheet.getPot().setScale(2).toPlainString(),
-                sheet.getParent() == null ? "" : sheet.getParent(), List.of());
+                sheet.getParent() == null ? "" : sheet.getParent(), List.of(),
+                sheet.getPlans().stream().map(pl -> new PlanRow(pl.getSeq(), pl.getPersonId(),
+                        pl.getAmount().setScale(2).toPlainString(), pl.getStart().toString(), pl.getEvery(),
+                        pl.getEnd().toString(), pl.madeCount())).toList());
     }
 
     /** A member of a pool: the person's id and name (for a pool as the member: 0 and the pool's name, with

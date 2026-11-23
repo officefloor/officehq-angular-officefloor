@@ -1,0 +1,124 @@
+import { Component, computed, effect, inject, input, signal, untracked, WritableSignal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { PersonDto, SheetStore } from '../../core/sheet-store';
+
+// A person's plans: each with how many claims it has made so far, and a form that adds one.
+@Component({
+  selector: 'app-person-plans',
+  template: `
+    <div role="group" [attr.aria-label]="'Plans of ' + person().name">
+      @if (plans().length > 0) {
+        <ul aria-label="Plans">
+          @for (pl of plans(); track pl.id) {
+            <li [attr.data-testid]="'plan-row-' + pl.id">
+              Plan <span data-testid="plan-amount-shown">{{ pl.amount }}</span>
+              from <span data-testid="plan-start">{{ pl.start }}</span>
+              every <span data-testid="plan-every">{{ pl.every }}</span> days
+              to <span data-testid="plan-end">{{ pl.end }}</span>
+              — made <span data-testid="plan-generated">{{ pl.generated }}</span>
+            </li>
+          }
+        </ul>
+      }
+      <form (submit)="add($event)" [attr.aria-label]="'Add a plan for ' + person().name">
+        <label [for]="'plan-form-amount-' + person().id">Plan amount</label>
+        <input
+          [id]="'plan-form-amount-' + person().id"
+          data-testid="plan-form-amount"
+          inputmode="decimal"
+          [value]="amount()"
+          (input)="onField(amount, $event)"
+        />
+        <label [for]="'plan-form-start-' + person().id">Start</label>
+        <input
+          [id]="'plan-form-start-' + person().id"
+          data-testid="plan-form-start"
+          placeholder="yyyy-mm-dd"
+          [value]="start()"
+          (input)="onField(start, $event)"
+        />
+        <label [for]="'plan-form-every-' + person().id">Every (days)</label>
+        <input
+          [id]="'plan-form-every-' + person().id"
+          data-testid="plan-form-every"
+          inputmode="numeric"
+          [value]="every()"
+          (input)="onField(every, $event)"
+        />
+        <label [for]="'plan-form-end-' + person().id">End</label>
+        <input
+          [id]="'plan-form-end-' + person().id"
+          data-testid="plan-form-end"
+          placeholder="yyyy-mm-dd"
+          [value]="end()"
+          (input)="onField(end, $event)"
+        />
+        <button type="submit" data-testid="plan-form-submit">Add plan</button>
+      </form>
+      @if (error()) {
+        <p role="alert" data-testid="plan-error">{{ error() }}</p>
+      }
+    </div>
+  `,
+})
+export class PersonPlans {
+  private readonly sheets = inject(SheetStore);
+  readonly person = input.required<PersonDto>();
+  protected readonly plans = computed(() =>
+    (this.sheets.current()?.plans ?? []).filter((pl) => pl.personId === this.person().id),
+  );
+  protected readonly amount = signal('');
+  protected readonly start = signal('');
+  protected readonly every = signal('');
+  protected readonly end = signal('');
+  protected readonly error = signal('');
+  /** An add is waiting for its answer: another submit meanwhile is ignored. */
+  private busy = false;
+  private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
+
+  constructor() {
+    // A different sheet empties the form.
+    effect(() => {
+      this.sheetId();
+      untracked(() => {
+        this.amount.set('');
+        this.start.set('');
+        this.every.set('');
+        this.end.set('');
+        this.error.set('');
+      });
+    });
+  }
+
+  protected onField(field: WritableSignal<string>, e: Event): void {
+    field.set((e.target as HTMLInputElement).value);
+    this.error.set('');
+  }
+
+  protected async add(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
+    this.error.set('');
+    try {
+      await this.sheets.addPlan(this.person().id, {
+        amount: this.amount().trim(),
+        start: this.start().trim(),
+        every: this.every().trim(),
+        end: this.end().trim(),
+      });
+      this.amount.set('');
+      this.start.set('');
+      this.every.set('');
+      this.end.set('');
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.error.set(reason || 'The plan could not be added.');
+    } finally {
+      this.busy = false;
+    }
+  }
+}

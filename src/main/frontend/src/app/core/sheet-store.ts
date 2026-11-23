@@ -318,6 +318,33 @@ export interface SheetDto {
   parent: string;
   /** The ids of the people whose name or an alias another sheet of the sheet's tree uses. */
   clashing: number[];
+  /** The sheet's plans, in the order they were added. */
+  plans: PlanDto[];
+}
+
+/** A person's plan: its id, the person's id, amount (two decimals), start, every (days), end and how
+ *  many claims it has made so far. */
+export interface PlanDto {
+  id: number;
+  personId: number;
+  amount: string;
+  start: string;
+  every: number;
+  end: string;
+  generated: number;
+}
+
+/** The plan form's values as typed ('' start: the sheet's today). */
+export interface PlanInput {
+  amount: string;
+  start: string;
+  every: string;
+  end: string;
+}
+
+/** The answer to a generate of the plans: how many claims were made. */
+export interface GeneratePlansResult {
+  made: number;
 }
 
 /** A pool: its name, total share (two decimals; a retired member's share counts as given), balanced
@@ -1061,6 +1088,31 @@ export class SheetStore {
       this.http.post<{ sheet: SheetDto } & GeneratePeriodsResult>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/periods/generate`,
         { from, to },
+      ),
+    );
+    if (mine === this.seq) this.current.set(answer.sheet);
+    return { made: answer.made };
+  }
+
+  /** Add a plan to a person. Rejects (HTTP 400) for a bad amount, date or interval, or an end before the start. */
+  async addPlan(personId: number, plan: PlanInput): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/plans`,
+        plan,
+      ),
+    );
+  }
+
+  /** Make the plans' claims due up to the sheet's today that are not made yet. */
+  async generatePlans(): Promise<GeneratePlansResult> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const answer = await firstValueFrom(
+      this.http.post<{ sheet: SheetDto } & GeneratePlansResult>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/plans/generate`,
+        {},
       ),
     );
     if (mine === this.seq) this.current.set(answer.sheet);
