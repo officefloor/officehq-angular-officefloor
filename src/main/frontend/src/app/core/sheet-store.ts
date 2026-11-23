@@ -287,6 +287,15 @@ export interface SheetDto {
   /** The sheet's list of void reasons, sorted, each with how many VOID claims were voided with it.
    *  While it is not empty, voiding a claim needs one of them. */
   voidReasons: VoidReasonDto[];
+  /** The sheet's claim templates, sorted by name. */
+  templates: TemplateDto[];
+}
+
+/** A claim template: a name, an amount (two decimals) and a note. */
+export interface TemplateDto {
+  name: string;
+  amount: string;
+  note: string;
 }
 
 /** A reason on the sheet's list of void reasons and the count of VOID claims voided with it. */
@@ -952,6 +961,27 @@ export class SheetStore {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/holidays`, { date }),
+    );
+  }
+
+  /** Save a claim template, replacing one of the same name. Rejects (HTTP 400) for a blank name or an
+   *  amount the claim form would refuse. */
+  async saveTemplate(template: TemplateDto): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/templates`, template),
+    );
+  }
+
+  /** Add a DRAFT claim to a person from a template, with its amount and note as the store holds them
+   *  now, dated like a claim with no date. Rejects (HTTP 400) when the claim form would refuse it. */
+  async addClaimFromTemplate(personId: number, template: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/template-claims`,
+        { template },
+      ),
     );
   }
 

@@ -65,6 +65,23 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
         <p role="alert" data-testid="claim-form-error">{{ error() }}</p>
       }
     </form>
+    <div role="group" [attr.aria-label]="'Add claim from template for ' + person().name">
+      <label [for]="fid('template')">Template</label>
+      <select
+        [id]="fid('template')"
+        data-testid="claim-template-select"
+        [value]="template()"
+        (change)="onTemplate($event)"
+      >
+        <option value="">Choose a template</option>
+        @for (t of templates(); track t.name) {
+          <option [value]="t.name" [selected]="t.name === template()">{{ t.name }}</option>
+        }
+      </select>
+      <button type="button" data-testid="claim-template-add" (click)="addFromTemplate()">
+        Add claim from template
+      </button>
+    </div>
     @if (person().claims.length > 0) {
       <ul [attr.aria-label]="'Claims of ' + person().name">
         @for (c of person().claims; track c.id) {
@@ -371,6 +388,38 @@ export class Claims {
         }
       });
     });
+  }
+
+  protected readonly templates = computed(() => this.sheets.current()?.templates ?? []);
+  protected readonly template = signal('');
+
+  protected onTemplate(e: Event): void {
+    this.template.set((e.target as HTMLSelectElement).value);
+    this.error.set('');
+  }
+
+  protected async addFromTemplate(): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      this.error.set('');
+      const name = this.template();
+      if (!name) {
+        this.error.set('Choose a template.');
+        return;
+      }
+      try {
+        await this.sheets.addClaimFromTemplate(this.person().id, name);
+      } catch (err) {
+        const reason =
+          err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+            ? err.error
+            : '';
+        this.error.set(reason || 'The claim could not be added from the template.');
+      }
+    } finally {
+      this.busy = false;
+    }
   }
 
   protected fid(field: string): string {

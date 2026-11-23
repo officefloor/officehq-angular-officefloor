@@ -1,0 +1,36 @@
+# Add a DRAFT claim to a person from a template: its amount and note as they are now, dated like a
+# claim with no date, by every rule of the claim form. A missing template is refused (400).
+validate:
+  class: net.officefloor.hq.app.template.ValidateTemplateClaim
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: fromTemplate
+fromTemplate:
+  class: net.officefloor.hq.app.template.ClaimFromTemplate
+  govern: [ transaction ]
+  next: rollupBefore
+rollupBefore:
+  class: net.officefloor.hq.app.rollup.SnapshotRollup
+  govern: [ transaction ]
+  next: loadPerson
+loadPerson:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: build
+build:
+  class: net.officefloor.hq.app.claim.BuildClaim
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.claim.AuditClaimAdded
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.AuditRollup
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

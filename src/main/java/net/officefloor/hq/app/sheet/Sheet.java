@@ -49,6 +49,32 @@ public class Sheet {
     @Column(name = "reason", nullable = false)
     private java.util.Set<String> voidReasons = new java.util.HashSet<>();
 
+    /** The sheet's claim templates, one per name. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "sheet_claim_template", joinColumns = @JoinColumn(name = "sheet_id"))
+    private List<ClaimTemplate> templates = new ArrayList<>();
+
+    /** The sheet's claim templates, sorted by name. */
+    public List<ClaimTemplate> getTemplates() {
+        return templates == null ? List.of()
+                : templates.stream().sorted(java.util.Comparator.comparing(ClaimTemplate::getName)).toList();
+    }
+
+    /** The template named {@code name}, if any. */
+    public java.util.Optional<ClaimTemplate> template(String name) {
+        return templates == null ? java.util.Optional.empty()
+                : templates.stream().filter(t -> t.getName().equals(name)).findFirst();
+    }
+
+    /** Save {@code template}, replacing the one of the same name. */
+    public void saveTemplate(ClaimTemplate template) {
+        if (templates == null) {
+            templates = new ArrayList<>();
+        }
+        templates.removeIf(t -> t.getName().equals(template.getName()));
+        templates.add(template);
+    }
+
     /** The sheet's void reasons, sorted. */
     public List<String> getVoidReasons() {
         return voidReasons == null ? List.of() : voidReasons.stream().sorted().toList();
