@@ -28,10 +28,11 @@ final class ClosedPeriods {
     }
 
     /** The due-by a claim of {@code person} dated {@code date} is fixed with when created: its date plus the
-     *  terms in force for it then. */
+     *  terms in force for it then, moved past the sheet's holidays (when that falls on a holiday, the next day that is not). */
     static LocalDate dueByFor(net.officefloor.hq.app.person.Person person, net.officefloor.hq.app.sheet.Sheet sheet,
             LocalDate date) {
-        return date.plusDays(person == null ? sheet.termsFor(null, date) : person.termsOn(sheet, date));
+        return sheet.pastHolidays(
+                date.plusDays(person == null ? sheet.termsFor(null, date) : person.termsOn(sheet, date)));
     }
 
     /** Whether {@code date} (a claim's due-by) falls inside a soft-closed period of the sheet (a claim added then is a late entry). */

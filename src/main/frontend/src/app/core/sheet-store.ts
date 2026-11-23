@@ -246,6 +246,8 @@ export interface SheetDto {
   delegations: DelegationDto[];
   /** 'yes' once a steward archived the sheet: it stays visible and every change is refused. */
   archived: string;
+  /** The sheet's holidays (yyyy-MM-dd), earliest first: a claim's due-by is moved past them when it is created. */
+  holidays: string[];
 }
 
 /** A steward (by) delegating the steward role to a user from a from-date to a to-date (yyyy-MM-dd),
@@ -820,6 +822,15 @@ export class SheetStore {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/delegations`, { user, from, to }),
+    );
+  }
+
+  /** Add a holiday (yyyy-MM-dd) to the sheet's list. Rejects (HTTP 400) when it is not a real date or
+   *  is already on the list. */
+  async addHoliday(date: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/holidays`, { date }),
     );
   }
 

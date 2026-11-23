@@ -31,6 +31,36 @@ public class Sheet {
     @CollectionTable(name = "sheet_setting", joinColumns = @JoinColumn(name = "sheet_id"))
     private List<SheetSetting> settings = new ArrayList<>();
 
+    /** The sheet's holidays: a claim's due-by, fixed when it is created, is moved past them. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "sheet_holiday", joinColumns = @JoinColumn(name = "sheet_id"))
+    @Column(name = "holiday", nullable = false)
+    private java.util.Set<LocalDate> holidays = new java.util.HashSet<>();
+
+    /** The sheet's holidays, earliest first. */
+    public List<LocalDate> getHolidays() {
+        return holidays.stream().sorted().toList();
+    }
+
+    /** Whether {@code date} is on the sheet's list of holidays. */
+    public boolean isHoliday(LocalDate date) {
+        return holidays.contains(date);
+    }
+
+    /** Put {@code date} on the list of holidays; false when it is already there. */
+    public boolean addHoliday(LocalDate date) {
+        return holidays.add(date);
+    }
+
+    /** {@code date}, or when it is a holiday the next day that is not. */
+    public LocalDate pastHolidays(LocalDate date) {
+        LocalDate d = date;
+        while (holidays.contains(d)) {
+            d = d.plusDays(1);
+        }
+        return d;
+    }
+
     public static final String CLERK_LIMIT = "clerk-limit";
     public static final String FLOOR = "floor";
     public static final String TERMS = "terms";

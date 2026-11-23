@@ -5,6 +5,7 @@ import { BulkOpen } from '../claims/bulk-open';
 import { BulkSettle } from '../claims/bulk-settle';
 import { PasteClaims } from '../claims/paste-claims';
 import { Delegations } from '../delegations/delegations';
+import { Holidays } from '../holidays/holidays';
 import { Header } from '../header/header';
 import { People } from '../people/people';
 import { Periods } from '../periods/periods';
@@ -15,7 +16,7 @@ import { Summary } from '../summary/summary';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [BulkOpen, BulkSettle, PasteClaims, Delegations, Header, People, Periods, Rates, Settings, Summary],
+  imports: [BulkOpen, BulkSettle, PasteClaims, Delegations, Holidays, Header, People, Periods, Rates, Settings, Summary],
   template: `
     @if (session.user(); as user) {
       <app-header />
@@ -71,6 +72,7 @@ import { Summary } from '../summary/summary';
           <app-summary />
           <app-settings />
           <app-delegations />
+          <app-holidays />
           <app-rates />
           <app-periods />
           <app-bulk-open />
