@@ -1,0 +1,261 @@
+diff --git a/src/main/frontend/src/app/app.config.ts b/src/main/frontend/src/app/app.config.ts
+index f904378..b556b20 100644
+--- a/src/main/frontend/src/app/app.config.ts
++++ b/src/main/frontend/src/app/app.config.ts
+@@ -1,9 +1,14 @@
+ import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
+-import { provideHttpClient } from '@angular/common/http';
++import { provideHttpClient, withInterceptors } from '@angular/common/http';
+ import { provideRouter } from '@angular/router';
+ import { routes } from './app.routes';
++import { userHeaderInterceptor } from './core/user-header';
+ 
+-// The app's wiring: the router and the HTTP client.
++// The app's wiring: the router and the HTTP client (which tells the server who is signed in).
+ export const appConfig: ApplicationConfig = {
+-  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes), provideHttpClient()],
++  providers: [
++    provideBrowserGlobalErrorListeners(),
++    provideRouter(routes),
++    provideHttpClient(withInterceptors([userHeaderInterceptor])),
++  ],
+ };
+diff --git a/src/main/frontend/src/app/core/user-header.ts b/src/main/frontend/src/app/core/user-header.ts
+new file mode 100644
+index 0000000..a508b53
+--- /dev/null
++++ b/src/main/frontend/src/app/core/user-header.ts
+@@ -0,0 +1,12 @@
++import { HttpInterceptorFn } from '@angular/common/http';
++import { inject } from '@angular/core';
++import { Session } from './session';
++
++/** The header that tells the server who is signed in (URI-encoded), so changes are audited by them. */
++export const USER_HEADER = 'X-User';
++
++// Send the signed-in user with every request to the server.
++export const userHeaderInterceptor: HttpInterceptorFn = (req, next) => {
++  const user = inject(Session).user();
++  return next(user ? req.clone({ setHeaders: { [USER_HEADER]: encodeURIComponent(user) } }) : req);
++};
+diff --git a/src/main/java/net/officefloor/hq/app/Audit.java b/src/main/java/net/officefloor/hq/app/Audit.java
+index 98962e5..8986a17 100644
+--- a/src/main/java/net/officefloor/hq/app/Audit.java
++++ b/src/main/java/net/officefloor/hq/app/Audit.java
+@@ -1,13 +1,17 @@
+ package net.officefloor.hq.app;
+ 
++import jakarta.servlet.http.HttpServletRequest;
+ import java.io.IOException;
+ import java.io.UncheckedIOException;
++import java.net.URLDecoder;
+ import java.nio.charset.StandardCharsets;
+ import java.nio.file.Files;
+ import java.nio.file.Path;
+ import java.nio.file.StandardOpenOption;
+ import org.springframework.beans.factory.annotation.Value;
+ import org.springframework.stereotype.Service;
++import org.springframework.transaction.support.TransactionSynchronization;
++import org.springframework.transaction.support.TransactionSynchronizationManager;
+ 
+ /**
+  * Audit sink: appends one record per line to a KNOWN FILE (app.audit.file, default .run/audit.log)
+@@ -41,6 +45,42 @@ public class Audit {
+         }
+     }
+ 
++    /**
++     * Append a record of a change to a sheet: {@code <event> sheet=<id> by=<user> <fields...>}, separated
++     * by single spaces. Within a transaction it is written only once that transaction commits, so a
++     * refused or rolled-back change writes no line.
++     */
++    public void change(String event, String sheetId, String user, String... fields) {
++        StringBuilder entry = new StringBuilder(event).append(" sheet=").append(sheetId).append(" by=").append(user);
++        for (String field : fields) {
++            entry.append(' ').append(field);
++        }
++        String line = entry.toString();
++        if (TransactionSynchronizationManager.isSynchronizationActive()) {
++            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
++                @Override
++                public void afterCommit() {
++                    record(line);
++                }
++            });
++        } else {
++            record(line);
++        }
++    }
++
++    /** The signed-in user named by the {@code X-User} request header (URI-encoded by the front end). */
++    public static String user(HttpServletRequest request) {
++        String header = request.getHeader("X-User");
++        if (header == null || header.isBlank()) {
++            return "";
++        }
++        try {
++            return URLDecoder.decode(header.replace("+", "%2B"), StandardCharsets.UTF_8).trim();
++        } catch (IllegalArgumentException e) {
++            return header.trim();
++        }
++    }
++
+     /** Truncate the audit file (called by /__test__/reset for per-spec isolation). */
+     public synchronized void clear() {
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AuditClaimAdded.java b/src/main/java/net/officefloor/hq/app/claim/AuditClaimAdded.java
+new file mode 100644
+index 0000000..854c6d3
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/AuditClaimAdded.java
+@@ -0,0 +1,18 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++import jakarta.servlet.http.HttpServletRequest;
++
++/** Record the added claim in the audit file (once the change is written). */
++public class AuditClaimAdded {
++
++    public void audit(@Val ClaimInput input, @Val Sheet sheet, @Val Person person, ClaimRepository repository,
++            Audit audit, HttpServletRequest http) {
++        repository.flush(); // a refused write fails here, before anything is audited
++        audit.change("CLAIM_ADDED", sheet.getId(), Audit.user(http), "person=" + person.getName(),
++                "amount=" + input.amount().setScale(2).toPlainString(), "date=" + input.dateOn(sheet));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AuditClaimEdited.java b/src/main/java/net/officefloor/hq/app/claim/AuditClaimEdited.java
+new file mode 100644
+index 0000000..c990b13
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/AuditClaimEdited.java
+@@ -0,0 +1,20 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++import jakarta.servlet.http.HttpServletRequest;
++
++/** Record the edited claim in the audit file (once the change is written). */
++public class AuditClaimEdited {
++
++    public void audit(@Val Claim claim, @Val Sheet sheet, ClaimRepository repository, PersonRepository people,
++            Audit audit, HttpServletRequest http) {
++        repository.flush(); // a refused write fails here, before anything is audited
++        String person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
++        audit.change("CLAIM_EDITED", sheet.getId(), Audit.user(http), "person=" + person,
++                "amount=" + claim.getAmount().setScale(2).toPlainString(), "date=" + claim.getDate());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/AuditPersonAdded.java b/src/main/java/net/officefloor/hq/app/person/AuditPersonAdded.java
+new file mode 100644
+index 0000000..8240eee
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/AuditPersonAdded.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++import jakarta.servlet.http.HttpServletRequest;
++
++/** Record the added person in the audit file (once the change is written). */
++public class AuditPersonAdded {
++
++    public void audit(@Val PersonRequest request, @Val Sheet sheet, PersonRepository repository, Audit audit,
++            HttpServletRequest http) {
++        repository.flush(); // a refused write fails here, before anything is audited
++        audit.change("PERSON_ADDED", sheet.getId(), Audit.user(http),
++                "name=" + request.name(), "grade=" + request.grade());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/AuditPersonEdited.java b/src/main/java/net/officefloor/hq/app/person/AuditPersonEdited.java
+new file mode 100644
+index 0000000..f25eb9a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/AuditPersonEdited.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++import jakarta.servlet.http.HttpServletRequest;
++
++/** Record the edited person in the audit file (once the change is written). */
++public class AuditPersonEdited {
++
++    public void audit(@Val Person person, @Val Sheet sheet, PersonRepository repository, Audit audit,
++            HttpServletRequest http) {
++        repository.flush(); // a refused write fails here, before anything is audited
++        audit.change("PERSON_EDITED", sheet.getId(), Audit.user(http),
++                "name=" + person.getName(), "grade=" + person.getGrade());
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
+index 71cfaa9..3f2b934 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}.PUT.yml
+@@ -13,6 +13,10 @@ loadClaim:
+ apply:
+   class: net.officefloor.hq.app.claim.ApplyClaim
+   govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.claim.AuditClaimEdited
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.sheet.RespondWithSheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+index 69a31e3..84e8887 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people.POST.yml
+@@ -10,6 +10,10 @@ load:
+ build:
+   class: net.officefloor.hq.app.person.BuildPerson
+   govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.person.AuditPersonAdded
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.sheet.RespondWithSheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
+index 4e8e6b1..974f215 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}.PUT.yml
+@@ -13,6 +13,10 @@ loadPerson:
+ apply:
+   class: net.officefloor.hq.app.person.ApplyPerson
+   govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.person.AuditPersonEdited
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.sheet.RespondWithSheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
+index b512e1b..7c862fc 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/claims.POST.yml
+@@ -14,6 +14,10 @@ loadPerson:
+ build:
+   class: net.officefloor.hq.app.claim.BuildClaim
+   govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.claim.AuditClaimAdded
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.sheet.RespondWithSheet

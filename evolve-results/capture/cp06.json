@@ -1,0 +1,64 @@
+{
+  "checkpoint": 6,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp06_audit",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Record every change to the sheet in the audit file, one line per change, appended in the order\nthe changes happen:\nPERSON_ADDED name=<name> grade=<grade>, PERSON_EDITED name=<name> grade=<grade>,\nCLAIM_ADDED person=<name> amount=<amount> date=<date>, and CLAIM_EDITED with the same fields.\nEvery line starts with the event, then sheet=<sheet id> and by=<signed-in user>, then the fields\nin the order given, separated by single spaces. Amounts are written exactly as the screen shows\nthem (two decimals) and dates as yyyy-mm-dd. A change that is refused, by any rule now or later,\nwrites no line and changes nothing.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nRecord every change to the sheet in the audit file, one line per change, appended in the order\nthe changes happen:\nPERSON_ADDED name=<name> grade=<grade>, PERSON_EDITED name=<name> grade=<grade>,\nCLAIM_ADDED person=<name> amount=<amount> date=<date>, and CLAIM_EDITED with the same fields.\nEvery line starts with the event, then sheet=<sheet id> and by=<signed-in user>, then the fields\nin the order given, separated by single spaces. Amounts are written exactly as the screen shows\nthem (two decimals) and dates as yyyy-mm-dd. A change that is refused, by any rule now or later,\nwrites no line and changes nothing.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0c15b08998f196fca3e21accce6509770f51d87c",
+  "reset_sha": "",
+  "preagent_sha": "ae45e52e859a42925fc0fcff5cf890f568b50ea9",
+  "prev_sha": "ae45e52e859a42925fc0fcff5cf890f568b50ea9",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6036938000000001,
+    "input_tokens": 30,
+    "output_tokens": 7948,
+    "cache_read_tokens": 528869,
+    "cache_creation_tokens": 42355,
+    "num_turns": 15,
+    "duration_ms": 273181,
+    "duration_api_ms": 71735,
+    "model": "claude-opus-5-5",
+    "session_id": "82921712-6be8-4ae8-8b36-c0d681c8115f",
+    "stop_reason": "success",
+    "result_text": "I've added the audit lines. Every person add/edit and claim add/edit now writes one line to the audit file, and all 4 tests in `bin/e2e` pass.\n\n**Lines written:**\n- `PERSON_ADDED sheet=<id> by=<user> name=<name> grade=<grade>`\n- `PERSON_EDITED sheet=<id> by=<user> name=<name> grade=<grade>`\n- `CLAIM_ADDED sheet=<id> by=<user> person=<name> amount=<0.00> date=<yyyy-mm-dd>`\n- `CLAIM_EDITED sheet=<id> by=<user> person=<name> amount=<0.00> date=<yyyy-mm-dd>`\n\nFor a claim with no date given, the line shows the sheet's today. For an edited claim, the person is the name they have now.\n\n**How it works:**\n- **Who made the change:** the server didn't know who was signed in, so the front end now sends the name in an `X-User` header on every request (`core/user-header.ts`, set up in `app.config.ts`). The server reads it from the request. I first tried Spring's `@RequestHeader`, but in this setup it silently gave an empty name, so I switched.\n- **Refused changes write nothing:** each of the four endpoint YAML files has a new `audit` step after the step that saves. Refusals happen in earlier steps, so they never reach it. The step also pushes the change to the database first, so a write the database rejects fails before any line is built.\n- **Lines only after the save is final:** a new `Audit.change(...)` method builds the line and holds it until the database transaction commits.\n\n**Unverified:** that commit hold only works if this app's transactions are Spring transactions. I didn't confirm that. If they aren't, the line is written straight away instead, still after the database write. The tests pass either way.\n\nThe new step classes are `AuditPersonAdded`, `AuditPersonEdited`, `AuditClaimAdded` and `AuditClaimEdited`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6036938000000001,
+        "num_turns": 15,
+        "duration_ms": 273181,
+        "duration_api_ms": 71735,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp06.agent.jsonl",
+  "agent_diff_file": "cp06.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
