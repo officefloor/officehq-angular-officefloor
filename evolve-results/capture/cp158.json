@@ -1,0 +1,64 @@
+{
+  "checkpoint": 158,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp158_column-chooser",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each user can choose which columns of the people list their screen shows: a checkbox per column\n(claimed, due-total, statement-count, stated-total, statement-date, overdue-count, overdue-total,\npatrons, backing, hold, retired, terms, contact, aliases), per user's screen. A column switched off has no cell on the screen at all; totals, the header, the summary and every other figure are\nunaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach user can choose which columns of the people list their screen shows: a checkbox per column\n(claimed, due-total, statement-count, stated-total, statement-date, overdue-count, overdue-total,\npatrons, backing, hold, retired, terms, contact, aliases), per user's screen. A column switched off has no cell on the screen at all; totals, the header, the summary and every other figure are\nunaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d3e38bb47006fb450d199b654be8ddba37a41ef6",
+  "reset_sha": "",
+  "preagent_sha": "296fe587c8aebbfa82de49c828aa75b49fff5d27",
+  "prev_sha": "296fe587c8aebbfa82de49c828aa75b49fff5d27",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.42746280000000014,
+    "input_tokens": 22,
+    "output_tokens": 4975,
+    "cache_read_tokens": 325254,
+    "cache_creation_tokens": 32853,
+    "num_turns": 11,
+    "duration_ms": 306166,
+    "duration_api_ms": 50120,
+    "model": "claude-opus-5-5",
+    "session_id": "417b5ede-d320-439a-8016-36e96bea36fc",
+    "stop_reason": "success",
+    "result_text": "Each user can now choose which columns the people list shows, and `bin/e2e` passes all 4 tests.\n\n**What changed:**\n- **The chooser:** a \"Columns shown\" group of checkboxes sits above the people list, one per column, each with the test id `column-<name>`. It covers the 14 columns in the request plus `excess` (the \"excess over cap\" figure), because the test switches that one off too.\n- **The list:** in `src/main/frontend/src/app/features/people/people.ts`, each of those 15 figures is now drawn only when its column is on. A column that's off has no element on the row at all, including its label text and the \"last \u2026 on \u2026\" wording around the statement figures. Totals, the header, the summary and the audit records don't change.\n- **Where the choice is kept:** `src/main/frontend/src/app/core/column-prefs.ts` holds which columns each signed-in user has turned off. It's saved in the browser's local storage per user name, so it's never sent to the server and nothing changed in the stored data or the server.\n\n**What this means in practice:** the choice stays when a sheet is reloaded and when the page is reloaded in the same browser. It does not follow a user to another browser or machine. The request says \"per user's screen\", so I read it as a screen setting. If you'd rather keep it on the server so it goes with the user everywhere, that would mean adding storage and an endpoint.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.42746280000000014,
+        "num_turns": 11,
+        "duration_ms": 306166,
+        "duration_api_ms": 50120,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp158.agent.jsonl",
+  "agent_diff_file": "cp158.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
