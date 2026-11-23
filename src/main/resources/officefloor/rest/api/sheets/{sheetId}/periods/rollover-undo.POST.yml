@@ -1,0 +1,10 @@
+# POST /api/sheets/{sheetId}/periods/rollover-undo — the steward who made the sheet's last rollover undoes it on the
+# same sheet-today: the periods it generated are removed and the opening balances it set taken back. Refused on a later
+# day, for anyone else, or once a claim belongs to a generated period. Responds with how many periods were removed.
+undo:
+  class: net.officefloor.hq.app.period.UndoRollover
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithPeriodsGenerated
+  govern: [ transaction ]

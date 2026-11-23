@@ -125,6 +125,18 @@ export class PeriodsService {
     return res.made;
   }
 
+  /**
+   * Undo the sheet's last rollover (only the steward who made it, on the same sheet-today): the periods it generated
+   * are removed and the openings it set taken back. The periods are then re-read. How many periods were removed.
+   */
+  async rolloverUndo(sheetId: string, user: string): Promise<number> {
+    const res = await firstValueFrom(
+      this.http.post<{ made: number }>(`${this.base(sheetId)}/rollover-undo`, { user }),
+    );
+    await this.reload(sheetId);
+    return res.made;
+  }
+
   /** Close a period, fixing its due-total; refused by the store when it is missing or already closed. */
   async close(sheetId: string, user: string, name: string): Promise<Period> {
     const saved = await firstValueFrom(

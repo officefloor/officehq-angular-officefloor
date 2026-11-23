@@ -21,12 +21,14 @@ import net.officefloor.plugin.variable.Val;
 /**
  * Once the new fiscal year's periods are made, add each person's open figure at the end of the old year's last period
  * (the due of their counting claims belonging to a period of the old year, OPEN or PENDING at that period's end) to
- * their opening for the new year's first period, one OPENING_SET each; then record the ROLLOVER.
+ * their opening for the new year's first period, one OPENING_SET each (only when the rollover made periods: a repeat
+ * that makes none carries nothing again); then record the ROLLOVER and log it so it can be undone.
  */
 public class ApplyRollover {
     public void apply(@Val Rollover rollover, @Val PeriodGenerated generated, PeriodRepository periods,
             ClaimRepository claims, PersonRepository people, RateRepository rates, SettingsRepository settings,
-            SheetRepository sheets, Audit audit) {
+            SheetRepository sheets, RolloverLogRepository log, Audit audit) {
+        List<RolloverRecord.Opening> added = new java.util.ArrayList<>();
         String sheetId = rollover.sheetId();
         List<Period> all = periods.list(sheetId);
         List<Period> old = all.stream()
@@ -34,7 +36,7 @@ public class ApplyRollover {
         Period first = all.stream()
                 .filter(p -> !p.from().isBefore(rollover.newFrom()) && !p.to().isAfter(rollover.newTo()))
                 .min(Comparator.comparing(Period::from).thenComparing(Period::name)).orElse(null);
-        if (first != null && !old.isEmpty()) {
+        if (generated.made() > 0 && first != null && !old.isEmpty()) {
             LocalDate end = old.stream().map(Period::to).max(Comparator.naturalOrder()).orElseThrow();
             LocalDate today = sheets.find(sheetId).orElseThrow().today();
             var floor = settings.floor(sheetId);
@@ -69,11 +71,14 @@ public class ApplyRollover {
                 }
                 BigDecimal amount = e.getValue().setScale(2);
                 periods.addOpening(sheetId, first.name(), e.getKey(), amount);
+                added.add(new RolloverRecord.Opening(first.name(), e.getKey(), amount));
                 audit.record("OPENING_SET sheet=" + sheetId + " by=" + rollover.user() + " name="
                         + personOf.get(e.getKey()).name() + " period=" + first.name() + " amount=" + amount.toPlainString());
             }
         }
         audit.record("ROLLOVER sheet=" + sheetId + " by=" + rollover.user() + " fy=FY" + rollover.year()
                 + " periods=" + generated.made());
+        log.record(sheetId, "FY" + rollover.year(), rollover.user(), sheets.find(sheetId).orElseThrow().today(),
+                generated.periods().stream().map(PeriodResponse::name).toList(), added);
     }
 }

@@ -207,4 +207,17 @@ public class PeriodRepository {
                 }, sheetId);
         return out;
     }
+
+    /** Take {@code amount} back off the person's opening balance for the period; the row goes once it is zero. */
+    public void takeBackOpening(String sheetId, String periodName, long personId, BigDecimal amount) {
+        jdbc.update("UPDATE period_person_opening SET amount = amount - ? WHERE sheet_id = ? AND period_name = ? AND person_id = ?",
+                amount, sheetId, periodName, personId);
+        jdbc.update("DELETE FROM period_person_opening WHERE sheet_id = ? AND period_name = ? AND person_id = ? AND amount = 0",
+                sheetId, periodName, personId);
+    }
+
+    /** Remove a period from the sheet, with its fixed figures and openings. */
+    public void delete(String sheetId, String name) {
+        jdbc.update("DELETE FROM period WHERE sheet_id = ? AND name = ?", sheetId, name);
+    }
 }

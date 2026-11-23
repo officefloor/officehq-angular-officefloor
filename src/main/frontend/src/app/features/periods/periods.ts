@@ -108,6 +108,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
           (input)="rolloverYear.set(value($event)); rolloverError.set(null)"
         />
         <button type="submit" data-testid="rollover" [disabled]="rolloverBusy()">Roll over</button>
+        <button type="button" data-testid="rollover-undo" [disabled]="rolloverBusy()" (click)="rolloverUndo()">
+          Undo last rollover
+        </button>
         @if (rolloverMade() !== null) {
           <span role="status">Made <span data-testid="rollover-made">{{ rolloverMade() }}</span></span>
         }
@@ -321,6 +324,27 @@ export class Periods {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.rolloverError.set(msg ?? 'The year could not be rolled over.');
+    } finally {
+      this.rolloverBusy.set(false);
+    }
+  }
+
+  /** Undo the last rollover: the periods it made are removed and the openings it set taken back. */
+  protected async rolloverUndo(): Promise<void> {
+    if (this.rolloverBusy()) return;
+    this.rolloverError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rolloverError.set('Load a sheet first.');
+      return;
+    }
+    this.rolloverBusy.set(true);
+    try {
+      await this.periods.rolloverUndo(sheet.id, user);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rolloverError.set(msg ?? 'The rollover could not be undone.');
     } finally {
       this.rolloverBusy.set(false);
     }
