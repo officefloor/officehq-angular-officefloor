@@ -7,6 +7,7 @@ import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimResponse;
 import net.officefloor.hq.app.period.Period;
 import net.officefloor.hq.app.rate.Rate;
+import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.hq.app.statement.Statement;
 
 /** A person with their claims (newest first), claimed: the sum of the amounts of their
@@ -18,10 +19,12 @@ import net.officefloor.hq.app.statement.Statement;
  *  statedTotal and statementDate are the last statement's due-total and the sheet's today when it
  *  was taken ("" when none was). retired is yes once a retirement date is set (whatever the date),
  *  retiredFrom that date ("" when none). hold is yes while the person is on hold: their OPEN claims
- *  then count in neither claimed nor dueTotal (their SETTLED claims still do). */
+ *  then count in neither claimed nor dueTotal (their SETTLED claims still do). overdueCount is how
+ *  many of their claims that count are overdue, overdueTotal the sum of those claims' due figures,
+ *  skipping those that are n/a (two decimals). */
 public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
         String dueTotal, int statementCount, String statedTotal, String statementDate,
-        String retired, String retiredFrom, String hold) {
+        String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal) {
 
     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
      *  {@code statements} are the person's statements in the order they were taken. */
@@ -33,18 +36,30 @@ public record PersonResponse(long id, String name, String grade, long version, S
     /** As above, each claim showing the name of the {@code periods} one containing its date. */
     public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
             BigDecimal floor, List<Statement> statements, List<Period> periods) {
+        return from(person, claims, rates, today, floor, statements, periods, Sheet.DEFAULT_TERMS);
+    }
+
+    /** As above, with the sheet's {@code terms}: a claim's due-by is its date plus that many days. */
+    public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
+            BigDecimal floor, List<Statement> statements, List<Period> periods, int terms) {
+        List<Claim> overdue = claims.stream()
+                .filter(c -> c.countsFor(person.isHeld()) && ClaimResponse.isOverdue(c, terms, today)).toList();
+        BigDecimal overdueTotal = overdue.stream()
+                .map(c -> ClaimResponse.figure(c, Rate.pctOn(rates, person.getGrade(), c.getDate()), floor))
+                .filter(java.util.Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
         Statement last = statements.isEmpty() ? null : statements.get(statements.size() - 1);
         BigDecimal claimed = claimed(person, claims);
         BigDecimal pct = Rate.pctOn(rates, person.getGrade(), today);
         return new PersonResponse(person.getId(), person.getName(), person.getGrade(), person.getVersion(),
                 claimed.toPlainString(),
                 claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.getGrade(), c.getDate()), floor,
-                        Period.nameOn(periods, c.getDate()))).toList(),
+                        Period.nameOn(periods, c.getDate()), terms, today)).toList(),
                 dueTotal(person, claims, rates, pct, floor), statements.size(),
                 last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString(),
                 person.isRetired() ? "yes" : "no",
                 person.isRetired() ? person.getRetiredFrom().toString() : "",
-                person.isHeld() ? "yes" : "no");
+                person.isHeld() ? "yes" : "no", overdue.size(), overdueTotal.toPlainString());
     }
 
     private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday,

@@ -14,6 +14,10 @@ import { QuickAdd } from './quick-add';
       <h2>People</h2>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
+      <p>
+        Overdue: <strong data-testid="rollup-overdue-count">{{ overdueCount() }}</strong>
+        totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong>
+      </p>
       <form (submit)="submit($event)" [attr.aria-label]="editingId() === null ? 'Add person' : 'Edit person'">
         <label for="person-form-name">Name</label>
         <input
@@ -101,6 +105,8 @@ import { QuickAdd } from './quick-add';
               >
                 Retire
               </button>
+              — overdue <span data-testid="person-overdue-count">{{ p.overdueCount }}</span>
+              totalling <span data-testid="person-overdue-total">{{ p.overdueTotal }}</span>
               — on hold <span data-testid="person-hold">{{ p.hold }}</span>
               <button
                 type="button"
@@ -134,6 +140,8 @@ export class People {
   protected readonly retireDates = signal<Record<number, string>>({});
   protected readonly claimedTotal = computed(() => this.sheets.current()?.claimedTotal ?? '0.00');
   protected readonly dueTotal = computed(() => this.sheets.current()?.dueTotal ?? '0.00');
+  protected readonly overdueCount = computed(() => this.sheets.current()?.overdueCount ?? 0);
+  protected readonly overdueTotal = computed(() => this.sheets.current()?.overdueTotal ?? '0.00');
   protected readonly name = signal('');
   protected readonly grade = signal<Grade>('A');
   protected readonly editingId = signal<number | null>(null);

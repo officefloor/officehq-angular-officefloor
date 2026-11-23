@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { SheetStore } from '../../core/sheet-store';
 
 const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
+const DAYS = /^\d{1,5}$/;
 const ROLES = ['clerk', 'steward'];
 
 /** The reason a 400 gave, or `fallback`. */
@@ -13,7 +14,7 @@ function reasonOf(err: unknown, fallback: string): string {
 }
 
 // The sheet's settings: the clerk limit (a clerk settles only a claim whose due is at or below it),
-// the floor (a claim's live due is at least it)
+// the floor (a claim's live due is at least it), the terms (a claim's due-by is its date plus them)
 // and the roles assigned to user names (clerk, the default for any name, or steward).
 @Component({
   selector: 'app-settings',
@@ -31,6 +32,10 @@ function reasonOf(err: unknown, fallback: string): string {
         Floor (least live due):
         <strong data-testid="setting-floor-current">{{ floor() }}</strong>
       </p>
+      <p>
+        Terms (days to pay):
+        <strong data-testid="setting-terms-current">{{ terms() }}</strong>
+      </p>
       <form (submit)="saveSettings($event)" aria-label="Save settings">
         <label for="setting-clerk-limit">Clerk limit (blank: no limit)</label>
         <input
@@ -47,6 +52,14 @@ function reasonOf(err: unknown, fallback: string): string {
           inputmode="decimal"
           [value]="floorField()"
           (input)="onFloor($event)"
+        />
+        <label for="setting-terms">Terms in days (blank: 14)</label>
+        <input
+          id="setting-terms"
+          data-testid="setting-terms"
+          inputmode="numeric"
+          [value]="termsField()"
+          (input)="onTerms($event)"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError()) {
@@ -97,6 +110,9 @@ export class Settings {
   protected readonly clerkLimit = computed(() => this.sheets.current()?.clerkLimit ?? '');
   protected readonly roles = computed(() => this.sheets.current()?.roles ?? []);
   protected readonly floor = computed(() => this.sheets.current()?.floor ?? '');
+  protected readonly terms = computed(() => String(this.sheets.current()?.terms ?? ''));
+  protected readonly termsField = signal('');
+  private termsTouched = false;
   protected readonly limit = signal('');
   protected readonly floorField = signal('');
   /** Which settings were typed into since the last save: only those are saved. */
@@ -117,8 +133,10 @@ export class Settings {
       untracked(() => {
         this.limit.set(this.clerkLimit());
         this.floorField.set(this.floor());
+        this.termsField.set(this.terms());
         this.limitTouched = false;
         this.floorTouched = false;
+        this.termsTouched = false;
         this.settingsError.set('');
         this.user.set('');
         this.role.set('');
@@ -136,6 +154,12 @@ export class Settings {
   protected onFloor(e: Event): void {
     this.floorField.set((e.target as HTMLInputElement).value);
     this.floorTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onTerms(e: Event): void {
+    this.termsField.set((e.target as HTMLInputElement).value);
+    this.termsTouched = true;
     this.settingsError.set('');
   }
 
@@ -163,16 +187,24 @@ export class Settings {
         this.settingsError.set('The floor must be a number of 0.00 or more, with up to two decimals (blank: 1.00).');
         return;
       }
+      const terms = this.termsField().trim();
+      if (this.termsTouched && terms !== '' && !DAYS.test(terms)) {
+        this.settingsError.set('The terms must be a whole number of days, 0 or more (blank: 14).');
+        return;
+      }
       // Save the settings typed into; with none, the clerk limit as shown.
-      const settings: { clerkLimit?: string; floor?: string } = {};
-      if (this.limitTouched || !this.floorTouched) settings.clerkLimit = limit;
+      const settings: { clerkLimit?: string; floor?: string; terms?: string } = {};
+      if (this.limitTouched || (!this.floorTouched && !this.termsTouched)) settings.clerkLimit = limit;
       if (this.floorTouched) settings.floor = floor;
+      if (this.termsTouched) settings.terms = terms;
       try {
         await this.sheets.saveSettings(settings);
         this.limitTouched = false;
         this.floorTouched = false;
+        this.termsTouched = false;
         this.limit.set(this.clerkLimit());
         this.floorField.set(this.floor());
+        this.termsField.set(this.terms());
       } catch (err) {
         this.settingsError.set(reasonOf(err, 'The settings could not be saved.'));
       }

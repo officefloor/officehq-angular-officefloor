@@ -22,6 +22,10 @@ export interface ClaimDto {
   stated: 'yes' | 'no';
   /** The name of the sheet's period whose dates contain the claim's date; '' when none does. */
   period: string;
+  /** The claim's date plus the sheet's terms (yyyy-MM-dd). */
+  dueBy: string;
+  /** 'yes' when the claim is OPEN and its due-by is before the sheet's today. */
+  overdue: 'yes' | 'no';
 }
 
 /** A claim starts DRAFT; only OPEN and SETTLED claims count toward claimed and due totals. */
@@ -61,6 +65,10 @@ export interface PersonDto {
   retiredFrom: string;
   /** 'yes' while the person is on hold: their OPEN claims then count in no live total. */
   hold: 'yes' | 'no';
+  /** How many of the person's counting claims are overdue. */
+  overdueCount: number;
+  /** The sum of those overdue claims' due figures, skipping n/a (two decimals). */
+  overdueTotal: string;
 }
 
 export interface PersonInput {
@@ -97,6 +105,12 @@ export interface SheetDto {
   floor: string;
   /** The roles assigned on the sheet, by user name; a name not listed is a clerk. */
   roles: RoleDto[];
+  /** The terms in days: a claim's due-by is its date plus them (starts at 14). */
+  terms: number;
+  /** Everyone's overdue count added up. */
+  overdueCount: number;
+  /** Everyone's overdue-total added up, with two decimals. */
+  overdueTotal: string;
 }
 
 /** A user's role on the sheet: a steward settles any claim, a clerk only up to the clerk limit. */
@@ -288,10 +302,10 @@ export class SheetStore {
     );
   }
 
-  /** Save the sheet's settings given: the clerk limit ('' for no limit) and/or the floor ('' for
-   *  1.00); a setting left out is kept. Rejects (HTTP 400) when one is not a number of 0.00 or more
-   *  with up to two decimals. */
-  async saveSettings(settings: { clerkLimit?: string; floor?: string }): Promise<void> {
+  /** Save the sheet's settings given: the clerk limit ('' for no limit), the floor ('' for 1.00)
+   *  and/or the terms in days ('' for 14); a setting left out is kept. Rejects (HTTP 400) when one
+   *  is not valid. */
+  async saveSettings(settings: { clerkLimit?: string; floor?: string; terms?: string }): Promise<void> {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, settings),

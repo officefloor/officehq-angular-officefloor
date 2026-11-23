@@ -27,6 +27,13 @@ public class Sheet {
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal floor = DEFAULT_FLOOR;
 
+    /** The terms: a claim's due-by is its date plus this many days (starts at 14). */
+    @Column(nullable = false)
+    private int terms = DEFAULT_TERMS;
+
+    /** The terms a sheet starts with. */
+    public static final int DEFAULT_TERMS = 14;
+
     /** The floor a sheet starts with. */
     public static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
 
@@ -65,5 +72,13 @@ public class Sheet {
 
     public void setFloor(BigDecimal floor) {
         this.floor = floor;
+    }
+
+    public int getTerms() {
+        return terms;
+    }
+
+    public void setTerms(int terms) {
+        this.terms = terms;
     }
 }

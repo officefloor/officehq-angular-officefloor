@@ -1,7 +1,9 @@
 package net.officefloor.hq.app.claim;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import net.officefloor.hq.app.rate.Rate;
+import net.officefloor.hq.app.sheet.Sheet;
 
 /** A claim as the screen shows it: the amount with two decimals, the date as yyyy-MM-dd, and due:
  *  the amount times its person's grade's rate in force on the claim's date, divided by 100 (two
@@ -9,9 +11,12 @@ import net.officefloor.hq.app.rate.Rate;
  *  sheet, or "" when it has none; openedBy is the user who opened it, or "" when none; stated is
  *  "yes" while the person's last statement binds the claim to the figure it showed then (shown and
  *  totalled instead of the live figure), else "no"; period is the name of the sheet's period whose
- *  dates contain the claim's date, or "" when none does. */
+ *  dates contain the claim's date, or "" when none does; dueBy is the claim's date plus the sheet's
+ *  terms (yyyy-MM-dd); overdue is "yes" when the claim is OPEN and its due-by is before the sheet's
+ *  today, else "no". */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
-        String status, String number, String openedBy, String stated, String period) {
+        String status, String number, String openedBy, String stated, String period, String dueBy,
+        String overdue) {
 
     /** {@code pct} is the rate for the claim's person's grade on the claim's date, or null when none. */
     public static ClaimResponse from(Claim claim, BigDecimal pct, BigDecimal floor) {
@@ -21,12 +26,29 @@ public record ClaimResponse(long id, String amount, String date, String note, St
     /** {@code period} is the name of the period containing the claim's date ("" when none);
      *  {@code floor} is the sheet's floor, the least a live due may be. */
     public static ClaimResponse from(Claim claim, BigDecimal pct, BigDecimal floor, String period) {
+        return from(claim, pct, floor, period, Sheet.DEFAULT_TERMS, null);
+    }
+
+    /** As above, with the sheet's {@code terms} (days) and {@code today} (null: never overdue). */
+    public static ClaimResponse from(Claim claim, BigDecimal pct, BigDecimal floor, String period, int terms,
+            LocalDate today) {
         return new ClaimResponse(claim.getId(), claim.getAmount().setScale(2).toPlainString(),
                 claim.getDate().toString(), claim.getNote(),
                 due(claim, pct, floor),
                 claim.getStatus().name(), claim.getNumber() == null ? "" : claim.getNumber().toString(),
                 claim.getOpenedBy() == null ? "" : claim.getOpenedBy(),
-                claim.isStated() ? "yes" : "no", period);
+                claim.isStated() ? "yes" : "no", period, dueBy(claim, terms).toString(),
+                isOverdue(claim, terms, today) ? "yes" : "no");
+    }
+
+    /** The claim's due-by: its date plus {@code terms} days. */
+    public static LocalDate dueBy(Claim claim, int terms) {
+        return claim.getDate().plusDays(terms);
+    }
+
+    /** Whether the claim is OPEN and its due-by is before {@code today}. */
+    public static boolean isOverdue(Claim claim, int terms, LocalDate today) {
+        return today != null && claim.getStatus() == ClaimStatus.OPEN && dueBy(claim, terms).isBefore(today);
     }
 
     private static String due(Claim claim, BigDecimal pct, BigDecimal floor) {

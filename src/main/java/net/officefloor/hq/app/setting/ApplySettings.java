@@ -4,7 +4,7 @@ import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Val;
 
-/** Store the settings given: the sheet's clerk limit and/or floor. */
+/** Store the settings given: the sheet's clerk limit, floor and/or terms. */
 public class ApplySettings {
 
     public void apply(@Val SettingsInput input, @Val Sheet sheet, SheetRepository repository) {
@@ -13,6 +13,9 @@ public class ApplySettings {
         }
         if (input.floor() != null) {
             sheet.setFloor(input.floor());
+        }
+        if (input.terms() != null) {
+            sheet.setTerms(input.terms());
         }
         repository.save(sheet);
     }

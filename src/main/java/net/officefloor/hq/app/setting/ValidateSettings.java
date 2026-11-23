@@ -9,12 +9,15 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Bind the settings and check them before anything is loaded or written. */
 public class ValidateSettings {
 
+    private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
+
     private static final Pattern MONEY = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
     public void validate(@RequestBody SettingsRequest request, Out<SettingsInput> body) throws InvalidSettingException {
         String rawLimit = request == null ? null : request.clerkLimit();
         String rawFloor = request == null ? null : request.floor();
-        boolean limitGiven = rawLimit != null || rawFloor == null;
+        String rawTerms = request == null ? null : request.terms();
+        boolean limitGiven = rawLimit != null || (rawFloor == null && rawTerms == null);
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -38,6 +41,18 @@ public class ValidateSettings {
                         "The floor must be a number of 0.00 or more, with up to two decimals (blank: 1.00).");
             }
         }
-        body.set(new SettingsInput(limitGiven, limit, floor));
+        Integer terms = null;
+        if (rawTerms != null) {
+            String text = rawTerms.trim();
+            if (text.isEmpty()) {
+                terms = Sheet.DEFAULT_TERMS;
+            } else if (DAYS.matcher(text).matches()) {
+                terms = Integer.valueOf(text);
+            } else {
+                throw new InvalidSettingException(
+                        "The terms must be a whole number of days, 0 or more (blank: 14).");
+            }
+        }
+        body.set(new SettingsInput(limitGiven, limit, floor, terms));
     }
 }
