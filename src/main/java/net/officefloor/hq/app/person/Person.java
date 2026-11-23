@@ -54,9 +54,14 @@ public class Person {
     @Column(name = "retired_from")
     private LocalDate retiredFrom;
 
-    /** Whether the person is on hold: their OPEN claims then count in no live total. */
+    /** The retired single on-hold flag; kept for the column, never read (see {@link #holds}). */
     @Column(nullable = false)
     private boolean held;
+
+    /** The person's holds over time: their OPEN claims dated within one count in no live total. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "person_hold", joinColumns = @JoinColumn(name = "person_id"))
+    private List<PersonHold> holds = new ArrayList<>();
 
     protected Person() {
     }
@@ -140,11 +145,25 @@ public class Person {
         return retiredFrom != null && date.isAfter(retiredFrom);
     }
 
+    /** Whether the person has any hold. */
     public boolean isHeld() {
-        return held;
+        return !holds.isEmpty();
     }
 
-    public void setHeld(boolean held) {
-        this.held = held;
+    /** Whether a hold of the person covers {@code date}. */
+    public boolean heldOn(LocalDate date) {
+        return holds.stream().anyMatch(h -> h.covers(date));
+    }
+
+    /** The person's holds, by from-date (then to-date, open-ended last). */
+    public List<PersonHold> getHolds() {
+        return holds.stream()
+                .sorted(java.util.Comparator.comparing(PersonHold::getFrom, java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))
+                        .thenComparing(PersonHold::getTo, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
+                .toList();
+    }
+
+    public void addHold(PersonHold hold) {
+        holds.add(hold);
     }
 }

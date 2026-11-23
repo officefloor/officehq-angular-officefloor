@@ -1,5 +1,7 @@
 package net.officefloor.hq.app.person;
 
-/** A hold's checked request: whether the person is to be held. */
-public record HoldInput(boolean hold) {
+import java.time.LocalDate;
+
+/** A hold's checked request: its from-date (null: the sheet's today) and to-date (null: open-ended). */
+public record HoldInput(LocalDate from, LocalDate to) {
 }

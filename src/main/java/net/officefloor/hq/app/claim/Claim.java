@@ -252,9 +252,9 @@ public class Claim {
         return getStatus().counts();
     }
 
-    /** Whether the claim counts toward live totals when its person is {@code held} or not: a held
-     *  person's OPEN and PENDING claims count in none. */
-    public boolean countsFor(boolean held) {
-        return getStatus().countsFor(held);
+    /** Whether the claim counts toward live totals for its {@code person}: an OPEN or PENDING claim
+     *  dated within one of their holds counts in none, unless a statement binds it. */
+    public boolean countsFor(net.officefloor.hq.app.person.Person person) {
+        return getStatus().countsFor(person.heldOn(getDate()) && !isBound());
     }
 }

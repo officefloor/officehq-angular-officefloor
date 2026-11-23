@@ -16,7 +16,7 @@ public enum ClaimStatus {
         return this == OPEN || this == PENDING;
     }
 
-    /** Whether a claim of this status counts when its person is {@code held} (open claims then do not). */
+    /** Whether a claim of this status counts when it is {@code held} (a hold covers it and no statement binds it: open claims then do not). */
     public boolean countsFor(boolean held) {
         return held ? this == SETTLED : counts();
     }

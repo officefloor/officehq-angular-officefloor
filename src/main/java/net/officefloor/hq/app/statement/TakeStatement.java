@@ -24,7 +24,7 @@ public class TakeStatement {
                 List.of(), List.of(), sheet.getTerms(), sheet.getLatePct(), sheet.policyDateInForce()).dueTotal();
         int counting = 0;
         for (Claim claim : theirs) {
-            if (claim.countsFor(person.isHeld())) {
+            if (claim.countsFor(person)) {
                 counting++;
                 claim.bind(ClaimResponse.figure(claim, Rate.pctOn(sheetRates, person.gradeOn(claim.getDate()), claim.getDate()),
                         sheet.getFloor(), sheet.policyDateInForce()));

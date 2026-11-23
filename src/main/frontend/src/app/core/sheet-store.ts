@@ -72,8 +72,11 @@ export interface PersonDto {
   retired: 'yes' | 'no';
   /** The date the person is retired from (yyyy-MM-dd); '' when not retired. */
   retiredFrom: string;
-  /** 'yes' while the person is on hold: their OPEN claims then count in no live total. */
+  /** 'yes' while the person has any hold: their OPEN claims dated within one, unless a statement
+   *  binds them, count in no live total. */
   hold: 'yes' | 'no';
+  /** The person's holds, by from-date. */
+  holds: HoldDto[];
   /** How many of the person's counting claims are overdue. */
   overdueCount: number;
   /** The sum of those overdue claims' due figures, skipping n/a (two decimals). */
@@ -85,6 +88,12 @@ export interface PersonDto {
   /** The late percent with two decimals: an overdue claim's due gains it of its figure for every
    *  full 30 days it is overdue (starts at 0.00). */
   latePct: string;
+}
+
+/** One of a person's holds: from (yyyy-MM-dd; '' for the beginning of time) to (yyyy-MM-dd; '' when open-ended). */
+export interface HoldDto {
+  from: string;
+  to: string;
 }
 
 /** The answer to a bulk open: how many of the selected claims were opened and how many refused. */
@@ -279,13 +288,14 @@ export class SheetStore {
     );
   }
 
-  /** Put a person on hold (true) or take them off it (false). Rejects (HTTP 400) when they already are. */
-  async hold(personId: number, hold: boolean): Promise<void> {
+  /** Add a hold to a person from a date ('' for the sheet's today) to an optional date ('' for
+   *  open-ended). Rejects (HTTP 400) when a date is not real or the to-date is before the from-date. */
+  async hold(personId: number, from: string, to: string): Promise<void> {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/hold`,
-        { hold },
+        { from, to },
       ),
     );
   }

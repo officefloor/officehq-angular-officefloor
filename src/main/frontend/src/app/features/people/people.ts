@@ -117,13 +117,41 @@ import { QuickAdd } from './quick-add';
               — overdue <span data-testid="person-overdue-count">{{ p.overdueCount }}</span>
               totalling <span data-testid="person-overdue-total">{{ p.overdueTotal }}</span>
               — on hold <span data-testid="person-hold">{{ p.hold }}</span>
+              @if (p.holds.length > 0) {
+                <ul [attr.aria-label]="'Holds of ' + p.name">
+                  @for (h of p.holds; track $index) {
+                    <li data-testid="person-hold-line">
+                      from <span data-testid="person-hold-line-from">{{ h.from || 'the start' }}</span>
+                      to <span data-testid="person-hold-line-to">{{ h.to || 'open-ended' }}</span>
+                    </li>
+                  }
+                </ul>
+              }
+              <label [for]="'person-hold-from-' + p.id">Hold from</label>
+              <input
+                type="text"
+                placeholder="yyyy-mm-dd"
+                [id]="'person-hold-from-' + p.id"
+                data-testid="person-hold-from"
+                [value]="holdFroms()[p.id] ?? ''"
+                (input)="onHoldFrom(p.id, $event)"
+              />
+              <label [for]="'person-hold-to-' + p.id">Hold to (optional)</label>
+              <input
+                type="text"
+                placeholder="yyyy-mm-dd"
+                [id]="'person-hold-to-' + p.id"
+                data-testid="person-hold-to"
+                [value]="holdTos()[p.id] ?? ''"
+                (input)="onHoldTo(p.id, $event)"
+              />
               <button
                 type="button"
                 data-testid="person-hold-toggle"
-                [attr.aria-label]="(p.hold === 'yes' ? 'Release ' : 'Hold ') + p.name"
-                (click)="toggleHold(p)"
+                [attr.aria-label]="'Hold ' + p.name"
+                (click)="addHold(p)"
               >
-                {{ p.hold === 'yes' ? 'Release' : 'Hold' }}
+                Hold
               </button>
               — patrons <span data-testid="person-patrons">{{ p.patrons }}</span>
               backing <span data-testid="person-backing">{{ p.backing }}</span>
@@ -171,6 +199,9 @@ export class People {
   });
   /** Each person row's typed retirement date, by person id. */
   protected readonly retireDates = signal<Record<number, string>>({});
+  /** The hold from- and to-dates typed per person row, by person id. */
+  protected readonly holdFroms = signal<Record<number, string>>({});
+  protected readonly holdTos = signal<Record<number, string>>({});
   protected readonly claimedTotal = computed(() => this.sheets.current()?.claimedTotal ?? '0.00');
   protected readonly dueTotal = computed(() => this.sheets.current()?.dueTotal ?? '0.00');
   protected readonly overdueCount = computed(() => this.sheets.current()?.overdueCount ?? 0);
@@ -305,17 +336,43 @@ export class People {
     }
   }
 
-  protected async toggleHold(p: PersonDto): Promise<void> {
+  protected onHoldFrom(id: number, event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.holdFroms.update((dates) => ({ ...dates, [id]: value }));
+    this.setRowError(id, '');
+  }
+
+  protected onHoldTo(id: number, event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.holdTos.update((dates) => ({ ...dates, [id]: value }));
+    this.setRowError(id, '');
+  }
+
+  protected async addHold(p: PersonDto): Promise<void> {
     this.setRowError(p.id, '');
     this.setPatronError(p.id, '');
+    const from = (this.holdFroms()[p.id] ?? '').trim();
+    const to = (this.holdTos()[p.id] ?? '').trim();
+    const iso = /^\d{4}-\d{2}-\d{2}$/;
+    if ((from !== '' && !iso.test(from)) || (to !== '' && !iso.test(to))) {
+      this.setRowError(p.id, 'The hold dates must be real dates (yyyy-mm-dd).');
+      return;
+    }
     try {
-      await this.sheets.hold(p.id, p.hold !== 'yes');
+      await this.sheets.hold(p.id, from, to);
+      const drop = (dates: Record<number, string>) => {
+        const next = { ...dates };
+        delete next[p.id];
+        return next;
+      };
+      this.holdFroms.update(drop);
+      this.holdTos.update(drop);
     } catch (err) {
       const reason =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
           ? err.error
           : '';
-      this.setRowError(p.id, reason || (p.hold === 'yes' ? 'The person could not be released.' : 'The person could not be put on hold.'));
+      this.setRowError(p.id, reason || 'The person could not be put on hold.');
     }
   }
 

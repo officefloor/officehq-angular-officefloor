@@ -19,8 +19,8 @@ import net.officefloor.hq.app.statement.Statement;
  *  force on the claim's date. statementCount is how many statements were taken of the person;
  *  statedTotal and statementDate are the last statement's due-total and the sheet's today when it
  *  was taken ("" when none was). retired is yes once a retirement date is set (whatever the date),
- *  retiredFrom that date ("" when none). hold is yes while the person is on hold: their OPEN claims
- *  then count in neither claimed nor dueTotal (their SETTLED claims still do). overdueCount is how
+ *  retiredFrom that date ("" when none). hold is yes while the person has any hold (holds lists them): their OPEN claims
+ *  dated within a hold, unless a statement binds them, count in neither claimed nor dueTotal (their SETTLED claims still do). overdueCount is how
  *  many of their claims that count are overdue, overdueTotal the sum of those claims' due figures,
  *  skipping those that are n/a (two decimals). A claim's due includes its late charge while
  *  it is overdue. patrons are the names of the people they named as patrons (sorted, comma and
@@ -29,7 +29,25 @@ import net.officefloor.hq.app.statement.Statement;
 public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
         String dueTotal, int statementCount, String statedTotal, String statementDate,
         String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal,
-        String patrons, String backing) {
+        String patrons, String backing, List<HoldRow> holds) {
+
+    /** One of the person's holds: from (yyyy-MM-dd, "" for the beginning of time) to (yyyy-MM-dd,
+     *  "" when open-ended). */
+    public record HoldRow(String from, String to) {
+        boolean covers(LocalDate date) {
+            return (from.isEmpty() || !date.isBefore(LocalDate.parse(from)))
+                    && (to.isEmpty() || !date.isAfter(LocalDate.parse(to)));
+        }
+    }
+
+    /** Whether the shown {@code claim} of this person counts toward live totals: its status counts,
+     *  and when OPEN or PENDING and dated within a hold, a statement binds it. */
+    public boolean counts(ClaimResponse claim) {
+        net.officefloor.hq.app.claim.ClaimStatus status = net.officefloor.hq.app.claim.ClaimStatus.valueOf(claim.status());
+        boolean bound = "yes".equals(claim.stated()) && status != net.officefloor.hq.app.claim.ClaimStatus.PENDING;
+        LocalDate date = LocalDate.parse(claim.date());
+        return status.countsFor(!bound && holds.stream().anyMatch(h -> h.covers(date)));
+    }
 
     /** The person with their {@code patrons}' names (sorted, comma and space separated) and backing:
      *  those patrons' due-totals added up, skipping n/a (0.00 with no patrons). */
@@ -42,7 +60,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 .map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, names,
-                backingTotal.toPlainString());
+                backingTotal.toPlainString(), holds);
     }
 
     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
@@ -77,7 +95,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
             BigDecimal floor, List<Statement> statements, List<Period> periods, int terms, BigDecimal latePct,
             LocalDate policyDate) {
         List<Claim> overdue = claims.stream()
-                .filter(c -> c.countsFor(person.isHeld()) && ClaimResponse.isOverdue(c, terms, today)).toList();
+                .filter(c -> c.countsFor(person) && ClaimResponse.isOverdue(c, terms, today)).toList();
         BigDecimal overdueTotal = overdue.stream()
                 .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), floor,
                         terms, today, latePct, policyDate))
@@ -94,12 +112,14 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString(),
                 person.isRetired() ? "yes" : "no",
                 person.isRetired() ? person.getRetiredFrom().toString() : "",
-                person.isHeld() ? "yes" : "no", overdue.size(), overdueTotal.toPlainString(), "", "0.00");
+                person.isHeld() ? "yes" : "no", overdue.size(), overdueTotal.toPlainString(), "", "0.00",
+                person.getHolds().stream().map(h -> new HoldRow(h.getFrom() == null ? "" : h.getFrom().toString(),
+                        h.getTo() == null ? "" : h.getTo().toString())).toList());
     }
 
     private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday,
             BigDecimal floor, int terms, LocalDate today, BigDecimal latePct, LocalDate policyDate) {
-        List<Claim> counting = claims.stream().filter(c -> c.countsFor(person.isHeld())).toList();
+        List<Claim> counting = claims.stream().filter(c -> c.countsFor(person)).toList();
         // n/a when no rate of today's grade is in force, unless a claim keeps a fixed figure or one
         // dated under another grade has a rate of that grade
         String gradeToday = person.gradeOn(today);
@@ -119,6 +139,6 @@ public record PersonResponse(long id, String name, String grade, long version, S
     /** The sum of the amounts of the person's claims that count (OPEN, PENDING and SETTLED; SETTLED only
      *  while the person is held), with two decimals. */
     public static BigDecimal claimed(Person person, List<Claim> claims) {
-        return claims.stream().filter(c -> c.countsFor(person.isHeld())).map(Claim::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+        return claims.stream().filter(c -> c.countsFor(person)).map(Claim::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
     }
 }

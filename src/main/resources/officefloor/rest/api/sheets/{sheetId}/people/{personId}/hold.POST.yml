@@ -1,5 +1,5 @@
-# Put a person on hold (body: hold true) or take them off hold (hold false). Asking for the state the
-# person is already in is refused (400) and writes nothing.
+# Add a hold to a person: from its from-date (blank: the sheet's today) to its optional to-date.
+# A to-date before the from-date, or a date that is not real, is refused (400) and writes nothing.
 validate:
   class: net.officefloor.hq.app.person.ValidateHold
   next: load

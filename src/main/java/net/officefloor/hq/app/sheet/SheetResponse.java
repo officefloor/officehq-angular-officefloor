@@ -10,7 +10,6 @@ import java.util.TreeMap;
 import java.util.stream.Collectors;
 import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimResponse;
-import net.officefloor.hq.app.claim.ClaimStatus;
 import net.officefloor.hq.app.period.Period;
 import net.officefloor.hq.app.person.Patron;
 import net.officefloor.hq.app.person.Person;
@@ -23,7 +22,7 @@ import net.officefloor.hq.app.statement.Statement;
  *  decimals; a grade with none in force is absent), dueTotal (everyone's due-total added up,
  *  skipping those that are n/a), rateRows (every rate set, by grade then from-date) and periods
  *  (the sheet's periods by from-date, each with its due-total: the due figures of the claims that
- *  count (a held person's OPEN claims do not) whose date falls in it, skipping those that are n/a),
+ *  count (a person's OPEN claims dated within their hold, unbound, do not) whose date falls in it, skipping those that are n/a),
  *  clerkLimit (two decimals; "" when there is no limit) roles (the roles assigned, by user name) and
  *  floor (two decimals: the least a claim's live due may be), terms (days: a claim's due-by is its
  *  date plus them), overdueCount and overdueTotal (everyone's added up), latePct (two decimals: an overdue claim's
@@ -98,7 +97,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         Map<String, BigDecimal> periodDue = new HashMap<>();
         for (PersonResponse p : shown) {
             for (ClaimResponse c : p.claims()) {
-                if (!c.period().isEmpty() && ClaimStatus.valueOf(c.status()).countsFor("yes".equals(p.hold())) && !"n/a".equals(c.due())) {
+                if (!c.period().isEmpty() && p.counts(c) && !"n/a".equals(c.due())) {
                     periodDue.merge(c.period(), new BigDecimal(c.due()), BigDecimal::add);
                 }
             }
