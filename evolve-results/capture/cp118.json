@@ -1,0 +1,64 @@
+{
+  "checkpoint": 118,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp118_import-rates",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Rates can be pasted as lines of grade,rate,from,to (the last two may be absent or blank) into a\nrate import box. Every line is checked first with the rate form's rules; if any fails, an error\nshows and nothing is set; otherwise every line is set in order exactly as the form would set it\n(replacing a rate for the same grade and from-date, writing RATE_SET). Show how many were set.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nRates can be pasted as lines of grade,rate,from,to (the last two may be absent or blank) into a\nrate import box. Every line is checked first with the rate form's rules; if any fails, an error\nshows and nothing is set; otherwise every line is set in order exactly as the form would set it\n(replacing a rate for the same grade and from-date, writing RATE_SET). Show how many were set.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f61e67c01d16a418011f4c4697629d596ac94a17",
+  "reset_sha": "",
+  "preagent_sha": "68117cc56818188cdc7f42da3c09ad868939f36b",
+  "prev_sha": "68117cc56818188cdc7f42da3c09ad868939f36b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9287654000000001,
+    "input_tokens": 42,
+    "output_tokens": 10340,
+    "cache_read_tokens": 1013667,
+    "cache_creation_tokens": 64883,
+    "num_turns": 21,
+    "duration_ms": 487640,
+    "duration_api_ms": 94997,
+    "model": "claude-opus-5-5",
+    "session_id": "50af39de-0fe7-423b-b2c1-824d4106e14c",
+    "stop_reason": "success",
+    "result_text": "There's now a rate import box, and `bin/e2e` passes all 4 tests: the new \"import rates\" test and the three existing scenarios.\n\n**How it works**\n- You paste lines of `grade,rate,from,to` into the box. The from and to dates can be left out or left blank, and blank lines are skipped.\n- Every line is checked first against the rate form's rules. If any line fails, or there are no lines at all, the box shows an error that names the bad line, and nothing is saved or written to the audit file.\n- Otherwise each line is set in order exactly as the rate form would set it: it replaces any rate for the same grade and from-date and writes `RATE_SET`. It is followed by the `ROLLUP`/`TOTALS` lines for any figures it changed, so the audit file reads the same as setting the rates one at a time.\n- The box then shows how many rates were set. That number disappears when you press the button again, so two imports with the same count can still be told apart.\n\n**What changed**\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/rates/import`, in `rest/api/sheets/{sheetId}/rates/import.POST.yml`. The new Java classes are in `src/main/java/net/officefloor/hq/app/rate/`.\n- **Shared rules:** I moved the rate form's checking, saving and audit-line code into a new `RateRules` class. The existing rate form and the import now both use it, so they can't drift apart. I put it in a separate class because OfficeFloor won't start if a step class has more than one public method (the first build failed on exactly that).\n- **Front end:** a new `features/rates/import-rates.ts` component, shown right after the Rates section, plus an `importRates()` method in `sheet-store.ts`. The test ids are `import-rates`, `import-rates-submit`, `import-rates-set` and `import-rates-error`.\n\nNo database changes were needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9287654000000001,
+        "num_turns": 21,
+        "duration_ms": 487640,
+        "duration_api_ms": 94997,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp118.agent.jsonl",
+  "agent_diff_file": "cp118.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
