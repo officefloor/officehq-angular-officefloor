@@ -90,7 +90,9 @@ public class Rollup {
         Dues.Late late = settings.late(sheetId, today);
         BigDecimal cap = settings.cap(sheetId).orElse(null);
         Map<Long, Figures> out = new LinkedHashMap<>();
-        for (Person p : people.list(sheetId)) {
+        List<Person> sheetPeople = people.list(sheetId);
+        Map<Long, BigDecimal> parts = shareParts(sheetPeople, sheetClaims, today, book, floor, late);
+        for (Person p : sheetPeople) {
             List<Claim> theirs = new ArrayList<>();
             for (Claim c : sheetClaims) {
                 if (c.personId() == p.id()) {
@@ -117,10 +119,47 @@ public class Rollup {
             BigDecimal due = Dues.totalFor(theirs, leftOut, today,
                     (c, date) -> rateOn(book.rates(c == null ? null : c.id()), p.gradeOn(date), date), floor, late,
                     date -> !p.gradeOn(date).equals(p.gradeOn(today)));
+            BigDecimal part = parts.get(p.id());
+            if (part != null && (due != null || part.signum() > 0)) { // a holder with no due-total of their own gets their part
+                due = (due == null ? BigDecimal.ZERO.setScale(2) : due).add(part);
+            }
             out.put(p.id(), new Figures(p.name(), claimed.setScale(2), Dues.capped(due, cap), overdue.setScale(2),
                     p.aliases() == null ? List.of() : List.copyOf(p.aliases())));
         }
         return new Snapshot(out);
+    }
+
+    /**
+     * How shared claims move each person's due-total: for each claim that counts (as its own person's claims count) and
+     * has a due, each holder's part (the due times their share divided by 100, rounded half to even) is added to the
+     * holder and taken from the claim's own person. People with no shared claim are absent.
+     */
+    public static Map<Long, BigDecimal> shareParts(List<Person> sheetPeople, List<Claim> sheetClaims, LocalDate today,
+            RateRepository.RateBook book, java.util.function.Function<LocalDate, BigDecimal> floor, Dues.Late late) {
+        Map<Long, Person> byId = new LinkedHashMap<>();
+        for (Person p : sheetPeople) {
+            byId.put(p.id(), p);
+        }
+        Map<Long, BigDecimal> parts = new LinkedHashMap<>();
+        for (Claim c : sheetClaims) {
+            Person owner = byId.get(c.personId());
+            if (owner == null || c.shares() == null || c.shares().isEmpty() || !Dues.countsLive(c, owner.leftOutLive(today))) {
+                continue;
+            }
+            BigDecimal d = Dues.due(c, rateOn(book.rates(c.id()), owner.gradeOn(c.date()), c.date()), floor, late);
+            if (d == null) {
+                continue;
+            }
+            for (var share : c.shares()) {
+                if (!byId.containsKey(share.personId())) {
+                    continue;
+                }
+                BigDecimal part = share.partOf(d);
+                parts.merge(share.personId(), part, BigDecimal::add);
+                parts.merge(owner.id(), part.negate(), BigDecimal::add);
+            }
+        }
+        return parts;
     }
 
     /**

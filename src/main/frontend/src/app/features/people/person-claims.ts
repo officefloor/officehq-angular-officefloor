@@ -104,6 +104,7 @@ import { TemplatesService } from '../../core/templates.service';
           <span class="claim-corrects">corrects <span data-testid="claim-corrects">{{ c.corrects }}</span></span>
           <span class="claim-ref">ref <span data-testid="claim-ref">{{ c.ref ?? '' }}</span></span>
           <span class="claim-tags">tags <span data-testid="claim-tags">{{ c.tags ?? '' }}</span></span>
+          <span class="claim-shares">shared with <span data-testid="claim-shares">{{ sharesShown(c) }}</span></span>
           <span data-testid="claim-note">{{ c.note }}</span>
           <span class="claim-status">status <span data-testid="claim-status">{{ c.status }}</span></span>
           <span class="claim-batch">batch <span data-testid="claim-batch">{{ c.batch ?? '' }}</span></span>
@@ -382,6 +383,37 @@ import { TemplatesService } from '../../core/templates.service';
               }
             </select>
           </label>
+          <label class="claim-share-with">
+            Share with
+            <select
+              data-testid="claim-share-select"
+              [value]="shareWith()[c.id] ?? ''"
+              (change)="setShareWith(c.id, value($event))"
+            >
+              <option value="">Choose a person</option>
+              @for (o of others(); track o.id) {
+                <option [value]="o.id" [selected]="shareWith()[c.id] === o.id">{{ o.name }}</option>
+              }
+            </select>
+          </label>
+          <label class="claim-share-pct">
+            Share %
+            <input
+              data-testid="claim-share-pct"
+              inputmode="decimal"
+              [value]="sharePct()[c.id] ?? ''"
+              (input)="setSharePct(c.id, value($event))"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="claim-share-add"
+            [attr.aria-label]="'Share claim of ' + c.amount + ' on ' + c.date + ' with another person'"
+            [disabled]="busyId() === c.id"
+            (click)="share(c)"
+          >
+            Share
+          </button>
           <button
             type="button"
             data-testid="claim-reassign"
@@ -962,6 +994,56 @@ export class PersonClaims {
   protected setVoidChoice(id: string, reason: string): void {
     this.voidChoices.update((r) => ({ ...r, [id]: reason }));
     if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** The person chosen to share each claim with, by claim id. */
+  protected readonly shareWith = signal<Record<string, string>>({});
+  /** The share typed for each claim, by claim id. */
+  protected readonly sharePct = signal<Record<string, string>>({});
+
+  /** The claim's holders as <name> <share>, comma and space separated, in the order the shares were added. */
+  protected sharesShown(c: Claim): string {
+    const names = new Map(this.people().map((p) => [p.id, p.name] as const));
+    return (c.shares ?? []).map((h) => `${names.get(h.personId) ?? ''} ${h.share}`).join(', ');
+  }
+
+  protected setShareWith(id: string, personId: string): void {
+    this.shareWith.update((r) => ({ ...r, [id]: personId }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  protected setSharePct(id: string, pct: string): void {
+    this.sharePct.update((r) => ({ ...r, [id]: pct }));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
+  /** Share a claim with the chosen person; the store refuses what cannot be shared. */
+  protected async share(c: Claim): Promise<void> {
+    if (this.busyId() !== null) return;
+    this.rowError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: c.id, message: 'Load a sheet first.' });
+      return;
+    }
+    const personId = this.shareWith()[c.id] ?? '';
+    if (!personId) {
+      this.rowError.set({ id: c.id, message: 'Choose the person to share the claim with.' });
+      return;
+    }
+    this.busyId.set(c.id);
+    try {
+      const claim = await this.service.share(sheet.id, c.id, user, personId, (this.sharePct()[c.id] ?? '').trim());
+      this.shareWith.update((r) => ({ ...r, [c.id]: '' }));
+      this.sharePct.update((r) => ({ ...r, [c.id]: '' }));
+      this.saved.emit(claim);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: c.id, message: msg ?? 'The claim could not be shared.' });
+    } finally {
+      this.busyId.set(null);
+    }
   }
 
   protected setReassignTo(id: string, personId: string): void {

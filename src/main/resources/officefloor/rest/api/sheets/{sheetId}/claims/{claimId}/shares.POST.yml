@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/shares — share a claim's due with another person on the sheet.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaimShare
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyClaimShare
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithClaim
+  govern: [ transaction ]

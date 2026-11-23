@@ -28,7 +28,9 @@ public class ClaimRepository {
             + "(SELECT LISTAGG(m.by_user || ' on ' || CAST(m.comment_date AS VARCHAR) || ': ' || m.text, CHAR(10))"
             + " WITHIN GROUP (ORDER BY m.id) FROM claim_comment m WHERE m.claim_id = claim.id) AS comments, settle_batch, "
             + "(SELECT LISTAGG(n.label || ' ' || CAST(n.qty AS VARCHAR) || ' x ' || CAST(n.unit AS VARCHAR), CHAR(10))"
-            + " WITHIN GROUP (ORDER BY n.id) FROM claim_line n WHERE n.claim_id = claim.id) AS claim_lines, waived, proofs_photo, held";
+            + " WITHIN GROUP (ORDER BY n.id) FROM claim_line n WHERE n.claim_id = claim.id) AS claim_lines, waived, proofs_photo, held, "
+            + "(SELECT LISTAGG(CAST(h.person_id AS VARCHAR) || ':' || CAST(h.share AS VARCHAR), CHAR(10))"
+            + " WITHIN GROUP (ORDER BY h.id) FROM claim_share h WHERE h.claim_id = claim.id) AS claim_shares";
 
     private final JdbcTemplate jdbc;
 
@@ -49,7 +51,20 @@ public class ClaimRepository {
                 rs.getBoolean("late_entry"), rs.getObject("reminded_on", LocalDate.class), rs.getString("ext_ref"), rs.getString("tags"),
                 rs.getString("void_reason"), lines(rs.getString("comments")),
                 rs.getObject("settle_batch", Integer.class), lines(rs.getString("claim_lines")),
-                rs.getBoolean("waived"), rs.getInt("proofs_photo"), rs.getBoolean("held"));
+                rs.getBoolean("waived"), rs.getInt("proofs_photo"), rs.getBoolean("held"),
+                shares(rs.getString("claim_shares")));
+    }
+
+    private static List<ClaimShare> shares(String listed) {
+        return lines(listed).stream().map(l -> {
+            int at = l.indexOf(':');
+            return new ClaimShare(Long.parseLong(l.substring(0, at)), new BigDecimal(l.substring(at + 1)).setScale(2));
+        }).toList();
+    }
+
+    /** Give a person a share of a claim (after the shares it already has). */
+    public void share(long claimId, long personId, BigDecimal share) {
+        jdbc.update("INSERT INTO claim_share (claim_id, person_id, share) VALUES (?, ?, ?)", claimId, personId, share);
     }
 
     private static List<String> lines(String log) {

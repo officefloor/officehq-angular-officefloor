@@ -64,6 +64,28 @@ export interface Claim {
   lines?: string[];
   /** The sheet-today (yyyy-mm-dd) the claim last went to REVIEW; '' when never. */
   reviewOn?: string;
+  /** The shares other people hold of the claim's due, in the order added: the holder and the percent (two decimals). */
+  shares?: ClaimShare[];
+}
+
+/** A person's share of a claim's due: a percent with two decimals, more than 0.00. */
+export interface ClaimShare {
+  personId: string;
+  share: string;
+}
+
+/**
+ * A holder's part of a claim's due, in whole cents: the due times the share divided by 100, rounded half to even.
+ */
+export function sharePartCents(dueCents: number, share: string): number {
+  const n = BigInt(dueCents) * BigInt(toCents(share)); // in 1/10000 of a cent
+  const d = 10_000n;
+  const neg = n < 0n;
+  const a = neg ? -n : n;
+  let q = a / d;
+  const r = a % d;
+  if (r * 2n > d || (r * 2n === d && q % 2n === 1n)) q += 1n;
+  return Number(neg ? -q : q);
 }
 
 /** Whether the claim is review-late: REVIEW, the sheet has a review SLA, and its review day plus the SLA days is before the sheet's today. */
@@ -370,6 +392,16 @@ export class ClaimsService {
   waive(sheetId: string, claimId: string, user: string): Promise<Claim> {
     return firstValueFrom(
       this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/waive`, { user }),
+    );
+  }
+
+  /**
+   * Share a claim with another person on the sheet; the store refuses the claim's own person, a person already holding
+   * a share, shares totalling more than 100.00, a share of 0.00 or less, or a SETTLED, VOID or DELETED claim.
+   */
+  share(sheetId: string, claimId: string, user: string, personId: string, share: string): Promise<Claim> {
+    return firstValueFrom(
+      this.http.post<Claim>(`${this.base(sheetId)}/claims/${encodeURIComponent(claimId)}/shares`, { user, personId, share }),
     );
   }
 

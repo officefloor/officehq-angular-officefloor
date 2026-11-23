@@ -6,7 +6,7 @@ import { SheetService } from '../../core/sheet.service';
 import { DescendantFigures, PersonFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive, retiredOn } from '../../core/people.service';
 import { AsOf } from '../../core/as-of';
 import { StoreReads } from '../../core/reads';
-import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsClaimed, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, isReviewLate, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
+import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsClaimed, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, isReviewLate, sharePartCents, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 import { PersonPlans } from '../plans/person-plans';
@@ -1279,7 +1279,41 @@ export class People {
       return p ? graceOn(gradeOn(p, c.date), c.date) : 0;
     };
   });
+  /**
+   * How shared claims move each person's figures, in whole cents: for each claim that counts (as its own person's
+   * claims count) each holder's part of its due is added to the holder and taken from the claim's own person — in the
+   * due-total, and in the settled-total or open-total by the claim's status. People with no shared claim are absent.
+   */
+  private readonly shareParts = computed(() => {
+    const rates = this.rates.byGrade();
+    const floor = this.settings.floorCentsOn();
+    const late = this.late();
+    const today = this.sheets.current()?.today ?? '';
+    const byId = new Map(this.people().map((p) => [p.id, p] as const));
+    const by = new Map<string, { total: number; settled: number; open: number }>();
+    const add = (id: string, cents: number, c: Claim) => {
+      const f = by.get(id) ?? { total: 0, settled: 0, open: 0 };
+      f.total += cents;
+      if (c.status === 'SETTLED') f.settled += cents;
+      else if (isOpen(c)) f.open += cents;
+      by.set(id, f);
+    };
+    for (const c of this.claims()) {
+      const owner = byId.get(c.personId);
+      if (!owner || !c.shares?.length || !countsLive(c, (d) => leftOutLive(owner, d, today), today)) continue;
+      const due = claimDueCents(c, rates.get(gradeOn(owner, c.date)) ?? [], floor, late);
+      if (due === null) continue;
+      for (const h of c.shares) {
+        if (!byId.has(h.personId)) continue;
+        const part = sharePartCents(due, h.share);
+        add(h.personId, part, c);
+        add(owner.id, -part, c);
+      }
+    }
+    return by;
+  });
   private readonly uncappedCentsByPerson = computed(() => {
+    const parts = this.shareParts();
     const rates = this.rates.byGrade();
     const floor = this.settings.floorCentsOn();
     const late = this.late();
@@ -1298,11 +1332,15 @@ export class People {
       if (
         rateOn(on(today), today) === null &&
         !counted.some((c) => hasFrozenDue(c) || otherGradeFigure(c) || endedRateFigure(c))
-      )
+      ) {
+        // a holder with no due-total of their own gets their part of the claims shared with them
+        const part = parts.get(p.id)?.total ?? 0;
+        if (part > 0) by.set(p.id, part);
         continue;
+      }
       let total = 0;
       for (const c of counted) total += claimDueCents(c, on(c.date), floor, late) ?? 0;
-      by.set(p.id, total);
+      by.set(p.id, total + (parts.get(p.id)?.total ?? 0));
     }
     return by;
   });
@@ -1461,7 +1499,8 @@ export class People {
           if (!c.corrects) scoreSettled += cents; // the score leaves out corrections
         } else if (isOpen(c)) open += cents;
       }
-      by.set(p.id, { settled, open, scoreSettled });
+      const part = this.shareParts().get(p.id);
+      by.set(p.id, { settled: settled + (part?.settled ?? 0), open: open + (part?.open ?? 0), scoreSettled });
     }
     return by;
   });
