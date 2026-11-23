@@ -60,6 +60,20 @@ import { Claims } from '../claims/claims';
               </button>
               — claimed <span data-testid="person-claimed">{{ p.claimed }}</span>
               — due <span data-testid="person-due-total">{{ p.dueTotal }}</span>
+              — statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
+              @if (p.statementCount > 0) {— last }<span data-testid="person-stated-total">{{ p.statedTotal }}</span>
+              @if (p.statementCount > 0) {on }<span data-testid="person-statement-date">{{ p.statementDate }}</span>
+              <button
+                type="button"
+                data-testid="person-statement"
+                [attr.aria-label]="'Take statement of ' + p.name"
+                (click)="takeStatement(p)"
+              >
+                Statement
+              </button>
+              @if (rowErrors()[p.id]; as rowError) {
+                <p role="alert" data-testid="person-error">{{ rowError }}</p>
+              }
               <app-claims [person]="p" />
             </li>
           }
@@ -78,6 +92,8 @@ export class People {
   protected readonly grade = signal<Grade>('A');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal('');
+  /** Each person row's error from its last refused action, by person id. */
+  protected readonly rowErrors = signal<Record<number, string>>({});
   /** The version of the person the open editor loaded. */
   private readonly version = signal(0);
   /** A submit is waiting for its answer: another submit meanwhile is ignored. */
@@ -90,6 +106,28 @@ export class People {
       this.sheetId();
       untracked(() => this.reset());
     });
+  }
+
+  private setRowError(id: number, message: string): void {
+    this.rowErrors.update((errors) => {
+      const next = { ...errors };
+      if (message) next[id] = message;
+      else delete next[id];
+      return next;
+    });
+  }
+
+  protected async takeStatement(p: PersonDto): Promise<void> {
+    this.setRowError(p.id, '');
+    try {
+      await this.sheets.takeStatement(p.id);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(p.id, reason || 'The statement could not be taken.');
+    }
   }
 
   protected onName(e: Event): void {

@@ -6,29 +6,37 @@ import java.util.List;
 import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimResponse;
 import net.officefloor.hq.app.rate.Rate;
+import net.officefloor.hq.app.statement.Statement;
 
 /** A person with their claims (newest first), claimed: the sum of the amounts of their
  *  claims that count (OPEN and SETTLED), and
  *  dueTotal: the sum of the (already rounded) due figures of their claims that count, skipping those
  *  that are n/a (0.00 when none); "n/a" when no rate of their grade is in force on the sheet's today,
- *  unless a counting settled claim keeps a fixed figure. Each claim's due uses the rate in force on
- *  the claim's date. */
+ *  unless a counting settled or stated claim keeps a fixed figure. Each claim's due uses the rate in
+ *  force on the claim's date. statementCount is how many statements were taken of the person;
+ *  statedTotal and statementDate are the last statement's due-total and the sheet's today when it
+ *  was taken ("" when none was). */
 public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
-        String dueTotal) {
+        String dueTotal, int statementCount, String statedTotal, String statementDate) {
 
-    /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates. */
-    public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today) {
+    /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
+     *  {@code statements} are the person's statements in the order they were taken. */
+    public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
+            List<Statement> statements) {
+        Statement last = statements.isEmpty() ? null : statements.get(statements.size() - 1);
         BigDecimal claimed = claimed(claims);
         BigDecimal pct = Rate.pctOn(rates, person.getGrade(), today);
         return new PersonResponse(person.getId(), person.getName(), person.getGrade(), person.getVersion(),
                 claimed.toPlainString(),
                 claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.getGrade(), c.getDate()))).toList(),
-                dueTotal(person, claims, rates, pct));
+                dueTotal(person, claims, rates, pct), statements.size(),
+                last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString());
     }
 
     private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday) {
         List<Claim> counting = claims.stream().filter(Claim::counts).toList();
-        if (pctToday == null && counting.stream().noneMatch(c -> c.getSettledDue() != null)) {
+        if (pctToday == null && counting.stream()
+                .noneMatch(c -> c.getSettledDue() != null || (c.isStated() && c.getStatedDue() != null))) {
             return "n/a";
         }
         return counting.stream()

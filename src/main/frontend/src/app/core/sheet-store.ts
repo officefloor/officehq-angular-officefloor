@@ -18,6 +18,8 @@ export interface ClaimDto {
   number: string;
   /** The user who opened the claim; '' for one never opened (a voided claim keeps its opener). */
   openedBy: string;
+  /** 'yes' while the person's last statement binds the claim to the figure it showed then. */
+  stated: 'yes' | 'no';
 }
 
 /** A claim starts DRAFT; only OPEN and SETTLED claims count toward claimed and due totals. */
@@ -45,6 +47,12 @@ export interface PersonDto {
   claims: ClaimDto[];
   /** The sum of the counting claims' rounded due figures (0.00 when none), or "n/a" when the grade has no rate today and no settled claim keeps a figure. */
   dueTotal: string;
+  /** How many statements were taken of the person. */
+  statementCount: number;
+  /** The last statement's due-total; '' when none was taken. */
+  statedTotal: string;
+  /** The sheet's today when the last statement was taken (yyyy-MM-dd); '' when none was. */
+  statementDate: string;
 }
 
 export interface PersonInput {
@@ -127,6 +135,17 @@ export class SheetStore {
       this.http.put<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(id)}`,
         person,
+      ),
+    );
+  }
+
+  /** Take a statement of a person: records their due-total and binds their counting claims' figures. */
+  async takeStatement(personId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/statements`,
+        {},
       ),
     );
   }

@@ -11,6 +11,7 @@ import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonResponse;
 import net.officefloor.hq.app.rate.Rate;
+import net.officefloor.hq.app.statement.Statement;
 
 /** The sheet: its today, its people (each with their claims), claimedTotal (everyone's claimed
  *  added up), rates (each grade's rate in force on the sheet's today as a percent with two
@@ -23,12 +24,17 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public record RateRow(String grade, String from, String pct) {
     }
 
-    /** {@code claims} are the sheet's claims, newest first. */
-    public static SheetResponse from(Sheet sheet, List<Person> people, List<Claim> claims, List<Rate> rates) {
+    /** {@code claims} are the sheet's claims, newest first; {@code statements} its statements in the
+     *  order they were taken. */
+    public static SheetResponse from(Sheet sheet, List<Person> people, List<Claim> claims, List<Rate> rates,
+            List<Statement> statements) {
         Map<Long, List<Claim>> byPerson = claims.stream().collect(Collectors.groupingBy(Claim::getPersonId));
+        Map<Long, List<Statement>> statementsOf = statements.stream()
+                .collect(Collectors.groupingBy(Statement::getPersonId));
         LocalDate today = sheet.getToday();
         List<PersonResponse> shown = people.stream()
-                .map(p -> PersonResponse.from(p, byPerson.getOrDefault(p.getId(), List.of()), rates, today))
+                .map(p -> PersonResponse.from(p, byPerson.getOrDefault(p.getId(), List.of()), rates, today,
+                        statementsOf.getOrDefault(p.getId(), List.of())))
                 .toList();
         BigDecimal dueTotal = shown.stream().map(PersonResponse::dueTotal).filter(d -> !"n/a".equals(d))
                 .map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);

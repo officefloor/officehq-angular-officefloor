@@ -48,6 +48,14 @@ public class Claim {
     @Column(name = "opened_by")
     private String openedBy;
 
+    /** Whether the person's last statement bound the claim to {@link #statedDue}. */
+    @Column(nullable = false)
+    private boolean stated;
+
+    /** The figure the claim was bound to by a statement; null when unbound or bound to n/a. */
+    @Column(name = "stated_due", precision = 14, scale = 2)
+    private BigDecimal statedDue;
+
     protected Claim() {
     }
 
@@ -126,6 +134,26 @@ public class Claim {
 
     public void setOpenedBy(String openedBy) {
         this.openedBy = openedBy;
+    }
+
+    public boolean isStated() {
+        return stated;
+    }
+
+    public BigDecimal getStatedDue() {
+        return statedDue;
+    }
+
+    /** Bind the claim to a statement's figure (null for n/a). */
+    public void bind(BigDecimal figure) {
+        this.stated = true;
+        this.statedDue = figure;
+    }
+
+    /** Leave the claim unbound: its figure is live again. */
+    public void unbind() {
+        this.stated = false;
+        this.statedDue = null;
     }
 
     /** Whether the claim counts toward claimed, due-total and every total. */
