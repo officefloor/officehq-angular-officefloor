@@ -1,0 +1,536 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index aa5bc77..54b25ac 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -34,7 +34,8 @@ export interface ClaimDto {
+   /** The claim's status log, oldest first: "<STATUS> by <user> on <date> due=<due>". */
+   log: string[];
+   /** 'yes' while the claim is OPEN and deferred until a date after the sheet's today: it then
+-   *  counts in no total, is not overdue and cannot be settled. */
++   *  counts in no total, is not overdue and cannot be settled. Also 'yes' for a claim voided while
++   *  deferred, until that date. */
+   deferred: 'yes' | 'no';
+   /** The date an OPEN claim was last deferred until (kept once passed); else ''. */
+   deferredUntil: string;
+@@ -120,6 +121,8 @@ export interface PersonDto {
+   terms: string;
+   /** The person's contact, trimmed and lower-cased ('' when none). */
+   contact: string;
++  /** The person's aliases, sorted as names are compared, comma and space separated ('' when none). */
++  aliases: string;
+   /** 'yes' when they have an OPEN or PENDING claim that counts dated within the 30 days up to and
+    *  including the sheet's today. */
+   active: 'yes' | 'no';
+@@ -566,6 +569,18 @@ export class SheetStore {
+     );
+   }
+ 
++  /** Give a person an alias. Rejects (HTTP 400) for a blank alias or one equal (as names are
++   *  compared) to any name or alias on the sheet. */
++  async addAlias(personId: number, alias: string): Promise<void> {
++    const sheet = this.requireSheet();
++    await this.apply(
++      this.http.post<SheetDto>(
++        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/aliases`,
++        { alias },
++      ),
++    );
++  }
++
+   /** Add a claim to a person. Rejects (HTTP 400) when the amount or date is not acceptable. */
+   async addClaim(personId: number, claim: ClaimInput): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index eb49d0a..128d767 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -262,6 +262,22 @@ import { BulkGrade } from './bulk-grade';
+               >
+                 Add patron
+               </button>
++              — aliases <span data-testid="person-aliases">{{ p.aliases }}</span>
++              <label [for]="'person-alias-input-' + p.id">Add alias</label>
++              <input
++                [id]="'person-alias-input-' + p.id"
++                data-testid="person-alias-input"
++                [value]="aliasInputs()[p.id] ?? ''"
++                (input)="onAlias(p.id, $event)"
++              />
++              <button
++                type="button"
++                data-testid="person-alias-add"
++                [attr.aria-label]="'Add alias of ' + p.name"
++                (click)="addAlias(p)"
++              >
++                Add alias
++              </button>
+               @if (patronErrors()[p.id]; as patronError) {
+                 <p role="alert" data-testid="person-patron-error">{{ patronError }}</p>
+               }
+@@ -318,6 +334,8 @@ export class People {
+   protected readonly rowErrors = signal<Record<number, string>>({});
+   /** Each person row's chosen patron (a person id, '' for none), by person id. */
+   protected readonly patronChoices = signal<Record<number, string>>({});
++  /** Each person row's alias being typed, by person id. */
++  protected readonly aliasInputs = signal<Record<number, string>>({});
+   /** Each person row's error from its last refused patron, by person id. */
+   protected readonly patronErrors = signal<Record<number, string>>({});
+   /** The version of the person the open editor loaded. */
+@@ -387,6 +405,36 @@ export class People {
+     }
+   }
+ 
++  protected onAlias(id: number, e: Event): void {
++    const value = (e.target as HTMLInputElement).value;
++    this.aliasInputs.update((inputs) => ({ ...inputs, [id]: value }));
++    this.setRowError(id, '');
++  }
++
++  protected async addAlias(p: PersonDto): Promise<void> {
++    this.setRowError(p.id, '');
++    this.setPatronError(p.id, '');
++    const alias = (this.aliasInputs()[p.id] ?? '').trim();
++    if (alias === '') {
++      this.setRowError(p.id, 'Give the alias.');
++      return;
++    }
++    try {
++      await this.sheets.addAlias(p.id, alias);
++      this.aliasInputs.update((inputs) => {
++        const next = { ...inputs };
++        delete next[p.id];
++        return next;
++      });
++    } catch (err) {
++      const reason =
++        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
++          ? err.error
++          : '';
++      this.setRowError(p.id, reason || 'The alias could not be added.');
++    }
++  }
++
+   /** Downloads everyone on the sheet (retired included, in list order) as a CSV file. */
+   protected exportCsv(): void {
+     const all = this.sheets.current()?.people ?? [];
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index db8d4f1..6902219 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -17,7 +17,7 @@ import net.officefloor.hq.app.sheet.Sheet;
+  *  person's grade in force on its date, when set) is before the sheet's
+  *  today, else "no"; corrects is, for a correction, the number of the claim it corrects, else "";
+  *  log is the claim's status log, oldest first; deferred is "yes" while the claim is deferred (see
+- *  {@link Claim#isDeferredOn}), else "no"; deferredUntil is the date the claim was last deferred
++ *  {@link Claim#isDeferredOn}), or a claim voided while deferred is still before its deferral date, else "no"; deferredUntil is the date the claim was last deferred
+  *  until (still shown once that date has passed or the claim has left OPEN), else ""; proofs is the claim's proofs count;
+  *  splitFrom is, for a claim split off another, the number of that claim, else "";
+  *  lockedBy is the user whose open editor locks the claim, else "";
+@@ -46,7 +46,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
+                 claim.isStated() ? "yes" : "no", period, dueBy(claim, sheet).toString(),
+                 isOverdue(claim, sheet, grade) ? "yes" : "no",
+                 claim.getCorrects() == null ? "" : claim.getCorrects().toString(), claim.getStatusLog(),
+-                claim.isDeferredOn(sheet.getToday()) ? "yes" : "no",
++                shownDeferred(claim, sheet.getToday()) ? "yes" : "no",
+                 claim.getDeferredUntil() != null ? claim.getDeferredUntil().toString() : "",
+                 claim.getProofs(), claim.getSplitFrom() == null ? "" : claim.getSplitFrom(),
+                 claim.getLockedBy() == null ? "" : claim.getLockedBy(), claim.isLateEntry() ? "yes" : "no",
+@@ -153,4 +153,11 @@ public record ClaimResponse(long id, String amount, String date, String note, St
+         BigDecimal due = Rate.due(amount, pct, mode);
+         return floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due;
+     }
++
++    /** Whether the claim shows as deferred on {@code today}: deferred (see {@link Claim#isDeferredOn}),
++     *  or VOID with its deferral date still after {@code today} (a VOID claim counts in no total). */
++    static boolean shownDeferred(Claim claim, java.time.LocalDate today) {
++        return claim.isDeferredOn(today) || (claim.getStatus() == ClaimStatus.VOID && claim.getDeferredUntil() != null
++                && today != null && today.isBefore(claim.getDeferredUntil()));
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java b/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
+index 24f7575..e590b88 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
+@@ -16,8 +16,8 @@ import net.officefloor.hq.app.statement.StatementRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Add a DRAFT claim per pasted line, in order, for the person it names (matched as names are
+- *  compared: trimmed, ignoring case). Every line is first checked as the claim form checks an add (the
++/** Add a DRAFT claim per pasted line, in order, for the person it names (by name or alias, matched as
++ *  names are compared: trimmed, ignoring case). Every line is first checked as the claim form checks an add (the
+  *  person must be on the sheet, the date not in a closed period nor after the person's retirement);
+  *  when any line fails nothing is written. Each added claim is written as CLAIM_ADDED, then the
+  *  figures the paste moved. */
+@@ -28,7 +28,7 @@ public class PasteClaims {
+             HttpServletRequest http, Out<PasteClaimsResult> resultOut) throws InvalidClaimException {
+         List<Person> persons = new ArrayList<>();
+         for (PastedClaim line : pasted.lines()) {
+-            Person person = people.findBySheetIdAndNameKey(sheet.getId(), Person.nameKey(line.name()))
++            Person person = people.findBySheetIdAndNameOrAlias(sheet.getId(), line.name())
+                     .orElseThrow(() -> new InvalidClaimException(
+                             "Line " + line.line() + ": " + line.name() + " is not on this sheet."));
+             try {
+diff --git a/src/main/java/net/officefloor/hq/app/person/AddAlias.java b/src/main/java/net/officefloor/hq/app/person/AddAlias.java
+new file mode 100644
+index 0000000..9ddc1a8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/AddAlias.java
+@@ -0,0 +1,18 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Give the person an alias; refuses one equal (as names are compared) to any name or alias on the
++ *  sheet. */
++public class AddAlias {
++
++    public void add(@Val AliasInput input, @Val Person person, @Val Sheet sheet, PersonRepository people)
++            throws InvalidPersonException {
++        if (people.nameOrAliasTaken(sheet.getId(), input.alias())) {
++            throw new InvalidPersonException("That name is already in use on this sheet.");
++        }
++        person.addAlias(input.alias());
++        people.save(person);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/AliasInput.java b/src/main/java/net/officefloor/hq/app/person/AliasInput.java
+new file mode 100644
+index 0000000..5378753
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/AliasInput.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** An alias's checked request: the alias, trimmed and not blank. */
++public record AliasInput(String alias) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/AliasRequest.java b/src/main/java/net/officefloor/hq/app/person/AliasRequest.java
+new file mode 100644
+index 0000000..d8120cd
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/AliasRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** Body of adding an alias: the alias (trimmed; blank is refused). */
++public record AliasRequest(String alias) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index d5f48ec..ce637c5 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -28,7 +28,8 @@ public class ApplyPerson {
+         }
+         boolean taken = repository.findBySheetIdAndNameKey(person.getSheetId(), Person.nameKey(request.name()))
+                 .filter(other -> !other.getId().equals(person.getId()))
+-                .isPresent();
++                .isPresent()
++                || !repository.findBySheetIdAndAliasKey(person.getSheetId(), Person.nameKey(request.name())).isEmpty();
+         if (taken) {
+             throw new InvalidPersonException(NAME_IN_USE);
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/person/AuditAliasAdded.java b/src/main/java/net/officefloor/hq/app/person/AuditAliasAdded.java
+new file mode 100644
+index 0000000..0249cf1
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/AuditAliasAdded.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Record the alias added (PERSON_ALIAS_ADDED) in the audit file, once written. */
++public class AuditAliasAdded {
++
++    public void audit(@Val AliasInput input, @Val Person person, @Val Sheet sheet, PersonRepository people,
++            Audit audit, HttpServletRequest http) {
++        people.flush(); // a refused write fails here, before anything is audited
++        audit.change("PERSON_ALIAS_ADDED", sheet.getId(), Audit.user(http), "name=" + person.getName(),
++                "alias=" + input.alias());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+index e2d5e80..bff1d49 100644
+--- a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+@@ -3,12 +3,12 @@ package net.officefloor.hq.app.person;
+ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Add a new person to the sheet, refusing a name already in use on it. */
++/** Add a new person to the sheet, refusing a name already in use on it (as a name or an alias). */
+ public class BuildPerson {
+ 
+     public void build(@Val PersonRequest request, @Val Sheet sheet, PersonRepository repository)
+             throws InvalidPersonException {
+-        if (repository.findBySheetIdAndNameKey(sheet.getId(), Person.nameKey(request.name())).isPresent()) {
++        if (repository.nameOrAliasTaken(sheet.getId(), request.name())) {
+             throw new InvalidPersonException(ApplyPerson.NAME_IN_USE);
+         }
+         if (ApplyPerson.contactTaken(repository, sheet.getId(), request.contact(), null)) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 460d1fb..28e6c75 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -63,6 +63,12 @@ public class Person {
+     @CollectionTable(name = "person_hold", joinColumns = @JoinColumn(name = "person_id"))
+     private List<PersonHold> holds = new ArrayList<>();
+ 
++    /** The person's aliases: other names they are found by. Adding one does not raise the version. */
++    @ElementCollection(fetch = FetchType.EAGER)
++    @CollectionTable(name = "person_alias", joinColumns = @JoinColumn(name = "person_id"))
++    @org.hibernate.annotations.OptimisticLock(excluded = true)
++    private List<PersonAlias> aliases = new ArrayList<>();
++
+     /** The person's own terms in days (null: none); they take over from their grade's and the sheet's. */
+     @Column(name = "terms")
+     private Integer terms;
+@@ -210,4 +216,26 @@ public class Person {
+     public void addHold(PersonHold hold) {
+         holds.add(hold);
+     }
++
++    /** The person's aliases, in the order they were added. */
++    public List<PersonAlias> getAliases() {
++        return aliases;
++    }
++
++    public void addAlias(String alias) {
++        aliases.add(new PersonAlias(sheetId, alias));
++    }
++
++    /** Whether {@code key} (see {@link #nameKey}) is one of the person's aliases. */
++    public boolean hasAliasKey(String key) {
++        return aliases.stream().anyMatch(a -> a.getAliasKey().equals(key));
++    }
++
++    /** The person's aliases sorted as names are compared, comma and space separated ("" when none). */
++    public String aliasesShown() {
++        return aliases.stream()
++                .sorted(java.util.Comparator.comparing(PersonAlias::getAliasKey).thenComparing(PersonAlias::getAlias))
++                .map(PersonAlias::getAlias)
++                .collect(java.util.stream.Collectors.joining(", "));
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonAlias.java b/src/main/java/net/officefloor/hq/app/person/PersonAlias.java
+new file mode 100644
+index 0000000..bd234e6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/PersonAlias.java
+@@ -0,0 +1,36 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.persistence.Column;
++import jakarta.persistence.Embeddable;
++
++/** One of a person's aliases: another name the person is found by (stored trimmed). Its key, compared
++ *  as names are (trimmed and lower-cased), is unique among the names and aliases on the sheet. */
++@Embeddable
++public class PersonAlias {
++
++    @Column(name = "sheet_id", nullable = false)
++    private String sheetId;
++
++    @Column(nullable = false)
++    private String alias;
++
++    @Column(name = "alias_key", nullable = false)
++    private String aliasKey;
++
++    protected PersonAlias() {
++    }
++
++    public PersonAlias(String sheetId, String alias) {
++        this.sheetId = sheetId;
++        this.alias = alias.trim();
++        this.aliasKey = Person.nameKey(alias);
++    }
++
++    public String getAlias() {
++        return alias;
++    }
++
++    public String getAliasKey() {
++        return aliasKey;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 27d3666..b909a82 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -16,4 +16,23 @@ public interface PersonRepository extends JpaRepository<Person, Long> {
+     List<Person> findBySheetIdAndContact(String sheetId, String contact);
+ 
+     Optional<Person> findByIdAndSheetId(Long id, String sheetId);
++
++    /** The person on the sheet with this alias key (see {@link Person#nameKey}), if any. */
++    @org.springframework.data.jpa.repository.Query(
++            "select p from Person p join p.aliases a where p.sheetId = :sheetId and a.aliasKey = :key")
++    List<Person> findBySheetIdAndAliasKey(@org.springframework.data.repository.query.Param("sheetId") String sheetId,
++            @org.springframework.data.repository.query.Param("key") String key);
++
++    /** The person on the sheet this name names: by their name, else by one of their aliases (both
++     *  compared as names are: trimmed, ignoring case). */
++    default Optional<Person> findBySheetIdAndNameOrAlias(String sheetId, String name) {
++        String key = Person.nameKey(name);
++        Optional<Person> found = findBySheetIdAndNameKey(sheetId, key);
++        return found.isPresent() ? found : findBySheetIdAndAliasKey(sheetId, key).stream().findFirst();
++    }
++
++    /** Whether this name (compared as names are) is a name or an alias of someone on the sheet. */
++    default boolean nameOrAliasTaken(String sheetId, String name) {
++        return findBySheetIdAndNameOrAlias(sheetId, name).isPresent();
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 2a7103c..f2c8c99 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -33,12 +33,13 @@ import net.officefloor.hq.app.statement.Statement;
+  *  age on the sheet's today (see {@link #aged}). settledTotal is the due of their SETTLED claims that
+  *  count (at their frozen figures, corrections included) and openTotal the due of their OPEN and
+  *  PENDING claims that count, each skipping n/a (two decimals): together they make the due-total
+- *  before the cap (see {@link #statusTotal}). contact is the person's contact ("" when none). */
++ *  before the cap (see {@link #statusTotal}). contact is the person's contact ("" when none). aliases are the
++ *  person's aliases, sorted as names are compared, comma and space separated ("" when none). */
+ public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
+         String dueTotal, int statementCount, String statedTotal, String statementDate,
+         String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal,
+         String patrons, String backing, List<HoldRow> holds, String excess, List<PeriodTotal> periodTotals, String terms, String active,
+-        String aged0to30, String aged31to60, String aged61, String settledTotal, String openTotal, String contact) {
++        String aged0to30, String aged31to60, String aged61, String settledTotal, String openTotal, String contact, String aliases) {
+ 
+     /** The person's due-total for one of the sheet's periods: the period's name and the due of their
+      *  claims that count whose due-by falls in it, skipping n/a (two decimals; the figure fixed when the period was
+@@ -50,7 +51,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+     public PersonResponse withPeriodTotals(List<PeriodTotal> totals) {
+         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, patrons, backing, holds, excess,
+-                totals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact);
++                totals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases);
+     }
+ 
+     /** One of the person's holds: from (yyyy-MM-dd, "" for the beginning of time) to (yyyy-MM-dd,
+@@ -137,7 +138,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+                 .map(c -> new BigDecimal(c.due())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, names,
+-                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact);
++                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases);
+     }
+ 
+     /** The person with their due-total held to the sheet's {@code cap} (null: no cap): above it, the
+@@ -153,7 +154,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         }
+         return new PersonResponse(id, name, grade, version, claimed, claims, cap.setScale(2).toPlainString(),
+                 statementCount, statedTotal, statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal,
+-                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact);
++                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases);
+     }
+ 
+     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
+@@ -190,7 +191,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+                 aged(person, claims, rates, sheet, 0, 30), aged(person, claims, rates, sheet, 31, 60),
+                 aged(person, claims, rates, sheet, 61, Long.MAX_VALUE),
+                 statusTotal(person, claims, rates, sheet, false), statusTotal(person, claims, rates, sheet, true),
+-                person.getContact() == null ? "" : person.getContact());
++                person.getContact() == null ? "" : person.getContact(), person.aliasesShown());
+     }
+ 
+     /** The sum of the due figures (skipping n/a, two decimals) of the person's OPEN and PENDING claims
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateAlias.java b/src/main/java/net/officefloor/hq/app/person/ValidateAlias.java
+new file mode 100644
+index 0000000..ebfd62d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateAlias.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Bind the alias and refuse a blank one, before anything is loaded. */
++public class ValidateAlias {
++
++    public void validate(@RequestBody AliasRequest request, Out<AliasInput> inputOut) throws InvalidPersonException {
++        String alias = request == null || request.alias() == null ? "" : request.alias().trim();
++        if (alias.isEmpty()) {
++            throw new InvalidPersonException("Give the alias.");
++        }
++        inputOut.set(new AliasInput(alias));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java b/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java
+index da754fb..d83e2e5 100644
+--- a/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java
++++ b/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java
+@@ -14,15 +14,15 @@ import net.officefloor.hq.app.statement.StatementRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** The person the quick-add names (matched as the person form matches names: trimmed, ignoring
+- *  case); when none is on the sheet, add them as the person form would, audited the same way. The
++/** The person the quick-add names (by name or alias, matched as the person form matches names: trimmed,
++ *  ignoring case); when none is on the sheet, add them as the person form would, audited the same way. The
+  *  addition is part of the quick-add's transaction, so a refused claim takes it back. */
+ public class FindOrAddPerson {
+ 
+     public void find(@Val PersonRequest request, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
+             RateRepository rates, StatementRepository statements, Audit audit, HttpServletRequest http,
+             Out<Person> personOut) {
+-        Person found = people.findBySheetIdAndNameKey(sheet.getId(), Person.nameKey(request.name())).orElse(null);
++        Person found = people.findBySheetIdAndNameOrAlias(sheet.getId(), request.name()).orElse(null);
+         if (found == null) {
+             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
+             found = people.save(new Person(sheet.getId(), request.name(), request.grade()));
+diff --git a/src/main/resources/db/migration/V58__person_alias.sql b/src/main/resources/db/migration/V58__person_alias.sql
+new file mode 100644
+index 0000000..ba56a1f
+--- /dev/null
++++ b/src/main/resources/db/migration/V58__person_alias.sql
+@@ -0,0 +1,10 @@
++-- A person's aliases: other names the person is found by. An alias is stored trimmed; alias_key holds
++-- it trimmed and lower-cased (as names are compared). No alias repeats on a sheet, and none equals a
++-- name on it (checked by the app).
++CREATE TABLE person_alias (
++    person_id BIGINT NOT NULL REFERENCES person(id),
++    sheet_id VARCHAR(200) NOT NULL,
++    alias VARCHAR(255) NOT NULL,
++    alias_key VARCHAR(500) NOT NULL
++);
++CREATE UNIQUE INDEX person_alias_sheet_key ON person_alias(sheet_id, alias_key);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/aliases.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/aliases.POST.yml
+new file mode 100644
+index 0000000..4df62ad
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/aliases.POST.yml
+@@ -0,0 +1,24 @@
++# Give the person an alias (body: alias). A blank alias, or one equal (as names are compared) to
++# any name or alias on the sheet, is refused (400) and writes nothing.
++validate:
++  class: net.officefloor.hq.app.person.ValidateAlias
++  next: load
++load:
++  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
++  govern: [ transaction ]
++  next: loadPerson
++loadPerson:
++  class: net.officefloor.hq.app.person.LoadPerson
++  govern: [ transaction ]
++  next: add
++add:
++  class: net.officefloor.hq.app.person.AddAlias
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.person.AuditAliasAdded
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
++  govern: [ transaction ]
