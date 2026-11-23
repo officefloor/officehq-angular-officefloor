@@ -1,0 +1,64 @@
+{
+  "checkpoint": 19,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp19_quick-add",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A quick-add bar on the people list takes a name and an amount and creates a DRAFT claim with that\namount, dated the sheet's today, with an empty note, for the named person. If the name is not on\nthe sheet the person is created first with grade A. Every rule that applies to the person and\nclaim forms applies here, and a refusal shows an error on the bar. The whole quick-add is one\nchange: a refused claim leaves no new person behind and writes nothing.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA quick-add bar on the people list takes a name and an amount and creates a DRAFT claim with that\namount, dated the sheet's today, with an empty note, for the named person. If the name is not on\nthe sheet the person is created first with grade A. Every rule that applies to the person and\nclaim forms applies here, and a refusal shows an error on the bar. The whole quick-add is one\nchange: a refused claim leaves no new person behind and writes nothing.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "16971c2a7e46072648f0a5ee153147b5c4b0435c",
+  "reset_sha": "",
+  "preagent_sha": "7f69f85dd100ded37b5978b499de469bef3bd7ef",
+  "prev_sha": "7f69f85dd100ded37b5978b499de469bef3bd7ef",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8970442000000001,
+    "input_tokens": 30,
+    "output_tokens": 12166,
+    "cache_read_tokens": 709461,
+    "cache_creation_tokens": 63964,
+    "num_turns": 16,
+    "duration_ms": 255279,
+    "duration_api_ms": 106894,
+    "model": "claude-opus-5-5",
+    "session_id": "691e7268-9a9b-4268-8ea8-db33bf837d28",
+    "stop_reason": "success",
+    "result_text": "The quick-add bar is in, and `bin/e2e` passes all 4 tests: the new quick-add test and the three existing scenarios.\n\nI also checked the part the test doesn't cover: a quick-add that is refused because today falls in a closed period. Run against the live app with a new name, it came back with \"A claim dated in the closed period P1 cannot be added.\" No person was left on the sheet and nothing was written to the audit file.\n\n**Server**\n- **New endpoint:** `POST /api/sheets/{sheetId}/quick-claims` takes `{name, amount}`. The whole quick-add runs as one transaction, so if the claim is refused, the new person is undone and no audit lines are written.\n- **Same rules as the forms:** the name and amount are checked by the same code the person and claim forms use. I moved that code out of `ValidatePerson` and `ValidateClaim` into `PersonChecks` and `ClaimChecks`, and both forms now call it. The date is the sheet's today, the note is empty, and the claim is saved through the existing `BuildClaim`, so the closed-period rule applies too.\n- **Finding the person:** `FindOrAddPerson` matches names the way the person form does (spaces trimmed, case ignored), which is why \" dot \" finds \"Dot\". If nobody matches, it adds the person with grade A and writes `PERSON_ADDED` and `ROLLUP` before `CLAIM_ADDED`, the order the test expects. To share the rollup lines with the existing step, I moved that logic out of `AuditRollup` into `RollupLines`.\n\n**Front end**\n- **The bar:** a new component in `features/people/quick-add.ts`, placed on the people list, with `quick-name`, `quick-amount`, `quick-submit` and `quick-error`. It shows the server's reason when a quick-add is refused, and clears the error when either field is edited or the bar is submitted again.\n- **Store:** `SheetStore.quickAdd()` calls the new endpoint.\n\nIf two people quick-add the same new name at the same moment, the second one probably gets a generic error rather than a clear message. The person form has the same gap.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8970442000000001,
+        "num_turns": 16,
+        "duration_ms": 255279,
+        "duration_api_ms": 106894,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp19.agent.jsonl",
+  "agent_diff_file": "cp19.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

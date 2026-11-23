@@ -1,0 +1,482 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 4d86601..e2f625f 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -183,6 +183,17 @@ export class SheetStore {
+     );
+   }
+ 
++  /** Quick-add a DRAFT claim of `amount`, dated the sheet's today with an empty note, for the person
++   *  named `name` (matched ignoring case and surrounding spaces), adding them with grade A when the
++   *  name is not on the sheet. One change: rejects (HTTP 400) and writes nothing when either the
++   *  person or the claim is refused. */
++  async quickAdd(name: string, amount: string): Promise<void> {
++    const sheet = this.requireSheet();
++    await this.apply(
++      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/quick-claims`, { name, amount }),
++    );
++  }
++
+   /** Change a claim's amount, date and note. Rejects when refused. */
+   async editClaim(claimId: number, claim: ClaimInput): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index db68fe3..62f6d9f 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -2,12 +2,13 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
+ import { HttpErrorResponse } from '@angular/common/http';
+ import { Grade, PersonDto, SheetStore } from '../../core/sheet-store';
+ import { Claims } from '../claims/claims';
++import { QuickAdd } from './quick-add';
+ 
+ // The sheet's people: a form that adds a person, or edits one whose editor is open, and the list
+ // of everyone in the order they were added.
+ @Component({
+   selector: 'app-people',
+-  imports: [Claims],
++  imports: [Claims, QuickAdd],
+   template: `
+     <section aria-label="People">
+       <h2>People</h2>
+@@ -42,6 +43,7 @@ import { Claims } from '../claims/claims';
+           <p role="alert" data-testid="person-form-error">{{ error() }}</p>
+         }
+       </form>
++      <app-quick-add />
+       @if (people().length === 0) {
+         <p data-testid="people-empty">No people yet.</p>
+       } @else {
+diff --git a/src/main/frontend/src/app/features/people/quick-add.ts b/src/main/frontend/src/app/features/people/quick-add.ts
+new file mode 100644
+index 0000000..1f7ac7c
+--- /dev/null
++++ b/src/main/frontend/src/app/features/people/quick-add.ts
+@@ -0,0 +1,82 @@
++import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
++import { HttpErrorResponse } from '@angular/common/http';
++import { SheetStore } from '../../core/sheet-store';
++
++// The quick-add bar: a name and an amount make a DRAFT claim, dated the sheet's today with an empty
++// note, for the named person, who is added with grade A when not on the sheet yet.
++@Component({
++  selector: 'app-quick-add',
++  template: `
++    <form (submit)="submit($event)" aria-label="Quick add claim">
++      <label for="quick-name">Name</label>
++      <input id="quick-name" data-testid="quick-name" [value]="name()" (input)="onName($event)" />
++      <label for="quick-amount">Amount</label>
++      <input
++        id="quick-amount"
++        data-testid="quick-amount"
++        inputmode="decimal"
++        [value]="amount()"
++        (input)="onAmount($event)"
++      />
++      <button type="submit" data-testid="quick-submit">Quick add</button>
++      @if (error()) {
++        <p role="alert" data-testid="quick-error">{{ error() }}</p>
++      }
++    </form>
++  `,
++})
++export class QuickAdd {
++  private readonly sheets = inject(SheetStore);
++  protected readonly name = signal('');
++  protected readonly amount = signal('');
++  protected readonly error = signal('');
++  /** A submit is waiting for its answer: another submit meanwhile is ignored. */
++  private busy = false;
++  private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
++
++  constructor() {
++    // A different sheet empties the bar.
++    effect(() => {
++      this.sheetId();
++      untracked(() => {
++        this.name.set('');
++        this.amount.set('');
++        this.error.set('');
++      });
++    });
++  }
++
++  protected onName(e: Event): void {
++    this.name.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
++  protected onAmount(e: Event): void {
++    this.amount.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy) return;
++    this.busy = true;
++    this.error.set('');
++    try {
++      if (this.name().trim() === '') {
++        this.error.set('Type a name for the person.');
++        return;
++      }
++      await this.sheets.quickAdd(this.name().trim(), this.amount().trim());
++      this.name.set('');
++      this.amount.set('');
++    } catch (err) {
++      const reason =
++        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
++          ? err.error
++          : '';
++      this.error.set(reason || 'The claim could not be added.');
++    } finally {
++      this.busy = false;
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimChecks.java b/src/main/java/net/officefloor/hq/app/claim/ClaimChecks.java
+new file mode 100644
+index 0000000..6f8837e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimChecks.java
+@@ -0,0 +1,42 @@
++package net.officefloor.hq.app.claim;
++
++import java.math.BigDecimal;
++import java.time.LocalDate;
++import java.time.format.DateTimeFormatter;
++import java.time.format.DateTimeParseException;
++import java.time.format.ResolverStyle;
++import java.util.regex.Pattern;
++
++/** The checks of a claim's values, shared by every form that takes them. */
++public final class ClaimChecks {
++
++    private static final Pattern AMOUNT = Pattern.compile("\\d+(\\.\\d{1,2})?");
++
++    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
++            .withResolverStyle(ResolverStyle.STRICT);
++
++    private ClaimChecks() {
++    }
++
++    /** The claim's checked values; refuses a missing or malformed amount or date. */
++    public static ClaimInput check(ClaimRequest request) throws InvalidClaimException {
++        String amount = request == null || request.amount() == null ? "" : request.amount().trim();
++        if (amount.isEmpty()) {
++            throw new InvalidClaimException("Give the claim an amount.");
++        }
++        if (!AMOUNT.matcher(amount).matches()) {
++            throw new InvalidClaimException("The amount must be a number of 0.00 or more, with up to two decimals.");
++        }
++        String dateText = request.date() == null ? "" : request.date().trim();
++        LocalDate date = null;
++        if (!dateText.isEmpty()) {
++            try {
++                date = LocalDate.parse(dateText, ISO);
++            } catch (DateTimeParseException e) {
++                throw new InvalidClaimException("The date must be a real date (yyyy-mm-dd).");
++            }
++        }
++        String note = request.note() == null ? "" : request.note().trim();
++        return new ClaimInput(new BigDecimal(amount).setScale(2), date, note);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateClaim.java b/src/main/java/net/officefloor/hq/app/claim/ValidateClaim.java
+index 96f2c2d..1c1463d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateClaim.java
+@@ -1,40 +1,12 @@
+ package net.officefloor.hq.app.claim;
+ 
+-import java.math.BigDecimal;
+-import java.time.LocalDate;
+-import java.time.format.DateTimeFormatter;
+-import java.time.format.DateTimeParseException;
+-import java.time.format.ResolverStyle;
+-import java.util.regex.Pattern;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** Bind the claim's values and check them before anything is loaded or written. */
+ public class ValidateClaim {
+ 
+-    private static final Pattern AMOUNT = Pattern.compile("\\d+(\\.\\d{1,2})?");
+-
+-    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
+-            .withResolverStyle(ResolverStyle.STRICT);
+-
+     public void validate(@RequestBody ClaimRequest request, Out<ClaimInput> body) throws InvalidClaimException {
+-        String amount = request == null || request.amount() == null ? "" : request.amount().trim();
+-        if (amount.isEmpty()) {
+-            throw new InvalidClaimException("Give the claim an amount.");
+-        }
+-        if (!AMOUNT.matcher(amount).matches()) {
+-            throw new InvalidClaimException("The amount must be a number of 0.00 or more, with up to two decimals.");
+-        }
+-        String dateText = request.date() == null ? "" : request.date().trim();
+-        LocalDate date = null;
+-        if (!dateText.isEmpty()) {
+-            try {
+-                date = LocalDate.parse(dateText, ISO);
+-            } catch (DateTimeParseException e) {
+-                throw new InvalidClaimException("The date must be a real date (yyyy-mm-dd).");
+-            }
+-        }
+-        String note = request.note() == null ? "" : request.note().trim();
+-        body.set(new ClaimInput(new BigDecimal(amount).setScale(2), date, note));
++        body.set(ClaimChecks.check(request));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonChecks.java b/src/main/java/net/officefloor/hq/app/person/PersonChecks.java
+new file mode 100644
+index 0000000..507943d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/PersonChecks.java
+@@ -0,0 +1,25 @@
++package net.officefloor.hq.app.person;
++
++import java.util.Set;
++
++/** The checks of a person's values, shared by every form that takes them. */
++public final class PersonChecks {
++
++    static final Set<String> GRADES = Set.of("A", "B", "C");
++
++    private PersonChecks() {
++    }
++
++    /** The person's checked values (name trimmed); refuses an empty name or an unknown grade. */
++    public static PersonRequest check(PersonRequest request) throws InvalidPersonException {
++        String name = request == null || request.name() == null ? "" : request.name().trim();
++        if (name.isEmpty()) {
++            throw new InvalidPersonException("Give the person a name.");
++        }
++        String grade = request.grade() == null ? "" : request.grade().trim();
++        if (!GRADES.contains(grade)) {
++            throw new InvalidPersonException("The grade must be A, B or C.");
++        }
++        return new PersonRequest(name, grade, request.version());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+index e8867ff..91c44a3 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ValidatePerson.java
+@@ -1,23 +1,12 @@
+ package net.officefloor.hq.app.person;
+ 
+-import java.util.Set;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** Bind the person's values and check them before anything is loaded or written. */
+ public class ValidatePerson {
+ 
+-    static final Set<String> GRADES = Set.of("A", "B", "C");
+-
+     public void validate(@RequestBody PersonRequest request, Out<PersonRequest> body) throws InvalidPersonException {
+-        String name = request == null || request.name() == null ? "" : request.name().trim();
+-        if (name.isEmpty()) {
+-            throw new InvalidPersonException("Give the person a name.");
+-        }
+-        String grade = request.grade() == null ? "" : request.grade().trim();
+-        if (!GRADES.contains(grade)) {
+-            throw new InvalidPersonException("The grade must be A, B or C.");
+-        }
+-        body.set(new PersonRequest(name, grade, request.version()));
++        body.set(PersonChecks.check(request));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java b/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java
+new file mode 100644
+index 0000000..da754fb
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java
+@@ -0,0 +1,37 @@
++package net.officefloor.hq.app.quickadd;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonRequest;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.rollup.RollupLines;
++import net.officefloor.hq.app.rollup.RollupSnapshot;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.statement.StatementRepository;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/** The person the quick-add names (matched as the person form matches names: trimmed, ignoring
++ *  case); when none is on the sheet, add them as the person form would, audited the same way. The
++ *  addition is part of the quick-add's transaction, so a refused claim takes it back. */
++public class FindOrAddPerson {
++
++    public void find(@Val PersonRequest request, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
++            RateRepository rates, StatementRepository statements, Audit audit, HttpServletRequest http,
++            Out<Person> personOut) {
++        Person found = people.findBySheetIdAndNameKey(sheet.getId(), Person.nameKey(request.name())).orElse(null);
++        if (found == null) {
++            RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
++            found = people.save(new Person(sheet.getId(), request.name(), request.grade()));
++            people.flush(); // a refused write fails here, before anything is audited
++            String user = Audit.user(http);
++            audit.change("PERSON_ADDED", sheet.getId(), user, "name=" + request.name(), "grade=" + request.grade());
++            RollupLines.record(before, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit,
++                    user);
++        }
++        personOut.set(found);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/quickadd/QuickAddRequest.java b/src/main/java/net/officefloor/hq/app/quickadd/QuickAddRequest.java
+new file mode 100644
+index 0000000..1393438
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/quickadd/QuickAddRequest.java
+@@ -0,0 +1,6 @@
++package net.officefloor.hq.app.quickadd;
++
++/** Body of a quick-add: the name of the person (added with grade A when not on the sheet) and the
++ *  amount of the DRAFT claim, dated the sheet's today with an empty note. */
++public record QuickAddRequest(String name, String amount) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/quickadd/ValidateQuickAdd.java b/src/main/java/net/officefloor/hq/app/quickadd/ValidateQuickAdd.java
+new file mode 100644
+index 0000000..31d905e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/quickadd/ValidateQuickAdd.java
+@@ -0,0 +1,26 @@
++package net.officefloor.hq.app.quickadd;
++
++import net.officefloor.hq.app.claim.ClaimChecks;
++import net.officefloor.hq.app.claim.ClaimInput;
++import net.officefloor.hq.app.claim.ClaimRequest;
++import net.officefloor.hq.app.claim.InvalidClaimException;
++import net.officefloor.hq.app.person.InvalidPersonException;
++import net.officefloor.hq.app.person.PersonChecks;
++import net.officefloor.hq.app.person.PersonRequest;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Bind the quick-add and check it by the person form's and the claim form's rules before anything
++ *  is loaded or written: the person as a grade A add, the claim with the sheet's today and no note. */
++public class ValidateQuickAdd {
++
++    public void validate(@RequestBody QuickAddRequest request, Out<PersonRequest> person, Out<ClaimInput> claim)
++            throws InvalidPersonException, InvalidClaimException {
++        PersonRequest checkedPerson = PersonChecks.check(
++                new PersonRequest(request == null ? null : request.name(), "A", null));
++        ClaimInput checkedClaim = ClaimChecks.check(
++                new ClaimRequest(request == null ? null : request.amount(), "", ""));
++        person.set(checkedPerson);
++        claim.set(checkedClaim);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/AuditRollup.java b/src/main/java/net/officefloor/hq/app/rollup/AuditRollup.java
+index dccf47f..cd6e1c2 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/AuditRollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/AuditRollup.java
+@@ -1,7 +1,6 @@
+ package net.officefloor.hq.app.rollup;
+ 
+ import jakarta.servlet.http.HttpServletRequest;
+-import java.util.Map;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.claim.ClaimRepository;
+ import net.officefloor.hq.app.person.PersonRepository;
+@@ -19,17 +18,6 @@ public class AuditRollup {
+     public void audit(@Val RollupSnapshot before, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
+             RateRepository rates, StatementRepository statements, Audit audit, HttpServletRequest http) {
+         RollupSnapshot after = RollupSnapshot.of(sheet, people, claims, rates, statements);
+-        String user = Audit.user(http);
+-        for (Map.Entry<Long, RollupSnapshot.Figures> entry : after.people().entrySet()) {
+-            RollupSnapshot.Figures now = entry.getValue();
+-            if (!now.sameFiguresAs(before.people().get(entry.getKey()))) {
+-                audit.change("ROLLUP", sheet.getId(), user, "person=" + now.name(), "claimed=" + now.claimed(),
+-                        "due-total=" + now.dueTotal());
+-            }
+-        }
+-        if (!after.claimedTotal().equals(before.claimedTotal()) || !after.dueTotal().equals(before.dueTotal())) {
+-            audit.change("TOTALS", sheet.getId(), user, "claimed-total=" + after.claimedTotal(),
+-                    "due-total=" + after.dueTotal());
+-        }
++        RollupLines.record(before, after, sheet, audit, Audit.user(http));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/RollupLines.java b/src/main/java/net/officefloor/hq/app/rollup/RollupLines.java
+new file mode 100644
+index 0000000..91715da
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rollup/RollupLines.java
+@@ -0,0 +1,27 @@
++package net.officefloor.hq.app.rollup;
++
++import java.util.Map;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.Sheet;
++
++/** The ROLLUP and TOTALS audit lines of a change. */
++public final class RollupLines {
++
++    private RollupLines() {
++    }
++
++    /** Write the ROLLUP and TOTALS lines for the figures that moved from {@code before} to {@code after}. */
++    public static void record(RollupSnapshot before, RollupSnapshot after, Sheet sheet, Audit audit, String user) {
++        for (Map.Entry<Long, RollupSnapshot.Figures> entry : after.people().entrySet()) {
++            RollupSnapshot.Figures now = entry.getValue();
++            if (!now.sameFiguresAs(before.people().get(entry.getKey()))) {
++                audit.change("ROLLUP", sheet.getId(), user, "person=" + now.name(), "claimed=" + now.claimed(),
++                        "due-total=" + now.dueTotal());
++            }
++        }
++        if (!after.claimedTotal().equals(before.claimedTotal()) || !after.dueTotal().equals(before.dueTotal())) {
++            audit.change("TOTALS", sheet.getId(), user, "claimed-total=" + after.claimedTotal(),
++                    "due-total=" + after.dueTotal());
++        }
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-claims.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-claims.POST.yml
+new file mode 100644
+index 0000000..c0ee081
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-claims.POST.yml
+@@ -0,0 +1,34 @@
++# Quick-add a DRAFT claim (sheet's today, empty note) for a person named by text, adding the person
++# with grade A when the name is not on the sheet. Validate first so an empty name or a bad amount is
++# refused (400) and nothing is written. One transaction: a claim refused later (e.g. a closed
++# period) takes back the added person and writes no audit line.
++validate:
++  class: net.officefloor.hq.app.quickadd.ValidateQuickAdd
++  next: load
++load:
++  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
++  govern: [ transaction ]
++  next: person
++person:
++  class: net.officefloor.hq.app.quickadd.FindOrAddPerson
++  govern: [ transaction ]
++  next: rollupBefore
++rollupBefore:
++  class: net.officefloor.hq.app.rollup.SnapshotRollup
++  govern: [ transaction ]
++  next: build
++build:
++  class: net.officefloor.hq.app.claim.BuildClaim
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.claim.AuditClaimAdded
++  govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.AuditRollup
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
++  govern: [ transaction ]
