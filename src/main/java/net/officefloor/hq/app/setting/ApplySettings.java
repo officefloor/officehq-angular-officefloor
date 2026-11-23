@@ -27,6 +27,7 @@ public class ApplySettings {
         if (input.periodNumberingFromGiven()) {
             sheet.setPeriodNumberingFrom(input.periodNumberingFrom());
         }
+        input.gradeTerms().forEach((grade, days) -> sheet.setGradeTerms(grade, days.orElse(null)));
         repository.save(sheet);
     }
 }

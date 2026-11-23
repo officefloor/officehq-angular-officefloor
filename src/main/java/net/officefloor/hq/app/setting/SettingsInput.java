@@ -5,8 +5,10 @@ import java.math.BigDecimal;
 /** Validated settings: whether the clerk limit is saved and its value with two decimals (null: no
  *  limit); the floor with two decimals, or null when it is kept; the terms in days, or null when
  *  they are kept; the late percent with two decimals, or null when it is kept; whether the policy
- *  date is saved and its value (null: blank, the sheet's today). */
+ *  date is saved and its value (null: blank, the sheet's today); gradeTerms: each grade whose own
+ *  terms are saved, with its days (null: none, the sheet's terms), in grade order. */
 public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigDecimal floor, Integer terms, BigDecimal latePct,
         boolean policyDateGiven, java.time.LocalDate policyDate,
-        boolean periodNumberingFromGiven, java.time.LocalDate periodNumberingFrom) {
+        boolean periodNumberingFromGiven, java.time.LocalDate periodNumberingFrom,
+        java.util.SortedMap<String, java.util.Optional<Integer>> gradeTerms) {
 }

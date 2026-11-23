@@ -1,12 +1,14 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { SheetStore } from '../../core/sheet-store';
+import { SettingsChange, SheetStore } from '../../core/sheet-store';
 
 const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
 const DAYS = /^\d{1,5}$/;
 const PCT = /^\d{1,5}(\.\d{1,2})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ROLES = ['clerk', 'steward'];
+const GRADES = ['A', 'B', 'C'] as const;
+type GradeKey = (typeof GRADES)[number];
 
 /** The reason a 400 gave, or `fallback`. */
 function reasonOf(err: unknown, fallback: string): string {
@@ -16,7 +18,8 @@ function reasonOf(err: unknown, fallback: string): string {
 }
 
 // The sheet's settings: the clerk limit (a clerk settles only a claim whose due is at or below it),
-// the floor (a claim's live due is at least it), the terms (a claim's due-by is its date plus them),
+// the floor (a claim's live due is at least it), the terms (a claim's due-by is fixed when it is
+// created: its date plus the terms of its person's grade then, a grade's own or else the sheet's),
 // the late percent (an overdue claim's due gains it of its figure for every full 30 days overdue)
 // the policy date (a claim dated before it rounds half up, on or after it half to even; blank: the
 // sheet's today) and the roles assigned to user names (clerk, the default for any name, or steward).
@@ -40,6 +43,15 @@ function reasonOf(err: unknown, fallback: string): string {
         Terms (days to pay):
         <strong data-testid="setting-terms-current">{{ terms() }}</strong>
       </p>
+      @for (g of grades; track g) {
+        <p>
+          Terms for grade {{ g }}:
+          <strong [attr.data-testid]="'setting-terms-' + g + '-current'">{{ gradeTerms()[g] }}</strong>
+          @if (gradeTerms()[g] === '') {
+            <span>(the sheet's terms)</span>
+          }
+        </p>
+      }
       <p>
         Late percent (per full 30 days overdue):
         <strong data-testid="setting-late-pct-current">{{ latePct() }}</strong>
@@ -83,6 +95,16 @@ function reasonOf(err: unknown, fallback: string): string {
           [value]="termsField()"
           (input)="onTerms($event)"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-terms-' + g">Terms for grade {{ g }} in days (blank: the sheet's terms)</label>
+          <input
+            [id]="'setting-terms-' + g"
+            [attr.data-testid]="'setting-terms-' + g"
+            inputmode="numeric"
+            [value]="gradeTermsField()[g]"
+            (input)="onGradeTerms(g, $event)"
+          />
+        }
         <label for="setting-late-pct">Late percent (blank: 0.00)</label>
         <input
           id="setting-late-pct"
@@ -158,6 +180,14 @@ export class Settings {
   protected readonly floor = computed(() => this.sheets.current()?.floor ?? '');
   protected readonly terms = computed(() => String(this.sheets.current()?.terms ?? ''));
   protected readonly termsField = signal('');
+  protected readonly grades = GRADES;
+  protected readonly gradeTerms = computed(() => {
+    const own = this.sheets.current()?.gradeTerms ?? {};
+    return { A: own['A'] ?? '', B: own['B'] ?? '', C: own['C'] ?? '' } as Record<GradeKey, string>;
+  });
+  protected readonly gradeTermsField = signal<Record<GradeKey, string>>({ A: '', B: '', C: '' });
+  /** The grades whose own terms were typed into since the last save. */
+  private gradeTermsTouched = new Set<GradeKey>();
   protected readonly latePct = computed(() => this.sheets.current()?.latePct ?? '');
   protected readonly latePctField = signal('');
   private latePctTouched = false;
@@ -190,6 +220,8 @@ export class Settings {
         this.limit.set(this.clerkLimit());
         this.floorField.set(this.floor());
         this.termsField.set(this.terms());
+        this.gradeTermsField.set(this.gradeTerms());
+        this.gradeTermsTouched = new Set();
         this.latePctField.set(this.latePct());
         this.latePctTouched = false;
         this.policyDateField.set(this.policyDate());
@@ -222,6 +254,13 @@ export class Settings {
   protected onTerms(e: Event): void {
     this.termsField.set((e.target as HTMLInputElement).value);
     this.termsTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onGradeTerms(grade: GradeKey, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.gradeTermsField.update((f) => ({ ...f, [grade]: value }));
+    this.gradeTermsTouched.add(grade);
     this.settingsError.set('');
   }
 
@@ -272,6 +311,13 @@ export class Settings {
         this.settingsError.set('The terms must be a whole number of days, 0 or more (blank: 14).');
         return;
       }
+      for (const g of this.gradeTermsTouched) {
+        const days = this.gradeTermsField()[g].trim();
+        if (days !== '' && !DAYS.test(days)) {
+          this.settingsError.set(`The terms for grade ${g} must be a whole number of days, 0 or more (blank: the sheet's terms).`);
+          return;
+        }
+      }
       const latePct = this.latePctField().trim();
       if (this.latePctTouched && latePct !== '' && !PCT.test(latePct)) {
         this.settingsError.set('The late percent must be a number of 0.00 or more, with up to two decimals (blank: 0.00).');
@@ -288,11 +334,11 @@ export class Settings {
         return;
       }
       // Save the settings typed into; with none, the clerk limit as shown.
-      const settings: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string } = {};
+      const settings: SettingsChange = {};
       if (
         this.limitTouched ||
         (!this.floorTouched && !this.termsTouched && !this.latePctTouched && !this.policyDateTouched &&
-          !this.periodNumberingFromTouched)
+          !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0)
       ) {
         settings.clerkLimit = limit;
       }
@@ -301,6 +347,9 @@ export class Settings {
       if (this.latePctTouched) settings.latePct = latePct;
       if (this.policyDateTouched) settings.policyDate = policyDate;
       if (this.periodNumberingFromTouched) settings.periodNumberingFrom = periodNumberingFrom;
+      for (const g of this.gradeTermsTouched) {
+        settings[`terms${g}`] = this.gradeTermsField()[g].trim();
+      }
       try {
         await this.sheets.saveSettings(settings);
         this.limitTouched = false;
@@ -315,6 +364,8 @@ export class Settings {
         this.limit.set(this.clerkLimit());
         this.floorField.set(this.floor());
         this.termsField.set(this.terms());
+        this.gradeTermsTouched = new Set();
+        this.gradeTermsField.set(this.gradeTerms());
       } catch (err) {
         this.settingsError.set(reasonOf(err, 'The settings could not be saved.'));
       }

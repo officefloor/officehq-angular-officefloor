@@ -11,8 +11,8 @@ import net.officefloor.hq.app.sheet.Sheet;
  *  sheet, or "" when it has none; openedBy is the user who opened it, or "" when none; stated is
  *  "yes" while the person's last statement binds the claim to the figure it showed then (shown and
  *  totalled instead of the live figure), else "no"; period is the name of the sheet's period whose
- *  dates contain the claim's date, or "" when none does; dueBy is the claim's date plus the sheet's
- *  terms (yyyy-MM-dd); overdue is "yes" when the claim is OPEN or PENDING and its due-by is before the sheet's
+ *  dates contain the claim's date, or "" when none does; dueBy is the due-by fixed when the claim
+ *  was created: its date plus the terms of its person's grade in force on that date (yyyy-MM-dd); overdue is "yes" when the claim is OPEN or PENDING and its due-by is before the sheet's
  *  today, else "no"; corrects is, for a correction, the number of the claim it corrects, else "".
  *  A correction (a negative amount) has its amount times the rate, with no floor and no late charge. */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
@@ -57,9 +57,10 @@ public record ClaimResponse(long id, String amount, String date, String note, St
                 claim.getCorrects() == null ? "" : claim.getCorrects().toString());
     }
 
-    /** The claim's due-by: its date plus {@code terms} days. */
+    /** The claim's due-by: the one fixed when it was created (or, for a claim without one, its date
+     *  plus {@code terms} days). */
     public static LocalDate dueBy(Claim claim, int terms) {
-        return claim.getDate().plusDays(terms);
+        return claim.getDueBy() != null ? claim.getDueBy() : claim.getDate().plusDays(terms);
     }
 
     /** Whether the claim is OPEN or PENDING and its due-by is before {@code today}. */

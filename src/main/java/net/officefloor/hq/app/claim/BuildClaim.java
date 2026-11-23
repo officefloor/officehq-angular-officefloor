@@ -1,5 +1,6 @@
 package net.officefloor.hq.app.claim;
 
+import java.time.LocalDate;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.sheet.Sheet;
@@ -16,6 +17,8 @@ public class BuildClaim {
         Corrections.refuseIfNotCorrecting(repository, sheet.getId(), person.getId(), input);
         Claim claim = new Claim(sheet.getId(), person.getId(), input.amount(), input.dateOn(sheet), input.note(),
                 input.corrects());
+        LocalDate date = input.dateOn(sheet);
+        claim.setDueBy(date.plusDays(sheet.termsFor(person.gradeOn(date))));
         claim.setCorrectsDate(Corrections.correctedDate(repository, sheet.getId(), person.getId(), input));
         repository.save(claim);
     }

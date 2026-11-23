@@ -24,8 +24,15 @@ public class ValidateSettings {
         String rawLate = request == null ? null : request.latePct();
         String rawPolicy = request == null ? null : request.policyDate();
         String rawNumbering = request == null ? null : request.periodNumberingFrom();
+        java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
+        if (request != null) {
+            if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
+            if (request.termsB() != null) rawGradeTerms.put("B", request.termsB());
+            if (request.termsC() != null) rawGradeTerms.put("C", request.termsC());
+        }
         boolean limitGiven = rawLimit != null
-                || (rawFloor == null && rawTerms == null && rawLate == null && rawPolicy == null && rawNumbering == null);
+                || (rawFloor == null && rawTerms == null && rawLate == null && rawPolicy == null && rawNumbering == null
+                        && rawGradeTerms.isEmpty());
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -59,6 +66,18 @@ public class ValidateSettings {
             } else {
                 throw new InvalidSettingException(
                         "The terms must be a whole number of days, 0 or more (blank: 14).");
+            }
+        }
+        java.util.SortedMap<String, java.util.Optional<Integer>> gradeTerms = new java.util.TreeMap<>();
+        for (java.util.Map.Entry<String, String> e : rawGradeTerms.entrySet()) {
+            String text = e.getValue().trim();
+            if (text.isEmpty()) {
+                gradeTerms.put(e.getKey(), java.util.Optional.empty());
+            } else if (DAYS.matcher(text).matches()) {
+                gradeTerms.put(e.getKey(), java.util.Optional.of(Integer.valueOf(text)));
+            } else {
+                throw new InvalidSettingException("The terms for grade " + e.getKey()
+                        + " must be a whole number of days, 0 or more (blank: the sheet's terms).");
             }
         }
         BigDecimal latePct = null;
@@ -98,6 +117,6 @@ public class ValidateSettings {
             }
         }
         body.set(new SettingsInput(limitGiven, limit, floor, terms, latePct, rawPolicy != null, policyDate,
-                rawNumbering != null, numberingFrom));
+                rawNumbering != null, numberingFrom, gradeTerms));
     }
 }

@@ -7,7 +7,8 @@ import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Val;
 
 /** Record each setting saved in the audit file (once the change is written): the clerk limit
- *  (blank when no limit), then the floor, then the terms, then the late percent, then the policy date (blank when none). */
+ *  (blank when no limit), then the floor, then the terms, then the late percent, then the policy date (blank when none), then
+ *  the period numbering, then each grade's own terms (blank when none). */
 public class AuditSettingChanged {
 
     public void audit(@Val SettingsInput input, @Val Sheet sheet, SheetRepository repository, Audit audit,
@@ -37,5 +38,7 @@ public class AuditSettingChanged {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=period-numbering-from",
                     "value=" + (input.periodNumberingFrom() == null ? "" : input.periodNumberingFrom().toString()));
         }
+        input.gradeTerms().forEach((grade, days) -> audit.change("SETTING_CHANGED", sheet.getId(), user,
+                "key=terms-" + grade, "value=" + days.map(String::valueOf).orElse("")));
     }
 }

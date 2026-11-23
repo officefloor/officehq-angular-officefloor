@@ -28,12 +28,13 @@ import net.officefloor.hq.app.statement.Statement;
  *  floor (two decimals: the least a claim's live due may be), terms (days: a claim's due-by is its
  *  date plus them), overdueCount and overdueTotal (everyone's added up), latePct (two decimals: an overdue claim's
  *  due gains it of its figure for every full 30 days it is overdue), policyDate (yyyy-MM-dd, "" when blank: the
- *  sheet's today is in force), periodNumberingFrom (yyyy-MM-dd, "" when off). Each person shows their
+ *  sheet's today is in force), periodNumberingFrom (yyyy-MM-dd, "" when off), gradeTerms (each grade's own terms in days, ""
+ *  when it has none and uses the sheet's terms). Each person shows their
  *  patrons and backing (see {@link PersonResponse#withPatrons}). */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
         String clerkLimit, List<RoleRow> roles, String floor, int terms, int overdueCount, String overdueTotal, String latePct,
-        String policyDate, String periodNumberingFrom) {
+        String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms) {
 
     /** A role assigned on the sheet: the user name and the role (clerk or steward). */
     public record RoleRow(String user, String role) {
@@ -119,6 +120,16 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                         .setScale(2).toPlainString(),
                 sheet.getLatePct().setScale(2).toPlainString(),
                 sheet.getPolicyDate() == null ? "" : sheet.getPolicyDate().toString(),
-                sheet.getPeriodNumberingFrom() == null ? "" : sheet.getPeriodNumberingFrom().toString());
+                sheet.getPeriodNumberingFrom() == null ? "" : sheet.getPeriodNumberingFrom().toString(),
+                gradeTerms(sheet));
+    }
+
+    private static Map<String, String> gradeTerms(Sheet sheet) {
+        Map<String, String> terms = new TreeMap<>();
+        for (String g : List.of("A", "B", "C")) {
+            Integer own = sheet.getGradeTerms(g);
+            terms.put(g, own == null ? "" : own.toString());
+        }
+        return terms;
     }
 }

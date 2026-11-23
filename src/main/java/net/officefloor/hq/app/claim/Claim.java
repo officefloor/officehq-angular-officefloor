@@ -70,6 +70,11 @@ public class Claim {
     @Column(name = "listed", insertable = false, updatable = false)
     private Long listed;
 
+    /** The claim's due-by: fixed when the claim is created, from the terms of its person's grade in
+     *  force on its date; it does not change later. */
+    @Column(name = "due_by")
+    private LocalDate dueBy;
+
     protected Claim() {
     }
 
@@ -81,6 +86,14 @@ public class Claim {
         this.date = date;
         this.note = note;
         this.status = ClaimStatus.DRAFT.name();
+    }
+
+    public LocalDate getDueBy() {
+        return dueBy;
+    }
+
+    public void setDueBy(LocalDate dueBy) {
+        this.dueBy = dueBy;
     }
 
     public Long getId() {
