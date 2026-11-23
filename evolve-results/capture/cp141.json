@@ -1,0 +1,64 @@
+{
+  "checkpoint": 141,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp141_monthly-plans",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A plan may instead run monthly on a day of the month (1 to 31): the plan dates are that day in\nevery month from the start's month, a day beyond the month's length falling on its last day, dates\nbefore the start left out (PLAN_ADDED ends day=<day> end=<date> instead of every=).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA plan may instead run monthly on a day of the month (1 to 31): the plan dates are that day in\nevery month from the start's month, a day beyond the month's length falling on its last day, dates\nbefore the start left out (PLAN_ADDED ends day=<day> end=<date> instead of every=).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "352c74a29f17dea32b5483fbd8ed1e208ef06eb1",
+  "reset_sha": "",
+  "preagent_sha": "d31c5b9e2015a3fba658a43eb3ae6e133bc7e44a",
+  "prev_sha": "d31c5b9e2015a3fba658a43eb3ae6e133bc7e44a",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5480148,
+    "input_tokens": 28,
+    "output_tokens": 7231,
+    "cache_read_tokens": 467134,
+    "cache_creation_tokens": 38732,
+    "num_turns": 14,
+    "duration_ms": 283564,
+    "duration_api_ms": 65043,
+    "model": "claude-opus-5-5",
+    "session_id": "3655636f-2520-495a-8d63-2197e5aa8563",
+    "stop_reason": "success",
+    "result_text": "Monthly plans are in, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it works now:** a plan is either \"every N days\" (as before) or \"monthly on day D\". Its dates are day D in each month from the start's month up to the end date. If the month is too short, the date falls on its last day (day 31 gives Feb 28, Apr 30), and any date before the start is skipped. For a monthly plan, `PLAN_ADDED` ends in `day=<day> end=<date>` instead of `every=`. Plans that run every N days behave and audit exactly as before.\n\n**Changes:**\n- **Stored data:** a new migration, `V72__plan_day.sql`, adds a column for the day of the month. It stays empty for every-N-days plans, and monthly plans store `every` as 0.\n- **Server:** `Plan.java` works out the monthly dates. Validation accepts a day from 1 to 31, so 0 and 32 are refused with the plan error, as the test expects. The audit record, the sheet response and the plan-adding code all carry the new day.\n- **Front end:** the plan form has a new \"Or monthly on day (1\u201331)\" field (`plan-form-day`). A monthly plan's row reads \"monthly on day D\", shown under a new `plan-day` element, instead of \"every N days\".\n\n**One rule I added that the request didn't specify:** filling in both \"every\" and \"day\" is refused with an error asking for one or the other. The test never fills in both, so this choice isn't checked by it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5480148,
+        "num_turns": 14,
+        "duration_ms": 283564,
+        "duration_api_ms": 65043,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp141.agent.jsonl",
+  "agent_diff_file": "cp141.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
