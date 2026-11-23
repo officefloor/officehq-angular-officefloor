@@ -58,6 +58,10 @@ public class Sheet {
     @Column(name = "period_numbering_from")
     private LocalDate periodNumberingFrom;
 
+    /** The cap: a person's due-total is at most it (two decimals; null: no cap). */
+    @Column(precision = 12, scale = 2)
+    private BigDecimal cap;
+
     /** The late percent a sheet starts with. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
 
@@ -94,6 +98,14 @@ public class Sheet {
 
     public void setClerkLimit(BigDecimal clerkLimit) {
         this.clerkLimit = clerkLimit;
+    }
+
+    public BigDecimal getCap() {
+        return cap;
+    }
+
+    public void setCap(BigDecimal cap) {
+        this.cap = cap;
     }
 
     public BigDecimal getFloor() {

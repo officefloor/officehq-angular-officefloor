@@ -25,11 +25,12 @@ import net.officefloor.hq.app.statement.Statement;
  *  skipping those that are n/a (two decimals). A claim's due includes its late charge while
  *  it is overdue. patrons are the names of the people they named as patrons (sorted, comma and
  *  space separated) and backing those patrons' due-totals added up, skipping n/a (see
- *  {@link #withPatrons}). */
+ *  {@link #withPatrons}). excess is how far the sum of their due figures is above the sheet's
+ *  cap (0.00 when not, see {@link #withCap}). */
 public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
         String dueTotal, int statementCount, String statedTotal, String statementDate,
         String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal,
-        String patrons, String backing, List<HoldRow> holds) {
+        String patrons, String backing, List<HoldRow> holds, String excess) {
 
     /** One of the person's holds: from (yyyy-MM-dd, "" for the beginning of time) to (yyyy-MM-dd,
      *  "" when open-ended). */
@@ -60,7 +61,23 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 .map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, names,
-                backingTotal.toPlainString(), holds);
+                backingTotal.toPlainString(), holds, excess);
+    }
+
+    /** The person with their due-total held to the sheet's {@code cap} (null: no cap): above it, the
+     *  due-total shows the cap and excess the difference; otherwise excess is 0.00. An n/a due-total
+     *  is not capped. */
+    public PersonResponse withCap(BigDecimal cap) {
+        if (cap == null || "n/a".equals(dueTotal)) {
+            return this;
+        }
+        BigDecimal sum = new BigDecimal(dueTotal);
+        if (sum.compareTo(cap) <= 0) {
+            return this;
+        }
+        return new PersonResponse(id, name, grade, version, claimed, claims, cap.setScale(2).toPlainString(),
+                statementCount, statedTotal, statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal,
+                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString());
     }
 
     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
@@ -114,7 +131,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 person.isRetired() ? person.getRetiredFrom().toString() : "",
                 person.isHeld() ? "yes" : "no", overdue.size(), overdueTotal.toPlainString(), "", "0.00",
                 person.getHolds().stream().map(h -> new HoldRow(h.getFrom() == null ? "" : h.getFrom().toString(),
-                        h.getTo() == null ? "" : h.getTo().toString())).toList());
+                        h.getTo() == null ? "" : h.getTo().toString())).toList(), "0.00");
     }
 
     private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday,

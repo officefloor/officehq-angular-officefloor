@@ -40,5 +40,9 @@ public class AuditSettingChanged {
         }
         input.gradeTerms().forEach((grade, days) -> audit.change("SETTING_CHANGED", sheet.getId(), user,
                 "key=terms-" + grade, "value=" + days.map(String::valueOf).orElse("")));
+        if (input.capGiven()) {
+            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=cap",
+                    "value=" + (input.cap() == null ? "" : input.cap().toPlainString()));
+        }
     }
 }

@@ -85,6 +85,8 @@ export interface PersonDto {
   patrons: string;
   /** The patrons' due-totals added up, skipping n/a (0.00 with no patrons). */
   backing: string;
+  /** How far the sum of their due figures is above the sheet's cap (0.00 when not). */
+  excess: string;
   /** The late percent with two decimals: an overdue claim's due gains it of its figure for every
    *  full 30 days it is overdue (starts at 0.00). */
   latePct: string;
@@ -154,6 +156,8 @@ export interface SheetDto {
   periodNumberingFrom: string;
   /** Each grade's own terms in days; '' when the grade has none and uses the sheet's terms. */
   gradeTerms: Record<string, string>;
+  /** The cap with two decimals: each person's due-total is at most it ('' when none). */
+  cap: string;
 }
 
 /** Settings to save; a setting left out is kept. termsA/termsB/termsC: a grade's own terms in days
@@ -168,6 +172,7 @@ export interface SettingsChange {
   termsA?: string;
   termsB?: string;
   termsC?: string;
+  cap?: string;
 }
 
 /** A user's role on the sheet: a steward settles any claim, a clerk only up to the clerk limit. */

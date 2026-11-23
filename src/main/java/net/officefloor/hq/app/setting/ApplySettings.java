@@ -28,6 +28,9 @@ public class ApplySettings {
             sheet.setPeriodNumberingFrom(input.periodNumberingFrom());
         }
         input.gradeTerms().forEach((grade, days) -> sheet.setGradeTerms(grade, days.orElse(null)));
+        if (input.capGiven()) {
+            sheet.setCap(input.cap());
+        }
         repository.save(sheet);
     }
 }

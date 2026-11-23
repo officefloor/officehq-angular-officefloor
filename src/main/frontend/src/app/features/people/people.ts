@@ -84,6 +84,7 @@ import { QuickAdd } from './quick-add';
               </button>
               — claimed <span data-testid="person-claimed">{{ p.claimed }}</span>
               — due <span data-testid="person-due-total">{{ p.dueTotal }}</span>
+              — excess over cap <span data-testid="person-excess">{{ p.excess }}</span>
               — statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
               @if (p.statementCount > 0) {— last }<span data-testid="person-stated-total">{{ p.statedTotal }}</span>
               @if (p.statementCount > 0) {on }<span data-testid="person-statement-date">{{ p.statementDate }}</span>

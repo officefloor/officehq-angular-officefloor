@@ -24,6 +24,7 @@ public class ValidateSettings {
         String rawLate = request == null ? null : request.latePct();
         String rawPolicy = request == null ? null : request.policyDate();
         String rawNumbering = request == null ? null : request.periodNumberingFrom();
+        String rawCap = request == null ? null : request.cap();
         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
         if (request != null) {
             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
@@ -32,7 +33,7 @@ public class ValidateSettings {
         }
         boolean limitGiven = rawLimit != null
                 || (rawFloor == null && rawTerms == null && rawLate == null && rawPolicy == null && rawNumbering == null
-                        && rawGradeTerms.isEmpty());
+                        && rawGradeTerms.isEmpty() && rawCap == null);
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -116,7 +117,19 @@ public class ValidateSettings {
                 throw new InvalidSettingException("Period numbering from must be a date (yyyy-MM-dd), or blank for off.");
             }
         }
+        BigDecimal cap = null;
+        if (rawCap != null) {
+            String text = rawCap.trim();
+            if (!text.isEmpty()) {
+                if (!MONEY.matcher(text).matches()) {
+                    throw new InvalidSettingException(
+                            "The cap must be a number of 0.00 or more, with up to two decimals, or blank.");
+                }
+                cap = new BigDecimal(text).setScale(2);
+            }
+        }
         body.set(new SettingsInput(limitGiven, limit, floor, terms, latePct, rawPolicy != null, policyDate,
-                rawNumbering != null, numberingFrom, gradeTerms));
+                rawNumbering != null, numberingFrom, gradeTerms,
+                rawCap != null, cap));
     }
 }

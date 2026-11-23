@@ -28,12 +28,14 @@ import net.officefloor.hq.app.statement.Statement;
  *  date plus them), overdueCount and overdueTotal (everyone's added up), latePct (two decimals: an overdue claim's
  *  due gains it of its figure for every full 30 days it is overdue), policyDate (yyyy-MM-dd, "" when blank: the
  *  sheet's today is in force), periodNumberingFrom (yyyy-MM-dd, "" when off), gradeTerms (each grade's own terms in days, ""
- *  when it has none and uses the sheet's terms). Each person shows their
+ *  when it has none and uses the sheet's terms), cap (two decimals, "" when none: each person's due-total
+ *  is at most it, and every sum of due-totals uses the capped figure). Each person shows their
  *  patrons and backing (see {@link PersonResponse#withPatrons}). */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
         String clerkLimit, List<RoleRow> roles, String floor, int terms, int overdueCount, String overdueTotal, String latePct,
-        String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms) {
+        String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms,
+        String cap) {
 
     /** A role assigned on the sheet: the user name and the role (clerk or steward). */
     public record RoleRow(String user, String role) {
@@ -70,7 +72,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         LocalDate today = sheet.getToday();
         List<PersonResponse> shown = people.stream()
                 .map(p -> PersonResponse.from(p, byPerson.getOrDefault(p.getId(), List.of()), rates, today, sheet.getFloor(),
-                        statementsOf.getOrDefault(p.getId(), List.of()), periods, sheet.getTerms(), sheet.getLatePct(), sheet.policyDateInForce()))
+                        statementsOf.getOrDefault(p.getId(), List.of()), periods, sheet.getTerms(), sheet.getLatePct(), sheet.policyDateInForce())
+                        .withCap(sheet.getCap()))
                 .toList();
         Map<Long, PersonResponse> byId = shown.stream()
                 .collect(Collectors.toMap(PersonResponse::id, p -> p));
@@ -120,7 +123,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sheet.getLatePct().setScale(2).toPlainString(),
                 sheet.getPolicyDate() == null ? "" : sheet.getPolicyDate().toString(),
                 sheet.getPeriodNumberingFrom() == null ? "" : sheet.getPeriodNumberingFrom().toString(),
-                gradeTerms(sheet));
+                gradeTerms(sheet), sheet.getCap() == null ? "" : sheet.getCap().setScale(2).toPlainString());
     }
 
     private static Map<String, String> gradeTerms(Sheet sheet) {

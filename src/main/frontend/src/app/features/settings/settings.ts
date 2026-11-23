@@ -70,6 +70,13 @@ function reasonOf(err: unknown, fallback: string): string {
           <span>(off)</span>
         }
       </p>
+      <p>
+        Cap (most a person's due-total may be):
+        <strong data-testid="setting-cap-current">{{ cap() }}</strong>
+        @if (cap() === '') {
+          <span>(no cap)</span>
+        }
+      </p>
       <form (submit)="saveSettings($event)" aria-label="Save settings">
         <label for="setting-clerk-limit">Clerk limit (blank: no limit)</label>
         <input
@@ -128,6 +135,14 @@ function reasonOf(err: unknown, fallback: string): string {
           [value]="periodNumberingFromField()"
           (input)="onPeriodNumberingFrom($event)"
           (focus)="periodNumberingFromTouched = true"
+        />
+        <label for="setting-cap">Cap (blank: no cap)</label>
+        <input
+          id="setting-cap"
+          data-testid="setting-cap"
+          inputmode="decimal"
+          [value]="capField()"
+          (input)="onCap($event)"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError()) {
@@ -199,6 +214,9 @@ export class Settings {
   protected readonly periodNumberingFromField = signal('');
   protected periodNumberingFromTouched = false;
   private termsTouched = false;
+  protected readonly cap = computed(() => this.sheets.current()?.cap ?? '');
+  protected readonly capField = signal('');
+  private capTouched = false;
   protected readonly limit = signal('');
   protected readonly floorField = signal('');
   /** Which settings were typed into since the last save: only those are saved. */
@@ -231,6 +249,8 @@ export class Settings {
         this.limitTouched = false;
         this.floorTouched = false;
         this.termsTouched = false;
+        this.capField.set(this.cap());
+        this.capTouched = false;
         this.settingsError.set('');
         this.user.set('');
         this.role.set('');
@@ -279,6 +299,12 @@ export class Settings {
   protected onPeriodNumberingFrom(e: Event): void {
     this.periodNumberingFromField.set((e.target as HTMLInputElement).value);
     this.periodNumberingFromTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onCap(e: Event): void {
+    this.capField.set((e.target as HTMLInputElement).value);
+    this.capTouched = true;
     this.settingsError.set('');
   }
 
@@ -333,16 +359,22 @@ export class Settings {
         this.settingsError.set('Period numbering from must be a date (yyyy-MM-dd), or blank for off.');
         return;
       }
+      const cap = this.capField().trim();
+      if (this.capTouched && cap !== '' && !LIMIT.test(cap)) {
+        this.settingsError.set('The cap must be a number of 0.00 or more, with up to two decimals, or blank.');
+        return;
+      }
       // Save the settings typed into; with none, the clerk limit as shown.
       const settings: SettingsChange = {};
       if (
         this.limitTouched ||
         (!this.floorTouched && !this.termsTouched && !this.latePctTouched && !this.policyDateTouched &&
-          !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0)
+          !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched)
       ) {
         settings.clerkLimit = limit;
       }
       if (this.floorTouched) settings.floor = floor;
+      if (this.capTouched) settings.cap = cap;
       if (this.termsTouched) settings.terms = terms;
       if (this.latePctTouched) settings.latePct = latePct;
       if (this.policyDateTouched) settings.policyDate = policyDate;
@@ -355,6 +387,8 @@ export class Settings {
         this.limitTouched = false;
         this.floorTouched = false;
         this.termsTouched = false;
+        this.capTouched = false;
+        this.capField.set(this.cap());
         this.latePctTouched = false;
         this.policyDateTouched = false;
         this.periodNumberingFromTouched = false;
