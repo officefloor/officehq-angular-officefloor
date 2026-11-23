@@ -4,6 +4,7 @@ import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.PersonRepository;
 import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.setting.SheetRoleRepository;
 import net.officefloor.hq.app.statement.StatementRepository;
 import net.officefloor.plugin.variable.Val;
 import net.officefloor.web.ObjectResponse;
@@ -13,9 +14,11 @@ import net.officefloor.web.ObjectResponse;
 public class RespondWithSheet {
 
     public void respond(@Val Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates,
-            StatementRepository statements, PeriodRepository periods, ObjectResponse<SheetResponse> response) {
+            StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles, ObjectResponse<SheetResponse> response) {
         response.send(SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
                 claims.findBySheetIdOrderByIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
-                statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId())));
+                statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+                        .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList()));
     }
 }

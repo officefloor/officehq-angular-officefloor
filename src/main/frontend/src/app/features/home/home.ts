@@ -4,11 +4,12 @@ import { SheetStore } from '../../core/sheet-store';
 import { People } from '../people/people';
 import { Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
+import { Settings } from '../settings/settings';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [People, Periods, Rates],
+  imports: [People, Periods, Rates, Settings],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -42,6 +43,7 @@ import { Rates } from '../rates/rates';
             />
             <button type="submit" data-testid="sheet-today-save">Set today</button>
           </form>
+          <app-settings />
           <app-rates />
           <app-periods />
           <app-people />

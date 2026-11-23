@@ -22,9 +22,21 @@ import net.officefloor.hq.app.statement.Statement;
  *  decimals; a grade with none in force is absent), dueTotal (everyone's due-total added up,
  *  skipping those that are n/a), rateRows (every rate set, by grade then from-date) and periods
  *  (the sheet's periods by from-date, each with its due-total: the due figures of the claims that
- *  count (a held person's OPEN claims do not) whose date falls in it, skipping those that are n/a). */
+ *  count (a held person's OPEN claims do not) whose date falls in it, skipping those that are n/a),
+ *  clerkLimit (two decimals; "" when there is no limit) and roles (the roles assigned, by user name). */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
-        Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods) {
+        Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
+        String clerkLimit, List<RoleRow> roles) {
+
+    /** A role assigned on the sheet: the user name and the role (clerk or steward). */
+    public record RoleRow(String user, String role) {
+    }
+
+    /** As {@link #from(Sheet, List, List, List, List, List, List)} with the roles left out. */
+    public static SheetResponse from(Sheet sheet, List<Person> people, List<Claim> claims, List<Rate> rates,
+            List<Statement> statements, List<Period> periods) {
+        return from(sheet, people, claims, rates, statements, periods, List.of());
+    }
 
     /** One of the sheet's periods: its name, from and to dates, due-total with two decimals (the one
      *  fixed when it was closed, once closed) and closed (yes/no). */
@@ -38,7 +50,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     /** {@code claims} are the sheet's claims, newest first; {@code statements} its statements in the
      *  order they were taken. */
     public static SheetResponse from(Sheet sheet, List<Person> people, List<Claim> claims, List<Rate> rates,
-            List<Statement> statements, List<Period> periods) {
+            List<Statement> statements, List<Period> periods, List<RoleRow> roles) {
         Map<Long, List<Claim>> byPerson = claims.stream().collect(Collectors.groupingBy(Claim::getPersonId));
         Map<Long, List<Statement>> statementsOf = statements.stream()
                 .collect(Collectors.groupingBy(Statement::getPersonId));
@@ -80,6 +92,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         return new SheetResponse(sheet.getId(), sheet.getToday().toString(), shown,
                 shown.stream().map(p -> new BigDecimal(p.claimed())).reduce(BigDecimal.ZERO, BigDecimal::add)
                         .setScale(2).toPlainString(), rateText, dueTotal.toPlainString(), rateRows,
-                periodRows);
+                periodRows, sheet.getClerkLimit() == null ? "" : sheet.getClerkLimit().setScale(2).toPlainString(),
+                roles);
     }
 }

@@ -90,6 +90,19 @@ export interface SheetDto {
   rateRows: RateRowDto[];
   /** The sheet's periods, by from-date. */
   periods: PeriodDto[];
+  /** The clerk limit with two decimals: a clerk settles only a claim whose due is at or below it;
+   *  '' when there is no limit. */
+  clerkLimit: string;
+  /** The roles assigned on the sheet, by user name; a name not listed is a clerk. */
+  roles: RoleDto[];
+}
+
+/** A user's role on the sheet: a steward settles any claim, a clerk only up to the clerk limit. */
+export type Role = 'clerk' | 'steward';
+
+export interface RoleDto {
+  user: string;
+  role: Role;
 }
 
 /** A period of the sheet: a name unique on the sheet and its from and to dates (yyyy-MM-dd),
@@ -270,6 +283,24 @@ export class SheetStore {
         `/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/close`,
         {},
       ),
+    );
+  }
+
+  /** Save the sheet's clerk limit ('' for no limit). Rejects (HTTP 400) when it is not a number
+   *  of 0.00 or more with up to two decimals. */
+  async saveSettings(clerkLimit: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { clerkLimit }),
+    );
+  }
+
+  /** Assign a role to a user name. Rejects (HTTP 400) when the name is blank or the role is not
+   *  clerk or steward. */
+  async setRole(user: string, role: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/roles`, { user, role }),
     );
   }
 
