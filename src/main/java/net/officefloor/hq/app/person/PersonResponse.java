@@ -81,7 +81,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
      *  person's retirement date is reached, a statement binds it. */
     public boolean counts(ClaimResponse claim, LocalDate today) {
         net.officefloor.hq.app.claim.ClaimStatus status = net.officefloor.hq.app.claim.ClaimStatus.valueOf(claim.status());
-        boolean bound = "yes".equals(claim.stated()) && status != net.officefloor.hq.app.claim.ClaimStatus.PENDING;
+        boolean bound = "yes".equals(claim.stated());
         LocalDate date = LocalDate.parse(claim.date());
         if ("yes".equals(claim.deferred())) {
             return false;
@@ -119,7 +119,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
             return false;
         }
         net.officefloor.hq.app.claim.ClaimStatus now = net.officefloor.hq.app.claim.ClaimStatus.valueOf(claim.status());
-        boolean bound = "yes".equals(claim.stated()) && now != net.officefloor.hq.app.claim.ClaimStatus.PENDING;
+        boolean bound = "yes".equals(claim.stated());
         LocalDate date = LocalDate.parse(claim.date());
         if (now.isOpen() && !bound && (retiredOn(today) || holds.stream().anyMatch(h -> h.covers(date)))) {
             return false; // a hold, or a retirement reached, takes a claim still open out of totals

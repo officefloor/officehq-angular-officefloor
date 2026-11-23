@@ -492,10 +492,10 @@ public class Claim {
         this.statedDue = null;
     }
 
-    /** Whether the claim's figure is bound by a statement now: it is stated and not PENDING (a
-     *  PENDING claim shows and totals its live figure; rejected, it is bound again). */
+    /** Whether the claim's figure is bound by a statement now: it is stated (a PENDING claim too,
+     *  which shows and totals the bound figure like any other claim that counts). */
     public boolean isBound() {
-        return stated && getStatus() != ClaimStatus.PENDING;
+        return stated;
     }
 
     public LocalDate getDeferredUntil() {
