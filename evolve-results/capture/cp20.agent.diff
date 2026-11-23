@@ -1,0 +1,115 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 5d34ca3..347f852 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -138,6 +138,11 @@ export class Claims {
+ 
+   protected openEditor(c: ClaimDto): void {
+     this.setRowError(c.id, '');
++    if (c.status !== 'DRAFT') {
++      // only a draft can be edited: to change an open claim, void it and add a new one
++      this.setRowError(c.id, 'Only a draft claim can be edited; void it and add a new one.');
++      return;
++    }
+     this.editingId.set(c.id);
+     this.amount.set(c.amount);
+     this.date.set(c.date);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index 83cc107..c4e3ab5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -4,12 +4,16 @@ import net.officefloor.hq.app.period.PeriodRepository;
+ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Change a claim's amount, date and note; a blank date takes the sheet's today. A claim dated, or to be
+- *  dated, inside a closed period is refused. */
++/** Change a draft claim's amount, date and note; a blank date takes the sheet's today. Only a DRAFT can be
++ *  edited (to change an open claim, void it and add a new one). A claim dated, or to be dated, inside a
++ *  closed period is refused. */
+ public class ApplyClaim {
+ 
+     public void apply(@Val ClaimInput input, @Val Sheet sheet, @Val Claim claim, ClaimRepository repository,
+             PeriodRepository periods) throws InvalidClaimException {
++        if (claim.getStatus() != ClaimStatus.DRAFT) {
++            throw new InvalidClaimException("Only a draft claim can be edited; void it and add a new one.");
++        }
+         ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "edited", claim.getDate(), input.dateOn(sheet));
+         claim.setAmount(input.amount());
+         claim.setDate(input.dateOn(sheet));
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+index 9bab617..7015beb 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+@@ -13,7 +13,7 @@ import jakarta.servlet.http.HttpServletRequest;
+ import net.officefloor.hq.app.Audit;
+ 
+ /** Change the claim's status, refusing a change its current status does not allow. Opening gives the
+- *  claim the sheet's next number; voiding clears it. Settling fixes the claim's due at what its
++ *  claim the sheet's next number; voiding keeps it (a number is never reused). Settling fixes the claim's due at what its
+  *  person's grade's rate in force on the claim's date gives (left unfixed when none is). Opening
+  *  records who opened the claim; that user cannot settle it (four eyes). Voiding keeps who opened it. A claim dated
+  *  inside a closed period cannot change status. */
+@@ -36,13 +36,14 @@ public class ApplyClaimAction {
+         if (action == ClaimAction.SETTLE && claim.getOpenedBy() != null && claim.getOpenedBy().equals(user)) {
+             throw new InvalidClaimException("The user who opened a claim cannot settle it.");
+         }
+-        Long had = claim.getNumber();
+         switch (action) {
+             case OPEN -> {
+                 claim.setNumber(sheets.nextClaimNumber(sheet.getId()));
+                 claim.setOpenedBy(user);
+             }
+-            case VOID -> claim.setNumber(null); // who opened it is kept
++            case VOID -> {
++                // its number and who opened it are kept
++            }
+             case SETTLE -> claim.setSettledDue(people.findByIdAndSheetId(claim.getPersonId(), sheet.getId())
+                     .map(p -> Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), p.getGrade()), p.getGrade(),
+                             claim.getDate()))
+@@ -50,6 +51,6 @@ public class ApplyClaimAction {
+         }
+         claim.setStatus(action.to());
+         repository.save(claim);
+-        numberOut.set(new ClaimNumber(action == ClaimAction.VOID ? had : claim.getNumber()));
++        numberOut.set(new ClaimNumber(claim.getNumber()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
+index b33a43e..11d5d71 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
+@@ -10,7 +10,7 @@ import net.officefloor.plugin.variable.Val;
+ import jakarta.servlet.http.HttpServletRequest;
+ 
+ /** Record the claim's status change in the audit file (once the change is written), with the claim's
+- *  number at the end when it has (or, voided, had) one, and, when settled, the due it was fixed at
++ *  number at the end when it has one (a voided claim keeps it), and, when settled, the due it was fixed at
+  *  (n/a when its grade had no rate). */
+ public class AuditClaimAction {
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 5ff4e39..9928350 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -36,7 +36,7 @@ public class Claim {
+     @Column(nullable = false)
+     private String status;
+ 
+-    /** Given when the claim is opened (the sheet's next number); null for a draft or a voided claim. */
++    /** Given when the claim is opened (the sheet's next number); null for a draft (a voided claim keeps it). */
+     @Column(name = "claim_number")
+     private Long number;
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimNumber.java b/src/main/java/net/officefloor/hq/app/claim/ClaimNumber.java
+index b1485f7..321ec62 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimNumber.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimNumber.java
+@@ -1,6 +1,5 @@
+ package net.officefloor.hq.app.claim;
+ 
+-/** The number to audit for a claim's status change: the number it has, or for a void the number it
+- *  had; {@code value} is null when the claim has none. */
++/** The number to audit for a claim's status change: the number it has (a voided claim keeps it); {@code value} is null when the claim has none. */
+ public record ClaimNumber(Long value) {
+ }
