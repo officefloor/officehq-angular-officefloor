@@ -204,6 +204,18 @@ export interface SheetDto {
   graceDays: string;
   /** The ids of the people the signed-in user watches. */
   watched: number[];
+  /** The delegations of the steward role, in the order they were made. */
+  delegations: DelegationDto[];
+}
+
+/** A steward (by) delegating the steward role to a user from a from-date to a to-date (yyyy-MM-dd),
+ *  inclusive, by the sheet's today. */
+export interface DelegationDto {
+  id: number;
+  by: string;
+  user: string;
+  from: string;
+  to: string;
 }
 
 /** Settings to save; a setting left out is kept. termsA/termsB/termsC: a grade's own terms in days
@@ -620,6 +632,16 @@ export class SheetStore {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/roles`, { user, role }),
+    );
+  }
+
+  /** Delegate the steward role to a user from a from-date to a to-date ('' for the sheet's today and
+   *  the from-date). Rejects (HTTP 400) when the signed-in user is not a steward or the to-date is
+   *  before the from-date. */
+  async delegate(user: string, from: string, to: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/delegations`, { user, from, to }),
     );
   }
 

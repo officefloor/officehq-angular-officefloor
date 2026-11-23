@@ -39,13 +39,34 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
         String clerkLimit, List<RoleRow> roles, String floor, int terms, int overdueCount, String overdueTotal, String latePct,
         String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms,
-        String cap, String proofThreshold, Map<String, String> perms, String graceDays, List<Long> watched) {
+        String cap, String proofThreshold, Map<String, String> perms, String graceDays, List<Long> watched,
+        List<DelegationRow> delegations) {
 
     /** The sheet with the ids of the people the signed-in user watches. */
     public SheetResponse withWatched(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, ids);
+                proofThreshold, perms, graceDays, ids, delegations);
+    }
+
+    /** The sheet with its delegations, in the order they were made. */
+    public SheetResponse withDelegations(List<DelegationRow> rows) {
+        return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
+                floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+                proofThreshold, perms, graceDays, watched, rows);
+    }
+
+    /** The sheet with the people {@code user} watches and the sheet's delegations. */
+    public SheetResponse forUser(String user, net.officefloor.hq.app.person.PersonWatchRepository watches,
+            net.officefloor.hq.app.setting.DelegationRepository delegations) {
+        return withWatchesOf(user, watches).withDelegations(delegations.findBySheetIdOrderByIdAsc(id).stream()
+                .map(d -> new DelegationRow(d.getId(), d.getDelegator(), d.getUser(), d.getFromDate().toString(),
+                        d.getToDate().toString()))
+                .toList());
+    }
+
+    /** A delegation of the steward role: who delegated, to whom, and its from- and to-dates (yyyy-MM-dd). */
+    public record DelegationRow(long id, String by, String user, String from, String to) {
     }
 
     /** The sheet with the ids of the people {@code user} watches on it. */
@@ -139,7 +160,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sheet.getPeriodNumberingFrom() == null ? "" : sheet.getPeriodNumberingFrom().toString(),
                 gradeTerms(sheet), sheet.getCap() == null ? "" : sheet.getCap().setScale(2).toPlainString(),
                 sheet.getProofThreshold() == null ? "" : sheet.getProofThreshold().toPlainString(),
-                permsOf(sheet), sheet.getGraceDays() == null ? "" : String.valueOf(sheet.getGraceDays()), List.of());
+                permsOf(sheet), sheet.getGraceDays() == null ? "" : String.valueOf(sheet.getGraceDays()), List.of(),
+                List.of());
     }
 
     /** The figures added up (two decimals), leaving out the single highest and the single lowest

@@ -19,7 +19,7 @@ public class RespondWithGeneratePeriods {
 
     public void respond(@Val GeneratePeriodsResult result, @Val Sheet sheet, PersonRepository people,
             ClaimRepository claims, RateRepository rates, StatementRepository statements, PeriodRepository periods,
-            SheetRoleRepository roles, PatronRepository patrons, PersonWatchRepository watches,
+            SheetRoleRepository roles, PatronRepository patrons, PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
             HttpServletRequest http, ObjectResponse<GeneratePeriodsResponse> response) {
         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
@@ -27,7 +27,7 @@ public class RespondWithGeneratePeriods {
                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
                 patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
-                .withWatchesOf(Audit.user(http), watches);
+                .forUser(Audit.user(http), watches, delegations);
         response.send(new GeneratePeriodsResponse(shown, result.made()));
     }
 }

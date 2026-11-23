@@ -20,13 +20,13 @@ public class RespondWithSheet {
 
     public void respond(@Val Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates,
             StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles, PatronRepository patrons,
-            PersonWatchRepository watches, HttpServletRequest http, ObjectResponse<SheetResponse> response) {
+            PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations, HttpServletRequest http, ObjectResponse<SheetResponse> response) {
         response.send(SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
                 patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
-                .withWatchesOf(Audit.user(http), watches));
+                .forUser(Audit.user(http), watches, delegations));
     }
 }

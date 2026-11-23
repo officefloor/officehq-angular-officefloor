@@ -8,6 +8,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Set;
+import net.officefloor.hq.app.setting.SheetRoleRepository;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -25,10 +28,16 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Service
 public class Audit {
 
+    /** The lines that only report figures: they never carry who a delegated user acts for. */
+    private static final Set<String> FIGURES_ONLY = Set.of("ROLLUP", "TOTALS", "ALERT");
+
     private final Path file;
 
-    public Audit(@Value("${app.audit.file:.run/audit.log}") String path) {
+    private final ObjectProvider<SheetRoleRepository> roles;
+
+    public Audit(@Value("${app.audit.file:.run/audit.log}") String path, ObjectProvider<SheetRoleRepository> roles) {
         this.file = Path.of(path);
+        this.roles = roles;
     }
 
     /** Append one audit record. Tests assert the exact line(s) in the file. */
@@ -48,12 +57,17 @@ public class Audit {
     /**
      * Append a record of a change to a sheet: {@code <event> sheet=<id> by=<user> <fields...>}, separated
      * by single spaces. Within a transaction it is written only once that transaction commits, so a
-     * refused or rolled-back change writes no line.
+     * refused or rolled-back change writes no line. A change by a user acting as a steward by a
+     * delegation covering the sheet's today ends with {@code for=<the steward who delegated>}, unless
+     * the line only reports figures (ROLLUP, TOTALS, ALERT).
      */
     public void change(String event, String sheetId, String user, String... fields) {
         StringBuilder entry = new StringBuilder(event).append(" sheet=").append(sheetId).append(" by=").append(user);
         for (String field : fields) {
             entry.append(' ').append(field);
+        }
+        if (!FIGURES_ONLY.contains(event)) {
+            roles.getObject().delegatorOf(sheetId, user).ifPresent(d -> entry.append(" for=").append(d));
         }
         String line = entry.toString();
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
