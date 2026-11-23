@@ -40,6 +40,9 @@ public class ApplySettings {
             record(sheet, input, Sheet.PROOF_THRESHOLD, money(input.proofThreshold()));
         }
         input.perms().forEach(sheet::setPermission);
+        if (input.graceDaysGiven()) {
+            sheet.setGraceDays(input.graceDays());
+        }
         repository.save(sheet);
     }
 

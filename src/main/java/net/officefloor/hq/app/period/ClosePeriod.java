@@ -30,6 +30,14 @@ public class ClosePeriod {
         if (period.isClosed()) {
             throw new InvalidPeriodException("The period " + period.getName() + " is already closed.");
         }
+        closeNow(period, sheet, all, periods, people, claims, rates, statements);
+        periodOut.set(period);
+    }
+
+    /** Close {@code period} (one of the sheet's periods {@code all}), fixing its due-total and each
+     *  person's due-total for it at what they are now, and save it. */
+    static void closeNow(Period period, Sheet sheet, java.util.List<Period> all, PeriodRepository periods,
+            PersonRepository people, ClaimRepository claims, RateRepository rates, StatementRepository statements) {
         SheetResponse now = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), all);
@@ -41,6 +49,5 @@ public class ClosePeriod {
                 .findFirst().orElse(BigDecimal.ZERO.setScale(2))));
         period.close(total, personTotals);
         periods.save(period);
-        periodOut.set(period);
     }
 }

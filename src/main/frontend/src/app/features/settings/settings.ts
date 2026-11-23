@@ -128,6 +128,13 @@ function reasonOf(err: unknown, fallback: string): string {
           <span>(none)</span>
         }
       </p>
+      <p>
+        Grace days (an open period whose to-date plus them is before a new today is closed):
+        <strong data-testid="setting-grace-days-current">{{ graceDays() }}</strong>
+        @if (graceDays() === '') {
+          <span>(off)</span>
+        }
+      </p>
       <table>
         <caption>Permissions (roles that may take each action; blank: the standing rule)</caption>
         <thead>
@@ -273,6 +280,15 @@ function reasonOf(err: unknown, fallback: string): string {
           [value]="fromField()['proof-threshold']"
           (input)="onFrom('proof-threshold', $event)"
         />
+        <label for="setting-grace-days">Grace days (blank: off)</label>
+        <input
+          id="setting-grace-days"
+          data-testid="setting-grace-days"
+          inputmode="numeric"
+          [value]="graceDaysField()"
+          (input)="onGraceDays($event)"
+          (focus)="graceDaysTouched = true"
+        />
         @for (a of permActions; track a) {
           <label [for]="'setting-perm-' + a">Roles that may {{ a }}, comma separated (blank: {{ permDefault[a] }})</label>
           <input
@@ -359,6 +375,9 @@ export class Settings {
   protected readonly proofThreshold = computed(() => this.sheets.current()?.proofThreshold ?? '');
   protected readonly proofThresholdField = signal('');
   protected proofThresholdTouched = false;
+  protected readonly graceDays = computed(() => this.sheets.current()?.graceDays ?? '');
+  protected readonly graceDaysField = signal('');
+  protected graceDaysTouched = false;
   protected readonly permActions = PERM_ACTIONS;
   protected readonly permDefault = PERM_DEFAULT;
   protected readonly perms = computed(() => {
@@ -408,6 +427,8 @@ export class Settings {
         this.capTouched = false;
         this.proofThresholdField.set(this.proofThreshold());
         this.proofThresholdTouched = false;
+        this.graceDaysField.set(this.graceDays());
+        this.graceDaysTouched = false;
         this.fromField.set({ ...NO_FROM });
         this.permField.set(this.perms());
         this.permTouched = new Set();
@@ -471,6 +492,12 @@ export class Settings {
   protected onProofThreshold(e: Event): void {
     this.proofThresholdField.set((e.target as HTMLInputElement).value);
     this.proofThresholdTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onGraceDays(e: Event): void {
+    this.graceDaysField.set((e.target as HTMLInputElement).value);
+    this.graceDaysTouched = true;
     this.settingsError.set('');
   }
 
@@ -552,6 +579,11 @@ export class Settings {
         this.settingsError.set('The proof threshold must be a number of 0.00 or more, with up to two decimals, or blank.');
         return;
       }
+      const graceDays = this.graceDaysField().trim();
+      if (this.graceDaysTouched && graceDays !== '' && !DAYS.test(graceDays)) {
+        this.settingsError.set('The grace days must be a whole number of days, 0 or more, or blank for off.');
+        return;
+      }
       for (const a of this.permTouched) {
         const roles = this.permField()[a].trim();
         if (roles !== '' && !roles.split(',').every((r) => ROLES.includes(r.trim().toLowerCase()))) {
@@ -565,7 +597,7 @@ export class Settings {
         this.limitTouched ||
         (!this.floorTouched && !this.termsTouched && !this.latePctTouched && !this.policyDateTouched &&
           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
-          !this.proofThresholdTouched && this.permTouched.size === 0)
+          !this.proofThresholdTouched && this.permTouched.size === 0 && !this.graceDaysTouched)
       ) {
         settings.clerkLimit = limit;
       }
@@ -576,6 +608,7 @@ export class Settings {
       if (this.latePctTouched) settings.latePct = latePct;
       if (this.policyDateTouched) settings.policyDate = policyDate;
       if (this.periodNumberingFromTouched) settings.periodNumberingFrom = periodNumberingFrom;
+      if (this.graceDaysTouched) settings.graceDays = graceDays;
       for (const g of this.gradeTermsTouched) {
         settings[`terms${g}`] = this.gradeTermsField()[g].trim();
       }
@@ -626,6 +659,8 @@ export class Settings {
         this.fromField.set({ ...NO_FROM });
         this.permTouched = new Set();
         this.permField.set(this.perms());
+        this.graceDaysTouched = false;
+        this.graceDaysField.set(this.graceDays());
       } catch (err) {
         this.settingsError.set(reasonOf(err, 'The settings could not be saved.'));
       }

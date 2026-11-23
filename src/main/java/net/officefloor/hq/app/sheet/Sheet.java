@@ -100,6 +100,20 @@ public class Sheet {
     @Column(name = "period_numbering_from")
     private LocalDate periodNumberingFrom;
 
+    /** Grace days: when today changes, an open period whose to-date plus these days is before the new
+     *  today is closed (null: off). */
+    @Column(name = "grace_days")
+    private Integer graceDays;
+
+    /** The grace days set, or null when off. */
+    public Integer getGraceDays() {
+        return graceDays;
+    }
+
+    public void setGraceDays(Integer graceDays) {
+        this.graceDays = graceDays;
+    }
+
     /** The late percent a sheet starts with. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
 

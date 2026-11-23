@@ -190,6 +190,9 @@ export interface SheetDto {
   proofThreshold: string;
   /** The permission matrix: each action's roles, comma separated ('' when blank: the standing rule). */
   perms: Record<string, string>;
+  /** Grace days: on a today change, an open period whose to-date plus these days is before the new
+   *  today is closed ('' when off). */
+  graceDays: string;
 }
 
 /** Settings to save; a setting left out is kept. termsA/termsB/termsC: a grade's own terms in days
@@ -222,6 +225,7 @@ export interface SettingsChange {
   termsB?: string;
   termsC?: string;
   cap?: string;
+  graceDays?: string;
 }
 
 /** A user's role on the sheet: a steward settles any claim, a clerk only up to the clerk limit, a

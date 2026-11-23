@@ -26,6 +26,7 @@ public class ValidateSettings {
         String rawNumbering = request == null ? null : request.periodNumberingFrom();
         String rawCap = request == null ? null : request.cap();
         String rawProof = request == null ? null : request.proofThreshold();
+        String rawGrace = request == null ? null : request.graceDays();
         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
         if (request != null) {
             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
@@ -35,7 +36,8 @@ public class ValidateSettings {
         java.util.Map<String, String> rawPerms = request == null ? java.util.Map.of() : request.perms();
         boolean limitGiven = rawLimit != null
                 || (rawFloor == null && rawTerms == null && rawLate == null && rawPolicy == null && rawNumbering == null
-                        && rawGradeTerms.isEmpty() && rawCap == null && rawProof == null && rawPerms.isEmpty());
+                        && rawGradeTerms.isEmpty() && rawCap == null && rawProof == null && rawPerms.isEmpty()
+                        && rawGrace == null);
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -141,6 +143,17 @@ public class ValidateSettings {
                 proofThreshold = new BigDecimal(text).setScale(2);
             }
         }
+        Integer graceDays = null;
+        if (rawGrace != null) {
+            String text = rawGrace.trim();
+            if (!text.isEmpty()) {
+                if (!DAYS.matcher(text).matches()) {
+                    throw new InvalidSettingException(
+                            "The grace days must be a whole number of days, 0 or more, or blank for off.");
+                }
+                graceDays = Integer.valueOf(text);
+            }
+        }
         java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
         for (String action : Sheet.PERM_ACTIONS) {
             String raw = rawPerms.get(action);
@@ -176,7 +189,8 @@ public class ValidateSettings {
         }
         body.set(new SettingsInput(limitGiven, limit, floor, terms, latePct, rawPolicy != null, policyDate,
                 rawNumbering != null, numberingFrom, gradeTerms,
-                rawCap != null, cap, from, rawProof != null, proofThreshold, perms));
+                rawCap != null, cap, from, rawProof != null, proofThreshold, perms,
+                rawGrace != null, graceDays));
     }
 
     /** Put {@code key}'s from-date into {@code from} when one is given (blank: none, the sheet's today). */

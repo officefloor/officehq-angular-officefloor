@@ -13,6 +13,10 @@ rollupBefore:
 apply:
   class: net.officefloor.hq.app.sheet.ApplyToday
   govern: [ transaction ]
+  next: autoClose
+autoClose:
+  class: net.officefloor.hq.app.period.AutoClosePeriods
+  govern: [ transaction ]
   next: rollup
 rollup:
   class: net.officefloor.hq.app.rollup.AuditRollup

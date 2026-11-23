@@ -32,13 +32,13 @@ import net.officefloor.hq.app.statement.Statement;
  *  when it has none and uses the sheet's terms), cap (two decimals, "" when none: each person's due-total
  *  is at most it, and every sum of due-totals uses the capped figure), proofThreshold (two decimals, "" when none,
  *  the value in force on the sheet's today), perms (the permission matrix: each action's roles, comma
- *  separated, "" when blank and the standing rule applies). Each person shows their
+ *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off). Each person shows their
  *  patrons and backing (see {@link PersonResponse#withPatrons}). */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
         String clerkLimit, List<RoleRow> roles, String floor, int terms, int overdueCount, String overdueTotal, String latePct,
         String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms,
-        String cap, String proofThreshold, Map<String, String> perms) {
+        String cap, String proofThreshold, Map<String, String> perms, String graceDays) {
 
     /** A role assigned on the sheet: the user name and the role (clerk or steward). */
     public record RoleRow(String user, String role) {
@@ -126,7 +126,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sheet.getPeriodNumberingFrom() == null ? "" : sheet.getPeriodNumberingFrom().toString(),
                 gradeTerms(sheet), sheet.getCap() == null ? "" : sheet.getCap().setScale(2).toPlainString(),
                 sheet.getProofThreshold() == null ? "" : sheet.getProofThreshold().toPlainString(),
-                permsOf(sheet));
+                permsOf(sheet), sheet.getGraceDays() == null ? "" : String.valueOf(sheet.getGraceDays()));
     }
 
     /** The permission matrix: each action's entry, its roles comma separated ("" when blank). */

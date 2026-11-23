@@ -10,13 +10,14 @@ import java.math.BigDecimal;
  *  from: the from-date given for each dated setting saved, by its key (absent: the sheet's today);
  *  whether the proof threshold is saved and its value with two decimals (null: none);
  *  perms: each permission matrix entry saved, by action in matrix order, its roles comma separated
- *  ("": blank, the standing rule). */
+ *  ("": blank, the standing rule); whether the grace days are saved and their value (null: off). */
 public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigDecimal floor, Integer terms, BigDecimal latePct,
         boolean policyDateGiven, java.time.LocalDate policyDate,
         boolean periodNumberingFromGiven, java.time.LocalDate periodNumberingFrom,
         java.util.SortedMap<String, java.util.Optional<Integer>> gradeTerms,
         boolean capGiven, BigDecimal cap, java.util.Map<String, java.time.LocalDate> from,
-        boolean proofThresholdGiven, BigDecimal proofThreshold, java.util.Map<String, String> perms) {
+        boolean proofThresholdGiven, BigDecimal proofThreshold, java.util.Map<String, String> perms,
+        boolean graceDaysGiven, Integer graceDays) {
 
     /** The from-date given for {@code key}, or null when none was (the sheet's today). */
     public java.time.LocalDate fromOf(String key) {

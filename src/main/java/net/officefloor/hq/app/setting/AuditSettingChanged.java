@@ -49,6 +49,10 @@ public class AuditSettingChanged {
         }
         input.perms().forEach((action, roles) -> audit.change("SETTING_CHANGED", sheet.getId(), user,
                 "key=" + Sheet.permKey(action), "value=" + roles));
+        if (input.graceDaysGiven()) {
+            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=grace-days",
+                    "value=" + (input.graceDays() == null ? "" : String.valueOf(input.graceDays())));
+        }
     }
 
     private static void dated(Audit audit, Sheet sheet, String user, SettingsInput input, String key, String value) {
