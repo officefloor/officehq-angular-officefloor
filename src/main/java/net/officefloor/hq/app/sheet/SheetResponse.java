@@ -1,8 +1,13 @@
 package net.officefloor.hq.app.sheet;
 
-public record SheetResponse(String id, String today) {
+import java.util.List;
+import net.officefloor.hq.app.person.Person;
+import net.officefloor.hq.app.person.PersonResponse;
 
-    public static SheetResponse from(Sheet sheet) {
-        return new SheetResponse(sheet.getId(), sheet.getToday().toString());
+public record SheetResponse(String id, String today, List<PersonResponse> people) {
+
+    public static SheetResponse from(Sheet sheet, List<Person> people) {
+        return new SheetResponse(sheet.getId(), sheet.getToday().toString(),
+                people.stream().map(PersonResponse::from).toList());
     }
 }

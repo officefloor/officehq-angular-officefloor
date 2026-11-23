@@ -1,0 +1,127 @@
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Grade, PersonDto, SheetStore } from '../../core/sheet-store';
+
+// The sheet's people: a form that adds a person, or edits one whose editor is open, and the list
+// of everyone in the order they were added.
+@Component({
+  selector: 'app-people',
+  template: `
+    <section aria-label="People">
+      <h2>People</h2>
+      <form (submit)="submit($event)" [attr.aria-label]="editingId() === null ? 'Add person' : 'Edit person'">
+        <label for="person-form-name">Name</label>
+        <input
+          id="person-form-name"
+          data-testid="person-form-name"
+          [value]="name()"
+          (input)="onName($event)"
+        />
+        <label for="person-form-grade">Grade</label>
+        <select
+          id="person-form-grade"
+          data-testid="person-form-grade"
+          [value]="grade()"
+          (change)="onGrade($event)"
+        >
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === grade()">{{ g }}</option>
+          }
+        </select>
+        <button type="submit" data-testid="person-form-submit">
+          {{ editingId() === null ? 'Add person' : 'Save person' }}
+        </button>
+        @if (editingId() !== null) {
+          <button type="button" data-testid="person-form-cancel" (click)="reset()">Cancel</button>
+        }
+        @if (error()) {
+          <p role="alert" data-testid="person-form-error">{{ error() }}</p>
+        }
+      </form>
+      @if (people().length === 0) {
+        <p data-testid="people-empty">No people yet.</p>
+      } @else {
+        <ul data-testid="people-list">
+          @for (p of people(); track p.id) {
+            <li [attr.data-testid]="'person-row-' + p.id">
+              <span data-testid="person-name">{{ p.name }}</span>
+              — grade <span data-testid="person-grade">{{ p.grade }}</span>
+              <button
+                type="button"
+                [attr.data-testid]="'person-edit-' + p.id"
+                [attr.aria-label]="'Edit ' + p.name"
+                (click)="openEditor(p)"
+              >
+                Edit
+              </button>
+            </li>
+          }
+        </ul>
+      }
+    </section>
+  `,
+})
+export class People {
+  private readonly sheets = inject(SheetStore);
+  protected readonly grades: Grade[] = ['A', 'B', 'C'];
+  protected readonly people = computed(() => this.sheets.current()?.people ?? []);
+  protected readonly name = signal('');
+  protected readonly grade = signal<Grade>('A');
+  protected readonly editingId = signal<number | null>(null);
+  protected readonly error = signal('');
+  private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
+
+  constructor() {
+    // A different sheet closes any open editor and empties the form.
+    effect(() => {
+      this.sheetId();
+      untracked(() => this.reset());
+    });
+  }
+
+  protected onName(e: Event): void {
+    this.name.set((e.target as HTMLInputElement).value);
+    this.error.set('');
+  }
+
+  protected onGrade(e: Event): void {
+    this.grade.set((e.target as HTMLSelectElement).value as Grade);
+    this.error.set('');
+  }
+
+  protected openEditor(p: PersonDto): void {
+    this.editingId.set(p.id);
+    this.name.set(p.name);
+    this.grade.set(p.grade);
+    this.error.set('');
+  }
+
+  protected reset(): void {
+    this.editingId.set(null);
+    this.name.set('');
+    this.grade.set('A');
+    this.error.set('');
+  }
+
+  protected async submit(e: Event): Promise<void> {
+    e.preventDefault();
+    this.error.set('');
+    const person = { name: this.name(), grade: this.grade() };
+    if (person.name.trim() === '') {
+      this.error.set('Type a name for the person.');
+      return;
+    }
+    const id = this.editingId();
+    try {
+      if (id === null) {
+        await this.sheets.addPerson(person);
+      } else {
+        await this.sheets.editPerson(id, person);
+      }
+      this.reset();
+    } catch {
+      this.error.set(
+        id === null ? 'The person could not be added.' : 'The person could not be saved.',
+      );
+    }
+  }
+}
