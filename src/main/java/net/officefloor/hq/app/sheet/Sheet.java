@@ -6,6 +6,12 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import jakarta.persistence.CollectionTable;
+import jakarta.persistence.ElementCollection;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
 
 /** A sheet, chosen by its id. Everything else in the app is kept per sheet. */
 @Entity
@@ -19,34 +25,22 @@ public class Sheet {
     @Column(nullable = false)
     private LocalDate today;
 
-    /** The clerk limit: a clerk may settle a claim only when its due is at or below it (null: no limit). */
-    @Column(name = "clerk_limit", precision = 12, scale = 2)
-    private BigDecimal clerkLimit;
+    /** The settings that carry a figure, each value recorded from its from-date (see
+     *  {@link SheetSetting}). The sheet's old columns for them are no longer read. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "sheet_setting", joinColumns = @JoinColumn(name = "sheet_id"))
+    private List<SheetSetting> settings = new ArrayList<>();
 
-    /** The floor: a claim's live due is at least it (two decimals; starts at 1.00). */
-    @Column(nullable = false, precision = 12, scale = 2)
-    private BigDecimal floor = DEFAULT_FLOOR;
+    public static final String CLERK_LIMIT = "clerk-limit";
+    public static final String FLOOR = "floor";
+    public static final String TERMS = "terms";
+    public static final String LATE_PCT = "late-pct";
+    public static final String CAP = "cap";
 
-    /** The terms: a claim's due-by is its date plus this many days (starts at 14). */
-    @Column(nullable = false)
-    private int terms = DEFAULT_TERMS;
-
-    /** Grade A's own terms in days (null: the sheet's terms). */
-    @Column(name = "terms_a")
-    private Integer termsA;
-
-    /** Grade B's own terms in days (null: the sheet's terms). */
-    @Column(name = "terms_b")
-    private Integer termsB;
-
-    /** Grade C's own terms in days (null: the sheet's terms). */
-    @Column(name = "terms_c")
-    private Integer termsC;
-
-    /** The late percent: an overdue claim's due gains it of its figure for every full 30 days it is
-     *  overdue (two decimals; starts at 0.00). */
-    @Column(name = "late_pct", nullable = false, precision = 7, scale = 2)
-    private BigDecimal latePct = DEFAULT_LATE_PCT;
+    /** The key of {@code grade}'s own terms. */
+    public static String gradeTermsKey(String grade) {
+        return "terms-" + grade;
+    }
 
     /** The policy date: a claim dated before it rounds half up, on or after it half to even (null:
      *  the sheet's today). */
@@ -57,10 +51,6 @@ public class Sheet {
      *  claim opened is numbered within its period. */
     @Column(name = "period_numbering_from")
     private LocalDate periodNumberingFrom;
-
-    /** The cap: a person's due-total is at most it (two decimals; null: no cap). */
-    @Column(precision = 12, scale = 2)
-    private BigDecimal cap;
 
     /** The late percent a sheet starts with. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
@@ -92,70 +82,90 @@ public class Sheet {
         this.today = today;
     }
 
-    public BigDecimal getClerkLimit() {
-        return clerkLimit;
+    /** Record {@code key}'s {@code value} (text; null: none) in force from {@code from}, keeping the
+     *  values already recorded; a value already recorded from that date is replaced. */
+    public void recordSetting(String key, LocalDate from, String value) {
+        settings.removeIf(v -> v.getKey().equals(key) && java.util.Objects.equals(v.getFrom(), from));
+        settings.add(new SheetSetting(key, from, value));
     }
 
-    public void setClerkLimit(BigDecimal clerkLimit) {
-        this.clerkLimit = clerkLimit;
-    }
-
-    public BigDecimal getCap() {
-        return cap;
-    }
-
-    public void setCap(BigDecimal cap) {
-        this.cap = cap;
-    }
-
-    public BigDecimal getFloor() {
-        return floor == null ? DEFAULT_FLOOR : floor;
-    }
-
-    public void setFloor(BigDecimal floor) {
-        this.floor = floor;
-    }
-
-    public int getTerms() {
-        return terms;
-    }
-
-    public void setTerms(int terms) {
-        this.terms = terms;
-    }
-
-    /** The terms set for {@code grade} itself (null: none, it uses the sheet's terms). */
-    public Integer getGradeTerms(String grade) {
-        return switch (grade == null ? "" : grade) {
-            case "A" -> termsA;
-            case "B" -> termsB;
-            case "C" -> termsC;
-            default -> null;
-        };
-    }
-
-    /** Set the terms for {@code grade} itself (null: it uses the sheet's terms). */
-    public void setGradeTerms(String grade, Integer days) {
-        switch (grade) {
-            case "A" -> termsA = days;
-            case "B" -> termsB = days;
-            case "C" -> termsC = days;
-            default -> throw new IllegalArgumentException(grade);
+    /** The text value of {@code key} in force on {@code date}: the one with the latest from-date on or
+     *  before it; null when none is recorded by then (or the one in force is none). */
+    private String valueOn(String key, LocalDate date) {
+        SheetSetting best = null;
+        for (SheetSetting v : settings) {
+            if (!v.getKey().equals(key) || (v.getFrom() != null && v.getFrom().isAfter(date))) {
+                continue;
+            }
+            if (best == null || (v.getFrom() != null && (best.getFrom() == null || v.getFrom().isAfter(best.getFrom())))) {
+                best = v;
+            }
         }
+        return best == null ? null : best.getValue();
     }
 
-    /** The terms in force for {@code grade}: its own, or else the sheet's. */
-    public int termsFor(String grade) {
-        Integer own = getGradeTerms(grade);
-        return own != null ? own : terms;
+    private BigDecimal moneyOn(String key, LocalDate date) {
+        String v = valueOn(key, date);
+        return v == null || v.isBlank() ? null : new BigDecimal(v).setScale(2);
     }
 
+    private Integer daysOn(String key, LocalDate date) {
+        String v = valueOn(key, date);
+        return v == null || v.isBlank() ? null : Integer.valueOf(v.trim());
+    }
+
+    /** The clerk limit in force on the sheet's today (null: no limit). */
+    public BigDecimal getClerkLimit() {
+        return moneyOn(CLERK_LIMIT, today);
+    }
+
+    /** The cap in force on the sheet's today (null: no cap). */
+    public BigDecimal getCap() {
+        return moneyOn(CAP, today);
+    }
+
+    /** The floor in force on {@code date} (the starting 1.00 before any is recorded). */
+    public BigDecimal floorOn(LocalDate date) {
+        BigDecimal v = moneyOn(FLOOR, date);
+        return v == null ? DEFAULT_FLOOR : v;
+    }
+
+    /** The floor in force on the sheet's today. */
+    public BigDecimal getFloor() {
+        return floorOn(today);
+    }
+
+    /** The sheet's terms in force on {@code date} (the starting 14 before any is recorded). */
+    public int termsOn(LocalDate date) {
+        Integer v = daysOn(TERMS, date);
+        return v == null ? DEFAULT_TERMS : v;
+    }
+
+    /** The sheet's terms in force on the sheet's today. */
+    public int getTerms() {
+        return termsOn(today);
+    }
+
+    /** {@code grade}'s own terms in force on the sheet's today (null: none, it uses the sheet's terms). */
+    public Integer getGradeTerms(String grade) {
+        return daysOn(gradeTermsKey(grade), today);
+    }
+
+    /** The terms in force for {@code grade} on {@code date}: its own then, or else the sheet's then. */
+    public int termsFor(String grade, LocalDate date) {
+        Integer own = grade == null ? null : daysOn(gradeTermsKey(grade), date);
+        return own != null ? own : termsOn(date);
+    }
+
+    /** The late percent in force on {@code date} (the starting 0.00 before any is recorded). */
+    public BigDecimal latePctOn(LocalDate date) {
+        BigDecimal v = moneyOn(LATE_PCT, date);
+        return v == null ? DEFAULT_LATE_PCT : v;
+    }
+
+    /** The late percent in force on the sheet's today. */
     public BigDecimal getLatePct() {
-        return latePct == null ? DEFAULT_LATE_PCT : latePct;
-    }
-
-    public void setLatePct(BigDecimal latePct) {
-        this.latePct = latePct;
+        return latePctOn(today);
     }
 
     /** The policy date set, or null when blank. */

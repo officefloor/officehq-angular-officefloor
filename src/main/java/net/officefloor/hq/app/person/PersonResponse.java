@@ -26,7 +26,7 @@ import net.officefloor.hq.app.statement.Statement;
  *  it is overdue. patrons are the names of the people they named as patrons (sorted, comma and
  *  space separated) and backing those patrons' due-totals added up, skipping n/a (see
  *  {@link #withPatrons}). excess is how far the sum of their due figures is above the sheet's
- *  cap (0.00 when not, see {@link #withCap}). periodTotals are their due-totals for each of the
+ *  cap in force on its today (0.00 when not, see {@link #withCap}). periodTotals are their due-totals for each of the
  *  sheet's periods (see {@link #withPeriodTotals}). */
 public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
         String dueTotal, int statementCount, String statedTotal, String statementDate,
@@ -95,41 +95,17 @@ public record PersonResponse(long id, String name, String grade, long version, S
     }
 
     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
-     *  {@code statements} are the person's statements in the order they were taken. */
-    public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
-            BigDecimal floor, List<Statement> statements) {
-        return from(person, claims, rates, today, floor, statements, List.of());
-    }
-
-    /** As above, each claim showing the name of the {@code periods} one containing its date. */
-    public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
-            BigDecimal floor, List<Statement> statements, List<Period> periods) {
-        return from(person, claims, rates, today, floor, statements, periods, Sheet.DEFAULT_TERMS);
-    }
-
-    /** As above, with the sheet's {@code terms}: a claim's due-by is its date plus that many days. */
-    public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
-            BigDecimal floor, List<Statement> statements, List<Period> periods, int terms) {
-        return from(person, claims, rates, today, floor, statements, periods, terms, Sheet.DEFAULT_LATE_PCT);
-    }
-
-    /** As above, with the sheet's {@code latePct}: an overdue claim's due (and so every total it
-     *  counts in) carries its late charge. */
-    public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
-            BigDecimal floor, List<Statement> statements, List<Period> periods, int terms, BigDecimal latePct) {
-        return from(person, claims, rates, today, floor, statements, periods, terms, latePct, today);
-    }
-
-    /** As above, with the sheet's policy date in force ({@code policyDate}): it decides how each
-     *  claim's live figures round. */
-    public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
-            BigDecimal floor, List<Statement> statements, List<Period> periods, int terms, BigDecimal latePct,
-            LocalDate policyDate) {
+     *  {@code statements} are the person's statements in the order they were taken; each claim shows
+     *  the name of the {@code periods} one containing its date. Each claim's floor, late percent and
+     *  terms are the {@code sheet}'s in force on its date; the grade, rate and overdue are as of the
+     *  sheet's today. */
+    public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, Sheet sheet,
+            List<Statement> statements, List<Period> periods) {
+        LocalDate today = sheet.getToday();
         List<Claim> overdue = claims.stream()
-                .filter(c -> c.countsFor(person) && ClaimResponse.isOverdue(c, terms, today)).toList();
+                .filter(c -> c.countsFor(person) && ClaimResponse.isOverdue(c, sheet)).toList();
         BigDecimal overdueTotal = overdue.stream()
-                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), floor,
-                        terms, today, latePct, policyDate))
+                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet))
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
         Statement last = statements.isEmpty() ? null : statements.get(statements.size() - 1);
@@ -137,9 +113,9 @@ public record PersonResponse(long id, String name, String grade, long version, S
         BigDecimal pct = Rate.pctOn(rates, person.gradeOn(today), today);
         return new PersonResponse(person.getId(), person.getName(), person.gradeOn(today), person.getVersion(),
                 claimed.toPlainString(),
-                claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), floor,
-                        Period.nameOn(periods, c.getDate()), terms, today, latePct, policyDate)).toList(),
-                dueTotal(person, claims, rates, pct, floor, terms, today, latePct, policyDate), statements.size(),
+                claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()),
+                        sheet, Period.nameOn(periods, c.getDate()))).toList(),
+                dueTotal(person, claims, rates, pct, sheet), statements.size(),
                 last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString(),
                 person.isRetired() ? "yes" : "no",
                 person.isRetired() ? person.getRetiredFrom().toString() : "",
@@ -149,7 +125,8 @@ public record PersonResponse(long id, String name, String grade, long version, S
     }
 
     private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday,
-            BigDecimal floor, int terms, LocalDate today, BigDecimal latePct, LocalDate policyDate) {
+            Sheet sheet) {
+        LocalDate today = sheet.getToday();
         List<Claim> counting = claims.stream().filter(c -> c.countsFor(person)).toList();
         // n/a when no rate of today's grade is in force, unless a claim keeps a fixed figure or one
         // dated under another grade has a rate of that grade, or one dated by today had a rate on its
@@ -162,8 +139,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
             return "n/a";
         }
         return counting.stream()
-                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), floor,
-                        terms, today, latePct, policyDate))
+                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet))
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
     }

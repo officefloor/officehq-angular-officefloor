@@ -22,7 +22,8 @@ import net.officefloor.hq.app.statement.Statement;
  *  skipping those that are n/a), rateRows (every rate set, by grade then from-date) and periods
  *  (the sheet's periods by from-date, each with its due-total: the due figures of the claims that
  *  count (a person's OPEN claims dated within their hold, unbound, do not) whose date falls in it, skipping those that are n/a),
- *  clerkLimit (two decimals; "" when there is no limit) roles (the roles assigned, by user name) and
+ *  clerkLimit (two decimals; "" when there is no limit; like the floor, terms, late percent, grade
+ *  terms and cap, the value in force on the sheet's today) roles (the roles assigned, by user name) and
  *  floor (two decimals: the least a claim's live due may be), terms (days: a claim's due-by is its
  *  date plus them), overdueCount and overdueTotal (everyone's added up), latePct (two decimals: an overdue claim's
  *  due gains it of its figure for every full 30 days it is overdue), policyDate (yyyy-MM-dd, "" when blank: the
@@ -70,8 +71,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 .collect(Collectors.groupingBy(Statement::getPersonId));
         LocalDate today = sheet.getToday();
         List<PersonResponse> shown = people.stream()
-                .map(p -> PersonResponse.from(p, byPerson.getOrDefault(p.getId(), List.of()), rates, today, sheet.getFloor(),
-                        statementsOf.getOrDefault(p.getId(), List.of()), periods, sheet.getTerms(), sheet.getLatePct(), sheet.policyDateInForce())
+                .map(p -> PersonResponse.from(p, byPerson.getOrDefault(p.getId(), List.of()), rates, sheet,
+                        statementsOf.getOrDefault(p.getId(), List.of()), periods)
                         .withCap(sheet.getCap()))
                 .toList();
         Map<Long, PersonResponse> byId = shown.stream()

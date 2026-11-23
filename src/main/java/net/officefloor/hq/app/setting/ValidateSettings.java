@@ -128,8 +128,37 @@ public class ValidateSettings {
                 cap = new BigDecimal(text).setScale(2);
             }
         }
+        java.util.Map<String, java.time.LocalDate> from = new java.util.HashMap<>();
+        if (request != null) {
+            if (limitGiven) fromDate(from, Sheet.CLERK_LIMIT, request.clerkLimitFrom());
+            if (floor != null) fromDate(from, Sheet.FLOOR, request.floorFrom());
+            if (terms != null) fromDate(from, Sheet.TERMS, request.termsFrom());
+            if (latePct != null) fromDate(from, Sheet.LATE_PCT, request.latePctFrom());
+            if (gradeTerms.containsKey("A")) fromDate(from, Sheet.gradeTermsKey("A"), request.termsAFrom());
+            if (gradeTerms.containsKey("B")) fromDate(from, Sheet.gradeTermsKey("B"), request.termsBFrom());
+            if (gradeTerms.containsKey("C")) fromDate(from, Sheet.gradeTermsKey("C"), request.termsCFrom());
+            if (rawCap != null) fromDate(from, Sheet.CAP, request.capFrom());
+        }
         body.set(new SettingsInput(limitGiven, limit, floor, terms, latePct, rawPolicy != null, policyDate,
                 rawNumbering != null, numberingFrom, gradeTerms,
-                rawCap != null, cap));
+                rawCap != null, cap, from));
+    }
+
+    /** Put {@code key}'s from-date into {@code from} when one is given (blank: none, the sheet's today). */
+    private static void fromDate(java.util.Map<String, java.time.LocalDate> from, String key, String raw)
+            throws InvalidSettingException {
+        if (raw == null || raw.trim().isEmpty()) {
+            return;
+        }
+        String text = raw.trim();
+        try {
+            if (!DATE.matcher(text).matches()) {
+                throw new java.time.format.DateTimeParseException(text, text, 0);
+            }
+            from.put(key, java.time.LocalDate.parse(text));
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new InvalidSettingException("The from-date of the " + key
+                    + " must be a date (yyyy-MM-dd), or blank for the sheet's today.");
+        }
     }
 }

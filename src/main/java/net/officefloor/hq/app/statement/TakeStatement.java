@@ -20,15 +20,15 @@ public class TakeStatement {
             StatementRepository statements, Out<Statement> statementOut) {
         List<Claim> theirs = claims.findBySheetIdAndPersonIdOrderByIdDesc(sheet.getId(), person.getId());
         List<Rate> sheetRates = rates.findBySheetId(sheet.getId());
-        String dueTotal = PersonResponse.from(person, theirs, sheetRates, sheet.getToday(), sheet.getFloor(),
-                List.of(), List.of(), sheet.getTerms(), sheet.getLatePct(), sheet.policyDateInForce())
+        String dueTotal = PersonResponse.from(person, theirs, sheetRates, sheet,
+                List.of(), List.of())
                 .withCap(sheet.getCap()).dueTotal();
         int counting = 0;
         for (Claim claim : theirs) {
             if (claim.countsFor(person)) {
                 counting++;
                 claim.bind(ClaimResponse.figure(claim, Rate.pctOn(sheetRates, person.gradeOn(claim.getDate()), claim.getDate()),
-                        sheet.getFloor(), sheet.policyDateInForce()));
+                        sheet));
             } else {
                 claim.unbind();
             }

@@ -15,7 +15,7 @@ import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
 /** Re-settle a SETTLED claim: fix it again at the figure it would show today as an open claim bound
- *  by no statement (today's rates and grades, the sheet's floor, and its late charge as of the sheet's
+ *  by no statement (today's rates and grades, the floor and late percent in force on its date, and its late charge as of the sheet's
  *  today), and log a SETTLED line for it. Only a steward re-settles; any other status, or a claim dated
  *  in a closed period, is refused and nothing is written. */
 public class ApplyResettle {
@@ -50,12 +50,13 @@ public class ApplyResettle {
     static BigDecimal openDue(Claim claim, BigDecimal pct, Sheet sheet) {
         java.math.RoundingMode mode = claim.roundingMode(sheet.policyDateInForce());
         BigDecimal figure = ClaimResponse.liveDue(claim.getAmount(), pct,
-                claim.isCorrection() ? null : sheet.getFloor(), mode);
-        if (figure == null || claim.isCorrection() || sheet.getLatePct() == null || sheet.getLatePct().signum() == 0
+                claim.isCorrection() ? null : sheet.floorOn(claim.getDate()), mode);
+        BigDecimal latePct = sheet.latePctOn(claim.getDate());
+        if (figure == null || claim.isCorrection() || latePct == null || latePct.signum() == 0
                 || sheet.getToday() == null) {
             return figure;
         }
-        java.time.LocalDate dueBy = ClaimResponse.dueBy(claim, sheet.getTerms());
+        java.time.LocalDate dueBy = ClaimResponse.dueBy(claim, sheet);
         if (!dueBy.isBefore(sheet.getToday())) {
             return figure;
         }
@@ -63,7 +64,7 @@ public class ApplyResettle {
         if (periods <= 0) {
             return figure;
         }
-        return figure.add(Rate.due(figure, sheet.getLatePct().multiply(BigDecimal.valueOf(periods)), mode));
+        return figure.add(Rate.due(figure, latePct.multiply(BigDecimal.valueOf(periods)), mode));
     }
 
     private static String shown(BigDecimal due) {

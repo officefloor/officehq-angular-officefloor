@@ -21,7 +21,7 @@ import net.officefloor.hq.app.Audit;
  *  plus its late charge while it is overdue (frozen in). Opening
  *  records who opened the claim; that user cannot settle it (four eyes). Voiding keeps who opened it. A claim dated
  *  inside a closed period cannot change status. A clerk (any user not assigned steward) settles only a
- *  claim whose due is at or below the sheet's clerk limit (no limit: any; a due of n/a is within any);
+ *  claim whose due is at or below the sheet's clerk limit in force on its today (no limit: any; a due of n/a is within any);
  *  a claim above it goes PENDING instead. A steward other than its opener approves a PENDING claim (SETTLED,
  *  its live due fixed then); a steward rejects it (OPEN again). */
 public class ApplyClaimAction {
@@ -65,10 +65,8 @@ public class ApplyClaimAction {
                 : people.findByIdAndSheetId(claim.getPersonId(), sheet.getId())
                         .map(p -> Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), p.gradeOn(claim.getDate())), p.gradeOn(claim.getDate()),
                                 claim.getDate()))
-                        .map(pct -> ClaimResponse.shownDue(claim, pct, sheet.getFloor(), sheet.getTerms(),
-                                sheet.getToday(), sheet.getLatePct(), sheet.policyDateInForce()))
-                        .orElseGet(() -> claim.isBound() ? ClaimResponse.shownDue(claim, null, sheet.getFloor(),
-                                sheet.getTerms(), sheet.getToday(), sheet.getLatePct(), sheet.policyDateInForce()) : null);
+                        .map(pct -> ClaimResponse.shownDue(claim, pct, sheet))
+                        .orElseGet(() -> claim.isBound() ? ClaimResponse.shownDue(claim, null, sheet) : null);
         boolean pending = action == ClaimAction.SETTLE && sheet.getClerkLimit() != null && due != null
                 && due.compareTo(sheet.getClerkLimit()) > 0 && !steward;
         switch (action) {

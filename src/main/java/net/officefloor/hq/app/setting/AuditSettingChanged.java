@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.setting;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.hq.app.sheet.SheetRepository;
@@ -8,7 +9,8 @@ import net.officefloor.plugin.variable.Val;
 
 /** Record each setting saved in the audit file (once the change is written): the clerk limit
  *  (blank when no limit), then the floor, then the terms, then the late percent, then the policy date (blank when none), then
- *  the period numbering, then each grade's own terms (blank when none). */
+ *  the period numbering, then each grade's own terms (blank when none), then the cap. A dated
+ *  setting saved from a from-date given ends its line with from=<date>. */
 public class AuditSettingChanged {
 
     public void audit(@Val SettingsInput input, @Val Sheet sheet, SheetRepository repository, Audit audit,
@@ -16,19 +18,17 @@ public class AuditSettingChanged {
         repository.flush(); // a refused write fails here, before anything is audited
         String user = Audit.user(http);
         if (input.clerkLimitGiven()) {
-            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=clerk-limit",
-                    "value=" + (input.clerkLimit() == null ? "" : input.clerkLimit().toPlainString()));
+            dated(audit, sheet, user, input, Sheet.CLERK_LIMIT,
+                    input.clerkLimit() == null ? "" : input.clerkLimit().toPlainString());
         }
         if (input.floor() != null) {
-            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=floor",
-                    "value=" + input.floor().toPlainString());
+            dated(audit, sheet, user, input, Sheet.FLOOR, input.floor().toPlainString());
         }
         if (input.terms() != null) {
-            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=terms", "value=" + input.terms());
+            dated(audit, sheet, user, input, Sheet.TERMS, String.valueOf(input.terms()));
         }
         if (input.latePct() != null) {
-            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=late-pct",
-                    "value=" + input.latePct().toPlainString());
+            dated(audit, sheet, user, input, Sheet.LATE_PCT, input.latePct().toPlainString());
         }
         if (input.policyDateGiven()) {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=policy-date",
@@ -38,11 +38,19 @@ public class AuditSettingChanged {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=period-numbering-from",
                     "value=" + (input.periodNumberingFrom() == null ? "" : input.periodNumberingFrom().toString()));
         }
-        input.gradeTerms().forEach((grade, days) -> audit.change("SETTING_CHANGED", sheet.getId(), user,
-                "key=terms-" + grade, "value=" + days.map(String::valueOf).orElse("")));
+        input.gradeTerms().forEach((grade, days) -> dated(audit, sheet, user, input, Sheet.gradeTermsKey(grade),
+                days.map(String::valueOf).orElse("")));
         if (input.capGiven()) {
-            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=cap",
-                    "value=" + (input.cap() == null ? "" : input.cap().toPlainString()));
+            dated(audit, sheet, user, input, Sheet.CAP, input.cap() == null ? "" : input.cap().toPlainString());
+        }
+    }
+
+    private static void dated(Audit audit, Sheet sheet, String user, SettingsInput input, String key, String value) {
+        LocalDate from = input.fromOf(key);
+        if (from == null) {
+            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=" + key, "value=" + value);
+        } else {
+            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=" + key, "value=" + value, "from=" + from);
         }
     }
 }

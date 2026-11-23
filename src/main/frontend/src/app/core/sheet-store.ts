@@ -149,8 +149,9 @@ export interface SheetDto {
   rateRows: RateRowDto[];
   /** The sheet's periods, by from-date. */
   periods: PeriodDto[];
-  /** The clerk limit with two decimals: a clerk settles only a claim whose due is at or below it;
-   *  '' when there is no limit. */
+  /** The clerk limit in force on the sheet's today, with two decimals: a clerk settles only a claim
+   *  whose due is at or below it; '' when there is no limit. The floor, terms, late percent, grade
+   *  terms and cap below are likewise the values in force on the sheet's today. */
   clerkLimit: string;
   /** The floor with two decimals: a claim's live due is at least it (starts at 1.00). */
   floor: string;
@@ -176,8 +177,17 @@ export interface SheetDto {
 }
 
 /** Settings to save; a setting left out is kept. termsA/termsB/termsC: a grade's own terms in days
- *  ('' for none: the sheet's terms). */
+ *  ('' for none: the sheet's terms). Each dated setting's ...From is the date (yyyy-MM-dd) it is
+ *  recorded from; left out or '' for the sheet's today. */
 export interface SettingsChange {
+  clerkLimitFrom?: string;
+  floorFrom?: string;
+  termsFrom?: string;
+  latePctFrom?: string;
+  termsAFrom?: string;
+  termsBFrom?: string;
+  termsCFrom?: string;
+  capFrom?: string;
   clerkLimit?: string;
   floor?: string;
   terms?: string;

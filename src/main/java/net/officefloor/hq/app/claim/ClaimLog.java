@@ -27,8 +27,7 @@ public final class ClaimLog {
             String grade = person.gradeOn(claim.getDate());
             pct = Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), grade), grade, claim.getDate());
         }
-        BigDecimal due = ClaimResponse.shownDue(claim, pct, sheet.getFloor(), sheet.getTerms(), sheet.getToday(),
-                sheet.getLatePct(), sheet.policyDateInForce());
+        BigDecimal due = ClaimResponse.shownDue(claim, pct, sheet);
         claim.appendStatusLog(claim.getStatus().name() + " by " + user + " on " + sheet.getToday() + " due="
                 + (due == null ? "n/a" : due.toPlainString()));
     }

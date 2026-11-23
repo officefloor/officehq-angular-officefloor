@@ -9,6 +9,23 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ROLES = ['clerk', 'steward'];
 const GRADES = ['A', 'B', 'C'] as const;
 type GradeKey = (typeof GRADES)[number];
+/** The settings that carry a figure: each is saved from a from-date (blank: the sheet's today). */
+const DATED = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap'] as const;
+type DatedKey = (typeof DATED)[number];
+/** The request field carrying each dated setting's from-date. */
+const FROM_FIELD: Record<DatedKey, keyof SettingsChange> = {
+  'clerk-limit': 'clerkLimitFrom',
+  floor: 'floorFrom',
+  terms: 'termsFrom',
+  'terms-A': 'termsAFrom',
+  'terms-B': 'termsBFrom',
+  'terms-C': 'termsCFrom',
+  'late-pct': 'latePctFrom',
+  cap: 'capFrom',
+};
+const NO_FROM: Record<DatedKey, string> = {
+  'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '',
+};
 
 /** The reason a 400 gave, or `fallback`. */
 function reasonOf(err: unknown, fallback: string): string {
@@ -23,6 +40,9 @@ function reasonOf(err: unknown, fallback: string): string {
 // the late percent (an overdue claim's due gains it of its figure for every full 30 days overdue)
 // the policy date (a claim dated before it rounds half up, on or after it half to even; blank: the
 // sheet's today) and the roles assigned to user names (clerk, the default for any name, or steward).
+// The clerk limit, floor, terms (the sheet's and each grade's), late percent and cap are dated: each
+// is saved from a from-date (blank: the sheet's today), and the panel shows the value in force on the
+// sheet's today.
 @Component({
   selector: 'app-settings',
   template: `
@@ -86,6 +106,13 @@ function reasonOf(err: unknown, fallback: string): string {
           [value]="limit()"
           (input)="onLimit($event)"
         />
+        <label for="setting-clerk-limit-from">Clerk limit from, yyyy-MM-dd (blank: the sheet's today)</label>
+        <input
+          id="setting-clerk-limit-from"
+          data-testid="setting-clerk-limit-from"
+          [value]="fromField()['clerk-limit']"
+          (input)="onFrom('clerk-limit', $event)"
+        />
         <label for="setting-floor">Floor (blank: 1.00)</label>
         <input
           id="setting-floor"
@@ -94,6 +121,13 @@ function reasonOf(err: unknown, fallback: string): string {
           [value]="floorField()"
           (input)="onFloor($event)"
         />
+        <label for="setting-floor-from">Floor from, yyyy-MM-dd (blank: the sheet's today)</label>
+        <input
+          id="setting-floor-from"
+          data-testid="setting-floor-from"
+          [value]="fromField()['floor']"
+          (input)="onFrom('floor', $event)"
+        />
         <label for="setting-terms">Terms in days (blank: 14)</label>
         <input
           id="setting-terms"
@@ -101,6 +135,13 @@ function reasonOf(err: unknown, fallback: string): string {
           inputmode="numeric"
           [value]="termsField()"
           (input)="onTerms($event)"
+        />
+        <label for="setting-terms-from">Terms from, yyyy-MM-dd (blank: the sheet's today)</label>
+        <input
+          id="setting-terms-from"
+          data-testid="setting-terms-from"
+          [value]="fromField()['terms']"
+          (input)="onFrom('terms', $event)"
         />
         @for (g of grades; track g) {
           <label [for]="'setting-terms-' + g">Terms for grade {{ g }} in days (blank: the sheet's terms)</label>
@@ -111,6 +152,13 @@ function reasonOf(err: unknown, fallback: string): string {
             [value]="gradeTermsField()[g]"
             (input)="onGradeTerms(g, $event)"
           />
+          <label [for]="'setting-terms-' + g + '-from'">Terms for grade {{ g }} from, yyyy-MM-dd (blank: the sheet's today)</label>
+          <input
+            [id]="'setting-terms-' + g + '-from'"
+            [attr.data-testid]="'setting-terms-' + g + '-from'"
+            [value]="fromField()[gradeKey(g)]"
+            (input)="onFrom(gradeKey(g), $event)"
+          />
         }
         <label for="setting-late-pct">Late percent (blank: 0.00)</label>
         <input
@@ -119,6 +167,13 @@ function reasonOf(err: unknown, fallback: string): string {
           inputmode="decimal"
           [value]="latePctField()"
           (input)="onLatePct($event)"
+        />
+        <label for="setting-late-pct-from">Late percent from, yyyy-MM-dd (blank: the sheet's today)</label>
+        <input
+          id="setting-late-pct-from"
+          data-testid="setting-late-pct-from"
+          [value]="fromField()['late-pct']"
+          (input)="onFrom('late-pct', $event)"
         />
         <label for="setting-policy-date">Policy date, yyyy-MM-dd (blank: the sheet's today)</label>
         <input
@@ -144,6 +199,13 @@ function reasonOf(err: unknown, fallback: string): string {
           [value]="capField()"
           (input)="onCap($event)"
           (focus)="capTouched = true"
+        />
+        <label for="setting-cap-from">Cap from, yyyy-MM-dd (blank: the sheet's today)</label>
+        <input
+          id="setting-cap-from"
+          data-testid="setting-cap-from"
+          [value]="fromField()['cap']"
+          (input)="onFrom('cap', $event)"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError()) {
@@ -223,6 +285,8 @@ export class Settings {
   /** Which settings were typed into since the last save: only those are saved. */
   private limitTouched = false;
   private floorTouched = false;
+  /** Each dated setting's from-date field. */
+  protected readonly fromField = signal<Record<DatedKey, string>>({ ...NO_FROM });
   protected readonly settingsError = signal('');
   protected readonly user = signal('');
   protected readonly role = signal('');
@@ -252,6 +316,7 @@ export class Settings {
         this.termsTouched = false;
         this.capField.set(this.cap());
         this.capTouched = false;
+        this.fromField.set({ ...NO_FROM });
         this.settingsError.set('');
         this.user.set('');
         this.role.set('');
@@ -307,6 +372,16 @@ export class Settings {
     this.capField.set((e.target as HTMLInputElement).value);
     this.capTouched = true;
     this.settingsError.set('');
+  }
+
+  protected onFrom(key: DatedKey, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.fromField.update((f) => ({ ...f, [key]: value }));
+    this.settingsError.set('');
+  }
+
+  protected gradeKey(g: GradeKey): DatedKey {
+    return `terms-${g}`;
   }
 
   protected onUser(e: Event): void {
@@ -383,6 +458,26 @@ export class Settings {
       for (const g of this.gradeTermsTouched) {
         settings[`terms${g}`] = this.gradeTermsField()[g].trim();
       }
+      // Each dated setting saved carries its from-date, when one is given.
+      const saved: Record<DatedKey, boolean> = {
+        'clerk-limit': settings.clerkLimit !== undefined,
+        floor: settings.floor !== undefined,
+        terms: settings.terms !== undefined,
+        'terms-A': settings.termsA !== undefined,
+        'terms-B': settings.termsB !== undefined,
+        'terms-C': settings.termsC !== undefined,
+        'late-pct': settings.latePct !== undefined,
+        cap: settings.cap !== undefined,
+      };
+      for (const key of DATED) {
+        const from = this.fromField()[key].trim();
+        if (!saved[key] || from === '') continue;
+        if (!DATE.test(from)) {
+          this.settingsError.set(`The from-date of the ${key} must be a date (yyyy-MM-dd), or blank for the sheet's today.`);
+          return;
+        }
+        settings[FROM_FIELD[key]] = from;
+      }
       try {
         await this.sheets.saveSettings(settings);
         this.limitTouched = false;
@@ -401,6 +496,7 @@ export class Settings {
         this.termsField.set(this.terms());
         this.gradeTermsTouched = new Set();
         this.gradeTermsField.set(this.gradeTerms());
+        this.fromField.set({ ...NO_FROM });
       } catch (err) {
         this.settingsError.set(reasonOf(err, 'The settings could not be saved.'));
       }
