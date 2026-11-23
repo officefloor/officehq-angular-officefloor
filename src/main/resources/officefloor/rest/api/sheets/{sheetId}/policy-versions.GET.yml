@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/policy-versions — the sheet's policy versions, oldest first, with their claim counts.
+list:
+  class: net.officefloor.hq.app.setting.ListPolicyVersions
+  govern: [ readonly-transaction ]

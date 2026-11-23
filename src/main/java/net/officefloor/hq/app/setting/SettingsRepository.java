@@ -289,6 +289,23 @@ public class SettingsRepository {
                 (rs, n) -> rs.getObject(1, LocalDate.class), sheetId);
     }
 
+    /** One policy version: its number, from-date (null: none), setting key and value. */
+    public record PolicyVersion(int version, LocalDate from, String key, String value) {
+    }
+
+    /** The sheet's policy versions, oldest first. */
+    public List<PolicyVersion> policyVersionList(String sheetId) {
+        return jdbc.query("SELECT version_no, from_date, setting_key, setting_value FROM policy_version WHERE sheet_id = ?"
+                + " ORDER BY version_no", (rs, n) -> new PolicyVersion(rs.getInt(1), rs.getObject(2, LocalDate.class),
+                        rs.getString(3), rs.getString(4)), sheetId);
+    }
+
+    /** The dates of the sheet's claims (null: none). */
+    public List<LocalDate> claimDates(String sheetId) {
+        return jdbc.query("SELECT claim_date FROM claim WHERE sheet_id = ?",
+                (rs, n) -> rs.getObject(1, LocalDate.class), sheetId);
+    }
+
     /** The policy version in force on a date: how many versions have a from-date on or before it (or none). */
     public static int policyVersionOn(List<LocalDate> versions, LocalDate date) {
         int n = 0;
