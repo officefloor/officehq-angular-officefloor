@@ -9,9 +9,10 @@ import net.officefloor.hq.app.rate.Rate;
 
 /** A person with their claims (newest first), claimed: the sum of the amounts of their
  *  claims that count (OPEN and SETTLED), and
- *  dueTotal: claimed times their grade's rate in force on the sheet's today, divided by 100 (two
- *  decimals), or "n/a" when no rate of their grade is in force then. Each claim's due uses the rate
- *  in force on the claim's date. */
+ *  dueTotal: the sum of the (already rounded) due figures of their claims that count, skipping those
+ *  that are n/a (0.00 when none); "n/a" when no rate of their grade is in force on the sheet's today,
+ *  unless a counting settled claim keeps a fixed figure. Each claim's due uses the rate in force on
+ *  the claim's date. */
 public record PersonResponse(long id, String name, String grade, String claimed, List<ClaimResponse> claims,
         String dueTotal) {
 
@@ -22,7 +23,18 @@ public record PersonResponse(long id, String name, String grade, String claimed,
         return new PersonResponse(person.getId(), person.getName(), person.getGrade(),
                 claimed.toPlainString(),
                 claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.getGrade(), c.getDate()))).toList(),
-                pct == null ? "n/a" : Rate.due(claimed, pct).toPlainString());
+                dueTotal(person, claims, rates, pct));
+    }
+
+    private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday) {
+        List<Claim> counting = claims.stream().filter(Claim::counts).toList();
+        if (pctToday == null && counting.stream().noneMatch(c -> c.getSettledDue() != null)) {
+            return "n/a";
+        }
+        return counting.stream()
+                .map(c -> ClaimResponse.figure(c, Rate.pctOn(rates, person.getGrade(), c.getDate())))
+                .filter(java.util.Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
     }
 
     /** The sum of the amounts of the claims that count (OPEN and SETTLED), with two decimals. */

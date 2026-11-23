@@ -19,9 +19,16 @@ public record ClaimResponse(long id, String amount, String date, String note, St
     }
 
     private static String due(Claim claim, BigDecimal pct) {
+        BigDecimal figure = figure(claim, pct);
+        return figure == null ? "n/a" : figure.toPlainString();
+    }
+
+    /** The claim's due figure: the due fixed when it was settled, else its amount at {@code pct}
+     *  rounded half to even, or null when it has neither. */
+    public static BigDecimal figure(Claim claim, BigDecimal pct) {
         if (claim.getSettledDue() != null) {
-            return claim.getSettledDue().setScale(2).toPlainString();
+            return claim.getSettledDue().setScale(2);
         }
-        return pct == null ? "n/a" : Rate.due(claim.getAmount(), pct).toPlainString();
+        return pct == null ? null : Rate.due(claim.getAmount(), pct);
     }
 }

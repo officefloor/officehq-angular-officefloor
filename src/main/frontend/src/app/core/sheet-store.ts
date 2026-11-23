@@ -39,7 +39,7 @@ export interface PersonDto {
   claimed: string;
   /** The person's claims, newest first. */
   claims: ClaimDto[];
-  /** Claimed times the grade's rate, divided by 100 (two decimals), or "n/a" with no rate. */
+  /** The sum of the counting claims' rounded due figures (0.00 when none), or "n/a" when the grade has no rate today and no settled claim keeps a figure. */
   dueTotal: string;
 }
 

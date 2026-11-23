@@ -89,8 +89,8 @@ public class Rate {
         return best == null ? null : best.pct;
     }
 
-    /** {@code amount} times {@code pct}, divided by 100, rounded half up (away from zero) to two decimals. */
+    /** {@code amount} times {@code pct}, divided by 100, rounded half to even to two decimals. */
     public static BigDecimal due(BigDecimal amount, BigDecimal pct) {
-        return amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_UP);
+        return amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
     }
 }
