@@ -165,9 +165,10 @@ public record PersonResponse(long id, String name, String grade, long version, S
             List<Statement> statements, List<Period> periods) {
         LocalDate today = sheet.getToday();
         List<Claim> overdue = claims.stream()
-                .filter(c -> c.countsFor(person, sheet.getToday()) && ClaimResponse.isOverdue(c, sheet)).toList();
+                .filter(c -> c.countsFor(person, sheet.getToday()) && ClaimResponse.isOverdue(c, sheet, person.gradeOn(c.getDate()))).toList();
         BigDecimal overdueTotal = overdue.stream()
-                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet))
+                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet,
+                        person.gradeOn(c.getDate())))
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
         Statement last = statements.isEmpty() ? null : statements.get(statements.size() - 1);
@@ -176,7 +177,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
         return new PersonResponse(person.getId(), person.getName(), person.gradeOn(today), person.getVersion(),
                 claimed.toPlainString(),
                 claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()),
-                        sheet, Period.nameOn(periods, ClaimResponse.dueBy(c, sheet)))).toList(),
+                        sheet, Period.nameOn(periods, ClaimResponse.dueBy(c, sheet)), person.gradeOn(c.getDate()))).toList(),
                 dueTotal(person, claims, rates, pct, sheet), statements.size(),
                 last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString(),
                 person.isRetired() ? "yes" : "no",
@@ -205,7 +206,8 @@ public record PersonResponse(long id, String name, String grade, long version, S
                     long age = Math.max(0, java.time.temporal.ChronoUnit.DAYS.between(c.getDate(), today));
                     return age >= from && age <= to;
                 })
-                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet))
+                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet,
+                        person.gradeOn(c.getDate())))
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
     }
@@ -217,7 +219,8 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 .filter(c -> c.countsFor(person, sheet.getToday()))
                 .filter(c -> open ? c.getStatus().isOpen()
                         : c.getStatus() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED)
-                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet))
+                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet,
+                        person.gradeOn(c.getDate())))
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
     }
@@ -248,7 +251,8 @@ public record PersonResponse(long id, String name, String grade, long version, S
             return "n/a";
         }
         return counting.stream()
-                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet))
+                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet,
+                        person.gradeOn(c.getDate())))
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
     }

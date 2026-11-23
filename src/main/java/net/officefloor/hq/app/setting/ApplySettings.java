@@ -49,6 +49,8 @@ public class ApplySettings {
         if (input.entryDateGiven()) {
             sheet.setEntryDate(input.entryDate());
         }
+        input.gradeGrace().forEach((grade, days) -> record(sheet, input, Sheet.gradeGraceKey(grade),
+                days.map(String::valueOf).orElse(null)));
         repository.save(sheet);
     }
 

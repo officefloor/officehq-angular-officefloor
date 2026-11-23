@@ -248,6 +248,8 @@ export interface SheetDto {
   archived: string;
   /** The sheet's holidays (yyyy-MM-dd), earliest first: a claim's due-by is moved past them when it is created. */
   holidays: string[];
+  /** Each grade's grace days in force on the sheet's today; '' when none. */
+  gradeGrace: Record<string, string>;
 }
 
 /** A steward (by) delegating the steward role to a user from a from-date to a to-date (yyyy-MM-dd),
@@ -294,6 +296,12 @@ export interface SettingsChange {
   termsC?: string;
   cap?: string;
   graceDays?: string;
+  graceA?: string;
+  graceB?: string;
+  graceC?: string;
+  graceAFrom?: string;
+  graceBFrom?: string;
+  graceCFrom?: string;
 }
 
 /** A user's role on the sheet: a steward settles any claim, a clerk only up to the clerk limit, a

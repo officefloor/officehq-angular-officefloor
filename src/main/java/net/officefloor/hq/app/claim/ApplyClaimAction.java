@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.util.Locale;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.rate.Rate;
 import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.hq.app.setting.SheetRole;
@@ -55,11 +56,14 @@ public class ApplyClaimAction {
 
     /** The due the claim shows now (null: n/a). */
     static BigDecimal liveDue(Claim claim, Sheet sheet, PersonRepository people, RateRepository rates) {
-        return people.findByIdAndSheetId(claim.getPersonId(), sheet.getId())
-                .map(p -> Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), p.gradeOn(claim.getDate())),
-                        p.gradeOn(claim.getDate()), claim.getDate()))
-                .map(pct -> ClaimResponse.shownDue(claim, pct, sheet))
-                .orElseGet(() -> claim.isBound() ? ClaimResponse.shownDue(claim, null, sheet) : null);
+        Person person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).orElse(null);
+        String grade = person == null ? null : person.gradeOn(claim.getDate());
+        BigDecimal pct = person == null ? null
+                : Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), grade), grade, claim.getDate());
+        if (pct == null) {
+            return claim.isBound() ? ClaimResponse.shownDue(claim, null, sheet, grade) : null;
+        }
+        return ClaimResponse.shownDue(claim, pct, sheet, grade);
     }
 
     /** Make the change to the claim by {@code user} (or refuse it, changing nothing); the number to audit. */
@@ -118,11 +122,7 @@ public class ApplyClaimAction {
         }
         boolean fixes = action == ClaimAction.SETTLE || action == ClaimAction.APPROVE;
         BigDecimal due = !fixes ? null
-                : people.findByIdAndSheetId(claim.getPersonId(), sheet.getId())
-                        .map(p -> Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), p.gradeOn(claim.getDate())), p.gradeOn(claim.getDate()),
-                                claim.getDate()))
-                        .map(pct -> ClaimResponse.shownDue(claim, pct, sheet))
-                        .orElseGet(() -> claim.isBound() ? ClaimResponse.shownDue(claim, null, sheet) : null);
+                : liveDue(claim, sheet, people, rates);
         if (fixes && claim.getProofs() == 0 && due != null) {
             BigDecimal threshold = sheet.proofThresholdOn(claim.getDate());
             if (threshold != null && due.compareTo(threshold) > 0) {

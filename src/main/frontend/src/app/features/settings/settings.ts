@@ -12,7 +12,7 @@ const ASSIGNABLE_ROLES = ['clerk', 'steward', 'viewer'];
 const GRADES = ['A', 'B', 'C'] as const;
 type GradeKey = (typeof GRADES)[number];
 /** The settings that carry a figure: each is saved from a from-date (blank: the sheet's today). */
-const DATED = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold'] as const;
+const DATED = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C'] as const;
 type DatedKey = (typeof DATED)[number];
 /** The request field carrying each dated setting's from-date. */
 const FROM_FIELD: Record<DatedKey, keyof SettingsChange> = {
@@ -26,6 +26,9 @@ const FROM_FIELD: Record<DatedKey, keyof SettingsChange> = {
   cap: 'capFrom',
   'proof-threshold': 'proofThresholdFrom',
   'note-threshold': 'noteThresholdFrom',
+  'grace-A': 'graceAFrom',
+  'grace-B': 'graceBFrom',
+  'grace-C': 'graceCFrom',
 };
 /** The actions of the permission matrix, the request field carrying each, and its standing rule. */
 const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
@@ -50,6 +53,7 @@ const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', r
 
 const NO_FROM: Record<DatedKey, string> = {
   'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '',
+  'grace-A': '', 'grace-B': '', 'grace-C': '',
 };
 
 /** The reason a 400 gave, or `fallback`. */
@@ -150,6 +154,15 @@ function reasonOf(err: unknown, fallback: string): string {
           <span>(off)</span>
         }
       </p>
+      @for (g of grades; track g) {
+        <p>
+          Grace days for grade {{ g }} (a claim is overdue only once its due-by plus them has passed):
+          <strong [attr.data-testid]="'setting-grace-' + g + '-current'">{{ gradeGrace()[g] }}</strong>
+          @if (gradeGrace()[g] === '') {
+            <span>(none)</span>
+          }
+        </p>
+      }
       <table>
         <caption>Permissions (roles that may take each action; blank: the standing rule)</caption>
         <thead>
@@ -230,6 +243,24 @@ function reasonOf(err: unknown, fallback: string): string {
             [attr.data-testid]="'setting-terms-' + g + '-from'"
             [value]="fromField()[gradeKey(g)]"
             (input)="onFrom(gradeKey(g), $event)"
+          />
+        }
+        @for (g of grades; track g) {
+          <label [for]="'setting-grace-' + g">Grace days for grade {{ g }} (blank: none)</label>
+          <input
+            [id]="'setting-grace-' + g"
+            [attr.data-testid]="'setting-grace-' + g"
+            inputmode="numeric"
+            [value]="gradeGraceField()[g]"
+            (input)="onGradeGrace(g, $event)"
+            (focus)="gradeGraceTouched.add(g)"
+          />
+          <label [for]="'setting-grace-' + g + '-from'">Grace days for grade {{ g }} from, yyyy-MM-dd (blank: the sheet's today)</label>
+          <input
+            [id]="'setting-grace-' + g + '-from'"
+            [attr.data-testid]="'setting-grace-' + g + '-from'"
+            [value]="fromField()[graceKey(g)]"
+            (input)="onFrom(graceKey(g), $event)"
           />
         }
         <label for="setting-late-pct">Late percent (blank: 0.00)</label>
@@ -397,6 +428,13 @@ export class Settings {
   protected readonly gradeTermsField = signal<Record<GradeKey, string>>({ A: '', B: '', C: '' });
   /** The grades whose own terms were typed into since the last save. */
   private gradeTermsTouched = new Set<GradeKey>();
+  protected readonly gradeGrace = computed(() => {
+    const own = this.sheets.current()?.gradeGrace ?? {};
+    return { A: own['A'] ?? '', B: own['B'] ?? '', C: own['C'] ?? '' } as Record<GradeKey, string>;
+  });
+  protected readonly gradeGraceField = signal<Record<GradeKey, string>>({ A: '', B: '', C: '' });
+  /** The grades whose grace days were typed into (or focused) since the last save. */
+  protected gradeGraceTouched = new Set<GradeKey>();
   protected readonly latePct = computed(() => this.sheets.current()?.latePct ?? '');
   protected readonly latePctField = signal('');
   private latePctTouched = false;
@@ -459,6 +497,8 @@ export class Settings {
         this.termsField.set(this.terms());
         this.gradeTermsField.set(this.gradeTerms());
         this.gradeTermsTouched = new Set();
+        this.gradeGraceField.set(this.gradeGrace());
+        this.gradeGraceTouched = new Set();
         this.latePctField.set(this.latePct());
         this.latePctTouched = false;
         this.policyDateField.set(this.policyDate());
@@ -511,6 +551,13 @@ export class Settings {
     const value = (e.target as HTMLInputElement).value;
     this.gradeTermsField.update((f) => ({ ...f, [grade]: value }));
     this.gradeTermsTouched.add(grade);
+    this.settingsError.set('');
+  }
+
+  protected onGradeGrace(grade: GradeKey, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.gradeGraceField.update((f) => ({ ...f, [grade]: value }));
+    this.gradeGraceTouched.add(grade);
     this.settingsError.set('');
   }
 
@@ -579,6 +626,10 @@ export class Settings {
     return `terms-${g}`;
   }
 
+  protected graceKey(g: GradeKey): DatedKey {
+    return `grace-${g}`;
+  }
+
   protected onUser(e: Event): void {
     this.user.set((e.target as HTMLInputElement).value);
     this.roleError.set('');
@@ -612,6 +663,13 @@ export class Settings {
         const days = this.gradeTermsField()[g].trim();
         if (days !== '' && !DAYS.test(days)) {
           this.settingsError.set(`The terms for grade ${g} must be a whole number of days, 0 or more (blank: the sheet's terms).`);
+          return;
+        }
+      }
+      for (const g of this.gradeGraceTouched) {
+        const days = this.gradeGraceField()[g].trim();
+        if (days !== '' && !DAYS.test(days)) {
+          this.settingsError.set(`The grace days for grade ${g} must be a whole number of days, 0 or more, or blank for none.`);
           return;
         }
       }
@@ -669,7 +727,7 @@ export class Settings {
         (!this.floorTouched && !this.termsTouched && !this.latePctTouched && !this.policyDateTouched &&
           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
           !this.proofThresholdTouched && !this.noteThresholdTouched && this.permTouched.size === 0 &&
-          !this.graceDaysTouched && !this.entryDateTouched)
+          !this.graceDaysTouched && !this.entryDateTouched && this.gradeGraceTouched.size === 0)
       ) {
         settings.clerkLimit = limit;
       }
@@ -686,6 +744,9 @@ export class Settings {
       for (const g of this.gradeTermsTouched) {
         settings[`terms${g}`] = this.gradeTermsField()[g].trim();
       }
+      for (const g of this.gradeGraceTouched) {
+        settings[`grace${g}`] = this.gradeGraceField()[g].trim();
+      }
       for (const a of this.permTouched) {
         settings[PERM_FIELD[a]] = this.permField()[a].trim();
       }
@@ -701,6 +762,9 @@ export class Settings {
         cap: settings.cap !== undefined,
         'proof-threshold': settings.proofThreshold !== undefined,
         'note-threshold': settings.noteThreshold !== undefined,
+        'grace-A': settings.graceA !== undefined,
+        'grace-B': settings.graceB !== undefined,
+        'grace-C': settings.graceC !== undefined,
       };
       for (const key of DATED) {
         const from = this.fromField()[key].trim();
@@ -735,6 +799,8 @@ export class Settings {
         this.termsField.set(this.terms());
         this.gradeTermsTouched = new Set();
         this.gradeTermsField.set(this.gradeTerms());
+        this.gradeGraceTouched = new Set();
+        this.gradeGraceField.set(this.gradeGrace());
         this.fromField.set({ ...NO_FROM });
         this.permTouched = new Set();
         this.permField.set(this.perms());

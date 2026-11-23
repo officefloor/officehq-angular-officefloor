@@ -12,14 +12,17 @@ package net.officefloor.hq.app.setting;
  *  action, comma separated; blank for the standing rule. Not dated.
  *  graceDays: a whole number of days, 0 or more, blank for off. Not dated.
  *  noteThreshold: up to two decimals, blank for none; dated by noteThresholdFrom like the rest.
- *  entryDate: yyyy-MM-dd, blank for off: the default date of a new claim. Not dated. */
+ *  entryDate: yyyy-MM-dd, blank for off: the default date of a new claim. Not dated.
+ *  graceA/graceB/graceC: a grade's grace days, a whole number of days, 0 or more, blank for none;
+ *  dated by graceAFrom ... graceCFrom like the rest. */
 public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
         String periodNumberingFrom, String termsA, String termsB, String termsC, String cap,
         String clerkLimitFrom, String floorFrom, String termsFrom, String latePctFrom, String termsAFrom,
         String termsBFrom, String termsCFrom, String capFrom, String proofThreshold, String proofThresholdFrom,
         String permOpen, String permSettle, String permVoid, String permReassign, String permClose,
         String permReopen, String graceDays, String noteThreshold, String noteThresholdFrom,
-        String entryDate) {
+        String entryDate, String graceA, String graceB, String graceC, String graceAFrom, String graceBFrom,
+        String graceCFrom) {
 
     /** The permission matrix entries given, by action (an entry left out is absent). */
     public java.util.Map<String, String> perms() {

@@ -61,6 +61,8 @@ public class AuditSettingChanged {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=entry-date",
                     "value=" + (input.entryDate() == null ? "" : input.entryDate().toString()));
         }
+        input.gradeGrace().forEach((grade, days) -> dated(audit, sheet, user, input, Sheet.gradeGraceKey(grade),
+                days.map(String::valueOf).orElse("")));
     }
 
     private static void dated(Audit audit, Sheet sheet, String user, SettingsInput input, String key, String value) {

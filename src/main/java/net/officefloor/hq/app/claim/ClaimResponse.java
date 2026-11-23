@@ -13,7 +13,8 @@ import net.officefloor.hq.app.sheet.Sheet;
  *  totalled instead of the live figure), else "no"; period is the name of the sheet's period whose
  *  dates contain the claim's due-by, or "" when none does; dueBy is the due-by fixed when the claim
  *  was created: the terms-th business day after its date (skipping Saturdays, Sundays and holidays), with the first of the person's own terms, their grade's terms and the
- *  sheet's terms, in force on that date (yyyy-MM-dd); overdue is "yes" when the claim is OPEN or PENDING and its due-by is before the sheet's
+ *  sheet's terms, in force on that date (yyyy-MM-dd); overdue is "yes" when the claim is OPEN or PENDING and its due-by (plus the grace days of its
+ *  person's grade in force on its date, when set) is before the sheet's
  *  today, else "no"; corrects is, for a correction, the number of the claim it corrects, else "";
  *  log is the claim's status log, oldest first; deferred is "yes" while the claim is deferred (see
  *  {@link Claim#isDeferredOn}), else "no"; deferredUntil is the date the claim was last deferred
@@ -31,15 +32,15 @@ public record ClaimResponse(long id, String amount, String date, String note, St
      *  {@code period} is the name of the period containing the claim's due-by ("" when none). The
      *  floor, late percent and terms are those of the {@code sheet} in force on the claim's date; it
      *  is overdue against the sheet's today, and rounds under the sheet's policy date in force. */
-    public static ClaimResponse from(Claim claim, BigDecimal pct, Sheet sheet, String period) {
-        BigDecimal due = shownDue(claim, pct, sheet);
+    public static ClaimResponse from(Claim claim, BigDecimal pct, Sheet sheet, String period, String grade) {
+        BigDecimal due = shownDue(claim, pct, sheet, grade);
         return new ClaimResponse(claim.getId(), claim.getAmount().setScale(2).toPlainString(),
                 claim.getDate().toString(), claim.getNote(),
                 due == null ? "n/a" : due.toPlainString(),
                 claim.getStatus().name(), claim.getNumber() == null ? "" : claim.getNumber().toString(),
                 claim.getOpenedBy() == null ? "" : claim.getOpenedBy(),
                 claim.isStated() ? "yes" : "no", period, dueBy(claim, sheet).toString(),
-                isOverdue(claim, sheet) ? "yes" : "no",
+                isOverdue(claim, sheet, grade) ? "yes" : "no",
                 claim.getCorrects() == null ? "" : claim.getCorrects().toString(), claim.getStatusLog(),
                 claim.isDeferredOn(sheet.getToday()) ? "yes" : "no",
                 claim.getDeferredUntil() != null ? claim.getDeferredUntil().toString() : "",
@@ -54,21 +55,31 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         return claim.getDueBy() != null ? claim.getDueBy() : sheet.businessDaysAfter(claim.getDate(), sheet.termsOn(claim.getDate()));
     }
 
-    /** Whether the claim is OPEN or PENDING, not deferred, and its due-by is before the sheet's today. */
-    public static boolean isOverdue(Claim claim, Sheet sheet) {
+    /** The date the claim's overdue is counted from: its due-by plus the grace days in force on the
+     *  claim's date for {@code grade} (its person's grade in force on that date; none: the due-by). */
+    public static LocalDate graceDueBy(Claim claim, Sheet sheet, String grade) {
+        LocalDate dueBy = dueBy(claim, sheet);
+        Integer grace = sheet.graceFor(grade, claim.getDate());
+        return grace == null ? dueBy : dueBy.plusDays(grace);
+    }
+
+    /** Whether the claim is OPEN or PENDING, not deferred, and its due-by plus its grade's grace is
+     *  before the sheet's today. */
+    public static boolean isOverdue(Claim claim, Sheet sheet, String grade) {
         LocalDate today = sheet.getToday();
-        return today != null && claim.getStatus().isOpen() && !claim.isDeferredOn(today) && dueBy(claim, sheet).isBefore(today);
+        return today != null && claim.getStatus().isOpen() && !claim.isDeferredOn(today)
+                && graceDueBy(claim, sheet, grade).isBefore(today);
     }
 
     /** The due the claim shows: a settled claim's fixed due; otherwise the greater of the floor in
      *  force on its date (none for a correction) and its {@link #figure} plus, while it is overdue,
      *  its late charge (worked out on that figure); null when it has no figure. */
-    public static BigDecimal shownDue(Claim claim, BigDecimal pct, Sheet sheet) {
+    public static BigDecimal shownDue(Claim claim, BigDecimal pct, Sheet sheet, String grade) {
         BigDecimal figure = figure(claim, pct, sheet);
         if (figure == null || claim.getSettledDue() != null) {
             return figure;
         }
-        return floored(figure.add(lateCharge(claim, figure, sheet)),
+        return floored(figure.add(lateCharge(claim, figure, sheet, grade)),
                 claim.isCorrection() ? null : sheet.floorOn(claim.getDate()));
     }
 
@@ -81,16 +92,16 @@ public record ClaimResponse(long id, String amount, String date, String note, St
     }
 
     /** The late charge of an overdue claim whose figure is {@code figure}: for each full 30 days it is
-     *  overdue (each boundary date: its due-by plus 30, 60, 90 ... days, up to the sheet's today), the
+     *  overdue (each boundary date: its due-by plus its grade's grace, plus 30, 60, 90 ... days, up to the sheet's today), the
      *  late percent in force on that boundary date, of the figure, rounded like due (by the claim's
      *  rounding mode under the policy date in force, two decimals), added up; a boundary whose percent
      *  is 0.00 adds nothing. 0.00 when it is not overdue. Never bound by a statement: it follows the
      *  sheet's today until the claim is settled. */
-    public static BigDecimal lateCharge(Claim claim, BigDecimal figure, Sheet sheet) {
-        if (figure == null || claim.isCorrection() || !isOverdue(claim, sheet)) {
+    public static BigDecimal lateCharge(Claim claim, BigDecimal figure, Sheet sheet, String grade) {
+        if (figure == null || claim.isCorrection() || !isOverdue(claim, sheet, grade)) {
             return BigDecimal.ZERO.setScale(2);
         }
-        return chargeByBoundary(figure, dueBy(claim, sheet), sheet, claim.roundingMode(sheet.policyDateInForce()));
+        return chargeByBoundary(figure, graceDueBy(claim, sheet, grade), sheet, claim.roundingMode(sheet.policyDateInForce()));
     }
 
     /** The late charges of {@code figure} at each full-30-day boundary after {@code dueBy} up to the

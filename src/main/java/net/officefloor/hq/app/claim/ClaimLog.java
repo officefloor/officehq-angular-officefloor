@@ -23,11 +23,12 @@ public final class ClaimLog {
     /** Log the claim's current status for its {@code person} (null: no rate applies). */
     public static void record(Claim claim, Sheet sheet, Person person, RateRepository rates, String user) {
         BigDecimal pct = null;
+        String grade = null;
         if (person != null) {
-            String grade = person.gradeOn(claim.getDate());
+            grade = person.gradeOn(claim.getDate());
             pct = Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), grade), grade, claim.getDate());
         }
-        BigDecimal due = ClaimResponse.shownDue(claim, pct, sheet);
+        BigDecimal due = ClaimResponse.shownDue(claim, pct, sheet, grade);
         claim.appendStatusLog(claim.getStatus().name() + " by " + user + " on " + sheet.getToday() + " due="
                 + (due == null ? "n/a" : due.toPlainString()));
     }

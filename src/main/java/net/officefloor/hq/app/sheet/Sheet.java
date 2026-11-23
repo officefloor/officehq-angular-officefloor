@@ -132,6 +132,21 @@ public class Sheet {
         return "terms-" + grade;
     }
 
+    /** The key of {@code grade}'s grace days. */
+    public static String gradeGraceKey(String grade) {
+        return "grace-" + grade;
+    }
+
+    /** {@code grade}'s grace days in force on {@code date} (null: none). */
+    public Integer graceFor(String grade, LocalDate date) {
+        return grade == null ? null : daysOn(gradeGraceKey(grade), date);
+    }
+
+    /** {@code grade}'s grace days in force on the sheet's today (null: none). */
+    public Integer getGradeGrace(String grade) {
+        return graceFor(grade, today);
+    }
+
     /** The policy date: a claim dated before it rounds half up, on or after it half to even (null:
      *  the sheet's today). */
     @Column(name = "policy_date")

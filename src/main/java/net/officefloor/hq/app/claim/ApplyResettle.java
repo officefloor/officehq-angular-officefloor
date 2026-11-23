@@ -34,11 +34,12 @@ public class ApplyResettle {
         ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "re-settled", ClaimResponse.dueBy(claim, sheet));
         Person person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).orElse(null);
         BigDecimal pct = null;
+        String grade = null;
         if (person != null) {
-            String grade = person.gradeOn(claim.getDate());
+            grade = person.gradeOn(claim.getDate());
             pct = Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), grade), grade, claim.getDate());
         }
-        BigDecimal fresh = openDue(claim, pct, sheet);
+        BigDecimal fresh = openDue(claim, pct, sheet, grade);
         BigDecimal old = claim.getSettledDue();
         claim.setSettledDue(fresh);
         ClaimLog.record(claim, sheet, person, rates, user);
@@ -47,14 +48,14 @@ public class ApplyResettle {
     }
 
     /** The due the claim would show today as an open claim bound by no statement; null with no rate. */
-    static BigDecimal openDue(Claim claim, BigDecimal pct, Sheet sheet) {
+    static BigDecimal openDue(Claim claim, BigDecimal pct, Sheet sheet, String grade) {
         java.math.RoundingMode mode = claim.roundingMode(sheet.policyDateInForce());
         BigDecimal figure = ClaimResponse.liveDue(claim.getAmount(), pct, null, mode);
         if (figure == null || claim.isCorrection()) {
             return figure;
         }
         BigDecimal floor = sheet.floorOn(claim.getDate());
-        java.time.LocalDate dueBy = ClaimResponse.dueBy(claim, sheet);
+        java.time.LocalDate dueBy = ClaimResponse.graceDueBy(claim, sheet, grade);
         if (sheet.getToday() == null || !dueBy.isBefore(sheet.getToday())) {
             return ClaimResponse.floored(figure, floor);
         }
