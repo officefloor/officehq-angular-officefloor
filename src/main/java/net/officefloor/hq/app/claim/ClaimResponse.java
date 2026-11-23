@@ -18,12 +18,13 @@ import net.officefloor.hq.app.sheet.Sheet;
  *  log is the claim's status log, oldest first; deferred is "yes" while the claim is deferred (see
  *  {@link Claim#isDeferredOn}), else "no"; deferredUntil is the date the claim was last deferred
  *  until (still shown once that date has passed or the claim has left OPEN), else ""; proofs is the claim's proofs count;
- *  splitFrom is, for a claim split off another, the number of that claim, else "".
+ *  splitFrom is, for a claim split off another, the number of that claim, else "";
+ *  lockedBy is the user whose open editor locks the claim, else "".
  *  A correction (a negative amount) has its amount times the rate, with no floor and no late charge. */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
         String status, String number, String openedBy, String stated, String period, String dueBy,
         String overdue, String corrects, java.util.List<String> log, String deferred, String deferredUntil,
-        int proofs, String splitFrom) {
+        int proofs, String splitFrom, String lockedBy) {
 
     /** {@code pct} is the rate for the claim's person's grade on the claim's date, or null when none;
      *  {@code period} is the name of the period containing the claim's date ("" when none). The
@@ -41,7 +42,8 @@ public record ClaimResponse(long id, String amount, String date, String note, St
                 claim.getCorrects() == null ? "" : claim.getCorrects().toString(), claim.getStatusLog(),
                 claim.isDeferredOn(sheet.getToday()) ? "yes" : "no",
                 claim.getDeferredUntil() != null ? claim.getDeferredUntil().toString() : "",
-                claim.getProofs(), claim.getSplitFrom() == null ? "" : claim.getSplitFrom());
+                claim.getProofs(), claim.getSplitFrom() == null ? "" : claim.getSplitFrom(),
+                claim.getLockedBy() == null ? "" : claim.getLockedBy());
     }
 
     /** The claim's due-by: the one fixed when it was created (or, for a claim without one, its date

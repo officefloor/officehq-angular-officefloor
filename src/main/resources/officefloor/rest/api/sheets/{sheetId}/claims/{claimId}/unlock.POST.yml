@@ -1,0 +1,21 @@
+# Cancel a claim's editor: release the signed-in user's lock on the claim. A claim another user's
+# editor locks is refused (400) and writes nothing. No audit line.
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: hold
+hold:
+  class: net.officefloor.hq.app.claim.HoldSheet
+  govern: [ transaction ]
+  next: loadClaim
+loadClaim:
+  class: net.officefloor.hq.app.claim.LoadClaim
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.UnlockClaim
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

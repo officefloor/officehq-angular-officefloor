@@ -96,6 +96,23 @@ public class Claim {
         this.splitFrom = splitFrom;
     }
 
+    /** The user whose open editor locks the claim for everyone else; null when not locked. */
+    @Column(name = "locked_by")
+    private String lockedBy;
+
+    public String getLockedBy() {
+        return lockedBy;
+    }
+
+    public void setLockedBy(String lockedBy) {
+        this.lockedBy = lockedBy;
+    }
+
+    /** Whether the claim is locked by a user other than {@code user}. */
+    public boolean isLockedByOther(String user) {
+        return lockedBy != null && !lockedBy.equals(user);
+    }
+
     /** How many proofs the claim has (raised by one at a time). */
     @Column(name = "proofs", nullable = false)
     private int proofs;

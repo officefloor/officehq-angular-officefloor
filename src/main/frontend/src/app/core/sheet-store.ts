@@ -40,6 +40,8 @@ export interface ClaimDto {
   proofs: number;
   /** For a claim split off another, the number of that claim; else ''. */
   splitFrom: string;
+  /** The user whose open editor locks the claim for everyone else; '' when not locked. */
+  lockedBy: string;
 }
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
@@ -456,6 +458,30 @@ export class SheetStore {
       this.http.put<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}`,
         claim,
+      ),
+    );
+  }
+
+  /** Open a claim's editor: lock the claim for the signed-in user until it is saved or cancelled.
+   *  Rejects (HTTP 400) when the claim cannot be edited or another user's editor locks it. */
+  async lockClaim(claimId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/lock`,
+        {},
+      ),
+    );
+  }
+
+  /** Cancel a claim's editor: release the signed-in user's lock on it. Rejects (HTTP 400) when
+   *  another user's editor locks it. */
+  async unlockClaim(claimId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/unlock`,
+        {},
       ),
     );
   }
