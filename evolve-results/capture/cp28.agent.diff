@@ -1,0 +1,398 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 7ecc5b4..20242ff 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -81,6 +81,9 @@ export interface PersonDto {
+ export interface PersonInput {
+   name: string;
+   grade: Grade;
++  /** The grade's from-date (yyyy-MM-dd; '' for the sheet's today). A new person's first grade
++   *  applies from the beginning of time. */
++  gradeFrom?: string;
+ }
+ 
+ /** An edit of a person: the new values and the version of the person the editor loaded. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 1d7048e..023336b 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -37,6 +37,14 @@ import { QuickAdd } from './quick-add';
+             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
+           }
+         </select>
++        <label for="person-form-grade-from">Grade from (blank: today)</label>
++        <input
++          id="person-form-grade-from"
++          type="date"
++          data-testid="person-form-grade-from"
++          [value]="gradeFrom()"
++          (input)="onGradeFrom($event)"
++        />
+         <button type="submit" data-testid="person-form-submit">
+           {{ editingId() === null ? 'Add person' : 'Save person' }}
+         </button>
+@@ -168,6 +176,8 @@ export class People {
+   protected readonly overdueTotal = computed(() => this.sheets.current()?.overdueTotal ?? '0.00');
+   protected readonly name = signal('');
+   protected readonly grade = signal<Grade>('A');
++  /** The from-date of the form's grade (yyyy-MM-dd; '' for the sheet's today). */
++  protected readonly gradeFrom = signal('');
+   protected readonly editingId = signal<number | null>(null);
+   protected readonly error = signal('');
+   /** Each person row's error from its last refused action, by person id. */
+@@ -315,7 +325,13 @@ export class People {
+     this.error.set('');
+   }
+ 
++  protected onGradeFrom(e: Event): void {
++    this.gradeFrom.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
+   protected openEditor(p: PersonDto): void {
++    this.gradeFrom.set('');
+     this.editingId.set(p.id);
+     this.name.set(p.name);
+     this.grade.set(p.grade);
+@@ -344,6 +360,7 @@ export class People {
+     this.editingId.set(null);
+     this.name.set('');
+     this.grade.set('A');
++    this.gradeFrom.set('');
+     this.error.set('');
+   }
+ 
+@@ -360,7 +377,7 @@ export class People {
+ 
+   private async save(): Promise<void> {
+     this.error.set('');
+-    const person = { name: this.name().trim(), grade: this.grade() };
++    const person = { name: this.name().trim(), grade: this.grade(), gradeFrom: this.gradeFrom() };
+     if (person.name.trim() === '') {
+       this.error.set('Type a name for the person.');
+       return;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+index c497db4..1e75d12 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+@@ -43,7 +43,7 @@ public class ApplyClaimAction {
+         }
+         BigDecimal due = action != ClaimAction.SETTLE ? null
+                 : people.findByIdAndSheetId(claim.getPersonId(), sheet.getId())
+-                        .map(p -> Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), p.getGrade()), p.getGrade(),
++                        .map(p -> Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), p.gradeOn(claim.getDate())), p.gradeOn(claim.getDate()),
+                                 claim.getDate()))
+                         .map(pct -> ClaimResponse.shownDue(claim, pct, sheet.getFloor(), sheet.getTerms(),
+                                 sheet.getToday(), sheet.getLatePct()))
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index 4d89c73..23d41ea 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -1,5 +1,7 @@
+ package net.officefloor.hq.app.person;
+ 
++import java.time.LocalDate;
++import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /** Change a person (refusing an edit of a version saved over since its form loaded it)'s name and grade, refusing a name another person on the sheet already has. */
+@@ -9,7 +11,7 @@ public class ApplyPerson {
+ 
+     static final String NAME_IN_USE = "That name is already in use on this sheet.";
+ 
+-    public void apply(@Val PersonRequest request, @Val Person person, PersonRepository repository)
++    public void apply(@Val PersonRequest request, @Val Person person, @Val Sheet sheet, PersonRepository repository)
+             throws InvalidPersonException, PersonConflictException {
+         if (request.version() == null || request.version() != person.getVersion()) {
+             throw new PersonConflictException(STALE);
+@@ -21,7 +23,12 @@ public class ApplyPerson {
+             throw new InvalidPersonException(NAME_IN_USE);
+         }
+         person.setName(request.name());
+-        person.setGrade(request.grade());
++        // the form's grade from its from-date (blank: the sheet's today), keeping the grades already
++        // recorded; leaving the grade as the row showed it with the from-date blank records nothing
++        LocalDate today = sheet.getToday();
++        if (request.from() != null || !request.grade().equals(person.gradeOn(today))) {
++            person.recordGrade(request.grade(), request.from() != null ? request.from() : today);
++        }
+         repository.save(person);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/AuditPersonEdited.java b/src/main/java/net/officefloor/hq/app/person/AuditPersonEdited.java
+index f25eb9a..801b7f0 100644
+--- a/src/main/java/net/officefloor/hq/app/person/AuditPersonEdited.java
++++ b/src/main/java/net/officefloor/hq/app/person/AuditPersonEdited.java
+@@ -12,6 +12,6 @@ public class AuditPersonEdited {
+             HttpServletRequest http) {
+         repository.flush(); // a refused write fails here, before anything is audited
+         audit.change("PERSON_EDITED", sheet.getId(), Audit.user(http),
+-                "name=" + person.getName(), "grade=" + person.getGrade());
++                "name=" + person.getName(), "grade=" + person.gradeOn(sheet.getToday()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 8a94d3d..66be749 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -1,6 +1,10 @@
+ package net.officefloor.hq.app.person;
+ 
++import jakarta.persistence.CollectionTable;
+ import jakarta.persistence.Column;
++import jakarta.persistence.ElementCollection;
++import jakarta.persistence.FetchType;
++import jakarta.persistence.JoinColumn;
+ import jakarta.persistence.Entity;
+ import jakarta.persistence.GeneratedValue;
+ import jakarta.persistence.GenerationType;
+@@ -8,9 +12,12 @@ import jakarta.persistence.Id;
+ import jakarta.persistence.Table;
+ import jakarta.persistence.Version;
+ import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
+ import java.util.Locale;
++import java.util.Objects;
+ 
+-/** A person on a sheet: a name and a grade (A, B or C). */
++/** A person on a sheet: a name and their dated grades (A, B or C), see {@link #gradeOn}. */
+ @Entity
+ @Table(name = "person")
+ public class Person {
+@@ -29,9 +36,15 @@ public class Person {
+     @Column(name = "name_key", nullable = false)
+     private String nameKey;
+ 
++    /** The grade last recorded; kept for the column, never read (see {@link #grades}). */
+     @Column(nullable = false)
+     private String grade;
+ 
++    /** The person's grades, each in force from its from-date until the next takes over. */
++    @ElementCollection(fetch = FetchType.EAGER)
++    @CollectionTable(name = "person_grade", joinColumns = @JoinColumn(name = "person_id"))
++    private List<PersonGrade> grades = new ArrayList<>();
++
+     /** Raised by one on each save of an edit; an edit loaded at another version is refused. */
+     @Version
+     @Column(nullable = false)
+@@ -52,6 +65,7 @@ public class Person {
+         this.sheetId = sheetId;
+         setName(name);
+         this.grade = grade;
++        this.grades.add(new PersonGrade(null, grade)); // the first grade applies from the beginning of time
+     }
+ 
+     public Long getId() {
+@@ -80,12 +94,32 @@ public class Person {
+         return version;
+     }
+ 
+-    public String getGrade() {
+-        return grade;
+-    }
+-
+-    public void setGrade(String grade) {
++    /** The grade in force on {@code date}: the one whose from-date is the latest on or before it (no
++     *  from-date counts as the earliest); the earliest one when none has started by then. */
++    public String gradeOn(LocalDate date) {
++        PersonGrade best = null;
++        PersonGrade earliest = null;
++        for (PersonGrade g : grades) {
++            if (earliest == null || (g.getFrom() == null)
++                    || (earliest.getFrom() != null && g.getFrom().isBefore(earliest.getFrom()))) {
++                earliest = g;
++            }
++            if (g.getFrom() != null && g.getFrom().isAfter(date)) {
++                continue;
++            }
++            if (best == null || (best.getFrom() == null && g.getFrom() != null)
++                    || (best.getFrom() != null && g.getFrom() != null && g.getFrom().isAfter(best.getFrom()))) {
++                best = g;
++            }
++        }
++        return best != null ? best.getGrade() : earliest != null ? earliest.getGrade() : grade;
++    }
++
++    /** Record {@code grade} from {@code from}, replacing the grade recorded for that same from-date. */
++    public void recordGrade(String grade, LocalDate from) {
+         this.grade = grade;
++        grades.removeIf(g -> Objects.equals(g.getFrom(), from));
++        grades.add(new PersonGrade(from, grade));
+     }
+ 
+     public LocalDate getRetiredFrom() {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonChecks.java b/src/main/java/net/officefloor/hq/app/person/PersonChecks.java
+index 507943d..e9b1712 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonChecks.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonChecks.java
+@@ -1,5 +1,7 @@
+ package net.officefloor.hq.app.person;
+ 
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
+ import java.util.Set;
+ 
+ /** The checks of a person's values, shared by every form that takes them. */
+@@ -20,6 +22,15 @@ public final class PersonChecks {
+         if (!GRADES.contains(grade)) {
+             throw new InvalidPersonException("The grade must be A, B or C.");
+         }
+-        return new PersonRequest(name, grade, request.version());
++        String gradeFrom = request.gradeFrom() == null ? "" : request.gradeFrom().trim();
++        LocalDate from = null;
++        if (!gradeFrom.isEmpty()) {
++            try {
++                from = LocalDate.parse(gradeFrom);
++            } catch (DateTimeParseException e) {
++                throw new InvalidPersonException("The grade's from-date must be a date (yyyy-MM-dd).");
++            }
++        }
++        return new PersonRequest(name, grade, request.version(), gradeFrom, from);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonGrade.java b/src/main/java/net/officefloor/hq/app/person/PersonGrade.java
+new file mode 100644
+index 0000000..4f3cf4e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/PersonGrade.java
+@@ -0,0 +1,33 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.persistence.Column;
++import jakarta.persistence.Embeddable;
++import java.time.LocalDate;
++
++/** One of a person's grades, in force from its from-date (null: from the beginning of time) until the
++ *  person's next grade takes over. */
++@Embeddable
++public class PersonGrade {
++
++    @Column(name = "from_date")
++    private LocalDate from;
++
++    @Column(nullable = false)
++    private String grade;
++
++    protected PersonGrade() {
++    }
++
++    public PersonGrade(LocalDate from, String grade) {
++        this.from = from;
++        this.grade = grade;
++    }
++
++    public LocalDate getFrom() {
++        return from;
++    }
++
++    public String getGrade() {
++        return grade;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRequest.java b/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
+index c7bccb1..c9526cf 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
+@@ -1,6 +1,14 @@
+ package net.officefloor.hq.app.person;
+ 
+-/** Body of an add or edit of a person: a name and a grade (A, B or C). An edit also names the
+- *  version of the person its form loaded (null on an add). */
+-public record PersonRequest(String name, String grade, Long version) {
++import java.time.LocalDate;
++
++/** Body of an add or edit of a person: a name, a grade (A, B or C) and the grade's from-date
++ *  (yyyy-MM-dd; blank: the sheet's today; an add's first grade applies from the beginning of time
++ *  whatever it says). An edit also names the version of the person its form loaded (null on an add).
++ *  {@code from} is the checked from-date (null when blank), set by {@link PersonChecks}. */
++public record PersonRequest(String name, String grade, Long version, String gradeFrom, LocalDate from) {
++
++    public PersonRequest(String name, String grade, Long version) {
++        this(name, grade, version, null, null);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 7b60320..3f6a278 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -14,7 +14,8 @@ import net.officefloor.hq.app.statement.Statement;
+  *  claims that count (OPEN and SETTLED), and
+  *  dueTotal: the sum of the (already rounded) due figures of their claims that count, skipping those
+  *  that are n/a (0.00 when none); "n/a" when no rate of their grade is in force on the sheet's today,
+- *  unless a counting settled or stated claim keeps a fixed figure. Each claim's due uses the rate in
++ *  unless a counting settled or stated claim keeps a fixed figure, or a counting claim dated under
++ *  another of their grades has a rate. The grade is the one in force on the sheet's today. Each claim's due uses the rate in
+  *  force on the claim's date. statementCount is how many statements were taken of the person;
+  *  statedTotal and statementDate are the last statement's due-total and the sheet's today when it
+  *  was taken ("" when none was). retired is yes once a retirement date is set (whatever the date),
+@@ -70,16 +71,16 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         List<Claim> overdue = claims.stream()
+                 .filter(c -> c.countsFor(person.isHeld()) && ClaimResponse.isOverdue(c, terms, today)).toList();
+         BigDecimal overdueTotal = overdue.stream()
+-                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.getGrade(), c.getDate()), floor,
++                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), floor,
+                         terms, today, latePct))
+                 .filter(java.util.Objects::nonNull)
+                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+         Statement last = statements.isEmpty() ? null : statements.get(statements.size() - 1);
+         BigDecimal claimed = claimed(person, claims);
+-        BigDecimal pct = Rate.pctOn(rates, person.getGrade(), today);
+-        return new PersonResponse(person.getId(), person.getName(), person.getGrade(), person.getVersion(),
++        BigDecimal pct = Rate.pctOn(rates, person.gradeOn(today), today);
++        return new PersonResponse(person.getId(), person.getName(), person.gradeOn(today), person.getVersion(),
+                 claimed.toPlainString(),
+-                claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.getGrade(), c.getDate()), floor,
++                claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), floor,
+                         Period.nameOn(periods, c.getDate()), terms, today, latePct)).toList(),
+                 dueTotal(person, claims, rates, pct, floor, terms, today, latePct), statements.size(),
+                 last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString(),
+@@ -91,12 +92,17 @@ public record PersonResponse(long id, String name, String grade, long version, S
+     private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday,
+             BigDecimal floor, int terms, LocalDate today, BigDecimal latePct) {
+         List<Claim> counting = claims.stream().filter(c -> c.countsFor(person.isHeld())).toList();
++        // n/a when no rate of today's grade is in force, unless a claim keeps a fixed figure or one
++        // dated under another grade has a rate of that grade
++        String gradeToday = person.gradeOn(today);
+         if (pctToday == null && counting.stream()
+-                .noneMatch(c -> c.getSettledDue() != null || (c.isStated() && c.getStatedDue() != null))) {
++                .noneMatch(c -> c.getSettledDue() != null || (c.isStated() && c.getStatedDue() != null)
++                        || (!gradeToday.equals(person.gradeOn(c.getDate()))
++                                && Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()) != null))) {
+             return "n/a";
+         }
+         return counting.stream()
+-                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.getGrade(), c.getDate()), floor,
++                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), floor,
+                         terms, today, latePct))
+                 .filter(java.util.Objects::nonNull)
+                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index 6c61bf4..3ba4088 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -26,7 +26,7 @@ public class TakeStatement {
+         for (Claim claim : theirs) {
+             if (claim.countsFor(person.isHeld())) {
+                 counting++;
+-                claim.bind(ClaimResponse.figure(claim, Rate.pctOn(sheetRates, person.getGrade(), claim.getDate()),
++                claim.bind(ClaimResponse.figure(claim, Rate.pctOn(sheetRates, person.gradeOn(claim.getDate()), claim.getDate()),
+                         sheet.getFloor()));
+             } else {
+                 claim.unbind();
+diff --git a/src/main/resources/db/migration/V23__person_grade.sql b/src/main/resources/db/migration/V23__person_grade.sql
+new file mode 100644
+index 0000000..4f2905e
+--- /dev/null
++++ b/src/main/resources/db/migration/V23__person_grade.sql
+@@ -0,0 +1,10 @@
++-- A person's grades, each in force from its from-date (null: from the beginning of time) until the
++-- person's next grade takes over. The first grade a person was given has no from-date. person.grade
++-- keeps the grade last recorded and is no longer read.
++CREATE TABLE person_grade (
++    person_id BIGINT NOT NULL REFERENCES person(id),
++    from_date DATE,
++    grade VARCHAR(1) NOT NULL
++);
++CREATE INDEX person_grade_person ON person_grade(person_id);
++INSERT INTO person_grade (person_id, from_date, grade) SELECT id, NULL, grade FROM person;
