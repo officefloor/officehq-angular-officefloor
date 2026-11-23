@@ -21,7 +21,8 @@ import net.officefloor.hq.app.statement.Statement;
  *  decimals; a grade with none in force is absent), dueTotal (everyone's due-total added up,
  *  skipping those that are n/a), rateRows (every rate set, by grade then from-date) and periods
  *  (the sheet's periods by from-date, each with its due-total: the due figures of the claims that
- *  count (a person's OPEN claims dated within their hold, unbound, do not) whose date falls in it, skipping those that are n/a),
+ *  count by the status each had at the end of the period's last day, per its status log (a person's OPEN claims dated
+ *  within their hold, unbound, and deferred claims do not) whose date falls in it, each at its due shown now, skipping n/a),
  *  clerkLimit (two decimals; "" when there is no limit; like the floor, terms, late percent, grade
  *  terms and cap, the value in force on the sheet's today) roles (the roles assigned, by user name) and
  *  floor (two decimals: the least a claim's live due may be), terms (days: a claim's due-by is its
@@ -136,10 +137,13 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         return livePeriodDue(person, period);
     }
 
-    /** The due of the person's claims that count dated in the period, skipping n/a (two decimals). */
+    /** The due of the person's claims dated in the period that counted by the status they had at the end
+     *  of its last day (see {@link PersonResponse#countsAsOf}), each at the due shown now, skipping n/a
+     *  (two decimals). */
     private static BigDecimal livePeriodDue(PersonResponse person, Period period) {
         return person.claims().stream()
-                .filter(c -> c.period().equals(period.getName()) && person.counts(c) && !"n/a".equals(c.due()))
+                .filter(c -> c.period().equals(period.getName()) && person.countsAsOf(c, period.getTo())
+                        && !"n/a".equals(c.due()))
                 .map(c -> new BigDecimal(c.due())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
     }
 

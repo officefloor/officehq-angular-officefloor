@@ -67,6 +67,39 @@ public record PersonResponse(long id, String name, String grade, long version, S
         return status.countsFor(!bound && holds.stream().anyMatch(h -> h.covers(date)));
     }
 
+    private static final java.util.regex.Pattern LOG_LINE =
+            java.util.regex.Pattern.compile("^([A-Z]+) by .* on (\\d{4}-\\d{2}-\\d{2}) due=.*$");
+
+    /** The status the shown {@code claim} had at the end of {@code end}, as its status log records it
+     *  (the last line dated on or before it); null when it had none then (added after it). A claim
+     *  with no log at all (older than the log) is taken to have its status now. */
+    public static net.officefloor.hq.app.claim.ClaimStatus statusAsOf(ClaimResponse claim, LocalDate end) {
+        if (claim.log() == null || claim.log().isEmpty()) {
+            return net.officefloor.hq.app.claim.ClaimStatus.valueOf(claim.status());
+        }
+        net.officefloor.hq.app.claim.ClaimStatus status = null;
+        for (String line : claim.log()) {
+            java.util.regex.Matcher m = LOG_LINE.matcher(line);
+            if (m.matches() && !LocalDate.parse(m.group(2)).isAfter(end)) {
+                status = net.officefloor.hq.app.claim.ClaimStatus.valueOf(m.group(1));
+            }
+        }
+        return status;
+    }
+
+    /** Whether the shown {@code claim} of this person counts toward a period ending {@code end}: by the
+     *  status it had at the end of that day (see {@link #statusAsOf}), a deferred claim and one held
+     *  left out as the live rules say. */
+    public boolean countsAsOf(ClaimResponse claim, LocalDate end) {
+        net.officefloor.hq.app.claim.ClaimStatus status = statusAsOf(claim, end);
+        if (status == null || "yes".equals(claim.deferred())) {
+            return false;
+        }
+        boolean bound = "yes".equals(claim.stated()) && status != net.officefloor.hq.app.claim.ClaimStatus.PENDING;
+        LocalDate date = LocalDate.parse(claim.date());
+        return status.countsFor(!bound && holds.stream().anyMatch(h -> h.covers(date)));
+    }
+
     /** The person with their {@code patrons}' names (sorted, comma and space separated) and backing:
      *  those patrons' due-totals added up, skipping n/a (0.00 with no patrons). */
     public PersonResponse withPatrons(List<PersonResponse> patronsOf) {
