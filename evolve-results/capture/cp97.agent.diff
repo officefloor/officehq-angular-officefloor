@@ -1,0 +1,116 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 0b64331..be8032c 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -270,6 +270,9 @@ export interface SheetDto {
+   gradeProof: Record<string, string>;
+   /** For every tag ever used on the sheet, sorted: the due of the claims that count carrying it. */
+   tagTotals: Record<string, string>;
++  /** For every calendar month (yyyy-mm) any claim is dated in, earliest first: the due of the claims
++   *  dated in it that count. */
++  monthTotals: Record<string, string>;
+   /** The sheet's list of void reasons, sorted, each with how many VOID claims were voided with it.
+    *  While it is not empty, voiding a claim needs one of them. */
+   voidReasons: VoidReasonDto[];
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index c5f3827..e8987d6 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -32,6 +32,15 @@ import { BulkGrade } from './bulk-grade';
+           }
+         </ul>
+       }
++      @if (monthTotals().length > 0) {
++        <ul aria-label="Due total per month">
++          @for (m of monthTotals(); track m.month) {
++            <li>
++              Month {{ m.month }}: <strong [attr.data-testid]="'month-' + m.month + '-due-total'">{{ m.due }}</strong>
++            </li>
++          }
++        </ul>
++      }
+       <form (submit)="submit($event)" [attr.aria-label]="editingId() === null ? 'Add person' : 'Edit person'">
+         <label for="person-form-name">Name</label>
+         <input
+@@ -278,6 +287,9 @@ export class People {
+   protected readonly tagTotals = computed(() =>
+     Object.entries(this.sheets.current()?.tagTotals ?? {}).map(([tag, due]) => ({ tag, due })),
+   );
++  protected readonly monthTotals = computed(() =>
++    Object.entries(this.sheets.current()?.monthTotals ?? {}).map(([month, due]) => ({ month, due })),
++  );
+   protected readonly dueTotal = computed(() => this.sheets.current()?.dueTotal ?? '0.00');
+   protected readonly settledTotal = computed(() => this.sheets.current()?.settledTotal ?? '0.00');
+   protected readonly openTotal = computed(() => this.sheets.current()?.openTotal ?? '0.00');
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index bcefd6a..6db41bd 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -33,7 +33,7 @@ import net.officefloor.hq.app.statement.Statement;
+  *  when it has none and uses the sheet's terms), cap (two decimals, "" when none: each person's due-total
+  *  is at most it, and every sum of due-totals uses the capped figure), proofThreshold (two decimals, "" when none,
+  *  the value in force on the sheet's today), perms (the permission matrix: each action's roles, comma
+- *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals simply added up, not trimmed), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags), gradeProof (each grade's own proof threshold in force on the sheet's today, two decimals, "" when none), voidReasons (the sheet's list of void reasons, sorted, each with the count of VOID claims voided with it). Each person shows their
++ *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals simply added up, not trimmed), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags), gradeProof (each grade's own proof threshold in force on the sheet's today, two decimals, "" when none), voidReasons (the sheet's list of void reasons, sorted, each with the count of VOID claims voided with it), monthTotals (for every calendar month, yyyy-MM, any claim on the sheet is dated in, earliest first: the due of the claims dated in it that count, skipping n/a, two decimals). Each person shows their
+  *  patrons and backing (see {@link PersonResponse#withPatrons}). */
+ public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
+         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
+@@ -42,20 +42,20 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         String cap, String proofThreshold, Map<String, String> perms, String graceDays, List<Long> watched,
+         List<DelegationRow> delegations, String archived, String noteThreshold, String entryDate, String settledTotal, String openTotal,
+         List<String> holidays, Map<String, String> gradeGrace, Map<String, String> tagTotals,
+-        List<VoidReasonRow> voidReasons, Map<String, String> gradeProof) {
++        List<VoidReasonRow> voidReasons, Map<String, String> gradeProof, Map<String, String> monthTotals) {
+ 
+     /** The sheet with the ids of the people the signed-in user watches. */
+     public SheetResponse withWatched(List<Long> ids) {
+         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
+                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+-                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof);
++                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals);
+     }
+ 
+     /** The sheet with its delegations, in the order they were made. */
+     public SheetResponse withDelegations(List<DelegationRow> rows) {
+         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
+                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+-                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof);
++                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals);
+     }
+ 
+     /** The sheet with the people {@code user} watches and the sheet's delegations. */
+@@ -189,7 +189,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 plainSum(shown.stream().map(PersonResponse::settledTotal).toList()),
+                 plainSum(shown.stream().map(PersonResponse::openTotal).toList()),
+                 sheet.getHolidays().stream().map(LocalDate::toString).toList(), gradeGrace(sheet),
+-                tagTotals(sheet, claims, shown), voidReasons(sheet, claims), gradeProof(sheet));
++                tagTotals(sheet, claims, shown), voidReasons(sheet, claims), gradeProof(sheet),
++                monthTotals(claims, shown, today));
+     }
+ 
+     /** A reason on the sheet's list of void reasons and how many VOID claims were voided with it. */
+@@ -230,6 +231,24 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         return shown;
+     }
+ 
++    /** For every calendar month (yyyy-MM) any claim on the sheet is dated in, earliest first: the due of
++     *  the claims dated in it that count (see {@link PersonResponse#counts}), skipping n/a (two decimals). */
++    static Map<String, String> monthTotals(List<Claim> claims, List<PersonResponse> people, LocalDate today) {
++        Map<String, BigDecimal> totals = new TreeMap<>();
++        claims.forEach(c -> totals.putIfAbsent(c.getDate().toString().substring(0, 7), BigDecimal.ZERO));
++        for (PersonResponse p : people) {
++            for (ClaimResponse c : p.claims()) {
++                if ("n/a".equals(c.due()) || !p.counts(c, today)) {
++                    continue;
++                }
++                totals.merge(c.date().substring(0, 7), new BigDecimal(c.due()), BigDecimal::add);
++            }
++        }
++        Map<String, String> shown = new java.util.LinkedHashMap<>();
++        totals.forEach((m, v) -> shown.put(m, v.setScale(2).toPlainString()));
++        return shown;
++    }
++
+     /** The figures added up (two decimals), none left out. */
+     static String plainSum(List<String> figures) {
+         return figures.stream().map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2)
