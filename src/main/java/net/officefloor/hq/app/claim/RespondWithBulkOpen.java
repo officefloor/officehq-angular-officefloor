@@ -18,7 +18,7 @@ public class RespondWithBulkOpen {
             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
             PatronRepository patrons, ObjectResponse<BulkOpenResponse> response) {
         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
-                claims.findBySheetIdOrderByIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
+                claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),

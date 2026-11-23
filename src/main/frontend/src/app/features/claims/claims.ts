@@ -90,6 +90,25 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
                 {{ a.label }}
               </button>
             }
+            <label [for]="'claim-reassign-to-' + c.id">Move to</label>
+            <select
+              [id]="'claim-reassign-to-' + c.id"
+              data-testid="claim-reassign-to"
+              (change)="onReassignTo(c, $event)"
+            >
+              <option value="" [selected]="!reassignTo()[c.id]">Choose a person</option>
+              @for (o of others(); track o.id) {
+                <option [value]="o.id" [selected]="reassignTo()[c.id] === o.id">{{ o.name }}</option>
+              }
+            </select>
+            <button
+              type="button"
+              data-testid="claim-reassign"
+              [attr.aria-label]="'Move claim of ' + c.amount + ' on ' + c.date + ' to another person'"
+              (click)="reassign(c)"
+            >
+              Move
+            </button>
             <button
               type="button"
               data-testid="claim-edit"
@@ -125,6 +144,12 @@ export class Claims {
   protected readonly rowErrors = signal<Record<number, string>>({});
   /** Each claim row's typed reason for rejecting it, by claim id. */
   protected readonly rejectReasons = signal<Record<number, string>>({});
+  /** Each claim row's chosen person to move it to, by claim id. */
+  protected readonly reassignTo = signal<Record<number, number>>({});
+  /** The other people on the sheet a claim of this person can be moved to. */
+  protected readonly others = computed(() =>
+    (this.sheets.current()?.people ?? []).filter((p) => p.id !== this.person().id),
+  );
   protected readonly actions: { action: ClaimAction; label: string }[] = [
     { action: 'open', label: 'Open' },
     { action: 'settle', label: 'Settle' },
@@ -182,6 +207,40 @@ export class Claims {
           ? err.error
           : '';
       this.setRowError(c.id, reason || 'The claim\'s status could not be changed.');
+    }
+  }
+
+  protected onReassignTo(c: ClaimDto, e: Event): void {
+    const value = (e.target as HTMLSelectElement).value;
+    this.reassignTo.update((chosen) => {
+      const next = { ...chosen };
+      if (value) next[c.id] = Number(value);
+      else delete next[c.id];
+      return next;
+    });
+    this.setRowError(c.id, '');
+  }
+
+  protected async reassign(c: ClaimDto): Promise<void> {
+    this.setRowError(c.id, '');
+    const to = this.reassignTo()[c.id];
+    if (to === undefined) {
+      this.setRowError(c.id, 'Choose the person the claim moves to.');
+      return;
+    }
+    try {
+      await this.sheets.reassignClaim(c.id, to);
+      this.reassignTo.update((chosen) => {
+        const next = { ...chosen };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(c.id, reason || 'The claim could not be moved.');
     }
   }
 

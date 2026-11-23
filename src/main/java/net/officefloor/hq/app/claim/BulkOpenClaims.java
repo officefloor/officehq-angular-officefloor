@@ -34,7 +34,7 @@ public class BulkOpenClaims {
         String user = Audit.user(http);
         Set<Long> ids = new HashSet<>(selected.claimIds());
         List<Person> persons = people.findBySheetIdOrderByIdAsc(sheet.getId());
-        Map<Long, List<Claim>> byPerson = claims.findBySheetIdOrderByIdDesc(sheet.getId()).stream()
+        Map<Long, List<Claim>> byPerson = claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()).stream()
                 .filter(c -> ids.contains(c.getId()))
                 .collect(Collectors.groupingBy(Claim::getPersonId));
         List<Claim> ordered = new ArrayList<>();

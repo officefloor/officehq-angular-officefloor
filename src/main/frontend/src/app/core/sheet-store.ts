@@ -328,6 +328,18 @@ export class SheetStore {
     );
   }
 
+  /** Move a DRAFT, OPEN or PENDING claim to another person on the sheet (a steward only). Rejects
+   *  (HTTP 400) when refused. */
+  async reassignClaim(claimId: number, toPersonId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/reassign`,
+        { toPersonId: String(toPersonId) },
+      ),
+    );
+  }
+
   /** Open the selected claims together: each that can be opened is opened and numbered in list
    *  order; each that cannot is left as it is. Clears the selection once answered. Rejects (HTTP 400)
    *  when nothing is selected. */

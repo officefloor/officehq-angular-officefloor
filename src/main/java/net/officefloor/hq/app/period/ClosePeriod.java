@@ -26,7 +26,7 @@ public class ClosePeriod {
             throw new InvalidPeriodException("The period " + period.getName() + " is already closed.");
         }
         SheetResponse now = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
-                claims.findBySheetIdOrderByIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
+                claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), all);
         BigDecimal total = now.periods().stream().filter(r -> r.name().equals(period.getName()))
                 .map(r -> new BigDecimal(r.dueTotal())).findFirst().orElse(BigDecimal.ZERO.setScale(2));
