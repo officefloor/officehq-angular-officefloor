@@ -16,12 +16,13 @@ public final class RollupLines {
             RollupSnapshot.Figures now = entry.getValue();
             if (!now.sameFiguresAs(before.people().get(entry.getKey()))) {
                 audit.change("ROLLUP", sheet.getId(), user, "person=" + now.name(), "claimed=" + now.claimed(),
-                        "due-total=" + now.dueTotal());
+                        "due-total=" + now.dueTotal(), "overdue-total=" + now.overdueTotal());
             }
         }
-        if (!after.claimedTotal().equals(before.claimedTotal()) || !after.dueTotal().equals(before.dueTotal())) {
+        if (!after.claimedTotal().equals(before.claimedTotal()) || !after.dueTotal().equals(before.dueTotal())
+                || !after.overdueTotal().equals(before.overdueTotal())) {
             audit.change("TOTALS", sheet.getId(), user, "claimed-total=" + after.claimedTotal(),
-                    "due-total=" + after.dueTotal());
+                    "due-total=" + after.dueTotal(), "overdue-total=" + after.overdueTotal());
         }
     }
 }

@@ -13,14 +13,15 @@ import net.officefloor.hq.app.sheet.SheetResponse;
 import net.officefloor.hq.app.statement.StatementRepository;
 
 /** The sheet's figures at one moment: each person's (by id, in the order they were added) name,
- *  claimed and due-total, and the sheet's claimed-total and due-total, as shown. */
-public record RollupSnapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal) {
+ *  claimed, due-total and overdue-total, and the sheet's claimed-total, due-total and overdue-total, as shown. */
+public record RollupSnapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal) {
 
     /** One person's figures, as shown. */
-    public record Figures(String name, String claimed, String dueTotal) {
+    public record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
 
         boolean sameFiguresAs(Figures other) {
-            return other != null && Objects.equals(claimed, other.claimed) && Objects.equals(dueTotal, other.dueTotal);
+            return other != null && Objects.equals(claimed, other.claimed) && Objects.equals(dueTotal, other.dueTotal)
+                    && Objects.equals(overdueTotal, other.overdueTotal);
         }
     }
 
@@ -32,8 +33,8 @@ public record RollupSnapshot(Map<Long, Figures> people, String claimedTotal, Str
                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), List.of());
         Map<Long, Figures> figures = new LinkedHashMap<>();
         for (PersonResponse p : shown.people()) {
-            figures.put(p.id(), new Figures(p.name(), p.claimed(), p.dueTotal()));
+            figures.put(p.id(), new Figures(p.name(), p.claimed(), p.dueTotal(), p.overdueTotal()));
         }
-        return new RollupSnapshot(figures, shown.claimedTotal(), shown.dueTotal());
+        return new RollupSnapshot(figures, shown.claimedTotal(), shown.dueTotal(), shown.overdueTotal());
     }
 }
