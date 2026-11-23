@@ -273,9 +273,11 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<PoolMember> shown = new java.util.ArrayList<>();
         List<String> names = new java.util.ArrayList<>();
         List<Boolean> retired = new java.util.ArrayList<>();
+        List<Boolean> held = new java.util.ArrayList<>();
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (PoolMember m : sheet.poolMembers(name)) {
             boolean gone;
+            boolean onHold = false;
             if (m.getMemberPool() != null) {
                 names.add(m.getMemberPool());
                 gone = false;
@@ -286,34 +288,45 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 }
                 names.add(person.getName());
                 gone = person.isRetired();
+                onHold = person.heldOn(sheet.getToday());
             }
             shown.add(m);
             retired.add(gone);
+            held.add(onHold);
             if (!gone) {
                 total = total.add(m.getShare());
             }
         }
         total = total.setScale(2);
         boolean balanced = total.compareTo(FULL_SHARE) == 0;
-        List<BigDecimal> cuts = balanced && pot != null ? cuts(pot, shown, retired) : null;
+        List<BigDecimal> cuts = balanced && pot != null ? cuts(pot, shown, retired, held) : null;
         PoolWork work = new PoolWork(shown, names, retired, total, balanced, cuts);
         done.put(name, work);
         visiting.remove(name);
         return work;
     }
 
-    /** Each member's cut of {@code pot}, in the order of {@code members}: the pot times their share over
-     *  100, rounded half to even to two decimals (a retired member 0.00); the remainder (the pot minus the
-     *  cuts added up) goes to the member, not retired, with the largest share, the earliest added on a tie. */
-    private static List<BigDecimal> cuts(BigDecimal pot, List<PoolMember> members, List<Boolean> retired) {
+    /** Each member's cut of {@code pot}, in the order of {@code members}. A member with a cut is one neither
+     *  retired nor on a hold in force on the sheet's today; any other member gets 0.00. Each member with a cut
+     *  gets the pot times their share over the shares of the members with a cut added up, rounded half to
+     *  even to two decimals; the remainder (the pot minus the cuts added up) goes to the member with a cut
+     *  with the largest share, the earliest added on a tie. When no member has a cut, each gets 0.00. */
+    private static List<BigDecimal> cuts(BigDecimal pot, List<PoolMember> members, List<Boolean> retired,
+            List<Boolean> held) {
+        BigDecimal shares = BigDecimal.ZERO;
+        for (int i = 0; i < members.size(); i++) {
+            if (!retired.get(i) && !held.get(i)) {
+                shares = shares.add(members.get(i).getShare());
+            }
+        }
         List<BigDecimal> cuts = new java.util.ArrayList<>();
         BigDecimal sum = BigDecimal.ZERO.setScale(2);
         int largest = -1;
         for (int i = 0; i < members.size(); i++) {
             BigDecimal cut = BigDecimal.ZERO.setScale(2);
-            if (!retired.get(i)) {
+            if (!retired.get(i) && !held.get(i) && shares.signum() > 0) {
                 BigDecimal share = members.get(i).getShare();
-                cut = pot.multiply(share).divide(FULL_SHARE, 2, java.math.RoundingMode.HALF_EVEN);
+                cut = pot.multiply(share).divide(shares, 2, java.math.RoundingMode.HALF_EVEN);
                 if (largest < 0 || share.compareTo(members.get(largest).getShare()) > 0) {
                     largest = i;
                 }
