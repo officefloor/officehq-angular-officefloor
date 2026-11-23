@@ -62,23 +62,36 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         return figure == null ? null : figure.add(lateCharge(claim, figure, sheet));
     }
 
-    /** The late charge of an overdue claim whose figure is {@code figure}: the late percent in force on
-     *  the claim's date, of it, for every full 30 days it is overdue (past its due-by, up to the
-     *  sheet's today), rounded like due (by the claim's rounding mode under the policy date in force,
-     *  two decimals); 0.00 when it is not overdue. Never bound by a statement: it follows the sheet's
-     *  today until the claim is settled. */
+    /** The late charge of an overdue claim whose figure is {@code figure}: for each full 30 days it is
+     *  overdue (each boundary date: its due-by plus 30, 60, 90 ... days, up to the sheet's today), the
+     *  late percent in force on that boundary date, of the figure, rounded like due (by the claim's
+     *  rounding mode under the policy date in force, two decimals), added up; a boundary whose percent
+     *  is 0.00 adds nothing. 0.00 when it is not overdue. Never bound by a statement: it follows the
+     *  sheet's today until the claim is settled. */
     public static BigDecimal lateCharge(Claim claim, BigDecimal figure, Sheet sheet) {
-        BigDecimal zero = BigDecimal.ZERO.setScale(2);
-        BigDecimal latePct = sheet.latePctOn(claim.getDate());
-        if (figure == null || claim.isCorrection() || latePct == null || latePct.signum() == 0 || !isOverdue(claim, sheet)) {
-            return zero;
+        if (figure == null || claim.isCorrection() || !isOverdue(claim, sheet)) {
+            return BigDecimal.ZERO.setScale(2);
         }
-        long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy(claim, sheet), sheet.getToday()) / 30;
-        if (periods <= 0) {
-            return zero;
+        return chargeByBoundary(figure, dueBy(claim, sheet), sheet, claim.roundingMode(sheet.policyDateInForce()));
+    }
+
+    /** The late charges of {@code figure} at each full-30-day boundary after {@code dueBy} up to the
+     *  sheet's today, each at the late percent in force on its boundary date, added up. */
+    static BigDecimal chargeByBoundary(BigDecimal figure, LocalDate dueBy, Sheet sheet, java.math.RoundingMode mode) {
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        LocalDate today = sheet.getToday();
+        if (today == null) {
+            return total;
         }
-        return Rate.due(figure, latePct.multiply(BigDecimal.valueOf(periods)),
-                claim.roundingMode(sheet.policyDateInForce()));
+        long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy, today) / 30;
+        for (long i = 1; i <= periods; i++) {
+            BigDecimal latePct = sheet.latePctOn(dueBy.plusDays(30 * i));
+            if (latePct == null || latePct.signum() == 0) {
+                continue;
+            }
+            total = total.add(Rate.due(figure, latePct, mode));
+        }
+        return total;
     }
 
     /** The claim's due figure: the due fixed when it was settled, else the figure a statement bound

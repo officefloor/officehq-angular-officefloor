@@ -61,7 +61,7 @@ function reasonOf(err: unknown, fallback: string): string {
 // The sheet's settings: the clerk limit (a clerk settles only a claim whose due is at or below it),
 // the floor (a claim's live due is at least it), the terms (a claim's due-by is fixed when it is
 // created: its date plus the terms of its person's grade then, a grade's own or else the sheet's),
-// the late percent (an overdue claim's due gains it of its figure for every full 30 days overdue)
+// the late percent (an overdue claim's due gains, per full 30 days overdue, the percent in force on that boundary date of its figure)
 // the policy date (a claim dated before it rounds half up, on or after it half to even; blank: the
 // sheet's today) and the roles assigned to user names (clerk, the default for any name, or steward).
 // The clerk limit, floor, terms (the sheet's and each grade's), late percent and cap are dated: each

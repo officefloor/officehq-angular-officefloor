@@ -96,8 +96,8 @@ export interface PersonDto {
   excess: string;
   /** The person's due-total for each of the sheet's periods, by from-date (fixed once closed). */
   periodTotals: PersonPeriodTotalDto[];
-  /** The late percent with two decimals: an overdue claim's due gains it of its figure for every
-   *  full 30 days it is overdue (starts at 0.00). */
+  /** The late percent with two decimals: an overdue claim's due gains, for each full 30 days it is overdue, the
+   *  percent in force on that boundary date of its figure (starts at 0.00). */
   latePct: string;
 }
 
@@ -175,8 +175,8 @@ export interface SheetDto {
   overdueCount: number;
   /** Everyone's overdue-total added up, with two decimals. */
   overdueTotal: string;
-  /** The late percent with two decimals: an overdue claim's due gains it of its figure for every
-   *  full 30 days it is overdue (starts at 0.00). */
+  /** The late percent with two decimals: an overdue claim's due gains, for each full 30 days it is overdue, the
+   *  percent in force on that boundary date of its figure (starts at 0.00). */
   latePct: string;
   /** The policy date (yyyy-MM-dd; '' when blank, the sheet's today then): a claim dated before it
    *  rounds half up, one on or after it half to even. */
