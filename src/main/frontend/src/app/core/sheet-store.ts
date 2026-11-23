@@ -16,6 +16,8 @@ export interface ClaimDto {
   status: ClaimStatus;
   /** The claim's number on the sheet, given when it is opened; '' for a draft or a voided claim. */
   number: string;
+  /** The user who opened the claim; '' for a draft or a voided claim. */
+  openedBy: string;
 }
 
 /** A claim starts DRAFT; only OPEN and SETTLED claims count toward claimed and due totals. */

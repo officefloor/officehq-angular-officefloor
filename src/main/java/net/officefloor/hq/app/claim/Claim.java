@@ -44,6 +44,10 @@ public class Claim {
     @Column(name = "settled_due", precision = 14, scale = 2)
     private BigDecimal settledDue;
 
+    /** The user who opened the claim; null for a draft or a voided claim. */
+    @Column(name = "opened_by")
+    private String openedBy;
+
     protected Claim() {
     }
 
@@ -114,6 +118,14 @@ public class Claim {
 
     public void setSettledDue(BigDecimal settledDue) {
         this.settledDue = settledDue;
+    }
+
+    public String getOpenedBy() {
+        return openedBy;
+    }
+
+    public void setOpenedBy(String openedBy) {
+        this.openedBy = openedBy;
     }
 
     /** Whether the claim counts toward claimed, due-total and every total. */
