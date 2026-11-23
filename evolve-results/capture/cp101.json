@@ -1,0 +1,64 @@
+{
+  "checkpoint": 101,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp101_audit-viewer",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add an audit viewer to the screen: a filter entry, a show button and a list of lines. With the\nfilter blank it lists every audit line of this sheet exactly as the file holds it, newest first.\nWith a name in the filter it lists only the lines about that person: those carrying name=<the\nname> or person=<the name>, compared as names are compared (case and surrounding spaces ignored).\nThe viewer reads what the file holds; it is not a second record.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd an audit viewer to the screen: a filter entry, a show button and a list of lines. With the\nfilter blank it lists every audit line of this sheet exactly as the file holds it, newest first.\nWith a name in the filter it lists only the lines about that person: those carrying name=<the\nname> or person=<the name>, compared as names are compared (case and surrounding spaces ignored).\nThe viewer reads what the file holds; it is not a second record.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ea824ea82f9a884e300e31af37c0b29011613c9d",
+  "reset_sha": "",
+  "preagent_sha": "14d2908a0f2c971f423c5787bb9160799600e34b",
+  "prev_sha": "14d2908a0f2c971f423c5787bb9160799600e34b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5235032000000001,
+    "input_tokens": 24,
+    "output_tokens": 6217,
+    "cache_read_tokens": 389296,
+    "cache_creation_tokens": 40151,
+    "num_turns": 12,
+    "duration_ms": 221917,
+    "duration_api_ms": 56111,
+    "model": "claude-opus-5-5",
+    "session_id": "782ef4b4-f24e-435f-ae63-89360df964cd",
+    "stop_reason": "success",
+    "result_text": "I added the audit viewer, and all 4 tests in `bin/e2e` pass.\n\n**What it does**\n- **Blank filter:** pressing show lists every audit line for the loaded sheet, newest first, exactly as the file holds it.\n- **Name in the filter:** it lists only the lines with `name=<name>` or `person=<name>`. Names are compared the same way the rest of the app compares them: spaces at either end and case are ignored, so `\" ada \"` matches `Ada`.\n- **Read-only:** it reads the audit file each time you press show. It stores nothing and writes no audit lines of its own.\n- **Names with spaces:** a name like `Ada Lovelace` still matches. The name is read up to the next `key=` field on the line, not just to the next space.\n\n**Changes**\n- **Server:** a new read endpoint, `GET /api/sheets/{sheetId}/audit?name=`, in `src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml`. It calls `src/main/java/net/officefloor/hq/app/audit/ViewAudit.java`, which does the name filtering and the newest-first order. I also added a `linesOf(sheetId)` method to `Audit.java` that picks out this sheet's lines from the file.\n- **Front end:** a new component, `src/main/frontend/src/app/features/audit/audit-viewer.ts`, with `audit-filter`, `audit-show` and an `audit-line` for each line. I placed it on the home screen below the people list and added an `auditLines()` call to the sheet store.\n- **Behaviour on press:** the old list is cleared as soon as you press show, so you never see stale lines while the new ones load. If the read fails, an `audit-error` message shows; the test doesn't check that message.\n\nNo stored data or schema changed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5235032000000001,
+        "num_turns": 12,
+        "duration_ms": 221917,
+        "duration_api_ms": 56111,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp101.agent.jsonl",
+  "agent_diff_file": "cp101.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
