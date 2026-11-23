@@ -51,6 +51,13 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
         [value]="ref()"
         (input)="onField(ref, $event)"
       />
+      <label [for]="fid('tags')">Tags (comma separated)</label>
+      <input
+        [id]="fid('tags')"
+        data-testid="claim-form-tags"
+        [value]="tags()"
+        (input)="onField(tags, $event)"
+      />
       <button type="submit" data-testid="claim-form-submit">
         {{ editingId() === null ? 'Add claim' : 'Save claim' }}
       </button>
@@ -74,6 +81,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             on <span data-testid="claim-date">{{ c.date }}</span>
             <span data-testid="claim-note">{{ c.note }}</span>
             @if (c.ref) {— ref }<span data-testid="claim-ref">{{ c.ref }}</span>
+            @if (c.tags) {— tags }<span data-testid="claim-tags">{{ c.tags }}</span>
             @if (c.corrects) {— corrects No. }<span data-testid="claim-corrects">{{ c.corrects }}</span>
             — due <span data-testid="claim-due">{{ c.due }}</span>
             <span data-testid="claim-status">{{ c.status }}</span>
@@ -255,6 +263,7 @@ export class Claims {
   protected readonly note = signal('');
   protected readonly corrects = signal('');
   protected readonly ref = signal('');
+  protected readonly tags = signal('');
   protected readonly editingId = signal<number | null>(null);
   /** The open editor's lock on its claim: being taken (the edit button was pressed and the store has
    *  not answered yet), held, or refused (another user's editor locks it, or it cannot be edited). */
@@ -393,7 +402,7 @@ export class Claims {
       return;
     }
     try {
-      await this.sheets.editClaim(c.id, { amount, date: c.date, note: c.note, corrects: c.corrects, ref: c.ref });
+      await this.sheets.editClaim(c.id, { amount, date: c.date, note: c.note, corrects: c.corrects, ref: c.ref, tags: c.tags });
       this.inlineAmounts.update((amounts) => {
         const next = { ...amounts };
         delete next[c.id];
@@ -615,6 +624,7 @@ export class Claims {
         [this.note, fresh.note],
         [this.corrects, fresh.corrects],
         [this.ref, fresh.ref],
+        [this.tags, fresh.tags],
       ];
       for (const [field, value] of fields) if (!this.typed.has(field)) field.set(value);
     } else {
@@ -631,6 +641,7 @@ export class Claims {
     this.note.set(c.note);
     this.corrects.set(c.corrects);
     this.ref.set(c.ref);
+    this.tags.set(c.tags);
     this.error.set('');
   }
 
@@ -683,6 +694,7 @@ export class Claims {
     this.note.set('');
     this.corrects.set('');
     this.ref.set('');
+    this.tags.set('');
     this.error.set('');
   }
 
@@ -713,6 +725,7 @@ export class Claims {
       note: this.note().trim(),
       corrects: this.corrects().trim(),
       ref: this.ref().trim(),
+      tags: this.tags().trim(),
     };
     if (!AMOUNT.test(claim.amount)) {
       this.error.set('The amount must be a number with up to two decimals.');

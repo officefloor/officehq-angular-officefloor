@@ -98,6 +98,18 @@ public class Claim {
         this.ref = ref;
     }
 
+    /** The claim's tags, sorted and comma separated (see {@link ClaimTags}); null when none. */
+    @Column(name = "tags")
+    private String tags;
+
+    public String getTags() {
+        return tags;
+    }
+
+    public void setTags(String tags) {
+        this.tags = tags;
+    }
+
     @Column(name = "reminded_on")
     private LocalDate remindedOn;
 

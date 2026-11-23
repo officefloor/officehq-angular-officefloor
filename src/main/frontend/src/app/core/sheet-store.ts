@@ -48,6 +48,8 @@ export interface ClaimDto {
   reminded: string;
   /** The claim's external reference; '' when none. */
   ref: string;
+  /** The claim's tags, sorted, comma and space separated; '' when none. */
+  tags: string;
 }
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
@@ -67,6 +69,8 @@ export interface ClaimInput {
   corrects: string;
   /** The claim's external reference (trimmed); '' for none. Unique on the sheet, ignoring case. */
   ref: string;
+  /** The claim's tags, comma separated (trimmed and lower-cased by the store); '' for none. */
+  tags: string;
 }
 
 export interface PersonDto {
@@ -254,6 +258,8 @@ export interface SheetDto {
   holidays: string[];
   /** Each grade's grace days in force on the sheet's today; '' when none. */
   gradeGrace: Record<string, string>;
+  /** For every tag ever used on the sheet, sorted: the due of the claims that count carrying it. */
+  tagTotals: Record<string, string>;
 }
 
 /** A steward (by) delegating the steward role to a user from a from-date to a to-date (yyyy-MM-dd),

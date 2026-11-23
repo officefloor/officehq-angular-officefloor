@@ -40,7 +40,7 @@ public class ValidatePasteClaims {
             }
             ClaimInput input;
             try {
-                input = ClaimChecks.check(new ClaimRequest(fields[1], date, note, "", ref));
+                input = ClaimChecks.check(new ClaimRequest(fields[1], date, note, "", ref, ""));
             } catch (InvalidClaimException e) {
                 throw new InvalidClaimException("Line " + number + ": " + e.getMessage());
             }

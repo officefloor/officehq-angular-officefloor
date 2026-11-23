@@ -55,6 +55,7 @@ public class ApplySplit {
         split.setOpenedBy(user);
         split.setStatus(ClaimStatus.OPEN);
         split.setSplitFrom(claim.getNumber());
+        split.setTags(claim.getTags());
         ClaimLog.record(split, sheet, person, rates, user);
         repository.save(split);
         splitOut.set(new SplitClaim(split));

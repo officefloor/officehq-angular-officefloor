@@ -23,6 +23,15 @@ import { BulkGrade } from './bulk-grade';
         Settled total: <strong data-testid="rollup-settled-total">{{ settledTotal() }}</strong>
         — open total: <strong data-testid="rollup-open-total">{{ openTotal() }}</strong>
       </p>
+      @if (tagTotals().length > 0) {
+        <ul aria-label="Due total per tag">
+          @for (t of tagTotals(); track t.tag) {
+            <li>
+              Tag {{ t.tag }}: <strong [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ t.due }}</strong>
+            </li>
+          }
+        </ul>
+      }
       <form (submit)="submit($event)" [attr.aria-label]="editingId() === null ? 'Add person' : 'Edit person'">
         <label for="person-form-name">Name</label>
         <input
@@ -266,6 +275,9 @@ export class People {
   protected readonly holdFroms = signal<Record<number, string>>({});
   protected readonly holdTos = signal<Record<number, string>>({});
   protected readonly claimedTotal = computed(() => this.sheets.current()?.claimedTotal ?? '0.00');
+  protected readonly tagTotals = computed(() =>
+    Object.entries(this.sheets.current()?.tagTotals ?? {}).map(([tag, due]) => ({ tag, due })),
+  );
   protected readonly dueTotal = computed(() => this.sheets.current()?.dueTotal ?? '0.00');
   protected readonly settledTotal = computed(() => this.sheets.current()?.settledTotal ?? '0.00');
   protected readonly openTotal = computed(() => this.sheets.current()?.openTotal ?? '0.00');

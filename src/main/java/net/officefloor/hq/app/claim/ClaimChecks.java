@@ -56,6 +56,7 @@ public final class ClaimChecks {
             throw new InvalidClaimException("Only a correction (a negative amount) corrects a claim.");
         }
         String refText = request.ref() == null ? "" : request.ref().trim();
-        return new ClaimInput(value, date, note, corrects, refText.isEmpty() ? null : refText);
+        return new ClaimInput(value, date, note, corrects, refText.isEmpty() ? null : refText,
+                ClaimTags.normalise(request.tags()));
     }
 }

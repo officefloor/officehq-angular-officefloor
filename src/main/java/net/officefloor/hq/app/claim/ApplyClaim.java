@@ -34,6 +34,8 @@ public class ApplyClaim {
         claim.setDate(input.dateOn(sheet));
         claim.setNote(input.note());
         claim.setRef(input.ref());
+        claim.setTags(input.tags());
+        sheet.useTags(input.tags());
         claim.setLockedBy(null);
         repository.save(claim);
     }

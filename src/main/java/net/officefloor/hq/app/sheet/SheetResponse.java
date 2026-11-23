@@ -33,7 +33,7 @@ import net.officefloor.hq.app.statement.Statement;
  *  when it has none and uses the sheet's terms), cap (two decimals, "" when none: each person's due-total
  *  is at most it, and every sum of due-totals uses the capped figure), proofThreshold (two decimals, "" when none,
  *  the value in force on the sheet's today), perms (the permission matrix: each action's roles, comma
- *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals simply added up, not trimmed), gradeGrace (each grade's grace days in force on the sheet's today, "" when none). Each person shows their
+ *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals simply added up, not trimmed), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags). Each person shows their
  *  patrons and backing (see {@link PersonResponse#withPatrons}). */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
@@ -41,20 +41,20 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms,
         String cap, String proofThreshold, Map<String, String> perms, String graceDays, List<Long> watched,
         List<DelegationRow> delegations, String archived, String noteThreshold, String entryDate, String settledTotal, String openTotal,
-        List<String> holidays, Map<String, String> gradeGrace) {
+        List<String> holidays, Map<String, String> gradeGrace, Map<String, String> tagTotals) {
 
     /** The sheet with the ids of the people the signed-in user watches. */
     public SheetResponse withWatched(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace);
+                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals);
     }
 
     /** The sheet with its delegations, in the order they were made. */
     public SheetResponse withDelegations(List<DelegationRow> rows) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace);
+                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals);
     }
 
     /** The sheet with the people {@code user} watches and the sheet's delegations. */
@@ -187,7 +187,32 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sheet.getEntryDate() == null ? "" : sheet.getEntryDate().toString(),
                 plainSum(shown.stream().map(PersonResponse::settledTotal).toList()),
                 plainSum(shown.stream().map(PersonResponse::openTotal).toList()),
-                sheet.getHolidays().stream().map(LocalDate::toString).toList(), gradeGrace(sheet));
+                sheet.getHolidays().stream().map(LocalDate::toString).toList(), gradeGrace(sheet),
+                tagTotals(sheet, claims, shown));
+    }
+
+    /** For every tag ever used on the sheet (those it records and those its claims carry), sorted: the due
+     *  of the claims that count (see {@link PersonResponse#counts}) carrying it, skipping n/a (two decimals). */
+    static Map<String, String> tagTotals(Sheet sheet, List<Claim> claims, List<PersonResponse> people) {
+        Map<String, BigDecimal> totals = new TreeMap<>();
+        sheet.getTags().forEach(t -> totals.put(t, BigDecimal.ZERO));
+        claims.forEach(c -> net.officefloor.hq.app.claim.ClaimTags.list(c.getTags())
+                .forEach(t -> totals.putIfAbsent(t, BigDecimal.ZERO)));
+        LocalDate today = sheet.getToday();
+        for (PersonResponse p : people) {
+            for (ClaimResponse c : p.claims()) {
+                if (c.tags().isEmpty() || "n/a".equals(c.due()) || !p.counts(c, today)) {
+                    continue;
+                }
+                BigDecimal due = new BigDecimal(c.due());
+                for (String t : c.tags().split(", ")) {
+                    totals.merge(t, due, BigDecimal::add);
+                }
+            }
+        }
+        Map<String, String> shown = new java.util.LinkedHashMap<>();
+        totals.forEach((t, v) -> shown.put(t, v.setScale(2).toPlainString()));
+        return shown;
     }
 
     /** The figures added up (two decimals), none left out. */

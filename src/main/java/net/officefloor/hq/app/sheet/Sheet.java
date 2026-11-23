@@ -37,6 +37,25 @@ public class Sheet {
     @Column(name = "holiday", nullable = false)
     private java.util.Set<LocalDate> holidays = new java.util.HashSet<>();
 
+    /** Every tag ever used on the sheet's claims. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "sheet_tag", joinColumns = @JoinColumn(name = "sheet_id"))
+    @Column(name = "tag", nullable = false)
+    private java.util.Set<String> tags = new java.util.HashSet<>();
+
+    /** Every tag ever used on the sheet's claims, sorted. */
+    public List<String> getTags() {
+        return tags == null ? List.of() : tags.stream().sorted().toList();
+    }
+
+    /** Record {@code claimTags} (as held on a claim; null: none) as used on the sheet. */
+    public void useTags(String claimTags) {
+        if (tags == null) {
+            tags = new java.util.HashSet<>();
+        }
+        tags.addAll(net.officefloor.hq.app.claim.ClaimTags.list(claimTags));
+    }
+
     /** The sheet's holidays, earliest first. */
     public List<LocalDate> getHolidays() {
         return holidays.stream().sorted().toList();

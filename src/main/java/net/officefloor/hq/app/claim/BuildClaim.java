@@ -21,6 +21,8 @@ public class BuildClaim {
         Claim claim = new Claim(sheet.getId(), person.getId(), input.amount(), input.dateOn(sheet), input.note(),
                 input.corrects());
         claim.setRef(input.ref());
+        claim.setTags(input.tags());
+        sheet.useTags(input.tags());
         claim.setDueBy(dueBy);
         claim.setLateEntry(ClosedPeriods.isLateEntry(periods, sheet.getId(), dueBy));
         claim.setCorrectsDate(Corrections.correctedDate(repository, sheet.getId(), person.getId(), input));
