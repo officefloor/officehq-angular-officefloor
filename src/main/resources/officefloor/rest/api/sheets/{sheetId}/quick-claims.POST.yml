@@ -1,0 +1,34 @@
+# Quick-add a DRAFT claim (sheet's today, empty note) for a person named by text, adding the person
+# with grade A when the name is not on the sheet. Validate first so an empty name or a bad amount is
+# refused (400) and nothing is written. One transaction: a claim refused later (e.g. a closed
+# period) takes back the added person and writes no audit line.
+validate:
+  class: net.officefloor.hq.app.quickadd.ValidateQuickAdd
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: person
+person:
+  class: net.officefloor.hq.app.quickadd.FindOrAddPerson
+  govern: [ transaction ]
+  next: rollupBefore
+rollupBefore:
+  class: net.officefloor.hq.app.rollup.SnapshotRollup
+  govern: [ transaction ]
+  next: build
+build:
+  class: net.officefloor.hq.app.claim.BuildClaim
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.claim.AuditClaimAdded
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.AuditRollup
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

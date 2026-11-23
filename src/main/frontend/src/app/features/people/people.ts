@@ -2,12 +2,13 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
 import { HttpErrorResponse } from '@angular/common/http';
 import { Grade, PersonDto, SheetStore } from '../../core/sheet-store';
 import { Claims } from '../claims/claims';
+import { QuickAdd } from './quick-add';
 
 // The sheet's people: a form that adds a person, or edits one whose editor is open, and the list
 // of everyone in the order they were added.
 @Component({
   selector: 'app-people',
-  imports: [Claims],
+  imports: [Claims, QuickAdd],
   template: `
     <section aria-label="People">
       <h2>People</h2>
@@ -42,6 +43,7 @@ import { Claims } from '../claims/claims';
           <p role="alert" data-testid="person-form-error">{{ error() }}</p>
         }
       </form>
+      <app-quick-add />
       @if (people().length === 0) {
         <p data-testid="people-empty">No people yet.</p>
       } @else {

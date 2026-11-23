@@ -183,6 +183,17 @@ export class SheetStore {
     );
   }
 
+  /** Quick-add a DRAFT claim of `amount`, dated the sheet's today with an empty note, for the person
+   *  named `name` (matched ignoring case and surrounding spaces), adding them with grade A when the
+   *  name is not on the sheet. One change: rejects (HTTP 400) and writes nothing when either the
+   *  person or the claim is refused. */
+  async quickAdd(name: string, amount: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/quick-claims`, { name, amount }),
+    );
+  }
+
   /** Change a claim's amount, date and note. Rejects when refused. */
   async editClaim(claimId: number, claim: ClaimInput): Promise<void> {
     const sheet = this.requireSheet();
