@@ -1,0 +1,64 @@
+{
+  "checkpoint": 77,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp77_note-required",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a note threshold (settings, dated like the floor; SETTING_CHANGED\nkey=note-threshold value=<amount>; blank means none). A claim whose due is above the threshold in\nforce on its date cannot be opened with an empty note: opening it, alone or by the bulk button, is\nrefused with an error on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a note threshold (settings, dated like the floor; SETTING_CHANGED\nkey=note-threshold value=<amount>; blank means none). A claim whose due is above the threshold in\nforce on its date cannot be opened with an empty note: opening it, alone or by the bulk button, is\nrefused with an error on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "85917e840f56bd6911417b84b03bfdd982a0d905",
+  "reset_sha": "",
+  "preagent_sha": "fe0d1a3f57c8dc11b956a644b922726d07c38822",
+  "prev_sha": "fe0d1a3f57c8dc11b956a644b922726d07c38822",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9034412000000002,
+    "input_tokens": 34,
+    "output_tokens": 9018,
+    "cache_read_tokens": 802846,
+    "cache_creation_tokens": 70297,
+    "num_turns": 17,
+    "duration_ms": 250133,
+    "duration_api_ms": 83099,
+    "model": "claude-opus-5-5",
+    "session_id": "8c57f37f-aee3-4640-a9a2-cb2df5dabb5d",
+    "stop_reason": "success",
+    "result_text": "I added the note threshold, and all 4 Playwright tests in `bin/e2e` pass.\n\n**How it behaves**\n- **Setting:** the sheet now has a note threshold, dated like the floor. Blank means there is no threshold. Saving it writes `SETTING_CHANGED key=note-threshold value=<amount>` to the audit file, with `from=<date>` added when a from-date is given.\n- **Opening a claim:** a claim with an empty note can't be opened if its due is above the threshold in force on the claim's date. The due used is the one the claim currently shows, including the floor and any late charge. A refused open shows the error on the claim and changes nothing.\n- **Bulk open:** a claim refused for this reason is counted as refused and left unchanged.\n\n**What changed**\n- **Server:**\n  - The threshold is saved and read back the same way as the existing proof threshold (`Sheet.java`, the four settings files, `SheetResponse.java`).\n  - The open check is a new `refuseIfNoteRequired` in `ApplyClaimAction.java`, which `BulkOpenClaims.java` also calls.\n- **Front end:** the settings screen has a value field and a from-date field for the threshold, plus a display of the value in force (`setting-note-threshold`, `setting-note-threshold-from`, `setting-note-threshold-current`). The sheet's data type in `sheet-store.ts` has the new field.\n- **No database migration was needed:** dated settings are already stored as key/value rows in `sheet_setting`.\n\n**Edge cases**\n- A note of only spaces counts as empty.\n- If a claim's due can't be worked out (shown as n/a), the threshold doesn't block it, which matches how the proof threshold works.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9034412000000002,
+        "num_turns": 17,
+        "duration_ms": 250133,
+        "duration_api_ms": 83099,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp77.agent.jsonl",
+  "agent_diff_file": "cp77.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
