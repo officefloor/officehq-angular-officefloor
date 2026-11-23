@@ -302,6 +302,13 @@ export class PeopleService {
     );
   }
 
+  /** Undo the last merge into the person, as the steward who made it on the same sheet-today: the person as stored after. */
+  mergeUndo(sheetId: string, personId: string, user: string): Promise<Person> {
+    return firstValueFrom(
+      this.http.post<Person>(`${this.url(sheetId)}/${encodeURIComponent(personId)}/merge-undo`, { user }),
+    );
+  }
+
   /** Undo the transfer that brought the person to this sheet, as a steward on the day they arrived: the person as stored back on the sheet they came from. */
   transferUndo(sheetId: string, personId: string, user: string): Promise<Person> {
     return firstValueFrom(

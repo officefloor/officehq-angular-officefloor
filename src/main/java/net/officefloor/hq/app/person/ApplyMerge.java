@@ -4,6 +4,7 @@ import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.setting.Role;
 import net.officefloor.hq.app.setting.SettingsRepository;
+import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -16,7 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
  */
 public class ApplyMerge {
     public void apply(@PathVariable("personId") String personId, @Val MergeChange change, PersonRepository people,
-            SettingsRepository settings, Audit audit, Rollup rollup, Out<Person> personOut)
+            SettingsRepository settings, SheetRepository sheets, Audit audit, Rollup rollup, Out<Person> personOut)
             throws PersonNotFoundException, InvalidPersonException {
         String sheetId = change.sheetId();
         long id = parse(personId);
@@ -37,7 +38,7 @@ public class ApplyMerge {
             throw new InvalidPersonException("A retired person cannot be merged");
         }
         Rollup.Snapshot before = rollup.snapshot(sheetId);
-        people.merge(sheetId, from, into);
+        people.mergeLogged(sheetId, from, into, change.user(), sheets.find(sheetId).orElseThrow().today());
         audit.record("PERSON_MERGED sheet=" + sheetId + " by=" + change.user()
                 + " from=" + from.name() + " into=" + into.name());
         rollup.record(sheetId, change.user(), before);

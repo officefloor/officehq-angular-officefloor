@@ -415,6 +415,90 @@ public class PersonRepository {
         if (!aliasTaken(sheetId, from.name())) addAlias(sheetId, t, from.name());
     }
 
+    /** The last merge into a person on a sheet: who made it, on which sheet-today, and whether it has been undone. */
+    public record MergeEntry(long id, long fromId, String fromName, String byUser, LocalDate mergedOn,
+            boolean nameAliasAdded, boolean undone) {
+    }
+
+    /**
+     * Merge {@code from} into {@code into} as {@link #merge} does, first logging what an undo needs: the merged
+     * person's row, grades and terms as they are, the claims that move and the aliases that are theirs.
+     */
+    public void mergeLogged(String sheetId, Person from, Person into, String user, LocalDate today) {
+        long f = from.id();
+        boolean nameAliasAdded = !aliasTaken(sheetId, from.name());
+        GeneratedKeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement("INSERT INTO merge_log (sheet_id, into_id, from_id, from_name,"
+                    + " by_user, merged_on, name_alias_added) VALUES (?, ?, ?, ?, ?, ?, ?)", new String[] { "ID" });
+            ps.setString(1, sheetId);
+            ps.setLong(2, into.id());
+            ps.setLong(3, f);
+            ps.setString(4, from.name());
+            ps.setString(5, user);
+            ps.setObject(6, today);
+            ps.setBoolean(7, nameAliasAdded);
+            return ps;
+        }, keys);
+        long mergeId = keys.getKey().longValue();
+        String cols = String.join(", ", copyableColumns());
+        jdbc.update("INSERT INTO merge_log_person (merge_id, " + cols + ") SELECT ?, " + cols
+                + " FROM person WHERE sheet_id = ? AND id = ?", mergeId, sheetId, f);
+        jdbc.update("INSERT INTO merge_log_grade (merge_id, from_date, grade) SELECT ?, from_date, grade"
+                + " FROM person_grade WHERE person_id = ?", mergeId, f);
+        jdbc.update("INSERT INTO merge_log_terms (merge_id, from_date, terms) SELECT ?, from_date, terms"
+                + " FROM person_terms WHERE person_id = ?", mergeId, f);
+        jdbc.update("INSERT INTO merge_log_claim (merge_id, claim_id) SELECT ?, id FROM claim"
+                + " WHERE sheet_id = ? AND person_id = ?", mergeId, sheetId, f);
+        jdbc.update("INSERT INTO merge_log_alias (merge_id, alias) SELECT ?, alias FROM person_alias"
+                + " WHERE person_id = ?", mergeId, f);
+        merge(sheetId, from, into);
+    }
+
+    /** The last merge into the person on the sheet, if any. */
+    public Optional<MergeEntry> lastMergeInto(String sheetId, long intoId) {
+        return jdbc.query("SELECT id, from_id, from_name, by_user, merged_on, name_alias_added, undone FROM merge_log"
+                + " WHERE sheet_id = ? AND into_id = ? ORDER BY id DESC LIMIT 1",
+                (rs, n) -> new MergeEntry(rs.getLong("id"), rs.getLong("from_id"), rs.getString("from_name"),
+                        rs.getString("by_user"), rs.getObject("merged_on", LocalDate.class),
+                        rs.getBoolean("name_alias_added"), rs.getBoolean("undone")),
+                sheetId, intoId).stream().findFirst();
+    }
+
+    /**
+     * Undo a merge into {@code intoId}: the merged person is back, with their own id, at the end of the list, with
+     * their grades and terms, the claims that came from them (as they are now) and their own aliases, which leave
+     * the other's (as does their name, when the merge made it an alias). Patron and pool changes stay.
+     */
+    public void undoMerge(String sheetId, long intoId, MergeEntry entry) {
+        long f = entry.fromId();
+        String cols = String.join(", ", copyableColumns());
+        jdbc.update("INSERT INTO person (" + cols + ") SELECT " + cols + " FROM merge_log_person WHERE merge_id = ?",
+                entry.id());
+        jdbc.update("UPDATE person SET position = (SELECT COALESCE(MAX(q.position), 0) + 1 FROM person q"
+                + " WHERE q.sheet_id = ? AND q.id <> ?) WHERE sheet_id = ? AND id = ?", sheetId, f, sheetId, f);
+        jdbc.update("INSERT INTO person_grade (person_id, from_date, grade) SELECT ?, from_date, grade"
+                + " FROM merge_log_grade WHERE merge_id = ?", f, entry.id());
+        jdbc.update("INSERT INTO person_terms (person_id, from_date, terms) SELECT ?, from_date, terms"
+                + " FROM merge_log_terms WHERE merge_id = ?", f, entry.id());
+        jdbc.update("UPDATE claim SET person_id = ? WHERE sheet_id = ? AND person_id = ? AND id IN"
+                + " (SELECT claim_id FROM merge_log_claim WHERE merge_id = ?)", f, sheetId, intoId, entry.id());
+        if (entry.nameAliasAdded()) {
+            jdbc.update("DELETE FROM person_alias WHERE person_id = ? AND alias_key = ?", intoId, key(entry.fromName()));
+        }
+        jdbc.update("UPDATE person_alias SET person_id = ? WHERE person_id = ? AND alias IN"
+                + " (SELECT alias FROM merge_log_alias WHERE merge_id = ?)", f, intoId, entry.id());
+        jdbc.update("UPDATE merge_log SET undone = TRUE WHERE id = ?", entry.id());
+    }
+
+    /** The person columns a merge log keeps and an undo writes back: stored (not generated) in both tables. */
+    private List<String> copyableColumns() {
+        return jdbc.queryForList("SELECT p.COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS p JOIN INFORMATION_SCHEMA.COLUMNS m"
+                + " ON m.TABLE_SCHEMA = p.TABLE_SCHEMA AND m.TABLE_NAME = 'MERGE_LOG_PERSON' AND m.COLUMN_NAME = p.COLUMN_NAME"
+                + " WHERE p.TABLE_SCHEMA = 'PUBLIC' AND p.TABLE_NAME = 'PERSON' AND p.IS_GENERATED = 'NEVER'"
+                + " AND m.IS_GENERATED = 'NEVER' ORDER BY p.ORDINAL_POSITION", String.class);
+    }
+
     /**
      * Fold {@code from}'s figures fixed for closed (or soft-closed) periods, and their pasted opening balances, into
      * {@code into}'s: each period's figure becomes the sum of both (a row only {@code from} has moves to {@code into}).

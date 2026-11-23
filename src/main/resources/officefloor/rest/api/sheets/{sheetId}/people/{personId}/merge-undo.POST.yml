@@ -1,0 +1,12 @@
+# POST /api/sheets/{sheetId}/people/{personId}/merge-undo — the steward who made the last merge into the person undoes
+# it on the same sheet-today: the merged person is back with the claims that came from them and their own aliases.
+validate:
+  class: net.officefloor.hq.app.person.ValidateMergeUndo
+  next: apply
+apply:
+  class: net.officefloor.hq.app.person.ApplyMergeUndo
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithPerson
+  govern: [ transaction ]

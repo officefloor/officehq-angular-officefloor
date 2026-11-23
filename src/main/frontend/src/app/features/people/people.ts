@@ -1033,6 +1033,15 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
                 >
                   Merge
                 </button>
+                <button
+                  type="button"
+                  data-testid="person-merge-undo"
+                  [attr.aria-label]="'Undo the last merge into ' + p.name"
+                  [disabled]="mergeBusy() === p.id"
+                  (click)="mergeUndo(p)"
+                >
+                  Undo merge
+                </button>
                 <label [for]="'person-transfer-to-' + p.id">Transfer to sheet</label>
                 <input
                   [id]="'person-transfer-to-' + p.id"
@@ -2476,6 +2485,30 @@ export class People {
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.rowError.set({ id: p.id, message: msg ?? 'The person could not be merged.' });
+    } finally {
+      this.mergeBusy.set(null);
+    }
+  }
+
+  /** Undo the last merge into the person: the merged person comes back; the sheet is re-read, as every total moves. */
+  protected async mergeUndo(p: Person): Promise<void> {
+    if (this.mergeBusy() !== null) return;
+    this.rowError.set(null);
+    this.patronError.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.rowError.set({ id: p.id, message: 'Load a sheet first.' });
+      return;
+    }
+    this.mergeBusy.set(p.id);
+    try {
+      await this.service.mergeUndo(sheet.id, p.id, user);
+      if (this.sheets.current()?.id !== sheet.id) return;
+      await Promise.all([this.reload(sheet.id), this.pools.reload(sheet.id).catch(() => undefined)]);
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.rowError.set({ id: p.id, message: msg ?? 'The merge could not be undone.' });
     } finally {
       this.mergeBusy.set(null);
     }
