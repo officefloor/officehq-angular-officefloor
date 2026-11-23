@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /** Bind the pasted text and check every line by the claim form's rules before anything is loaded or
  *  written: a line is {@code name,amount,date,note}, the note may hold commas, the date may be blank and
- *  the note absent. Blank lines are skipped; a paste with no line is refused. */
+ *  the note absent; a note ending in {@code " #<reference>"} gives the claim that reference. Blank lines are skipped; a paste with no line is refused. */
 public class ValidatePasteClaims {
 
     public void validate(@RequestBody PasteClaimsRequest request, Out<PastedClaims> pasted)
@@ -30,10 +30,17 @@ public class ValidatePasteClaims {
                 throw new InvalidClaimException("Line " + number + ": give the claim an amount.");
             }
             String date = fields.length > 2 ? fields[2] : "";
-            String note = fields.length > 3 ? fields[3] : "";
+            String note = fields.length > 3 ? fields[3].trim() : "";
+            String ref = "";
+            int hash = note.lastIndexOf(" #");
+            if (hash >= 0 && !note.substring(hash + 2).isBlank()) {
+                // " #<reference>" at the end of the note is the claim's reference, not part of the note
+                ref = note.substring(hash + 2);
+                note = note.substring(0, hash);
+            }
             ClaimInput input;
             try {
-                input = ClaimChecks.check(new ClaimRequest(fields[1], date, note, ""));
+                input = ClaimChecks.check(new ClaimRequest(fields[1], date, note, "", ref));
             } catch (InvalidClaimException e) {
                 throw new InvalidClaimException("Line " + number + ": " + e.getMessage());
             }

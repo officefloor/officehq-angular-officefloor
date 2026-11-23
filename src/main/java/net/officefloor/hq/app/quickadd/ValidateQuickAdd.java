@@ -19,7 +19,7 @@ public class ValidateQuickAdd {
         PersonRequest checkedPerson = PersonChecks.check(
                 new PersonRequest(request == null ? null : request.name(), "A", null));
         ClaimInput checkedClaim = ClaimChecks.check(
-                new ClaimRequest(request == null ? null : request.amount(), "", "", ""));
+                new ClaimRequest(request == null ? null : request.amount(), "", "", "", ""));
         person.set(checkedPerson);
         claim.set(checkedClaim);
     }

@@ -85,6 +85,19 @@ public class Claim {
     private LocalDate deferredUntil;
 
     /** The last sheet-today a reminder was written for the claim; null when never reminded. */
+    /** The claim's external reference (trimmed); null when none. No two claims of a sheet share
+     *  one, compared without regard to case (see {@link ClaimRefs}). */
+    @Column(name = "ref")
+    private String ref;
+
+    public String getRef() {
+        return ref;
+    }
+
+    public void setRef(String ref) {
+        this.ref = ref;
+    }
+
     @Column(name = "reminded_on")
     private LocalDate remindedOn;
 

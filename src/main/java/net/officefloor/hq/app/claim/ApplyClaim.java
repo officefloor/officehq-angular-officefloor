@@ -27,11 +27,13 @@ public class ApplyClaim {
             RetiredPeople.refuseIfAfterRetirement(person, input.dateOn(sheet));
         }
         Corrections.refuseIfNotCorrecting(repository, sheet.getId(), claim.getPersonId(), input);
+        ClaimRefs.refuseIfUsed(repository, sheet.getId(), input.ref(), claim.getId());
         claim.setAmount(input.amount());
         claim.setCorrects(input.corrects());
         claim.setCorrectsDate(Corrections.correctedDate(repository, sheet.getId(), claim.getPersonId(), input));
         claim.setDate(input.dateOn(sheet));
         claim.setNote(input.note());
+        claim.setRef(input.ref());
         claim.setLockedBy(null);
         repository.save(claim);
     }

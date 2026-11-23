@@ -26,5 +26,8 @@ public interface ClaimRepository extends JpaRepository<Claim, Long> {
     /** The sheet's claims given {@code number} (a number is never reused, so at most one). */
     List<Claim> findBySheetIdAndNumber(String sheetId, String number);
 
+    /** The sheet's claims carrying {@code ref}, compared without regard to case. */
+    List<Claim> findBySheetIdAndRefIgnoreCase(String sheetId, String ref);
+
     Optional<Claim> findByIdAndSheetId(Long id, String sheetId);
 }

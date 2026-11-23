@@ -55,6 +55,7 @@ public final class ClaimChecks {
         if (value.signum() >= 0 && corrects != null) {
             throw new InvalidClaimException("Only a correction (a negative amount) corrects a claim.");
         }
-        return new ClaimInput(value, date, note, corrects);
+        String refText = request.ref() == null ? "" : request.ref().trim();
+        return new ClaimInput(value, date, note, corrects, refText.isEmpty() ? null : refText);
     }
 }

@@ -44,6 +44,13 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
         [value]="corrects()"
         (input)="onField(corrects, $event)"
       />
+      <label [for]="fid('ref')">Reference</label>
+      <input
+        [id]="fid('ref')"
+        data-testid="claim-form-ref"
+        [value]="ref()"
+        (input)="onField(ref, $event)"
+      />
       <button type="submit" data-testid="claim-form-submit">
         {{ editingId() === null ? 'Add claim' : 'Save claim' }}
       </button>
@@ -66,6 +73,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <span data-testid="claim-amount">{{ c.amount }}</span>
             on <span data-testid="claim-date">{{ c.date }}</span>
             <span data-testid="claim-note">{{ c.note }}</span>
+            @if (c.ref) {— ref }<span data-testid="claim-ref">{{ c.ref }}</span>
             @if (c.corrects) {— corrects No. }<span data-testid="claim-corrects">{{ c.corrects }}</span>
             — due <span data-testid="claim-due">{{ c.due }}</span>
             <span data-testid="claim-status">{{ c.status }}</span>
@@ -246,12 +254,17 @@ export class Claims {
   protected readonly date = signal('');
   protected readonly note = signal('');
   protected readonly corrects = signal('');
+  protected readonly ref = signal('');
   protected readonly editingId = signal<number | null>(null);
   /** The open editor's lock on its claim: being taken (the edit button was pressed and the store has
    *  not answered yet), held, or refused (another user's editor locks it, or it cannot be edited). */
   private lockState: 'pending' | 'held' | 'refused' = 'held';
   /** The answer of the lock being taken: true when it is held. */
   private locking: Promise<boolean> = Promise.resolve(true);
+  /** A cancelled editor's lock being released: the claim it was on (null when none), and the
+   *  release, which a re-opened editor waits for before taking the lock again. */
+  private releasingId: number | null = null;
+  private releasing: Promise<unknown> = Promise.resolve();
   /** The form's fields typed into since the edit button was pressed: those keep what was typed
    *  when the claim's values arrive with its lock. */
   private readonly typed = new Set<ReturnType<typeof signal<string>>>();
@@ -298,7 +311,7 @@ export class Claims {
           if (this.lockState === 'held' && (!open || open.lockedBy !== user)) this.reset();
           return;
         }
-        const locked = user === '' ? undefined : claims.find((c) => c.lockedBy === user);
+        const locked = user === '' ? undefined : claims.find((c) => c.lockedBy === user && c.id !== this.releasingId);
         if (locked) {
           this.lockState = 'held';
           this.locking = Promise.resolve(true);
@@ -380,7 +393,7 @@ export class Claims {
       return;
     }
     try {
-      await this.sheets.editClaim(c.id, { amount, date: c.date, note: c.note, corrects: c.corrects });
+      await this.sheets.editClaim(c.id, { amount, date: c.date, note: c.note, corrects: c.corrects, ref: c.ref });
       this.inlineAmounts.update((amounts) => {
         const next = { ...amounts };
         delete next[c.id];
@@ -582,6 +595,7 @@ export class Claims {
   private async takeLock(c: ClaimDto): Promise<boolean> {
     let held = false;
     let reason = '';
+    await this.releasing; // a cancel of this editor still releasing its lock goes first
     try {
       await this.sheets.lockClaim(c.id);
       held = true;
@@ -600,6 +614,7 @@ export class Claims {
         [this.date, fresh.date],
         [this.note, fresh.note],
         [this.corrects, fresh.corrects],
+        [this.ref, fresh.ref],
       ];
       for (const [field, value] of fields) if (!this.typed.has(field)) field.set(value);
     } else {
@@ -615,6 +630,7 @@ export class Claims {
     this.date.set(c.date);
     this.note.set(c.note);
     this.corrects.set(c.corrects);
+    this.ref.set(c.ref);
     this.error.set('');
   }
 
@@ -624,20 +640,36 @@ export class Claims {
     if (this.editingId() === c.id && this.lockState !== 'held') {
       // the lock was never held (refused, or still being taken): wait for it, release it if taken
       const state = this.lockState;
+      const locking = this.locking;
       this.reset();
-      if (state === 'pending' && (await this.locking)) await this.sheets.unlockClaim(c.id).catch(() => undefined);
+      if (state === 'pending') {
+        await this.release(c.id, locking.then((held) => (held ? this.sheets.unlockClaim(c.id) : undefined)))
+          .catch(() => undefined);
+      }
       return;
     }
+    // the editor closes at once; the store's lock is not taken as an editor to re-open meanwhile
+    if (this.editingId() === c.id) this.reset();
     try {
-      // the store drops the lock first, so the editor is not re-opened from it
-      await this.sheets.unlockClaim(c.id);
-      if (this.editingId() === c.id) this.reset();
+      await this.release(c.id, this.sheets.unlockClaim(c.id));
     } catch (err) {
       const reason =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
           ? err.error
           : '';
       this.setRowError(c.id, reason || 'The claim\'s editor could not be cancelled.');
+    }
+  }
+
+  /** Track the release of claim {@code id}'s lock until it settles. */
+  private async release(id: number, release: Promise<unknown>): Promise<void> {
+    const settled = release.catch(() => undefined);
+    this.releasingId = id;
+    this.releasing = settled;
+    try {
+      await release;
+    } finally {
+      if (this.releasing === settled) this.releasingId = null;
     }
   }
 
@@ -650,6 +682,7 @@ export class Claims {
     this.date.set('');
     this.note.set('');
     this.corrects.set('');
+    this.ref.set('');
     this.error.set('');
   }
 
@@ -679,6 +712,7 @@ export class Claims {
       date: this.date().trim(),
       note: this.note().trim(),
       corrects: this.corrects().trim(),
+      ref: this.ref().trim(),
     };
     if (!AMOUNT.test(claim.amount)) {
       this.error.set('The amount must be a number with up to two decimals.');

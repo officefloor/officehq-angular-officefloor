@@ -8,7 +8,7 @@ import { SheetStore } from '../../core/sheet-store';
   selector: 'app-paste-claims',
   template: `
     <form (submit)="submit($event)" aria-label="Paste claims">
-      <label for="paste-claims">Paste claims (name,amount,date,note — one per line)</label>
+      <label for="paste-claims">Paste claims (name,amount,date,note — one per line; end the note with " #ref" for a reference)</label>
       <textarea
         id="paste-claims"
         data-testid="paste-claims"

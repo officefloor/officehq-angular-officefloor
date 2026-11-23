@@ -41,6 +41,21 @@ public class PasteClaims {
             }
             persons.add(person);
         }
+        java.util.Set<String> refs = new java.util.HashSet<>();
+        for (PastedClaim line : pasted.lines()) {
+            String ref = line.input().ref();
+            if (ref == null) {
+                continue;
+            }
+            try {
+                ClaimRefs.refuseIfUsed(claims, sheet.getId(), ref, null);
+                if (!refs.add(ClaimRefs.key(ref))) {
+                    throw new InvalidClaimException(ClaimRefs.usedMessage(ref));
+                }
+            } catch (InvalidClaimException e) {
+                throw new InvalidClaimException("Line " + line.line() + ": " + e.getMessage());
+            }
+        }
         String user = Audit.user(http);
         RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
         for (int i = 0; i < persons.size(); i++) {
@@ -49,6 +64,7 @@ public class PasteClaims {
             LocalDate date = input.dateOn(sheet);
             Claim claim = new Claim(sheet.getId(), person.getId(), input.amount(), date, input.note(),
                     input.corrects());
+            claim.setRef(input.ref());
             claim.setDueBy(ClosedPeriods.dueByFor(person, sheet, date));
             claim.setLateEntry(ClosedPeriods.isLateEntry(periods, sheet.getId(), claim.getDueBy()));
             claim.setCorrectsDate(Corrections.correctedDate(claims, sheet.getId(), person.getId(), input));
@@ -59,7 +75,8 @@ public class PasteClaims {
         for (int i = 0; i < persons.size(); i++) {
             ClaimInput input = pasted.lines().get(i).input();
             audit.change("CLAIM_ADDED", sheet.getId(), user, "person=" + persons.get(i).getName(),
-                    "amount=" + input.amount().setScale(2).toPlainString(), "date=" + input.dateOn(sheet));
+                    "amount=" + input.amount().setScale(2).toPlainString(), "date=" + input.dateOn(sheet)
+                    + (input.ref() == null ? "" : " ref=" + input.ref()));
             if (ClosedPeriods.isLateEntry(periods, sheet.getId(),
                     ClosedPeriods.dueByFor(persons.get(i), sheet, input.dateOn(sheet)))) {
                 audit.change("LATE_ENTRY", sheet.getId(), user, "person=" + persons.get(i).getName(),

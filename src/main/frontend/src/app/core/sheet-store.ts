@@ -46,6 +46,8 @@ export interface ClaimDto {
   lateEntry: 'yes' | 'no';
   /** The last sheet-today a reminder was written for the claim; '' when never reminded. */
   reminded: string;
+  /** The claim's external reference; '' when none. */
+  ref: string;
 }
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
@@ -63,6 +65,8 @@ export interface ClaimInput {
   /** For a correction (a negative amount): the number of the settled claim of the same person it
    *  corrects; '' for any other claim. */
   corrects: string;
+  /** The claim's external reference (trimmed); '' for none. Unique on the sheet, ignoring case. */
+  ref: string;
 }
 
 export interface PersonDto {
