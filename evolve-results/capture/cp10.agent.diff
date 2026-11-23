@@ -1,0 +1,132 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+index 0aeb45d..c73e9dd 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+@@ -1,17 +1,21 @@
+ package net.officefloor.hq.app.claim;
+ 
+ import java.util.Locale;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rate.Rate;
++import net.officefloor.hq.app.rate.RateRepository;
+ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /** Change the claim's status, refusing a change its current status does not allow. Opening gives the
+- *  claim the sheet's next number; voiding clears it. */
++ *  claim the sheet's next number; voiding clears it. Settling fixes the claim's due at what its
++ *  person's grade's rate gives now (left unfixed when that grade has no rate). */
+ public class ApplyClaimAction {
+ 
+     public void apply(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
+-            SheetRepository sheets, Out<ClaimNumber> numberOut) throws InvalidClaimException {
++            SheetRepository sheets, PersonRepository people, RateRepository rates, Out<ClaimNumber> numberOut) throws InvalidClaimException {
+         ClaimStatus status = claim.getStatus();
+         if (!action.allowedFrom(status)) {
+             throw new InvalidClaimException("A " + status + " claim cannot be "
+@@ -21,7 +25,9 @@ public class ApplyClaimAction {
+         switch (action) {
+             case OPEN -> claim.setNumber(sheets.nextClaimNumber(sheet.getId()));
+             case VOID -> claim.setNumber(null);
+-            default -> { }
++            case SETTLE -> claim.setSettledDue(people.findByIdAndSheetId(claim.getPersonId(), sheet.getId())
++                    .flatMap(p -> rates.findById(new Rate.Key(sheet.getId(), p.getGrade())))
++                    .map(r -> Rate.due(claim.getAmount(), r.getPct())).orElse(null));
+         }
+         claim.setStatus(action.to());
+         repository.save(claim);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
+index 56de1d0..b33a43e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
+@@ -10,7 +10,8 @@ import net.officefloor.plugin.variable.Val;
+ import jakarta.servlet.http.HttpServletRequest;
+ 
+ /** Record the claim's status change in the audit file (once the change is written), with the claim's
+- *  number at the end when it has (or, voided, had) one. */
++ *  number at the end when it has (or, voided, had) one, and, when settled, the due it was fixed at
++ *  (n/a when its grade had no rate). */
+ public class AuditClaimAction {
+ 
+     public void audit(@Val ClaimAction action, @Val Claim claim, @Val ClaimNumber number, @Val Sheet sheet,
+@@ -22,6 +23,9 @@ public class AuditClaimAction {
+         if (number.value() != null) {
+             fields.add("number=" + number.value());
+         }
++        if (action == ClaimAction.SETTLE) {
++            fields.add("due=" + (claim.getSettledDue() == null ? "n/a" : claim.getSettledDue().toPlainString()));
++        }
+         audit.change(action.event(), sheet.getId(), Audit.user(http), fields.toArray(String[]::new));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 1edf723..55af28f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -40,6 +40,10 @@ public class Claim {
+     @Column(name = "claim_number")
+     private Long number;
+ 
++    /** The due fixed when the claim was settled; null when not settled or settled with no rate. */
++    @Column(name = "settled_due", precision = 14, scale = 2)
++    private BigDecimal settledDue;
++
+     protected Claim() {
+     }
+ 
+@@ -104,6 +108,14 @@ public class Claim {
+         this.number = number;
+     }
+ 
++    public BigDecimal getSettledDue() {
++        return settledDue;
++    }
++
++    public void setSettledDue(BigDecimal settledDue) {
++        this.settledDue = settledDue;
++    }
++
+     /** Whether the claim counts toward claimed, due-total and every total. */
+     public boolean counts() {
+         return getStatus().counts();
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 095fbd0..82492bf 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -5,7 +5,7 @@ import net.officefloor.hq.app.rate.Rate;
+ 
+ /** A claim as the screen shows it: the amount with two decimals, the date as yyyy-MM-dd, and due:
+  *  the amount times its person's grade's rate, divided by 100 (two decimals), or "n/a" when that
+- *  grade has no rate; status is DRAFT, OPEN, SETTLED or VOID; number is the claim's number on the
++ *  grade has no rate (a claim settled with a rate shows the due fixed when it was settled); status is DRAFT, OPEN, SETTLED or VOID; number is the claim's number on the
+  *  sheet, or "" when it has none. */
+ public record ClaimResponse(long id, String amount, String date, String note, String due,
+         String status, String number) {
+@@ -14,7 +14,14 @@ public record ClaimResponse(long id, String amount, String date, String note, St
+     public static ClaimResponse from(Claim claim, BigDecimal pct) {
+         return new ClaimResponse(claim.getId(), claim.getAmount().setScale(2).toPlainString(),
+                 claim.getDate().toString(), claim.getNote(),
+-                pct == null ? "n/a" : Rate.due(claim.getAmount(), pct).toPlainString(),
++                due(claim, pct),
+                 claim.getStatus().name(), claim.getNumber() == null ? "" : claim.getNumber().toString());
+     }
++
++    private static String due(Claim claim, BigDecimal pct) {
++        if (claim.getSettledDue() != null) {
++            return claim.getSettledDue().setScale(2).toPlainString();
++        }
++        return pct == null ? "n/a" : Rate.due(claim.getAmount(), pct).toPlainString();
++    }
+ }
+diff --git a/src/main/resources/db/migration/V9__claim_settled_due.sql b/src/main/resources/db/migration/V9__claim_settled_due.sql
+new file mode 100644
+index 0000000..f7dc933
+--- /dev/null
++++ b/src/main/resources/db/migration/V9__claim_settled_due.sql
+@@ -0,0 +1,4 @@
++-- A settled claim's due, fixed when it was settled (its amount times its person's grade's rate then,
++-- divided by 100, two decimals). Null for a claim that is not settled, or that was settled while its
++-- grade had no rate; such a claim's due stays live.
++ALTER TABLE claim ADD COLUMN settled_due DECIMAL(14, 2);

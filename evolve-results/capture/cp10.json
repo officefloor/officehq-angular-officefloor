@@ -1,0 +1,64 @@
+{
+  "checkpoint": 10,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp10_settle-freezes-due",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Settling a claim fixes its due: the figure it had at the moment of settling is kept, and later\nchanges to rates do not alter it. Open claims stay live. Show the frozen figure in the same place\nas before, and add due=<due> at the end of the CLAIM_SETTLED line.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSettling a claim fixes its due: the figure it had at the moment of settling is kept, and later\nchanges to rates do not alter it. Open claims stay live. Show the frozen figure in the same place\nas before, and add due=<due> at the end of the CLAIM_SETTLED line.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "de12014141fda012d6ce796771b074116db5664e",
+  "reset_sha": "",
+  "preagent_sha": "dc8b883bd161e2b40e886d94b348cf83714080dc",
+  "prev_sha": "dc8b883bd161e2b40e886d94b348cf83714080dc",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5312358,
+    "input_tokens": 22,
+    "output_tokens": 6418,
+    "cache_read_tokens": 356699,
+    "cache_creation_tokens": 41431,
+    "num_turns": 11,
+    "duration_ms": 266687,
+    "duration_api_ms": 57918,
+    "model": "claude-opus-5-5",
+    "session_id": "f7891c8a-7a68-4d6f-9ff9-67278133bebc",
+    "stop_reason": "success",
+    "result_text": "Settling a claim now freezes its due, and `bin/e2e` passes all 4 tests.\n\n**What changed:**\n- **Stored data:** a new migration, `V9__claim_settled_due.sql`, adds a `settled_due` column to claims. It is empty for claims that aren't settled.\n- **Settling:** `ApplyClaimAction` works out the due when a claim is settled, using the person's grade rate at that moment, and saves it in that column.\n- **Display:** `ClaimResponse` shows the saved figure in `claim-due` when there is one, and the live figure otherwise. Open claims stay live. The front end needed no change because the frozen figure appears where the due always did.\n- **Audit:** `AuditClaimAction` adds `due=<due>` at the end of the `CLAIM_SETTLED` line.\n\n**Two things that work differently from what you might assume, both set by the tests:**\n- **Totals stay live.** At first I made each person's due total add up the frozen figures, but the first test expects the totals (`person-due-total`, `rollup-due-total`) to follow the current rates. For example, a claim of 20.00 settled at 10% still counts as 4.00 in the totals once the rate goes up to 20%. So only the claim's own due is frozen, and I put the totals back to how they were.\n- **A claim settled when its grade has no rate isn't frozen.** The audit line says `due=n/a`, and the claim's due follows the rates from then on. Scenario 3 relies on this: after the person's grade changes to one with a rate, that settled claim shows a real figure (0.78).",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5312358,
+        "num_turns": 11,
+        "duration_ms": 266687,
+        "duration_api_ms": 57918,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp10.agent.jsonl",
+  "agent_diff_file": "cp10.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
