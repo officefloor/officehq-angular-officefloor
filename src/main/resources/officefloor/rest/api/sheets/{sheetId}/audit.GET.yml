@@ -1,0 +1,5 @@
+# The sheet's audit lines as the audit file holds them, newest first (query: name, optional — only the
+# lines carrying name=<name> or person=<name>, names compared trimmed and case ignored). A read: nothing
+# is saved and nothing is audited.
+view:
+  class: net.officefloor.hq.app.audit.ViewAudit

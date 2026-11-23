@@ -824,6 +824,16 @@ export class SheetStore {
     );
   }
 
+  /** The active sheet's audit lines as the audit file holds them, newest first; with a name, only the
+   *  lines about that person (name=… or person=…). Saves nothing. */
+  async auditLines(name: string): Promise<string[]> {
+    const sheet = this.requireSheet();
+    const res = await firstValueFrom(
+      this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/audit`, { params: { name } }),
+    );
+    return res.lines;
+  }
+
   async setRate(grade: Grade, pct: string, from: string, to = ''): Promise<void> {
     const sheet = this.requireSheet();
     await this.apply(

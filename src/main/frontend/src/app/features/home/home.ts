@@ -8,6 +8,7 @@ import { PasteClaims } from '../claims/paste-claims';
 import { Delegations } from '../delegations/delegations';
 import { Holidays } from '../holidays/holidays';
 import { VoidReasons } from '../void-reasons/void-reasons';
+import { AuditViewer } from '../audit/audit-viewer';
 import { Header } from '../header/header';
 import { People } from '../people/people';
 import { Periods } from '../periods/periods';
@@ -18,7 +19,7 @@ import { Summary } from '../summary/summary';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [BulkOpen, BulkSettle, BulkReassign, PasteClaims, Delegations, Holidays, VoidReasons, Header, People, Periods, Rates, Settings, Summary],
+  imports: [AuditViewer, BulkOpen, BulkSettle, BulkReassign, PasteClaims, Delegations, Holidays, VoidReasons, Header, People, Periods, Rates, Settings, Summary],
   template: `
     @if (session.user(); as user) {
       <app-header />
@@ -83,6 +84,7 @@ import { Summary } from '../summary/summary';
           <app-bulk-reassign />
           <app-paste-claims />
           <app-people />
+          <app-audit-viewer />
         } @else {
           <p data-testid="home-empty">No sheet loaded.</p>
         }

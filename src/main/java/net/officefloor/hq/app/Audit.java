@@ -95,6 +95,22 @@ public class Audit {
         }
     }
 
+    /** The lines the file holds for a sheet ({@code <event> sheet=<id> ...}), in the order written. */
+    public synchronized java.util.List<String> linesOf(String sheetId) {
+        if (!Files.exists(file)) {
+            return java.util.List.of();
+        }
+        String token = "sheet=" + sheetId;
+        try (java.util.stream.Stream<String> lines = Files.lines(file, StandardCharsets.UTF_8)) {
+            return lines.filter(line -> {
+                String[] parts = line.split(" ", 3);
+                return parts.length >= 2 && parts[1].equals(token);
+            }).toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     /** Truncate the audit file (called by /__test__/reset for per-spec isolation). */
     public synchronized void clear() {
         try {
