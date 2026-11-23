@@ -1,0 +1,111 @@
+import { Component, computed, inject } from '@angular/core';
+import { ClaimStatus, Grade, SheetStore } from '../../core/sheet-store';
+
+const GRADES: Grade[] = ['A', 'B', 'C'];
+/** The statuses the summary counts. PENDING is listed (no claim takes it today, so it counts 0). */
+const STATUSES: (ClaimStatus | 'PENDING')[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+
+/** Two-decimal text to whole cents. */
+function cents(text: string): number {
+  const negative = text.trim().startsWith('-');
+  const [whole, frac = ''] = text.trim().replace('-', '').split('.');
+  const value = Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+  return negative ? -value : value;
+}
+
+/** Whole cents to two-decimal text. */
+function text(c: number): string {
+  const sign = c < 0 ? '-' : '';
+  const abs = Math.abs(c);
+  return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+// A summary of the loaded sheet, derived from the same figures the lists show: per grade, the
+// people on it today (retired people excluded) and their due-totals added up (skipping n/a); per
+// period, its due-total; per status, how many claims have it.
+@Component({
+  selector: 'app-summary',
+  template: `
+    <section aria-label="Summary">
+      <h2>Summary</h2>
+      <table>
+        <caption>By grade (retired people excluded)</caption>
+        <thead>
+          <tr>
+            <th scope="col">Grade</th>
+            <th scope="col">People</th>
+            <th scope="col">Due-total</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (g of grades(); track g.grade) {
+            <tr>
+              <th scope="row">{{ g.grade }}</th>
+              <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
+              <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ g.dueTotal }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <table>
+        <caption>By period</caption>
+        <thead>
+          <tr>
+            <th scope="col">Period</th>
+            <th scope="col">Due-total</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of periods(); track p.name) {
+            <tr>
+              <th scope="row">{{ p.name }}</th>
+              <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ p.dueTotal }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <table>
+        <caption>By claim status</caption>
+        <thead>
+          <tr>
+            <th scope="col">Status</th>
+            <th scope="col">Claims</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (s of statuses(); track s.status) {
+            <tr>
+              <th scope="row">{{ s.status }}</th>
+              <td [attr.data-testid]="'summary-status-' + s.status + '-count'">{{ s.count }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </section>
+  `,
+})
+export class Summary {
+  private readonly sheets = inject(SheetStore);
+  private readonly people = computed(() => this.sheets.current()?.people ?? []);
+
+  protected readonly grades = computed(() => {
+    const active = this.people().filter((p) => p.retired !== 'yes');
+    return GRADES.map((grade) => {
+      const on = active.filter((p) => p.grade === grade);
+      const total = on
+        .filter((p) => p.dueTotal !== 'n/a')
+        .reduce((sum, p) => sum + cents(p.dueTotal), 0);
+      return { grade, count: on.length, dueTotal: text(total) };
+    });
+  });
+
+  protected readonly periods = computed(() => this.sheets.current()?.periods ?? []);
+
+  protected readonly statuses = computed(() => {
+    const claims = this.people().flatMap((p) => p.claims);
+    return STATUSES.map((status) => ({
+      status,
+      count: claims.filter((c) => c.status === status).length,
+    }));
+  });
+}
