@@ -410,8 +410,30 @@ public class PersonRepository {
                 + " FROM crew_member x WHERE x.sheet_id = m.sheet_id AND x.crew_name = m.crew_name AND x.person_id = ?))",
                 sheetId, f, t, t);
         jdbc.update("UPDATE crew_member SET person_id = ? WHERE sheet_id = ? AND person_id = ?", t, sheetId, f);
+        foldPeriodFigures(sheetId, f, t);
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, f);
         if (!aliasTaken(sheetId, from.name())) addAlias(sheetId, t, from.name());
+    }
+
+    /**
+     * Fold {@code from}'s figures fixed for closed (or soft-closed) periods, and their pasted opening balances, into
+     * {@code into}'s: each period's figure becomes the sum of both (a row only {@code from} has moves to {@code into}).
+     */
+    private void foldPeriodFigures(String sheetId, long from, long into) {
+        String[][] tables = { { "period_person_total", "total" }, { "period_person_carried", "carried" },
+                { "period_person_opening", "amount" } };
+        for (String[] t : tables) {
+            String table = t[0];
+            String col = t[1];
+            jdbc.update("UPDATE " + table + " x SET " + col + " = " + col + " + (SELECT y." + col + " FROM " + table + " y"
+                    + " WHERE y.sheet_id = x.sheet_id AND y.period_name = x.period_name AND y.person_id = ?)"
+                    + " WHERE x.sheet_id = ? AND x.person_id = ? AND EXISTS (SELECT 1 FROM " + table + " y"
+                    + " WHERE y.sheet_id = x.sheet_id AND y.period_name = x.period_name AND y.person_id = ?)",
+                    from, sheetId, into, from);
+            jdbc.update("UPDATE " + table + " x SET person_id = ? WHERE x.sheet_id = ? AND x.person_id = ?"
+                    + " AND NOT EXISTS (SELECT 1 FROM " + table + " y WHERE y.sheet_id = x.sheet_id"
+                    + " AND y.period_name = x.period_name AND y.person_id = ?)", into, sheetId, from, into);
+        }
     }
 
     /**

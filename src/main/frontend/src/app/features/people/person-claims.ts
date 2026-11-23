@@ -655,12 +655,13 @@ export class PersonClaims {
   }
 
   /**
-   * Whether the claim shows as deferred: its deferral reaches past the sheet's today, whatever its status
-   * (a claim voided while deferred still shows the deferral). Only an OPEN one is left out of totals ({@link isDeferred}).
+   * Whether the claim shows as deferred: not bound by a statement and its deferral reaches past the sheet's today, whatever
+   * its status (a claim voided while deferred still shows the deferral). Only an OPEN or SETTLED one is left out of totals
+   * ({@link isDeferred}); a bound claim's deferral takes effect only once the binding ends.
    */
   protected deferred(c: Claim): boolean {
     const today = this.sheets.current()?.today ?? '';
-    return isDeferred(c, today) || (!!c.deferredUntil && !!today && today < c.deferredUntil);
+    return isDeferred(c, today) || (!c.stated && !!c.deferredUntil && !!today && today < c.deferredUntil);
   }
 
   /** The proof kind chosen for each claim's next proof, by claim id ('' or absent: none chosen, a receipt). */

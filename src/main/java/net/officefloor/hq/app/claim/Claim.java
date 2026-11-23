@@ -12,7 +12,8 @@ import java.util.List;
  *  {@code dueBy} is fixed when it is created: the terms-th business day (skipping weekends and the sheet's holidays) after its date, by the terms in force on the day it is created (the sheet's today then): its person's own then, else those of the grade they had then, else the sheet's; fixed again, by the same terms over the holidays then on the sheet, when a holiday on or before it is added while it is not SETTLED or VOID.
  *  {@code log} is its status log, oldest first: one "<STATUS> by <user> on <date> due=<due>" line per status it has had.
  *  {@code deferredUntil} is the date it was last deferred until (null: never); {@code deferred} is whether it is deferred now:
- *  OPEN and the sheet's today is before {@code deferredUntil}.
+ *  OPEN (or SETTLED while a statement bound it), not bound by a statement now, and the sheet's today is before {@code deferredUntil}:
+ *  a deferral of a bound claim takes effect only once the binding ends.
  *  {@code proofs} is how many proofs it carries. {@code splitFrom} is the number of the claim it was split from, else null.
  *  {@code lockedBy} is the user whose open editor locks it for everyone else, else null.
  *  {@code lateEntry} whether it was added while the period its due-by falls in was soft-closed.

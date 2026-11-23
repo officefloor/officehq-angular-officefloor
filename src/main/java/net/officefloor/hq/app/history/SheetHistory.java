@@ -241,7 +241,8 @@ public class SheetHistory {
             }
             ClaimStatus status = ClaimStatus.valueOf(r.get(5));
             LocalDate deferredUntil = date(r.get(12));
-            boolean deferred = status == ClaimStatus.OPEN && deferredUntil != null && deferredUntil.isAfter(date);
+            boolean deferred = (status == ClaimStatus.OPEN || status == ClaimStatus.SETTLED)
+                    && !Boolean.parseBoolean(r.get(8)) && deferredUntil != null && deferredUntil.isAfter(date);
             claims.add(new Claim(Long.parseLong(r.get(0)), sheetId, personId, decimal(r.get(2)).setScale(2), claimDate,
                     r.get(4), status, r.get(6), decimal(r.get(7)), null, Boolean.parseBoolean(r.get(8)), decimal(r.get(9)),
                     corrects, roundDate, 0, date(r.get(11)), List.of(), deferredUntil, deferred, 0, null, null, false, null, null, null,

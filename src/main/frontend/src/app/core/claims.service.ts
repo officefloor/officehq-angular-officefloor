@@ -116,9 +116,12 @@ export function tagsText(c: Claim): string {
   return tagsOf(c).join(',');
 }
 
-/** Whether the claim is deferred now: OPEN and the sheet's today has not reached its deferred-until date. */
+/**
+ * Whether the claim is deferred now: OPEN (or SETTLED while a statement bound it), not bound by a statement, and the sheet's
+ * today has not reached its deferred-until date. A deferral of a bound claim takes effect only once the binding ends.
+ */
 export function isDeferred(c: Claim, today: string): boolean {
-  return c.status === 'OPEN' && !!c.deferredUntil && !!today && today < c.deferredUntil;
+  return (c.status === 'OPEN' || c.status === 'SETTLED') && !c.stated && !!c.deferredUntil && !!today && today < c.deferredUntil;
 }
 
 /**
