@@ -143,6 +143,7 @@ function reasonOf(err: unknown, fallback: string): string {
           inputmode="decimal"
           [value]="capField()"
           (input)="onCap($event)"
+          (focus)="capTouched = true"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError()) {
@@ -216,7 +217,7 @@ export class Settings {
   private termsTouched = false;
   protected readonly cap = computed(() => this.sheets.current()?.cap ?? '');
   protected readonly capField = signal('');
-  private capTouched = false;
+  protected capTouched = false;
   protected readonly limit = signal('');
   protected readonly floorField = signal('');
   /** Which settings were typed into since the last save: only those are saved. */

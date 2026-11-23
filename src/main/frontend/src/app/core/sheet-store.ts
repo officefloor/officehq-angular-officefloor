@@ -87,9 +87,18 @@ export interface PersonDto {
   backing: string;
   /** How far the sum of their due figures is above the sheet's cap (0.00 when not). */
   excess: string;
+  /** The person's due-total for each of the sheet's periods, by from-date (fixed once closed). */
+  periodTotals: PersonPeriodTotalDto[];
   /** The late percent with two decimals: an overdue claim's due gains it of its figure for every
    *  full 30 days it is overdue (starts at 0.00). */
   latePct: string;
+}
+
+/** A person's due-total for one period: the due of their counting claims dated in it (two
+ *  decimals); once the period is closed, the figure fixed then (0.00 for a person added since). */
+export interface PersonPeriodTotalDto {
+  period: string;
+  dueTotal: string;
 }
 
 /** One of a person's holds: from (yyyy-MM-dd; '' for the beginning of time) to (yyyy-MM-dd; '' when open-ended). */

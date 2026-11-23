@@ -3,7 +3,6 @@ package net.officefloor.hq.app.sheet;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -47,8 +46,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         return from(sheet, people, claims, rates, statements, periods, List.of());
     }
 
-    /** One of the sheet's periods: its name, from and to dates, due-total with two decimals (the one
-     *  fixed when it was closed, once closed) and closed (yes/no). */
+    /** One of the sheet's periods: its name, from and to dates, due-total with two decimals (the sum of
+     *  its people's figures for it, fixed when it was closed, once closed) and closed (yes/no). */
     public record PeriodRow(String name, String from, String to, String dueTotal, String closed) {
     }
 
@@ -97,20 +96,18 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 .map(r -> new RateRow(r.getGrade(), r.getFrom() == null ? "" : r.getFrom().toString(),
                         r.getPct().setScale(2).toPlainString(), r.getTo() == null ? "" : r.getTo().toString()))
                 .toList();
-        Map<String, BigDecimal> periodDue = new HashMap<>();
-        for (PersonResponse p : shown) {
-            for (ClaimResponse c : p.claims()) {
-                if (!c.period().isEmpty() && p.counts(c) && !"n/a".equals(c.due())) {
-                    periodDue.merge(c.period(), new BigDecimal(c.due()), BigDecimal::add);
-                }
-            }
-        }
-        List<PeriodRow> periodRows = periods.stream()
-                .sorted(Comparator.comparing(Period::getFrom))
-                .map(p -> new PeriodRow(p.getName(), p.getFrom().toString(), p.getTo().toString(),
-                        (p.isClosed() && p.getClosedTotal() != null ? p.getClosedTotal()
-                                : periodDue.getOrDefault(p.getName(), BigDecimal.ZERO)).setScale(2).toPlainString(),
-                        p.isClosed() ? "yes" : "no"))
+        List<Period> sortedPeriods = periods.stream().sorted(Comparator.comparing(Period::getFrom)).toList();
+        shown = shown.stream().map(p -> p.withPeriodTotals(sortedPeriods.stream()
+                .map(pd -> new PersonResponse.PeriodTotal(pd.getName(), personPeriodDue(p, pd).toPlainString()))
+                .toList())).toList();
+        final List<PersonResponse> withPeriods = shown;
+        List<PeriodRow> periodRows = sortedPeriods.stream()
+                .map(pd -> new PeriodRow(pd.getName(), pd.getFrom().toString(), pd.getTo().toString(),
+                        (withPeriods.stream().flatMap(p -> p.periodTotals().stream())
+                                        .filter(t -> t.period().equals(pd.getName()))
+                                        .map(t -> new BigDecimal(t.dueTotal()))
+                                        .reduce(BigDecimal.ZERO, BigDecimal::add)).setScale(2).toPlainString(),
+                        pd.isClosed() ? "yes" : "no"))
                 .toList();
         return new SheetResponse(sheet.getId(), sheet.getToday().toString(), shown,
                 shown.stream().map(p -> new BigDecimal(p.claimed())).reduce(BigDecimal.ZERO, BigDecimal::add)
@@ -124,6 +121,23 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sheet.getPolicyDate() == null ? "" : sheet.getPolicyDate().toString(),
                 sheet.getPeriodNumberingFrom() == null ? "" : sheet.getPeriodNumberingFrom().toString(),
                 gradeTerms(sheet), sheet.getCap() == null ? "" : sheet.getCap().setScale(2).toPlainString());
+    }
+
+    /** The person's due-total for the period: fixed when it was closed (0.00 for a person added since),
+     *  else the due of their claims
+     *  that count dated in it, skipping n/a. */
+    private static BigDecimal personPeriodDue(PersonResponse person, Period period) {
+        if (period.isClosed()) {
+            return period.closedTotalOf(person.id());
+        }
+        return livePeriodDue(person, period);
+    }
+
+    /** The due of the person's claims that count dated in the period, skipping n/a (two decimals). */
+    private static BigDecimal livePeriodDue(PersonResponse person, Period period) {
+        return person.claims().stream()
+                .filter(c -> c.period().equals(period.getName()) && person.counts(c) && !"n/a".equals(c.due()))
+                .map(c -> new BigDecimal(c.due())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
     }
 
     private static Map<String, String> gradeTerms(Sheet sheet) {

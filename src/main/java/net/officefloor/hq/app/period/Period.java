@@ -37,6 +37,14 @@ public class Period {
     @Column(name = "closed_total")
     private BigDecimal closedTotal;
 
+    /** Each person's due-total for the period (by person id), fixed when it was closed; empty while open. */
+    @jakarta.persistence.ElementCollection(fetch = jakarta.persistence.FetchType.EAGER)
+    @jakarta.persistence.CollectionTable(name = "period_person_total",
+            joinColumns = @jakarta.persistence.JoinColumn(name = "period_id"))
+    @jakarta.persistence.MapKeyColumn(name = "person_id")
+    @Column(name = "total", nullable = false)
+    private java.util.Map<Long, BigDecimal> closedPersonTotals = new java.util.HashMap<>();
+
     protected Period() {
     }
 
@@ -78,14 +86,28 @@ public class Period {
 
     /** Close the period, fixing its due-total at {@code total}. */
     public void close(BigDecimal total) {
+        close(total, java.util.Map.of());
+    }
+
+    /** Close the period, fixing its due-total at {@code total} and each person's due-total for it at
+     *  {@code personTotals} (by person id). */
+    public void close(BigDecimal total, java.util.Map<Long, BigDecimal> personTotals) {
         this.closed = true;
         this.closedTotal = total;
+        this.closedPersonTotals.clear();
+        this.closedPersonTotals.putAll(personTotals);
+    }
+
+    /** The person's due-total fixed when the period was closed: 0.00 when they had none then (added later). */
+    public BigDecimal closedTotalOf(long personId) {
+        return closedPersonTotals.getOrDefault(personId, BigDecimal.ZERO).setScale(2);
     }
 
     /** Reopen the period: its due-total is live again. */
     public void reopen() {
         this.closed = false;
         this.closedTotal = null;
+        this.closedPersonTotals.clear();
     }
 
     /** The closed period containing {@code date}, or null when none does. */

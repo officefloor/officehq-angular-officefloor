@@ -26,11 +26,25 @@ import net.officefloor.hq.app.statement.Statement;
  *  it is overdue. patrons are the names of the people they named as patrons (sorted, comma and
  *  space separated) and backing those patrons' due-totals added up, skipping n/a (see
  *  {@link #withPatrons}). excess is how far the sum of their due figures is above the sheet's
- *  cap (0.00 when not, see {@link #withCap}). */
+ *  cap (0.00 when not, see {@link #withCap}). periodTotals are their due-totals for each of the
+ *  sheet's periods (see {@link #withPeriodTotals}). */
 public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
         String dueTotal, int statementCount, String statedTotal, String statementDate,
         String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal,
-        String patrons, String backing, List<HoldRow> holds, String excess) {
+        String patrons, String backing, List<HoldRow> holds, String excess, List<PeriodTotal> periodTotals) {
+
+    /** The person's due-total for one of the sheet's periods: the period's name and the due of their
+     *  claims that count dated in it, skipping n/a (two decimals; the figure fixed when the period was
+     *  closed, once closed). */
+    public record PeriodTotal(String period, String dueTotal) {
+    }
+
+    /** The person with their due-totals for the sheet's periods. */
+    public PersonResponse withPeriodTotals(List<PeriodTotal> totals) {
+        return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
+                statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, patrons, backing, holds, excess,
+                totals);
+    }
 
     /** One of the person's holds: from (yyyy-MM-dd, "" for the beginning of time) to (yyyy-MM-dd,
      *  "" when open-ended). */
@@ -61,7 +75,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 .map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, names,
-                backingTotal.toPlainString(), holds, excess);
+                backingTotal.toPlainString(), holds, excess, periodTotals);
     }
 
     /** The person with their due-total held to the sheet's {@code cap} (null: no cap): above it, the
@@ -77,7 +91,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
         }
         return new PersonResponse(id, name, grade, version, claimed, claims, cap.setScale(2).toPlainString(),
                 statementCount, statedTotal, statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal,
-                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString());
+                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals);
     }
 
     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
@@ -131,7 +145,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 person.isRetired() ? person.getRetiredFrom().toString() : "",
                 person.isHeld() ? "yes" : "no", overdue.size(), overdueTotal.toPlainString(), "", "0.00",
                 person.getHolds().stream().map(h -> new HoldRow(h.getFrom() == null ? "" : h.getFrom().toString(),
-                        h.getTo() == null ? "" : h.getTo().toString())).toList(), "0.00");
+                        h.getTo() == null ? "" : h.getTo().toString())).toList(), "0.00", List.of());
     }
 
     private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday,

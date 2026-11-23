@@ -30,7 +30,11 @@ public class ClosePeriod {
                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), all);
         BigDecimal total = now.periods().stream().filter(r -> r.name().equals(period.getName()))
                 .map(r -> new BigDecimal(r.dueTotal())).findFirst().orElse(BigDecimal.ZERO.setScale(2));
-        period.close(total);
+        java.util.Map<Long, BigDecimal> personTotals = new java.util.HashMap<>();
+        now.people().forEach(p -> personTotals.put(p.id(), p.periodTotals().stream()
+                .filter(t -> t.period().equals(period.getName())).map(t -> new BigDecimal(t.dueTotal()))
+                .findFirst().orElse(BigDecimal.ZERO.setScale(2))));
+        period.close(total, personTotals);
         periods.save(period);
         periodOut.set(period);
     }
