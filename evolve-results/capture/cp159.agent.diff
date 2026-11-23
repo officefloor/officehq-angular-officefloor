@@ -1,0 +1,79 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index b9af5d8..2bbde6a 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -161,6 +161,8 @@ export interface PersonDto {
+ export interface PersonPeriodTotalDto {
+   period: string;
+   dueTotal: string;
++  /** The due of their counting claims of earlier periods still OPEN or PENDING at this period's end. */
++  carried: string;
+ }
+ 
+ /** One of a person's holds: from (yyyy-MM-dd; '' for the beginning of time) to (yyyy-MM-dd; '' when open-ended). */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 045cb7c..ccea493 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -201,6 +201,8 @@ import { ColumnPrefs, PERSON_COLUMNS, PersonColumn } from '../../core/column-pre
+               @for (t of p.periodTotals; track t.period) {
+                 — {{ t.period }} due
+                 <span [attr.data-testid]="'person-period-' + t.period + '-due-total'">{{ t.dueTotal }}</span>
++                — {{ t.period }} carried
++                <span [attr.data-testid]="'person-period-' + t.period + '-carried'">{{ t.carried }}</span>
+               }
+               @if (col('statement-count')) {— statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>}
+               @if (col('stated-total')) {@if (p.statementCount > 0) {— last }<span data-testid="person-stated-total">{{ p.statedTotal }}</span>}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index cd7059b..81f0e4a 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -48,8 +48,9 @@ public record PersonResponse(long id, String name, String grade, long version, S
+ 
+     /** The person's due-total for one of the sheet's periods: the period's name and the due of their
+      *  claims that count whose due-by falls in it, skipping n/a (two decimals; the figure fixed when the period was
+-     *  closed, once closed). */
+-    public record PeriodTotal(String period, String dueTotal) {
++     *  closed, once closed). carried is the due of their counting claims belonging to a period ending
++     *  before this one starts that were still OPEN or PENDING at the end of its last day (two decimals). */
++    public record PeriodTotal(String period, String dueTotal, String carried) {
+     }
+ 
+     /** The person with their due-totals for the sheet's periods. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index eb8f321..7fd7c27 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -180,7 +180,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 .toList();
+         List<Period> sortedPeriods = periods.stream().sorted(Comparator.comparing(Period::getFrom)).toList();
+         shown = shown.stream().map(p -> p.withPeriodTotals(sortedPeriods.stream()
+-                .map(pd -> new PersonResponse.PeriodTotal(pd.getName(), personPeriodDue(p, pd, sheet.getToday()).toPlainString()))
++                .map(pd -> new PersonResponse.PeriodTotal(pd.getName(), personPeriodDue(p, pd, sheet.getToday()).toPlainString(),
++                        carriedInto(p, pd, sortedPeriods, sheet.getToday()).toPlainString()))
+                 .toList())).toList();
+         final List<PersonResponse> withPeriods = shown;
+         List<PeriodRow> periodRows = sortedPeriods.stream()
+@@ -523,6 +524,22 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 .map(c -> new BigDecimal(c.due())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+     }
+ 
++    /** The due carried into the period: of the person's claims belonging to a period ending before it
++     *  starts, those that count at the end of its last day (see {@link PersonResponse#countsAsOf}) and were
++     *  then still OPEN or PENDING by their status log, each at the due shown now, skipping n/a (two decimals). */
++    private static BigDecimal carriedInto(PersonResponse person, Period period, List<Period> periods, LocalDate today) {
++        java.util.Set<String> earlier = periods.stream().filter(pd -> pd.getTo().isBefore(period.getFrom()))
++                .map(Period::getName).collect(Collectors.toSet());
++        return person.claims().stream()
++                .filter(c -> earlier.contains(c.period()) && !"n/a".equals(c.due())
++                        && person.countsAsOf(c, period.getTo(), today))
++                .filter(c -> {
++                    net.officefloor.hq.app.claim.ClaimStatus s = PersonResponse.statusAsOf(c, period.getTo());
++                    return s != null && s.isOpen();
++                })
++                .map(c -> new BigDecimal(c.due())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
++    }
++
+     private static Map<String, String> gradeProof(Sheet sheet) {
+         Map<String, String> proof = new TreeMap<>();
+         for (String g : List.of("A", "B", "C")) {
