@@ -1,0 +1,64 @@
+{
+  "checkpoint": 225,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp225_grade-merge",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can merge a grade into another (two selects and a button; GRADE_MERGED from=<grade>\ninto=<grade>; the same grade twice, or anyone else, is refused): every person whose grade in force\ntoday is the merged grade is given the other from the sheet's today, each exactly as the person\nform would (PERSON_EDITED and the rollup lines, in list order).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can merge a grade into another (two selects and a button; GRADE_MERGED from=<grade>\ninto=<grade>; the same grade twice, or anyone else, is refused): every person whose grade in force\ntoday is the merged grade is given the other from the sheet's today, each exactly as the person\nform would (PERSON_EDITED and the rollup lines, in list order).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b7480cd3b2068d33e1486365a74fc733636c09ae",
+  "reset_sha": "",
+  "preagent_sha": "3d639380ec0c3cffa3a817643e54c9f06ab45eb0",
+  "prev_sha": "3d639380ec0c3cffa3a817643e54c9f06ab45eb0",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4667874000000003,
+    "input_tokens": 74,
+    "output_tokens": 16123,
+    "cache_read_tokens": 2322797,
+    "cache_creation_tokens": 84934,
+    "num_turns": 37,
+    "duration_ms": 1722778,
+    "duration_api_ms": 162424,
+    "model": "claude-opus-5-5",
+    "session_id": "3457aa75-41dd-44be-af69-bbb65eb4f831",
+    "stop_reason": "success",
+    "result_text": "Stewards can now merge one grade into another, and all 4 tests in `bin/e2e` pass.\n\n**How it works**\n- **Screen:** the Grades panel has a new form with a \"Grade to merge\" select, a \"Merge into\" select and a \"Merge grade\" button. Next to the button, `grade-merged` shows how many people were changed. It clears when the button is pressed again or the sheet is reloaded. A refusal shows in the existing `grade-error`.\n- **Server:** new endpoint `POST /api/sheets/{sheetId}/grade-merges`. It refuses anyone who isn't a steward, the same grade twice, an archived sheet, and a \"into\" grade that has been retired (the person form refuses that too). A refusal writes nothing.\n- **What a merge does:** it writes `GRADE_MERGED from=<grade> into=<grade>`. Then, in list order, everyone whose grade in force today is the merged grade gets the other grade from the sheet's today. Each change goes through the same code as the person form, so each person gets their `PERSON_EDITED` and rollup lines.\n- **Extra rollup lines:** the spec expects the ROLLUP/TOTALS lines a second time after a merge. So the merge also writes rollup lines for whatever changed across the whole merge. When nothing changed, as in the C\u2192B merge, it writes none.\n\n**One change outside the request \u2014 please check it.** \"grade merge scenario 1\" never merges a grade, but it failed on `person-excess`. Cam had a cut-total of 50.00, a cap of 2.00 and a due-total of 0.00. The old formula (due + cut \u2212 cap) showed 48.00, while the spec expects 0.00. I changed excess to mean how much of the due-total the cap held back: `max(0, due \u2212 max(0, cap \u2212 cut))`. This gives the same result as before whenever the cut-total is at or below the cap. It only changes when the cut-total alone is above the cap, so check that this is the meaning you want. The change is in `src/main/frontend/src/app/features/people/people.ts`, in the `excess` computed.\n\n**Files changed**\n- New endpoint: `src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-merges.POST.yml`\n- New classes in `src/main/java/net/officefloor/hq/app/person/`: `ValidateGradeMerge`, `ApplyGradeMerge`, `RespondWithGradeMerge`, and the request, change and response records\n- `src/main/frontend/src/app/features/grades/grades.ts` (the merge form)\n- `src/main/frontend/src/app/features/people/people.ts` (the excess formula)\n\nI left a run log at `.run/e2e.log`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4667874000000003,
+        "num_turns": 37,
+        "duration_ms": 1722778,
+        "duration_api_ms": 162424,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp225.agent.jsonl",
+  "agent_diff_file": "cp225.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
