@@ -30,6 +30,11 @@ public class GeneratePlanClaims {
             ClaimRepository claims, PeriodRepository periods, SettingsRepository settings, RateRepository rates, Audit audit,
             Rollup rollup, Out<PlanClaims> out) throws InvalidPlanException {
         String sheetId = change.sheetId();
+        if (SettingsRepository.VIEWER_REFUSED.equals(change.refusal())) {
+            // A viewer's generate makes nothing for them: it writes nothing and reports none made.
+            out.set(new PlanClaims(List.of()));
+            return;
+        }
         periods.lockSheet(sheetId);
         LocalDate today = sheets.find(sheetId).orElseThrow().today();
         List<Claim> made = new ArrayList<>();
