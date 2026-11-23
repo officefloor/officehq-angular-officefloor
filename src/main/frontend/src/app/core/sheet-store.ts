@@ -327,6 +327,18 @@ export class SheetStore {
     );
   }
 
+  /** Reopen a closed period of the active sheet, making its due-total live again. Rejects when it
+   *  is not closed or the user is not a steward. */
+  async reopenPeriod(name: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/reopen`,
+        {},
+      ),
+    );
+  }
+
   /** Save the sheet's settings given: the clerk limit ('' for no limit), the floor ('' for 1.00)
    *  the terms in days ('' for 14)
    *  and/or the late percent ('' for 0.00); a setting left out is kept. Rejects (HTTP 400) when one

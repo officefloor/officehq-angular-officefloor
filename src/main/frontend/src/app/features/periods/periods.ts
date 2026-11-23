@@ -5,7 +5,7 @@ import { SheetStore } from '../../core/sheet-store';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // The sheet's periods, each with the due-total of the counting claims dated in it (fixed once it is
-// closed), whether it is closed and a button that closes it, and a form that adds one.
+// closed), whether it is closed, a button that closes it and one that reopens it (stewards only), and a form that adds one.
 @Component({
   selector: 'app-periods',
   template: `
@@ -42,6 +42,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
                     Close
                   </button>
                 }
+                <button
+                  type="button"
+                  data-testid="period-reopen"
+                  [attr.aria-label]="'Reopen period ' + p.name"
+                  (click)="reopen(p.name)"
+                >
+                  Reopen
+                </button>
                 @if (rowErrors()[p.name]; as rowError) {
                   <p role="alert" data-testid="period-error">{{ rowError }}</p>
                 }
@@ -143,6 +151,17 @@ export class Periods {
       const reason =
         err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(name, reason || 'The period could not be closed.');
+    }
+  }
+
+  protected async reopen(name: string): Promise<void> {
+    this.setRowError(name, '');
+    try {
+      await this.sheets.reopenPeriod(name);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(name, reason || 'The period could not be reopened.');
     }
   }
 

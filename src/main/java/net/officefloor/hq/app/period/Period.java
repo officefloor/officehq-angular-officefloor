@@ -82,6 +82,12 @@ public class Period {
         this.closedTotal = total;
     }
 
+    /** Reopen the period: its due-total is live again. */
+    public void reopen() {
+        this.closed = false;
+        this.closedTotal = null;
+    }
+
     /** The closed period containing {@code date}, or null when none does. */
     public static Period closedOn(Collection<Period> periods, LocalDate date) {
         return periods.stream().filter(p -> p.closed && p.contains(date)).findFirst().orElse(null);
