@@ -65,6 +65,26 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 .toList());
     }
 
+    /** The sheet with the people {@code user} watches among {@code watches} and the delegations given
+     *  (in the order they were made): for a sheet as it stood on a past day. */
+    public SheetResponse forUser(String user, List<net.officefloor.hq.app.person.PersonWatch> watches,
+            List<net.officefloor.hq.app.setting.Delegation> delegations) {
+        return withWatched(watches.stream().filter(w -> user.equals(w.getUser()))
+                .map(net.officefloor.hq.app.person.PersonWatch::getPersonId).sorted().toList())
+                .withDelegations(delegations.stream()
+                        .map(d -> new DelegationRow(d.getId(), d.getDelegator(), d.getUser(),
+                                d.getFromDate().toString(), d.getToDate().toString()))
+                        .toList());
+    }
+
+    /** The sheet as held in {@code state} (its today standing in as the sheet's today), for {@code user}. */
+    public static SheetResponse of(net.officefloor.hq.app.history.SheetState state, String user) {
+        return from(state.sheet, state.people, state.claims, state.rates, state.statements,
+                state.periods.stream().sorted(Comparator.comparing(Period::getFrom)).toList(),
+                state.roles.stream().map(r -> new RoleRow(r.getUser(), r.getRole())).toList(), state.patrons)
+                .forUser(user, state.watches, state.delegations);
+    }
+
     /** A delegation of the steward role: who delegated, to whom, and its from- and to-dates (yyyy-MM-dd). */
     public record DelegationRow(long id, String by, String user, String from, String to) {
     }

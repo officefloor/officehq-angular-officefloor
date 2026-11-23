@@ -5,18 +5,22 @@ import com.fasterxml.jackson.annotation.PropertyAccessor;
 import java.util.ArrayList;
 import java.util.List;
 import net.officefloor.hq.app.claim.Claim;
-import net.officefloor.hq.app.claim.ClaimRepository;
+import net.officefloor.hq.app.period.Period;
+import net.officefloor.hq.app.person.Patron;
 import net.officefloor.hq.app.person.Person;
-import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.person.PersonWatch;
 import net.officefloor.hq.app.rate.Rate;
-import net.officefloor.hq.app.rate.RateRepository;
+import net.officefloor.hq.app.setting.Delegation;
+import net.officefloor.hq.app.setting.SheetRole;
 import net.officefloor.hq.app.sheet.Sheet;
+import net.officefloor.hq.app.statement.Statement;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
-/** A copy of everything a sheet's figures use: the sheet (its today and dated settings), its rates, its
- *  people (grades, holds, retirement, terms) and its claims (status, figures, bindings). Kept as JSON of
- *  the entities' fields; restored as detached entities that are never saved. */
+/** A copy of everything a sheet's screen shows: the sheet (its today and dated settings), its rates, its
+ *  people (grades, holds, retirement, terms), its claims (status, figures, bindings), its statements,
+ *  periods, roles, patrons, watches and delegations. Kept as JSON of the entities' fields; restored as
+ *  detached entities that are never saved. Captured by {@link SheetHistories}. */
 public class SheetState {
 
     private static final JsonMapper JSON = JsonMapper.builder()
@@ -28,16 +32,18 @@ public class SheetState {
     public Sheet sheet;
     public List<Rate> rates = new ArrayList<>();
     public List<Person> people = new ArrayList<>();
+    /** The sheet's claims as listed: each person's newest (or most recently moved to them) first. */
     public List<Claim> claims = new ArrayList<>();
+    public List<Statement> statements = new ArrayList<>();
+    public List<Period> periods = new ArrayList<>();
+    public List<SheetRole> roles = new ArrayList<>();
+    public List<Patron> patrons = new ArrayList<>();
+    public List<PersonWatch> watches = new ArrayList<>();
+    public List<Delegation> delegations = new ArrayList<>();
 
-    /** The sheet's state now, as JSON. */
-    public static String capture(Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates) {
-        SheetState state = new SheetState();
-        state.sheet = sheet;
-        state.rates = new ArrayList<>(rates.findBySheetId(sheet.getId()));
-        state.people = new ArrayList<>(people.findBySheetIdOrderByIdAsc(sheet.getId()));
-        state.claims = new ArrayList<>(claims.findBySheetIdOrderByIdDesc(sheet.getId()));
-        return JSON.writeValueAsString(state);
+    /** This state as JSON. */
+    public String toJson() {
+        return JSON.writeValueAsString(this);
     }
 
     /** The state held in {@code json}. */

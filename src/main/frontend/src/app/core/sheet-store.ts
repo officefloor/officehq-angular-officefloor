@@ -312,7 +312,24 @@ export class SheetStore {
   readonly today = computed(() => this.current()?.today ?? '');
   /** The ids of the claims selected (ticked) for a bulk action. */
   readonly selectedClaims = signal<ReadonlySet<number>>(new Set());
+  /** The as-of date of this user's screen (yyyy-MM-dd; '' when off): while set, the sheet is shown as it
+   *  stood at the end of that day and every change is refused. */
+  readonly asOf = signal('');
   private seq = 0;
+
+  /** Show the sheet as of a date ('' to show it as it is now), re-reading the active sheet. */
+  async setAsOf(date: string): Promise<void> {
+    const was = this.asOf();
+    this.asOf.set(date);
+    const sheet = this.current();
+    if (!sheet) return;
+    try {
+      await this.load(sheet.id);
+    } catch (e) {
+      this.asOf.set(was);
+      throw e;
+    }
+  }
 
   /** Tick (true) or untick (false) a claim for a bulk action. */
   selectClaim(claimId: number, selected: boolean): void {
@@ -327,16 +344,20 @@ export class SheetStore {
   async load(id: string): Promise<void> {
     const mine = ++this.seq;
     this.selectedClaims.set(new Set());
+    const asOf = this.asOf();
     const sheet = await firstValueFrom(
-      this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(id)}`, {}),
+      this.http.put<SheetDto>(
+        `/api/sheets/${encodeURIComponent(id)}`,
+        {},
+        asOf ? { params: { asOf } } : {},
+      ),
     );
     if (mine === this.seq) this.current.set(sheet);
   }
 
   /** Change the active sheet's today. Rejects (HTTP 400) when the date is not a real date. */
   async setToday(today: string): Promise<void> {
-    const sheet = this.current();
-    if (!sheet) throw new Error('No sheet loaded.');
+    const sheet = this.requireSheet();
     const mine = ++this.seq;
     const updated = await firstValueFrom(
       this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/today`, { today }),
@@ -731,9 +752,12 @@ export class SheetStore {
     );
   }
 
+  /** The active sheet, for a change: refused while an as-of date is set (the screen then shows the
+   *  past, and nothing is written). */
   private requireSheet(): SheetDto {
     const sheet = this.current();
     if (!sheet) throw new Error('No sheet loaded.');
+    if (this.asOf()) throw new Error('Nothing can be changed while the sheet is shown as of a date.');
     return sheet;
   }
 

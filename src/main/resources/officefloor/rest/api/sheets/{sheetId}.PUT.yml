@@ -1,7 +1,8 @@
-# Load a sheet by id: a sheet never loaded before starts empty (it is created).
+# Load a sheet by id: a sheet never loaded before starts empty (it is created). With ?asOf=yyyy-MM-dd
+# the sheet is shown as it stood at the end of that day (nothing is written for the view).
 load:
   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
   govern: [ transaction ]
   next: respond
 respond:
-  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  class: net.officefloor.hq.app.sheet.RespondWithSheetAsOf

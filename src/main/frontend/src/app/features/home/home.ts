@@ -52,6 +52,22 @@ import { Summary } from '../summary/summary';
             />
             <button type="submit" data-testid="sheet-today-save">Set today</button>
           </form>
+          <form (submit)="setAsOf($event)" aria-label="As of">
+            <label for="asof-date">Show as of</label>
+            <input
+              id="asof-date"
+              type="date"
+              data-testid="asof-date"
+              [value]="asOfInput()"
+              (input)="onAsOfInput($event)"
+            />
+            <button type="submit" data-testid="asof-set">Set as of</button>
+            <button type="button" data-testid="asof-clear" (click)="clearAsOf()">Clear as of</button>
+          </form>
+          <p>As of: <strong data-testid="sheet-asof">{{ sheets.asOf() }}</strong></p>
+          @if (asOfError()) {
+            <p role="alert" data-testid="asof-error">{{ asOfError() }}</p>
+          }
           <app-summary />
           <app-settings />
           <app-delegations />
@@ -92,6 +108,8 @@ export class Home {
   protected readonly sheetId = signal('');
   protected readonly sheetError = signal('');
   protected readonly todayInput = signal('');
+  protected readonly asOfInput = signal('');
+  protected readonly asOfError = signal('');
 
   constructor() {
     // The today field starts at the loaded sheet's today each time the sheet (or its today) changes.
@@ -101,6 +119,38 @@ export class Home {
   protected onTodayInput(e: Event): void {
     this.todayInput.set((e.target as HTMLInputElement).value);
     this.sheetError.set('');
+  }
+
+  protected onAsOfInput(e: Event): void {
+    this.asOfInput.set((e.target as HTMLInputElement).value);
+    this.asOfError.set('');
+  }
+
+  /** Show the sheet as it stood at the end of the date typed (this user's screen only). */
+  protected async setAsOf(e: Event): Promise<void> {
+    e.preventDefault();
+    this.asOfError.set('');
+    const date = this.asOfInput().trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      this.asOfError.set('Type a date (yyyy-mm-dd) to show the sheet as of.');
+      return;
+    }
+    try {
+      await this.sheets.setAsOf(date);
+    } catch {
+      this.asOfError.set('The sheet could not be shown as of that date: it must be a real date.');
+    }
+  }
+
+  /** Show the sheet as it is now again. */
+  protected async clearAsOf(): Promise<void> {
+    this.asOfError.set('');
+    this.asOfInput.set('');
+    try {
+      await this.sheets.setAsOf('');
+    } catch {
+      this.asOfError.set('The sheet could not be re-read.');
+    }
   }
 
   protected async saveToday(e: Event): Promise<void> {
@@ -125,7 +175,9 @@ export class Home {
       await this.sheets.setToday(today);
     } catch {
       this.sheetError.set(
-        this.sheets.current()?.archived === 'yes'
+        this.sheets.asOf()
+          ? 'Today cannot be changed while the sheet is shown as of a date.'
+          : this.sheets.current()?.archived === 'yes'
           ? 'Today could not be changed: the sheet is archived.'
           : 'Today could not be changed: it must be a real date.',
       );
@@ -139,7 +191,11 @@ export class Home {
     try {
       await this.sheets.archive();
     } catch {
-      this.sheetError.set('The sheet could not be archived: only a steward may, and only once.');
+      this.sheetError.set(
+        this.sheets.asOf()
+          ? 'The sheet cannot be archived while it is shown as of a date.'
+          : 'The sheet could not be archived: only a steward may, and only once.',
+      );
     } finally {
       this.busy = false;
     }
