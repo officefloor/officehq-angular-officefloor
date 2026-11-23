@@ -2,7 +2,8 @@ import { Component, computed, inject, input, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ClaimAction, ClaimDto, PersonDto, SheetStore } from '../../core/sheet-store';
 
-const AMOUNT = /^\d+(\.\d{1,2})?$/;
+const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
+const CORRECTS = /^\d+$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // A person's claims: a form that adds a claim, or edits one whose editor is open, and the list of
@@ -34,6 +35,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
         [value]="note()"
         (input)="onField(note, $event)"
       />
+      <label [for]="fid('corrects')">Corrects claim no.</label>
+      <input
+        [id]="fid('corrects')"
+        data-testid="claim-form-corrects"
+        inputmode="numeric"
+        [value]="corrects()"
+        (input)="onField(corrects, $event)"
+      />
       <button type="submit" data-testid="claim-form-submit">
         {{ editingId() === null ? 'Add claim' : 'Save claim' }}
       </button>
@@ -49,6 +58,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <span data-testid="claim-amount">{{ c.amount }}</span>
             on <span data-testid="claim-date">{{ c.date }}</span>
             <span data-testid="claim-note">{{ c.note }}</span>
+            @if (c.corrects) {— corrects No. }<span data-testid="claim-corrects">{{ c.corrects }}</span>
             — due <span data-testid="claim-due">{{ c.due }}</span>
             <span data-testid="claim-status">{{ c.status }}</span>
             @if (c.openedBy) {opened by }<span data-testid="claim-opened-by">{{ c.openedBy }}</span>
@@ -94,6 +104,7 @@ export class Claims {
   private busy = false;
   protected readonly date = signal('');
   protected readonly note = signal('');
+  protected readonly corrects = signal('');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal('');
   /** Each claim row's error from its last refused status change, by claim id. */
@@ -149,6 +160,7 @@ export class Claims {
     this.amount.set(c.amount);
     this.date.set(c.date);
     this.note.set(c.note);
+    this.corrects.set(c.corrects);
     this.error.set('');
   }
 
@@ -157,6 +169,7 @@ export class Claims {
     this.amount.set('');
     this.date.set('');
     this.note.set('');
+    this.corrects.set('');
     this.error.set('');
   }
 
@@ -173,9 +186,18 @@ export class Claims {
 
   private async save(): Promise<void> {
     this.error.set('');
-    const claim = { amount: this.amount().trim(), date: this.date().trim(), note: this.note().trim() };
+    const claim = {
+      amount: this.amount().trim(),
+      date: this.date().trim(),
+      note: this.note().trim(),
+      corrects: this.corrects().trim(),
+    };
     if (!AMOUNT.test(claim.amount)) {
-      this.error.set('The amount must be a number of 0.00 or more, with up to two decimals.');
+      this.error.set('The amount must be a number with up to two decimals.');
+      return;
+    }
+    if (claim.corrects !== '' && !CORRECTS.test(claim.corrects)) {
+      this.error.set('The claim corrected must be given by its number.');
       return;
     }
     if (claim.date !== '' && !DATE.test(claim.date)) {

@@ -20,7 +20,9 @@ public class ApplyClaim {
         if (person != null) {
             RetiredPeople.refuseIfAfterRetirement(person, input.dateOn(sheet));
         }
+        Corrections.refuseIfNotCorrecting(repository, sheet.getId(), claim.getPersonId(), input);
         claim.setAmount(input.amount());
+        claim.setCorrects(input.corrects());
         claim.setDate(input.dateOn(sheet));
         claim.setNote(input.note());
         repository.save(claim);

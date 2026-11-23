@@ -10,7 +10,9 @@ import java.util.regex.Pattern;
 /** The checks of a claim's values, shared by every form that takes them. */
 public final class ClaimChecks {
 
-    private static final Pattern AMOUNT = Pattern.compile("\\d+(\\.\\d{1,2})?");
+    private static final Pattern AMOUNT = Pattern.compile("-?\\d+(\\.\\d{1,2})?");
+
+    private static final Pattern CORRECTS = Pattern.compile("\\d{1,18}");
 
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);
@@ -25,7 +27,7 @@ public final class ClaimChecks {
             throw new InvalidClaimException("Give the claim an amount.");
         }
         if (!AMOUNT.matcher(amount).matches()) {
-            throw new InvalidClaimException("The amount must be a number of 0.00 or more, with up to two decimals.");
+            throw new InvalidClaimException("The amount must be a number with up to two decimals.");
         }
         String dateText = request.date() == null ? "" : request.date().trim();
         LocalDate date = null;
@@ -37,6 +39,26 @@ public final class ClaimChecks {
             }
         }
         String note = request.note() == null ? "" : request.note().trim();
-        return new ClaimInput(new BigDecimal(amount).setScale(2), date, note);
+        BigDecimal value = new BigDecimal(amount).setScale(2);
+        String correctsText = request.corrects() == null ? "" : request.corrects().trim();
+        Long corrects = null;
+        if (!correctsText.isEmpty()) {
+            if (!CORRECTS.matcher(correctsText).matches()) {
+                throw new InvalidClaimException("The claim corrected must be given by its number.");
+            }
+            try {
+                corrects = Long.valueOf(correctsText);
+            } catch (NumberFormatException e) {
+                throw new InvalidClaimException("The claim corrected must be given by its number.");
+            }
+        }
+        if (value.signum() < 0 && corrects == null) {
+            throw new InvalidClaimException(
+                    "A negative amount is a correction: give the number of the settled claim it corrects.");
+        }
+        if (value.signum() >= 0 && corrects != null) {
+            throw new InvalidClaimException("Only a correction (a negative amount) corrects a claim.");
+        }
+        return new ClaimInput(value, date, note, corrects);
     }
 }

@@ -26,6 +26,8 @@ export interface ClaimDto {
   dueBy: string;
   /** 'yes' when the claim is OPEN and its due-by is before the sheet's today. */
   overdue: 'yes' | 'no';
+  /** For a correction (a negative amount), the number of the settled claim it corrects; else ''. */
+  corrects: string;
 }
 
 /** A claim starts DRAFT; only OPEN and SETTLED claims count toward claimed and due totals. */
@@ -39,6 +41,9 @@ export interface ClaimInput {
   /** yyyy-MM-dd, or '' for the sheet's today. */
   date: string;
   note: string;
+  /** For a correction (a negative amount): the number of the settled claim of the same person it
+   *  corrects; '' for any other claim. */
+  corrects: string;
 }
 
 export interface PersonDto {

@@ -13,6 +13,8 @@ public class BuildClaim {
             PeriodRepository periods) throws InvalidClaimException {
         ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "added", input.dateOn(sheet));
         RetiredPeople.refuseIfAfterRetirement(person, input.dateOn(sheet));
-        repository.save(new Claim(sheet.getId(), person.getId(), input.amount(), input.dateOn(sheet), input.note()));
+        Corrections.refuseIfNotCorrecting(repository, sheet.getId(), person.getId(), input);
+        repository.save(new Claim(sheet.getId(), person.getId(), input.amount(), input.dateOn(sheet), input.note(),
+                input.corrects()));
     }
 }

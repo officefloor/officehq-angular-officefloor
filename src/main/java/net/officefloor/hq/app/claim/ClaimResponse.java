@@ -13,10 +13,11 @@ import net.officefloor.hq.app.sheet.Sheet;
  *  totalled instead of the live figure), else "no"; period is the name of the sheet's period whose
  *  dates contain the claim's date, or "" when none does; dueBy is the claim's date plus the sheet's
  *  terms (yyyy-MM-dd); overdue is "yes" when the claim is OPEN and its due-by is before the sheet's
- *  today, else "no". */
+ *  today, else "no"; corrects is, for a correction, the number of the claim it corrects, else "".
+ *  A correction (a negative amount) has its amount times the rate, with no floor and no late charge. */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
         String status, String number, String openedBy, String stated, String period, String dueBy,
-        String overdue) {
+        String overdue, String corrects) {
 
     /** {@code pct} is the rate for the claim's person's grade on the claim's date, or null when none. */
     public static ClaimResponse from(Claim claim, BigDecimal pct, BigDecimal floor) {
@@ -45,7 +46,8 @@ public record ClaimResponse(long id, String amount, String date, String note, St
                 claim.getStatus().name(), claim.getNumber() == null ? "" : claim.getNumber().toString(),
                 claim.getOpenedBy() == null ? "" : claim.getOpenedBy(),
                 claim.isStated() ? "yes" : "no", period, dueBy(claim, terms).toString(),
-                isOverdue(claim, terms, today) ? "yes" : "no");
+                isOverdue(claim, terms, today) ? "yes" : "no",
+                claim.getCorrects() == null ? "" : claim.getCorrects().toString());
     }
 
     /** The claim's due-by: its date plus {@code terms} days. */
@@ -73,7 +75,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
     public static BigDecimal lateCharge(Claim claim, BigDecimal figure, int terms, LocalDate today,
             BigDecimal latePct) {
         BigDecimal zero = BigDecimal.ZERO.setScale(2);
-        if (figure == null || latePct == null || latePct.signum() == 0 || !isOverdue(claim, terms, today)) {
+        if (figure == null || claim.isCorrection() || latePct == null || latePct.signum() == 0 || !isOverdue(claim, terms, today)) {
             return zero;
         }
         long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy(claim, terms), today) / 30;
@@ -92,7 +94,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         if (claim.isStated()) {
             return claim.getStatedDue() == null ? null : claim.getStatedDue().setScale(2);
         }
-        return liveDue(claim.getAmount(), pct, floor);
+        return liveDue(claim.getAmount(), pct, claim.isCorrection() ? null : floor);
     }
 
     /** The live due of {@code amount}: its amount at {@code pct} rounded half to even, raised to

@@ -12,5 +12,8 @@ public interface ClaimRepository extends JpaRepository<Claim, Long> {
     /** A person's claims, newest first. */
     List<Claim> findBySheetIdAndPersonIdOrderByIdDesc(String sheetId, Long personId);
 
+    /** The sheet's claims given {@code number} (a number is never reused, so at most one). */
+    List<Claim> findBySheetIdAndNumber(String sheetId, Long number);
+
     Optional<Claim> findByIdAndSheetId(Long id, String sheetId);
 }
