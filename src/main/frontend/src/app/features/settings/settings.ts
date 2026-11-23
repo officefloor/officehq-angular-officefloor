@@ -116,6 +116,13 @@ function reasonOf(err: unknown, fallback: string): string {
         }
       </p>
       <p>
+        Entry date (the default date of a new claim):
+        <strong data-testid="setting-entry-date-current">{{ entryDate() }}</strong>
+        @if (entryDate() === '') {
+          <span>(off: the sheet's today)</span>
+        }
+      </p>
+      <p>
         Cap (most a person's due-total may be):
         <strong data-testid="setting-cap-current">{{ cap() }}</strong>
         @if (cap() === '') {
@@ -256,6 +263,14 @@ function reasonOf(err: unknown, fallback: string): string {
           (input)="onPeriodNumberingFrom($event)"
           (focus)="periodNumberingFromTouched = true"
         />
+        <label for="setting-entry-date">Entry date, yyyy-MM-dd (blank: off)</label>
+        <input
+          id="setting-entry-date"
+          data-testid="setting-entry-date"
+          [value]="entryDateField()"
+          (input)="onEntryDate($event)"
+          (focus)="entryDateTouched = true"
+        />
         <label for="setting-cap">Cap (blank: no cap)</label>
         <input
           id="setting-cap"
@@ -392,6 +407,9 @@ export class Settings {
   protected readonly periodNumberingFrom = computed(() => this.sheets.current()?.periodNumberingFrom ?? '');
   protected readonly periodNumberingFromField = signal('');
   protected periodNumberingFromTouched = false;
+  protected readonly entryDate = computed(() => this.sheets.current()?.entryDate ?? '');
+  protected readonly entryDateField = signal('');
+  protected entryDateTouched = false;
   private termsTouched = false;
   protected readonly cap = computed(() => this.sheets.current()?.cap ?? '');
   protected readonly capField = signal('');
@@ -447,6 +465,8 @@ export class Settings {
         this.policyDateTouched = false;
         this.periodNumberingFromField.set(this.periodNumberingFrom());
         this.periodNumberingFromTouched = false;
+        this.entryDateField.set(this.entryDate());
+        this.entryDateTouched = false;
         this.limitTouched = false;
         this.floorTouched = false;
         this.termsTouched = false;
@@ -509,6 +529,12 @@ export class Settings {
   protected onPeriodNumberingFrom(e: Event): void {
     this.periodNumberingFromField.set((e.target as HTMLInputElement).value);
     this.periodNumberingFromTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onEntryDate(e: Event): void {
+    this.entryDateField.set((e.target as HTMLInputElement).value);
+    this.entryDateTouched = true;
     this.settingsError.set('');
   }
 
@@ -604,6 +630,11 @@ export class Settings {
         this.settingsError.set('Period numbering from must be a date (yyyy-MM-dd), or blank for off.');
         return;
       }
+      const entryDate = this.entryDateField().trim();
+      if (this.entryDateTouched && entryDate !== '' && !DATE.test(entryDate)) {
+        this.settingsError.set('The entry date must be a date (yyyy-MM-dd), or blank for off.');
+        return;
+      }
       const cap = this.capField().trim();
       if (this.capTouched && cap !== '' && !LIMIT.test(cap)) {
         this.settingsError.set('The cap must be a number of 0.00 or more, with up to two decimals, or blank.');
@@ -638,7 +669,7 @@ export class Settings {
         (!this.floorTouched && !this.termsTouched && !this.latePctTouched && !this.policyDateTouched &&
           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
           !this.proofThresholdTouched && !this.noteThresholdTouched && this.permTouched.size === 0 &&
-          !this.graceDaysTouched)
+          !this.graceDaysTouched && !this.entryDateTouched)
       ) {
         settings.clerkLimit = limit;
       }
@@ -651,6 +682,7 @@ export class Settings {
       if (this.policyDateTouched) settings.policyDate = policyDate;
       if (this.periodNumberingFromTouched) settings.periodNumberingFrom = periodNumberingFrom;
       if (this.graceDaysTouched) settings.graceDays = graceDays;
+      if (this.entryDateTouched) settings.entryDate = entryDate;
       for (const g of this.gradeTermsTouched) {
         settings[`terms${g}`] = this.gradeTermsField()[g].trim();
       }
@@ -694,6 +726,8 @@ export class Settings {
         this.policyDateTouched = false;
         this.periodNumberingFromTouched = false;
         this.periodNumberingFromField.set(this.periodNumberingFrom());
+        this.entryDateTouched = false;
+        this.entryDateField.set(this.entryDate());
         this.latePctField.set(this.latePct());
         this.policyDateField.set(this.policyDate());
         this.limit.set(this.clerkLimit());

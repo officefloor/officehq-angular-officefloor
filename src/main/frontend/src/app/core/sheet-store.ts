@@ -214,6 +214,8 @@ export interface SheetDto {
    *  rounds half up, one on or after it half to even. */
   policyDate: string;
   periodNumberingFrom: string;
+  /** The entry date (yyyy-MM-dd; '' when off): while set, the default date of a new claim. */
+  entryDate: string;
   /** Each grade's own terms in days; '' when the grade has none and uses the sheet's terms. */
   gradeTerms: Record<string, string>;
   /** The cap with two decimals: each person's due-total is at most it ('' when none). */
@@ -274,6 +276,7 @@ export interface SettingsChange {
   latePct?: string;
   policyDate?: string;
   periodNumberingFrom?: string;
+  entryDate?: string;
   termsA?: string;
   termsB?: string;
   termsC?: string;

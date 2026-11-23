@@ -13,8 +13,8 @@ public record ClaimInput(BigDecimal amount, LocalDate date, String note, String 
         return amount.signum() < 0;
     }
 
-    /** The claim's date: the one given, else the sheet's today. */
+    /** The claim's date: the one given, else the sheet's entry date while set, else its today. */
     public LocalDate dateOn(Sheet sheet) {
-        return date != null ? date : sheet.getToday();
+        return date != null ? date : sheet.getDefaultClaimDate();
     }
 }

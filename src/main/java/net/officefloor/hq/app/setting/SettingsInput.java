@@ -18,7 +18,8 @@ public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigD
         boolean capGiven, BigDecimal cap, java.util.Map<String, java.time.LocalDate> from,
         boolean proofThresholdGiven, BigDecimal proofThreshold, java.util.Map<String, String> perms,
         boolean graceDaysGiven, Integer graceDays,
-        boolean noteThresholdGiven, BigDecimal noteThreshold) {
+        boolean noteThresholdGiven, BigDecimal noteThreshold,
+        boolean entryDateGiven, java.time.LocalDate entryDate) {
 
     /** The from-date given for {@code key}, or null when none was (the sheet's today). */
     public java.time.LocalDate fromOf(String key) {

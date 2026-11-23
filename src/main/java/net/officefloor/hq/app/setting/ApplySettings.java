@@ -46,6 +46,9 @@ public class ApplySettings {
         if (input.graceDaysGiven()) {
             sheet.setGraceDays(input.graceDays());
         }
+        if (input.entryDateGiven()) {
+            sheet.setEntryDate(input.entryDate());
+        }
         repository.save(sheet);
     }
 

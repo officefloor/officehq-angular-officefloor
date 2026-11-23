@@ -57,6 +57,10 @@ public class AuditSettingChanged {
             dated(audit, sheet, user, input, Sheet.NOTE_THRESHOLD,
                     input.noteThreshold() == null ? "" : input.noteThreshold().toPlainString());
         }
+        if (input.entryDateGiven()) {
+            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=entry-date",
+                    "value=" + (input.entryDate() == null ? "" : input.entryDate().toString()));
+        }
     }
 
     private static void dated(Audit audit, Sheet sheet, String user, SettingsInput input, String key, String value) {

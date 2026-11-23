@@ -101,6 +101,23 @@ public class Sheet {
     @Column(name = "period_numbering_from")
     private LocalDate periodNumberingFrom;
 
+    /** Entry date: while set (null: off), the default date of a new claim in place of the sheet's today. */
+    @Column(name = "entry_date")
+    private LocalDate entryDate;
+
+    public LocalDate getEntryDate() {
+        return entryDate;
+    }
+
+    public void setEntryDate(LocalDate entryDate) {
+        this.entryDate = entryDate;
+    }
+
+    /** The default date of a new claim: the entry date while set, else the sheet's today. */
+    public LocalDate getDefaultClaimDate() {
+        return entryDate != null ? entryDate : today;
+    }
+
     /** Grace days: when today changes, an open period whose to-date plus these days is before the new
      *  today is closed (null: off). */
     @Column(name = "grace_days")

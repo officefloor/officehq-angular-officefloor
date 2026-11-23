@@ -28,6 +28,7 @@ public class ValidateSettings {
         String rawProof = request == null ? null : request.proofThreshold();
         String rawGrace = request == null ? null : request.graceDays();
         String rawNote = request == null ? null : request.noteThreshold();
+        String rawEntry = request == null ? null : request.entryDate();
         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
         if (request != null) {
             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
@@ -38,7 +39,7 @@ public class ValidateSettings {
         boolean limitGiven = rawLimit != null
                 || (rawFloor == null && rawTerms == null && rawLate == null && rawPolicy == null && rawNumbering == null
                         && rawGradeTerms.isEmpty() && rawCap == null && rawProof == null && rawPerms.isEmpty()
-                        && rawGrace == null && rawNote == null);
+                        && rawGrace == null && rawNote == null && rawEntry == null);
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -122,6 +123,18 @@ public class ValidateSettings {
                 throw new InvalidSettingException("Period numbering from must be a date (yyyy-MM-dd), or blank for off.");
             }
         }
+        java.time.LocalDate entryDate = null;
+        if (rawEntry != null && !rawEntry.trim().isEmpty()) {
+            String text = rawEntry.trim();
+            try {
+                if (!DATE.matcher(text).matches()) {
+                    throw new java.time.format.DateTimeParseException(text, text, 0);
+                }
+                entryDate = java.time.LocalDate.parse(text);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidSettingException("The entry date must be a date (yyyy-MM-dd), or blank for off.");
+            }
+        }
         BigDecimal cap = null;
         if (rawCap != null) {
             String text = rawCap.trim();
@@ -203,7 +216,8 @@ public class ValidateSettings {
         body.set(new SettingsInput(limitGiven, limit, floor, terms, latePct, rawPolicy != null, policyDate,
                 rawNumbering != null, numberingFrom, gradeTerms,
                 rawCap != null, cap, from, rawProof != null, proofThreshold, perms,
-                rawGrace != null, graceDays, rawNote != null, noteThreshold));
+                rawGrace != null, graceDays, rawNote != null, noteThreshold,
+                rawEntry != null, entryDate));
     }
 
     /** Put {@code key}'s from-date into {@code from} when one is given (blank: none, the sheet's today). */
