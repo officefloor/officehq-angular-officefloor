@@ -138,7 +138,9 @@ public class Rollup {
 
     /**
      * How shared claims move each person's due-total: for each claim that counts (as its own person's claims count) and
-     * has a due, each holder's part (the due times their share divided by 100, rounded half to even) is added to the
+     * has a due, each holder's part (the amount times their share divided by 100, times the rate of the holder's own
+     * grade in force on the claim's date divided by 100, rounded like the claim, 0.00 with no rate; a settled claim's
+     * parts frozen as its fixed due times the share, rounded half to even) is added to the
      * holder and taken from the claim's own person. People with no shared claim are absent.
      */
     public static Map<Long, BigDecimal> shareParts(List<Person> sheetPeople, List<Claim> sheetClaims, LocalDate today,
@@ -158,10 +160,17 @@ public class Rollup {
                 continue;
             }
             for (var share : c.shares()) {
-                if (!byId.containsKey(share.personId())) {
+                Person holder = byId.get(share.personId());
+                if (holder == null) {
                     continue;
                 }
-                BigDecimal part = share.partOf(d);
+                BigDecimal part;
+                if (Dues.partsFrozen(c)) {
+                    part = share.partOf(d); // a settled claim keeps its parts as frozen
+                } else {
+                    Rate rate = rateOn(book.rates(c.id()), holder.gradeOn(c.date()), c.date());
+                    part = share.partOf(c.amount(), rate == null ? null : rate.pct(), Dues.rounding(c, late));
+                }
                 parts.merge(share.personId(), part, BigDecimal::add);
                 parts.merge(owner.id(), part.negate(), BigDecimal::add);
             }

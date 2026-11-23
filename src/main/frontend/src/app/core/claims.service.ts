@@ -92,6 +92,24 @@ export function sharePartCents(dueCents: number, share: string): number {
   return Number(neg ? -q : q);
 }
 
+/**
+ * A holder's live part of a shared claim, in whole cents: the claim's amount times the share divided by 100, times
+ * `rate` (the rate of the holder's own grade in force on the claim's date) divided by 100, rounded like the claim
+ * (half up when `halfUp`, else half to even); 0 when the holder's grade has no rate.
+ */
+export function holderPartCents(amountCents: number, share: string, rate: string | null, halfUp: boolean): number {
+  if (rate === null) return 0;
+  const [whole, frac = ''] = rate.trim().split('.');
+  const hundredths = BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2));
+  const product = BigInt(Math.abs(amountCents)) * BigInt(toCents(share)) * hundredths; // in 1/10^8 of a cent
+  const d = 100_000_000n;
+  let q = product / d;
+  const r = product % d;
+  if (r * 2n > d || (r * 2n === d && (halfUp || q % 2n === 1n))) q += 1n;
+  const n = Number(q);
+  return amountCents < 0 ? -n : n;
+}
+
 /** Whether the claim is review-late: REVIEW, the sheet has a review SLA, and its review day plus the SLA days is before the sheet's today. */
 export function isReviewLate(c: Claim, today: string, sla: string): boolean {
   if (c.status !== 'REVIEW' || !today || !c.reviewOn || !/^\d+$/.test(sla)) return false;

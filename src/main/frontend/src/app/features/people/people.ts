@@ -7,7 +7,7 @@ import { DescendantFigures, PersonFigures, Grade, PeopleService, Person, Stateme
 import { GradesService } from '../../core/grades.service';
 import { AsOf } from '../../core/as-of';
 import { StoreReads } from '../../core/reads';
-import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsClaimed, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, isReviewLate, isPendingLate, sharePartCents, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
+import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsClaimed, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, isReviewLate, isPendingLate, sharePartCents, holderPartCents, keepsSettledDue, roundsHalfUp, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 import { PersonPlans } from '../plans/person-plans';
@@ -1324,7 +1324,8 @@ export class People {
   });
   /**
    * How shared claims move each person's figures, in whole cents: for each claim that counts (as its own person's
-   * claims count) each holder's part of its due is added to the holder and taken from the claim's own person — in the
+   * claims count) each holder's part (the amount times their share and their own grade's rate on the claim's date;
+   * a settled claim's parts frozen as its fixed due times the share) is added to the holder and taken from the claim's own person — in the
    * due-total, and in the settled-total or open-total by the claim's status. People with no shared claim are absent.
    */
   private readonly shareParts = computed(() => {
@@ -1348,7 +1349,11 @@ export class People {
       if (due === null) continue;
       for (const h of c.shares) {
         if (!byId.has(h.personId)) continue;
-        const part = sharePartCents(due, h.share);
+        const holder = byId.get(h.personId)!;
+        // a settled claim keeps its parts as frozen (of its fixed due); else each part follows the holder's own grade
+        const part = keepsSettledDue(c) && c.settledDue
+          ? sharePartCents(due, h.share)
+          : holderPartCents(toCents(c.amount), h.share, rateOn(rates.get(gradeOn(holder, c.date)) ?? [], c.date, c.id), roundsHalfUp(c, late));
         add(h.personId, part, c);
         add(owner.id, -part, c);
       }

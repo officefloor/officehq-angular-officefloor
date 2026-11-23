@@ -72,6 +72,11 @@ public final class Dues {
         return c.status() == ClaimStatus.SETTLED || voidedSettled(c);
     }
 
+    /** Whether the claim keeps its shares' parts as frozen: it keeps the due fixed when it was settled. */
+    public static boolean partsFrozen(Claim c) {
+        return frozen(c) && c.settledDue() != null;
+    }
+
     /** A SETTLED claim since voided: its frozen figure leaves every total, of every period too. */
     public static boolean voidedSettled(Claim c) {
         return c.status() == ClaimStatus.VOID && c.settledDue() != null;
