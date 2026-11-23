@@ -1,7 +1,6 @@
 package net.officefloor.hq.app.rate;
 
 import java.math.BigDecimal;
-import java.util.Set;
 import java.util.regex.Pattern;
 import net.officefloor.hq.app.rollup.Rollup;
 import net.officefloor.hq.app.sheet.SheetRepository;
@@ -11,7 +10,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 /** Preview a candidate rate for a grade: the open claims whose due would differ, and by how much in all. */
 public class PreviewRate {
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern PCT = Pattern.compile("^(\\d{1,5}(\\.\\d{0,2})?|\\.\\d{1,2})$");
 
     /** The preview: {@code diff} is new due minus current due, two decimals. */
@@ -19,15 +17,15 @@ public class PreviewRate {
     }
 
     public void preview(@PathVariable("sheetId") String sheetId, @PathVariable("grade") String grade,
-            @RequestParam(value = "rate", required = false) String rate, SheetRepository sheets, Rollup rollup,
+            @RequestParam(value = "rate", required = false) String rate, SheetRepository sheets, net.officefloor.hq.app.setting.SettingsRepository settings, Rollup rollup,
             ObjectResponse<RatePreviewResponse> response) throws InvalidRateException {
         String id = sheetId == null ? "" : sheetId.trim();
         if (id.isEmpty() || sheets.find(id).isEmpty()) {
             throw new InvalidRateException("Load the sheet first");
         }
         String g = grade == null ? "" : grade.trim();
-        if (!GRADES.contains(g)) {
-            throw new InvalidRateException("The grade must be A, B or C");
+        if (!settings.isGrade(id, g)) {
+            throw new InvalidRateException("The grade must be one of the sheet's grades");
         }
         String r = rate == null ? "" : rate.trim();
         if (r.isEmpty()) {

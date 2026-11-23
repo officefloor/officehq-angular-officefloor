@@ -64,7 +64,7 @@ public class SheetCloner {
             return false;
         }
         Map<String, Function<Map<String, Object>, Object>> onSheet = Map.of("SHEET_ID", r -> to);
-        for (String table : List.of("sheet_setting", "sheet_setting_dated", "sheet_role", "rate", "sheet_holiday", "sheet_retired_grade",
+        for (String table : List.of("sheet_setting", "sheet_setting_dated", "sheet_role", "rate", "sheet_holiday", "sheet_retired_grade", "sheet_grade",
                 "sheet_void_reason", "claim_template", "sheet_tag")) {
             copy(table, "sheet_id = ?", List.of(from), orderOf(table), onSheet, Set.of());
         }
@@ -155,7 +155,7 @@ public class SheetCloner {
 
     private static String orderOf(String table) {
         return switch (table) {
-            case "sheet_void_reason", "claim_template" -> "position";
+            case "sheet_void_reason", "claim_template", "sheet_grade" -> "position";
             case "rate" -> "grade, from_key";
             default -> "1";
         };

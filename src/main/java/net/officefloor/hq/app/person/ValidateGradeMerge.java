@@ -30,8 +30,8 @@ public class ValidateGradeMerge {
         }
         String from = request.from() == null ? "" : request.from().trim();
         String into = request.into() == null ? "" : request.into().trim();
-        if (!SettingsRepository.GRADES.contains(from) || !SettingsRepository.GRADES.contains(into)) {
-            throw new InvalidPersonException("The grades must be A, B or C");
+        if (!settings.isGrade(id, from) || !settings.isGrade(id, into)) {
+            throw new InvalidPersonException("The grades must be the sheet's grades");
         }
         if (from.equals(into)) {
             throw new InvalidPersonException("Choose two different grades to merge");

@@ -185,8 +185,8 @@ public class ValidateSettings {
             proofKinds = String.join(",", kinds);
         }
         String defaultGrade = request.defaultGrade() == null ? null : request.defaultGrade().trim().toUpperCase(java.util.Locale.ROOT);
-        if (defaultGrade != null && !defaultGrade.isEmpty() && !SettingsRepository.GRADES.contains(defaultGrade)) {
-            throw new InvalidSettingException("The default grade must be one of " + String.join(", ", SettingsRepository.GRADES) + ", or blank for A");
+        if (defaultGrade != null && !defaultGrade.isEmpty() && !settings.isGrade(id, defaultGrade)) {
+            throw new InvalidSettingException("The default grade must be one of " + String.join(", ", settings.grades(id)) + ", or blank for A");
         }
         String pot = request.pot() == null ? null : request.pot().trim();
         if (pot != null && !pot.isEmpty()) {

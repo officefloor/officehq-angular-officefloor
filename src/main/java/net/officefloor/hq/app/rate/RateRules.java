@@ -3,7 +3,6 @@ package net.officefloor.hq.app.rate;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
-import java.util.Set;
 import java.util.regex.Pattern;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.hq.app.setting.SettingsRepository;
@@ -13,7 +12,6 @@ public final class RateRules {
     private RateRules() {
     }
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     /** A percent 0.00 or more with at most two decimals (and at most 5 whole digits, as stored). */
     private static final Pattern DATE = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
     private static final Pattern PCT = Pattern.compile("^(\\d{1,5}(\\.\\d{0,2})?|\\.\\d{1,2})$");
@@ -35,8 +33,8 @@ public final class RateRules {
             throw new InvalidRateException(SettingsRepository.ARCHIVED_REFUSED);
         }
         String g = grade == null ? "" : grade.trim();
-        if (!GRADES.contains(g)) {
-            throw new InvalidRateException("The grade must be A, B or C");
+        if (!settings.isGrade(id, g)) {
+            throw new InvalidRateException("The grade must be one of the sheet's grades");
         }
         String rate = request.rate() == null ? "" : request.rate().trim();
         if (rate.isEmpty()) {

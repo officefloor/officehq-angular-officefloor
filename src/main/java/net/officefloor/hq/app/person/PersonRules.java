@@ -2,13 +2,11 @@ package net.officefloor.hq.app.person;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
-import java.util.Set;
+import net.officefloor.hq.app.setting.SettingsRepository;
 import net.officefloor.hq.app.sheet.SheetRepository;
 
 /** The rules a person's add or change must meet: a sheet that exists, someone signed in, a name, a grade, a from-date that is blank or a date. */
 public final class PersonRules {
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
-
     private PersonRules() {
     }
 
@@ -29,8 +27,8 @@ public final class PersonRules {
             throw new InvalidPersonException("A name is at most 200 characters");
         }
         String grade = request.grade() == null ? "" : request.grade().trim();
-        if (!GRADES.contains(grade)) {
-            throw new InvalidPersonException("The grade must be A, B or C");
+        if (!SettingsRepository.GRADE_CODE.matcher(grade).matches()) {
+            throw new InvalidPersonException("The grade must be one of the sheet's grades");
         }
         String raw = request.gradeFrom() == null ? "" : request.gradeFrom().trim();
         LocalDate from = null;
@@ -75,6 +73,9 @@ public final class PersonRules {
     /** Refuse a retired grade: it cannot be chosen for a new person or in an edit. */
     public static void refuseRetired(String sheetId, String grade, net.officefloor.hq.app.setting.SettingsRepository settings)
             throws InvalidPersonException {
+        if (grade != null && !settings.isGrade(sheetId, grade)) {
+            throw new InvalidPersonException("The grade must be one of the sheet's grades");
+        }
         if (grade != null && settings.isRetiredGrade(sheetId, grade)) {
             throw new InvalidPersonException("The grade " + grade + " is retired");
         }

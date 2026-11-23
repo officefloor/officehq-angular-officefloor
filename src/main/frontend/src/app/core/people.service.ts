@@ -3,7 +3,9 @@ import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Claim } from './claims.service';
 
-export type Grade = 'A' | 'B' | 'C';
+/** A grade's code: A, B or C, or one added to the sheet (one to three capital letters). */
+export type Grade = string;
+/** The grades every sheet has; a sheet's own are listed by the grades service. */
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
 
 /** A grade a person holds from a date (yyyy-mm-dd); `from` null: from the beginning of time. */

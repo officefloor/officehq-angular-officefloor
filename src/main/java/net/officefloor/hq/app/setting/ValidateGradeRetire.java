@@ -24,8 +24,8 @@ public class ValidateGradeRetire {
             throw new InvalidSettingException(SettingsRepository.VIEWER_REFUSED);
         }
         String grade = request.grade() == null ? "" : request.grade().trim();
-        if (!SettingsRepository.GRADES.contains(grade)) {
-            throw new InvalidSettingException("The grade must be A, B or C");
+        if (!settings.isGrade(id, grade)) {
+            throw new InvalidSettingException("The grade must be one of the sheet's grades");
         }
         if (settings.isRetiredGrade(id, grade)) {
             throw new InvalidSettingException("The grade " + grade + " is already retired");

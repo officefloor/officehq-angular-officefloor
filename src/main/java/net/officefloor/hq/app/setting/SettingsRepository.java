@@ -26,6 +26,8 @@ public class SettingsRepository {
     public static final int DEFAULT_TERMS = 14;
     /** The grades that may have terms of their own (setting terms-<grade>). */
     public static final List<String> GRADES = List.of("A", "B", "C");
+    /** The form of a grade's code: one to three capital letters. */
+    public static final java.util.regex.Pattern GRADE_CODE = java.util.regex.Pattern.compile("^[A-Z]{1,3}$");
 
     /** The key of a grade's own terms. */
     public static String termsKey(String grade) {
@@ -401,6 +403,25 @@ public class SettingsRepository {
     /** Retire a grade on the sheet. */
     public void retireGrade(String sheetId, String grade) {
         jdbc.update("INSERT INTO sheet_retired_grade (sheet_id, grade) VALUES (?, ?)", sheetId, grade);
+    }
+
+    /** The sheet's grades, in order: A, B and C, then the ones added to it, oldest first. */
+    public List<String> grades(String sheetId) {
+        List<String> out = new java.util.ArrayList<>(GRADES);
+        out.addAll(jdbc.query("SELECT grade FROM PUBLIC.sheet_grade WHERE sheet_id = ? ORDER BY position",
+                (rs, n) -> rs.getString(1), sheetId));
+        return out;
+    }
+
+    /** Whether the grade is one of the sheet's grades. */
+    public boolean isGrade(String sheetId, String grade) {
+        return grade != null && grades(sheetId).contains(grade);
+    }
+
+    /** Add a grade to the sheet's grades, after the ones it has. */
+    public void addGrade(String sheetId, String grade) {
+        jdbc.update("INSERT INTO sheet_grade (sheet_id, grade, position) SELECT ?, ?, COALESCE(MAX(position), 0) + 1"
+                + " FROM sheet_grade WHERE sheet_id = ?", sheetId, grade, sheetId);
     }
 
     /** Add a date to the sheet's holidays. */

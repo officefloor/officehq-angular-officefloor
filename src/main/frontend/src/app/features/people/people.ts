@@ -3,7 +3,8 @@ import { Component, WritableSignal, computed, effect, inject, signal } from '@an
 import { Session } from '../../core/session';
 import { ColumnsService, PEOPLE_COLUMNS } from '../../core/columns.service';
 import { SheetService } from '../../core/sheet.service';
-import { DescendantFigures, PersonFigures, GRADES, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive, retiredOn } from '../../core/people.service';
+import { DescendantFigures, PersonFigures, Grade, PeopleService, Person, StatementResult, gradeOn, leftOutLive, retiredOn } from '../../core/people.service';
+import { GradesService } from '../../core/grades.service';
 import { AsOf } from '../../core/as-of';
 import { StoreReads } from '../../core/reads';
 import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsClaimed, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, isReviewLate, sharePartCents, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
@@ -89,7 +90,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
           [value]="grade()"
           (change)="grade.set(asGrade($event)); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
@@ -357,7 +358,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
           [value]="bulkGradeValue()"
           (change)="bulkGradeValue.set(asGrade($event)); bulkGradeError.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === bulkGradeValue()">{{ g }}</option>
           }
         </select>
@@ -803,7 +804,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
                   data-testid="person-inline-grade"
                   (change)="setInlineGrade(p.id, asGrade($event))"
                 >
-                  @for (g of grades; track g) {
+                  @for (g of grades(); track g) {
                     <option [value]="g" [selected]="g === (inlineGrades().get(p.id) ?? gradeToday(p))">{{ g }}</option>
                   }
                 </select>
@@ -1081,7 +1082,8 @@ export class People {
   private readonly settings = inject(SettingsService);
   private loadSeq = 0;
 
-  protected readonly grades = GRADES;
+  /** The sheet's grades, in order. */
+  protected readonly grades = inject(GradesService).codes;
   protected readonly people = signal<Person[]>([]);
   /** Whether retired people are listed; off when the screen opens, kept across sheet loads. */
   protected readonly showRetired = signal(false);
@@ -1131,7 +1133,10 @@ export class People {
         return x < y ? -1 : x > y ? 1 : 0;
       };
     } else if (sort === 'grade') {
-      cmp = (a, b) => GRADES.indexOf(this.gradeToday(a)) - GRADES.indexOf(this.gradeToday(b));
+      cmp = (a, b) => {
+        const order = this.grades();
+        return order.indexOf(this.gradeToday(a)) - order.indexOf(this.gradeToday(b));
+      };
     } else {
       const due = this.dueCentsByPerson();
       cmp = (a, b) => {
@@ -1768,7 +1773,7 @@ export class People {
     persons = persons.concat((below?.persons ?? []).map(toTreePerson));
     const ownGrades = new Map(this.gradeSummary().map((g) => [g.grade as string, toCents(g.due)]));
     const ownStatuses = new Map(this.statusSummary().map((s) => [s.status as string, s.count]));
-    const grades = GRADES.map((grade) => {
+    const grades = this.grades().map((grade) => {
       const own = live ? toCents(below.ownGradeDueTotals?.[grade] ?? '0.00') : (ownGrades.get(grade) ?? 0);
       return { grade, due: formatCents(own + toCents(below?.gradeDueTotals?.[grade] ?? '0.00')) };
     });
@@ -1990,7 +1995,7 @@ export class People {
     const today = this.sheets.current()?.today ?? '';
     const due = this.dueCentsByPerson();
     const active = this.active();
-    return GRADES.map((grade) => {
+    return this.grades().map((grade) => {
       let count = 0;
       let cents = 0;
       let activeCount = 0;
@@ -2662,7 +2667,7 @@ export class People {
 
   protected asGrade(event: Event): Grade {
     const v = (event.target as HTMLSelectElement).value;
-    return (GRADES as readonly string[]).includes(v) ? (v as Grade) : 'A';
+    return this.grades().includes(v) ? v : 'A';
   }
 
   private async reload(sheetId: string): Promise<void> {

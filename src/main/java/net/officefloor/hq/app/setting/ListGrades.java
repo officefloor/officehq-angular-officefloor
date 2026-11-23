@@ -14,6 +14,6 @@ public class ListGrades {
 
     static List<GradeResponse> grades(SettingsRepository repository, String sheetId) {
         Set<String> retired = repository.retiredGrades(sheetId);
-        return SettingsRepository.GRADES.stream().map(g -> new GradeResponse(g, retired.contains(g))).toList();
+        return repository.grades(sheetId).stream().map(g -> new GradeResponse(g, retired.contains(g))).toList();
     }
 }

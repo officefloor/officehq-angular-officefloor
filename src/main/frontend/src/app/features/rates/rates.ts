@@ -2,7 +2,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { GRADES, Grade } from '../../core/people.service';
+import { Grade } from '../../core/people.service';
+import { GradesService } from '../../core/grades.service';
 import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rates.service';
 
 // The rates for each grade on the loaded sheet: a form to set one (optionally from a date), each
@@ -21,7 +22,7 @@ import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rate
           [value]="grade()"
           (change)="grade.set(asGrade($event)); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
@@ -82,7 +83,7 @@ import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rate
           [value]="previewGrade()"
           (change)="previewGrade.set(asGrade($event)); previewError.set(null); previewResult.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === previewGrade()">{{ g }}</option>
           }
         </select>
@@ -114,7 +115,7 @@ import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rate
           </tr>
         </thead>
         <tbody>
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <tr>
               <td>{{ g }}</td>
               <td [attr.data-testid]="'rate-current-' + g">{{ current().get(g) ?? 'n/a' }}</td>
@@ -133,7 +134,7 @@ import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rate
           </tr>
         </thead>
         <tbody>
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <tr>
               <th scope="row">{{ g }}</th>
               @for (m of months(); track m) {
@@ -174,7 +175,8 @@ export class Rates {
   private readonly sheets = inject(SheetService);
   protected readonly rates = inject(RatesService);
 
-  protected readonly grades = GRADES;
+  /** The sheet's grades, in order. */
+  protected readonly grades = inject(GradesService).codes;
   protected readonly grade = signal<Grade>('A');
   protected readonly pct = signal('');
   protected readonly from = signal('');
@@ -203,7 +205,7 @@ export class Rates {
     const m = new Map<string, string>();
     const byGrade = this.rates.byGrade();
     for (const month of this.months()) {
-      for (const g of this.grades) {
+      for (const g of this.grades()) {
         const r = rateOn(byGrade.get(g) ?? [], `${month}-01`);
         if (r !== null) m.set(`${g}-${month}`, r);
       }
@@ -246,7 +248,7 @@ export class Rates {
 
   protected asGrade(event: Event): Grade {
     const v = (event.target as HTMLSelectElement).value;
-    return (GRADES as readonly string[]).includes(v) ? (v as Grade) : 'A';
+    return this.grades().includes(v) ? v : 'A';
   }
 
   /** Import rates: one per line of grade,rate,from,to; one refused line sets nothing. */

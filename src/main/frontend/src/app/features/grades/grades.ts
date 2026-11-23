@@ -3,15 +3,10 @@ import { Component, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { SheetService } from '../../core/sheet.service';
-import { GRADES, Grade } from '../../core/people.service';
+import { Grade } from '../../core/people.service';
+import { GRADE_CODE_PATTERN, GradesService } from '../../core/grades.service';
 
-/** A grade of the sheet and whether it is retired. */
-interface GradeRow {
-  grade: Grade;
-  retired: boolean;
-}
-
-// The sheet's grades, each with whether it is retired, and a form to retire one. A retired grade
+// The sheet's grades, each with whether it is retired, a form to add one and a form to retire one. A retired grade
 // cannot be chosen for a new person or in an edit; people already on it keep it. Re-reads the grades
 // from the store whenever the sheet is (re)loaded.
 @Component({
@@ -19,6 +14,18 @@ interface GradeRow {
   template: `
     <section aria-labelledby="grades-heading">
       <h2 id="grades-heading">Grades</h2>
+      <form (submit)="add($event)" aria-label="Add grade">
+        <label for="grade-add-code">New grade</label>
+        <input
+          id="grade-add-code"
+          data-testid="grade-add-code"
+          maxlength="10"
+          autocomplete="off"
+          [value]="code()"
+          (input)="code.set(text($event)); error.set(null)"
+        />
+        <button type="submit" data-testid="grade-add" [disabled]="busy()">Add grade</button>
+      </form>
       <form (submit)="retire($event)" aria-label="Retire grade">
         <label for="grade-retire-select">Grade to retire</label>
         <select
@@ -27,7 +34,7 @@ interface GradeRow {
           [value]="selected()"
           (change)="selected.set(asGrade($event)); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === selected()">{{ g }}</option>
           }
         </select>
@@ -41,7 +48,7 @@ interface GradeRow {
           [value]="mergeFrom()"
           (change)="mergeFrom.set(asGrade($event)); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === mergeFrom()">{{ g }}</option>
           }
         </select>
@@ -52,7 +59,7 @@ interface GradeRow {
           [value]="mergeInto()"
           (change)="mergeInto.set(asGrade($event)); error.set(null)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === mergeInto()">{{ g }}</option>
           }
         </select>
@@ -86,11 +93,12 @@ export class Grades {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
   private readonly sheets = inject(SheetService);
-  private loadSeq = 0;
+  private readonly gradeList = inject(GradesService);
 
-  protected readonly grades = GRADES;
+  protected readonly grades = this.gradeList.codes;
+  protected readonly rows = this.gradeList.rows;
+  protected readonly code = signal('');
   protected readonly selected = signal<Grade>('A');
-  protected readonly rows = signal<GradeRow[]>([]);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly mergeFrom = signal<Grade>('A');
@@ -103,8 +111,11 @@ export class Grades {
       const sheet = this.sheets.current();
       this.error.set(null);
       this.merged.set(null);
-      this.rows.set([]);
-      if (sheet) this.reload(sheet.id);
+      if (sheet) {
+        this.gradeList.reload(sheet.id).catch(() => {
+          if (this.sheets.current()?.id === sheet.id) this.error.set('The grades could not be loaded.');
+        });
+      }
     });
   }
 
@@ -112,19 +123,45 @@ export class Grades {
     return `/api/sheets/${encodeURIComponent(sheetId)}`;
   }
 
-  private async reload(sheetId: string): Promise<void> {
-    const seq = ++this.loadSeq;
-    try {
-      const list = await firstValueFrom(this.http.get<GradeRow[]>(`${this.base(sheetId)}/grades`));
-      if (seq === this.loadSeq) this.rows.set(list);
-    } catch {
-      if (seq === this.loadSeq) this.error.set('The grades could not be loaded.');
-    }
+  protected text(event: Event): string {
+    return (event.target as HTMLInputElement).value;
   }
 
   protected asGrade(event: Event): Grade {
     const v = (event.target as HTMLSelectElement).value;
-    return (GRADES as readonly string[]).includes(v) ? (v as Grade) : 'A';
+    return this.grades().includes(v) ? v : 'A';
+  }
+
+  /** Add a grade: one to three capital letters, not yet a grade; anything else is refused. */
+  protected async add(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.busy()) return;
+    this.error.set(null);
+    const sheet = this.sheets.current();
+    const user = this.session.user();
+    if (!sheet || !user) {
+      this.error.set('Load a sheet first.');
+      return;
+    }
+    const grade = this.code().trim();
+    if (!GRADE_CODE_PATTERN.test(grade)) {
+      this.error.set('A grade is one to three capital letters.');
+      return;
+    }
+    if (this.grades().includes(grade)) {
+      this.error.set(`The grade ${grade} is already a grade.`);
+      return;
+    }
+    this.busy.set(true);
+    try {
+      await this.gradeList.add(sheet.id, user, grade);
+      this.code.set('');
+    } catch (e) {
+      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
+      this.error.set(msg ?? 'The grade could not be added.');
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   /** Retire the selected grade; a grade already retired is refused. */
@@ -139,12 +176,8 @@ export class Grades {
       return;
     }
     this.busy.set(true);
-    ++this.loadSeq;
     try {
-      const list = await firstValueFrom(
-        this.http.post<GradeRow[]>(`${this.base(sheet.id)}/grade-retirements`, { user, grade: this.selected() }),
-      );
-      this.rows.set(list);
+      await this.gradeList.retire(sheet.id, user, this.selected());
     } catch (e) {
       const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
       this.error.set(msg ?? 'The grade could not be retired.');

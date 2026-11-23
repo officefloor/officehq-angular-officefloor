@@ -6,6 +6,7 @@ import { SheetService } from '../../core/sheet.service';
 import { Delegations } from './delegations';
 import { Holidays } from './holidays';
 import { VoidReasons } from './void-reasons';
+import { GradesService } from '../../core/grades.service';
 import { DATE_PATTERN, LIMIT_PATTERN, PERM_ACTIONS, PERM_DEFAULTS, PERM_PATTERN, SettingsService, TERMS_PATTERN, TERM_GRADES } from '../../core/settings.service';
 
 function messageOf(e: unknown): string | null {
@@ -639,6 +640,8 @@ export class Settings {
   private readonly sheets = inject(SheetService);
   protected readonly service = inject(SettingsService);
   private readonly rates = inject(RatesService);
+  /** The sheet's grades, in order (any of them may be the default grade). */
+  private readonly sheetGrades = inject(GradesService).codes;
 
   protected readonly clerkLimit = signal('');
   protected readonly floor = signal('');
@@ -963,8 +966,8 @@ export class Settings {
       proofKinds: this.proofKindsEdited ? this.proofKinds().trim() : undefined,
       defaultGrade: this.defaultGradeEdited ? this.defaultGrade().trim().toUpperCase() : undefined,
     };
-    if (changes.defaultGrade && !['A', 'B', 'C'].includes(changes.defaultGrade)) {
-      this.settingsError.set('The default grade must be A, B or C, or blank for A.');
+    if (changes.defaultGrade && !this.sheetGrades().includes(changes.defaultGrade)) {
+      this.settingsError.set(`The default grade must be one of ${this.sheetGrades().join(', ')}, or blank for A.`);
       return;
     }
     if (changes.proofKinds && !changes.proofKinds.split(',').map((k) => k.trim().toLowerCase())
