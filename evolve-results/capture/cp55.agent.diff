@@ -1,0 +1,397 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 1fe16b3..49c4479 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -190,6 +190,9 @@ export interface SheetDto {
+   proofThreshold: string;
+   /** The permission matrix: each action's roles, comma separated ('' when blank: the standing rule). */
+   perms: Record<string, string>;
++  /** Grace days: on a today change, an open period whose to-date plus these days is before the new
++   *  today is closed ('' when off). */
++  graceDays: string;
+ }
+ 
+ /** Settings to save; a setting left out is kept. termsA/termsB/termsC: a grade's own terms in days
+@@ -222,6 +225,7 @@ export interface SettingsChange {
+   termsB?: string;
+   termsC?: string;
+   cap?: string;
++  graceDays?: string;
+ }
+ 
+ /** A user's role on the sheet: a steward settles any claim, a clerk only up to the clerk limit, a
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 7e10379..0a3f4f7 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -128,6 +128,13 @@ function reasonOf(err: unknown, fallback: string): string {
+           <span>(none)</span>
+         }
+       </p>
++      <p>
++        Grace days (an open period whose to-date plus them is before a new today is closed):
++        <strong data-testid="setting-grace-days-current">{{ graceDays() }}</strong>
++        @if (graceDays() === '') {
++          <span>(off)</span>
++        }
++      </p>
+       <table>
+         <caption>Permissions (roles that may take each action; blank: the standing rule)</caption>
+         <thead>
+@@ -273,6 +280,15 @@ function reasonOf(err: unknown, fallback: string): string {
+           [value]="fromField()['proof-threshold']"
+           (input)="onFrom('proof-threshold', $event)"
+         />
++        <label for="setting-grace-days">Grace days (blank: off)</label>
++        <input
++          id="setting-grace-days"
++          data-testid="setting-grace-days"
++          inputmode="numeric"
++          [value]="graceDaysField()"
++          (input)="onGraceDays($event)"
++          (focus)="graceDaysTouched = true"
++        />
+         @for (a of permActions; track a) {
+           <label [for]="'setting-perm-' + a">Roles that may {{ a }}, comma separated (blank: {{ permDefault[a] }})</label>
+           <input
+@@ -359,6 +375,9 @@ export class Settings {
+   protected readonly proofThreshold = computed(() => this.sheets.current()?.proofThreshold ?? '');
+   protected readonly proofThresholdField = signal('');
+   protected proofThresholdTouched = false;
++  protected readonly graceDays = computed(() => this.sheets.current()?.graceDays ?? '');
++  protected readonly graceDaysField = signal('');
++  protected graceDaysTouched = false;
+   protected readonly permActions = PERM_ACTIONS;
+   protected readonly permDefault = PERM_DEFAULT;
+   protected readonly perms = computed(() => {
+@@ -408,6 +427,8 @@ export class Settings {
+         this.capTouched = false;
+         this.proofThresholdField.set(this.proofThreshold());
+         this.proofThresholdTouched = false;
++        this.graceDaysField.set(this.graceDays());
++        this.graceDaysTouched = false;
+         this.fromField.set({ ...NO_FROM });
+         this.permField.set(this.perms());
+         this.permTouched = new Set();
+@@ -474,6 +495,12 @@ export class Settings {
+     this.settingsError.set('');
+   }
+ 
++  protected onGraceDays(e: Event): void {
++    this.graceDaysField.set((e.target as HTMLInputElement).value);
++    this.graceDaysTouched = true;
++    this.settingsError.set('');
++  }
++
+   protected onPerm(action: PermAction, e: Event): void {
+     const value = (e.target as HTMLInputElement).value;
+     this.permField.update((f) => ({ ...f, [action]: value }));
+@@ -552,6 +579,11 @@ export class Settings {
+         this.settingsError.set('The proof threshold must be a number of 0.00 or more, with up to two decimals, or blank.');
+         return;
+       }
++      const graceDays = this.graceDaysField().trim();
++      if (this.graceDaysTouched && graceDays !== '' && !DAYS.test(graceDays)) {
++        this.settingsError.set('The grace days must be a whole number of days, 0 or more, or blank for off.');
++        return;
++      }
+       for (const a of this.permTouched) {
+         const roles = this.permField()[a].trim();
+         if (roles !== '' && !roles.split(',').every((r) => ROLES.includes(r.trim().toLowerCase()))) {
+@@ -565,7 +597,7 @@ export class Settings {
+         this.limitTouched ||
+         (!this.floorTouched && !this.termsTouched && !this.latePctTouched && !this.policyDateTouched &&
+           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
+-          !this.proofThresholdTouched && this.permTouched.size === 0)
++          !this.proofThresholdTouched && this.permTouched.size === 0 && !this.graceDaysTouched)
+       ) {
+         settings.clerkLimit = limit;
+       }
+@@ -576,6 +608,7 @@ export class Settings {
+       if (this.latePctTouched) settings.latePct = latePct;
+       if (this.policyDateTouched) settings.policyDate = policyDate;
+       if (this.periodNumberingFromTouched) settings.periodNumberingFrom = periodNumberingFrom;
++      if (this.graceDaysTouched) settings.graceDays = graceDays;
+       for (const g of this.gradeTermsTouched) {
+         settings[`terms${g}`] = this.gradeTermsField()[g].trim();
+       }
+@@ -626,6 +659,8 @@ export class Settings {
+         this.fromField.set({ ...NO_FROM });
+         this.permTouched = new Set();
+         this.permField.set(this.perms());
++        this.graceDaysTouched = false;
++        this.graceDaysField.set(this.graceDays());
+       } catch (err) {
+         this.settingsError.set(reasonOf(err, 'The settings could not be saved.'));
+       }
+diff --git a/src/main/java/net/officefloor/hq/app/period/AutoClosePeriods.java b/src/main/java/net/officefloor/hq/app/period/AutoClosePeriods.java
+new file mode 100644
+index 0000000..7f80e5a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/AutoClosePeriods.java
+@@ -0,0 +1,40 @@
++package net.officefloor.hq.app.period;
++
++import jakarta.servlet.http.HttpServletRequest;
++import java.util.Comparator;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.hq.app.statement.StatementRepository;
++import net.officefloor.plugin.variable.Val;
++
++/** Once the sheet's today is set: with grace days set, close every open period whose to-date plus the
++ *  grace days is before the new today, in order of their to-dates, exactly as a close by hand would,
++ *  each recorded as PERIOD_CLOSED with auto=yes. */
++public class AutoClosePeriods {
++
++    public void autoClose(@Val Sheet sheet, SheetRepository sheets, PeriodRepository periods, PersonRepository people,
++            ClaimRepository claims, RateRepository rates, StatementRepository statements, Audit audit,
++            HttpServletRequest http) {
++        Integer grace = sheet.getGraceDays();
++        if (grace == null) {
++            return;
++        }
++        sheets.flush(); // the new today is written before any period closes
++        periods.lockSheet(sheet.getId());
++        var all = periods.findBySheetIdOrderByFromAsc(sheet.getId());
++        var due = all.stream().filter(p -> !p.isClosed() && p.getTo().plusDays(grace).isBefore(sheet.getToday()))
++                .sorted(Comparator.comparing(Period::getTo).thenComparing(Period::getFrom))
++                .toList();
++        String user = Audit.user(http);
++        for (Period period : due) {
++            ClosePeriod.closeNow(period, sheet, all, periods, people, claims, rates, statements);
++            periods.flush();
++            audit.change("PERIOD_CLOSED", sheet.getId(), user, "period=" + period.getName(),
++                    "total=" + period.getClosedTotal().setScale(2).toPlainString(), "auto=yes");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+index 2b797cb..549e68f 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+@@ -30,6 +30,14 @@ public class ClosePeriod {
+         if (period.isClosed()) {
+             throw new InvalidPeriodException("The period " + period.getName() + " is already closed.");
+         }
++        closeNow(period, sheet, all, periods, people, claims, rates, statements);
++        periodOut.set(period);
++    }
++
++    /** Close {@code period} (one of the sheet's periods {@code all}), fixing its due-total and each
++     *  person's due-total for it at what they are now, and save it. */
++    static void closeNow(Period period, Sheet sheet, java.util.List<Period> all, PeriodRepository periods,
++            PersonRepository people, ClaimRepository claims, RateRepository rates, StatementRepository statements) {
+         SheetResponse now = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), all);
+@@ -41,6 +49,5 @@ public class ClosePeriod {
+                 .findFirst().orElse(BigDecimal.ZERO.setScale(2))));
+         period.close(total, personTotals);
+         periods.save(period);
+-        periodOut.set(period);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java b/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
+index cc60ec1..a869bab 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
+@@ -40,6 +40,9 @@ public class ApplySettings {
+             record(sheet, input, Sheet.PROOF_THRESHOLD, money(input.proofThreshold()));
+         }
+         input.perms().forEach(sheet::setPermission);
++        if (input.graceDaysGiven()) {
++            sheet.setGraceDays(input.graceDays());
++        }
+         repository.save(sheet);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/setting/AuditSettingChanged.java b/src/main/java/net/officefloor/hq/app/setting/AuditSettingChanged.java
+index 80825ad..df1ea9b 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/AuditSettingChanged.java
++++ b/src/main/java/net/officefloor/hq/app/setting/AuditSettingChanged.java
+@@ -49,6 +49,10 @@ public class AuditSettingChanged {
+         }
+         input.perms().forEach((action, roles) -> audit.change("SETTING_CHANGED", sheet.getId(), user,
+                 "key=" + Sheet.permKey(action), "value=" + roles));
++        if (input.graceDaysGiven()) {
++            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=grace-days",
++                    "value=" + (input.graceDays() == null ? "" : String.valueOf(input.graceDays())));
++        }
+     }
+ 
+     private static void dated(Audit audit, Sheet sheet, String user, SettingsInput input, String key, String value) {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsInput.java b/src/main/java/net/officefloor/hq/app/setting/SettingsInput.java
+index 8876733..e97dc45 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsInput.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsInput.java
+@@ -10,13 +10,14 @@ import java.math.BigDecimal;
+  *  from: the from-date given for each dated setting saved, by its key (absent: the sheet's today);
+  *  whether the proof threshold is saved and its value with two decimals (null: none);
+  *  perms: each permission matrix entry saved, by action in matrix order, its roles comma separated
+- *  ("": blank, the standing rule). */
++ *  ("": blank, the standing rule); whether the grace days are saved and their value (null: off). */
+ public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigDecimal floor, Integer terms, BigDecimal latePct,
+         boolean policyDateGiven, java.time.LocalDate policyDate,
+         boolean periodNumberingFromGiven, java.time.LocalDate periodNumberingFrom,
+         java.util.SortedMap<String, java.util.Optional<Integer>> gradeTerms,
+         boolean capGiven, BigDecimal cap, java.util.Map<String, java.time.LocalDate> from,
+-        boolean proofThresholdGiven, BigDecimal proofThreshold, java.util.Map<String, String> perms) {
++        boolean proofThresholdGiven, BigDecimal proofThreshold, java.util.Map<String, String> perms,
++        boolean graceDaysGiven, Integer graceDays) {
+ 
+     /** The from-date given for {@code key}, or null when none was (the sheet's today). */
+     public java.time.LocalDate fromOf(String key) {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+index 3738631..d825790 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+@@ -9,13 +9,14 @@ package net.officefloor.hq.app.setting;
+  *  from-date (clerkLimitFrom ... capFrom): yyyy-MM-dd, blank or left out for the sheet's today.
+  *  proofThreshold: up to two decimals, blank for none; dated by proofThresholdFrom like the rest.
+  *  permOpen ... permReopen: the permission matrix, the roles (clerk, steward) that may take each
+- *  action, comma separated; blank for the standing rule. Not dated. */
++ *  action, comma separated; blank for the standing rule. Not dated.
++ *  graceDays: a whole number of days, 0 or more, blank for off. Not dated. */
+ public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
+         String periodNumberingFrom, String termsA, String termsB, String termsC, String cap,
+         String clerkLimitFrom, String floorFrom, String termsFrom, String latePctFrom, String termsAFrom,
+         String termsBFrom, String termsCFrom, String capFrom, String proofThreshold, String proofThresholdFrom,
+         String permOpen, String permSettle, String permVoid, String permReassign, String permClose,
+-        String permReopen) {
++        String permReopen, String graceDays) {
+ 
+     /** The permission matrix entries given, by action (an entry left out is absent). */
+     public java.util.Map<String, String> perms() {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+index 202ee08..42dcf98 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+@@ -26,6 +26,7 @@ public class ValidateSettings {
+         String rawNumbering = request == null ? null : request.periodNumberingFrom();
+         String rawCap = request == null ? null : request.cap();
+         String rawProof = request == null ? null : request.proofThreshold();
++        String rawGrace = request == null ? null : request.graceDays();
+         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
+         if (request != null) {
+             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
+@@ -35,7 +36,8 @@ public class ValidateSettings {
+         java.util.Map<String, String> rawPerms = request == null ? java.util.Map.of() : request.perms();
+         boolean limitGiven = rawLimit != null
+                 || (rawFloor == null && rawTerms == null && rawLate == null && rawPolicy == null && rawNumbering == null
+-                        && rawGradeTerms.isEmpty() && rawCap == null && rawProof == null && rawPerms.isEmpty());
++                        && rawGradeTerms.isEmpty() && rawCap == null && rawProof == null && rawPerms.isEmpty()
++                        && rawGrace == null);
+         BigDecimal limit = null;
+         if (limitGiven) {
+             String text = rawLimit == null ? "" : rawLimit.trim();
+@@ -141,6 +143,17 @@ public class ValidateSettings {
+                 proofThreshold = new BigDecimal(text).setScale(2);
+             }
+         }
++        Integer graceDays = null;
++        if (rawGrace != null) {
++            String text = rawGrace.trim();
++            if (!text.isEmpty()) {
++                if (!DAYS.matcher(text).matches()) {
++                    throw new InvalidSettingException(
++                            "The grace days must be a whole number of days, 0 or more, or blank for off.");
++                }
++                graceDays = Integer.valueOf(text);
++            }
++        }
+         java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
+         for (String action : Sheet.PERM_ACTIONS) {
+             String raw = rawPerms.get(action);
+@@ -176,7 +189,8 @@ public class ValidateSettings {
+         }
+         body.set(new SettingsInput(limitGiven, limit, floor, terms, latePct, rawPolicy != null, policyDate,
+                 rawNumbering != null, numberingFrom, gradeTerms,
+-                rawCap != null, cap, from, rawProof != null, proofThreshold, perms));
++                rawCap != null, cap, from, rawProof != null, proofThreshold, perms,
++                rawGrace != null, graceDays));
+     }
+ 
+     /** Put {@code key}'s from-date into {@code from} when one is given (blank: none, the sheet's today). */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 257e874..07a0339 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -100,6 +100,20 @@ public class Sheet {
+     @Column(name = "period_numbering_from")
+     private LocalDate periodNumberingFrom;
+ 
++    /** Grace days: when today changes, an open period whose to-date plus these days is before the new
++     *  today is closed (null: off). */
++    @Column(name = "grace_days")
++    private Integer graceDays;
++
++    /** The grace days set, or null when off. */
++    public Integer getGraceDays() {
++        return graceDays;
++    }
++
++    public void setGraceDays(Integer graceDays) {
++        this.graceDays = graceDays;
++    }
++
+     /** The late percent a sheet starts with. */
+     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index c338570..8fa9eff 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -32,13 +32,13 @@ import net.officefloor.hq.app.statement.Statement;
+  *  when it has none and uses the sheet's terms), cap (two decimals, "" when none: each person's due-total
+  *  is at most it, and every sum of due-totals uses the capped figure), proofThreshold (two decimals, "" when none,
+  *  the value in force on the sheet's today), perms (the permission matrix: each action's roles, comma
+- *  separated, "" when blank and the standing rule applies). Each person shows their
++ *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off). Each person shows their
+  *  patrons and backing (see {@link PersonResponse#withPatrons}). */
+ public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
+         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
+         String clerkLimit, List<RoleRow> roles, String floor, int terms, int overdueCount, String overdueTotal, String latePct,
+         String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms,
+-        String cap, String proofThreshold, Map<String, String> perms) {
++        String cap, String proofThreshold, Map<String, String> perms, String graceDays) {
+ 
+     /** A role assigned on the sheet: the user name and the role (clerk or steward). */
+     public record RoleRow(String user, String role) {
+@@ -126,7 +126,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 sheet.getPeriodNumberingFrom() == null ? "" : sheet.getPeriodNumberingFrom().toString(),
+                 gradeTerms(sheet), sheet.getCap() == null ? "" : sheet.getCap().setScale(2).toPlainString(),
+                 sheet.getProofThreshold() == null ? "" : sheet.getProofThreshold().toPlainString(),
+-                permsOf(sheet));
++                permsOf(sheet), sheet.getGraceDays() == null ? "" : String.valueOf(sheet.getGraceDays()));
+     }
+ 
+     /** The permission matrix: each action's entry, its roles comma separated ("" when blank). */
+diff --git a/src/main/resources/db/migration/V37__sheet_grace_days.sql b/src/main/resources/db/migration/V37__sheet_grace_days.sql
+new file mode 100644
+index 0000000..b31dceb
+--- /dev/null
++++ b/src/main/resources/db/migration/V37__sheet_grace_days.sql
+@@ -0,0 +1,3 @@
++-- Grace days: when the sheet's today changes, every open period whose to-date plus this many days is
++-- before the new today is closed automatically (null: off). Not dated.
++ALTER TABLE sheet ADD COLUMN grace_days INT;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
+index 31e451a..3cbc34c 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
+@@ -13,6 +13,10 @@ rollupBefore:
+ apply:
+   class: net.officefloor.hq.app.sheet.ApplyToday
+   govern: [ transaction ]
++  next: autoClose
++autoClose:
++  class: net.officefloor.hq.app.period.AutoClosePeriods
++  govern: [ transaction ]
+   next: rollup
+ rollup:
+   class: net.officefloor.hq.app.rollup.AuditRollup
