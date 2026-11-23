@@ -386,6 +386,18 @@ export class SheetStore {
     );
   }
 
+  /** Cancel a person's last statement (a steward only): the claims it bound become live again.
+   *  Rejects (HTTP 400) when refused. */
+  async cancelStatement(personId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/unstate`,
+        {},
+      ),
+    );
+  }
+
   /** Retire a person from a date ('' for the sheet's today). Rejects (HTTP 400) when the date is not real. */
   async retire(personId: number, from: string): Promise<void> {
     const sheet = this.requireSheet();

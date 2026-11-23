@@ -110,6 +110,14 @@ import { QuickAdd } from './quick-add';
               >
                 Statement
               </button>
+              <button
+                type="button"
+                data-testid="person-unstate"
+                [attr.aria-label]="'Cancel last statement of ' + p.name"
+                (click)="cancelStatement(p)"
+              >
+                Cancel statement
+              </button>
               — retired <span data-testid="person-retired">{{ p.retired }}</span>
               @if (p.retired === 'yes') {from }<span data-testid="person-retired-from">{{ p.retiredFrom }}</span>
               <label [for]="'person-retire-date-' + p.id">Retire from</label>
@@ -434,6 +442,20 @@ export class People {
           ? err.error
           : '';
       this.setRowError(p.id, reason || 'The statement could not be taken.');
+    }
+  }
+
+  protected async cancelStatement(p: PersonDto): Promise<void> {
+    this.setRowError(p.id, '');
+    this.setPatronError(p.id, '');
+    try {
+      await this.sheets.cancelStatement(p.id);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(p.id, reason || 'The statement could not be cancelled.');
     }
   }
 
