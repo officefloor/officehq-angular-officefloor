@@ -49,6 +49,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
         · Overdue-total: <strong data-testid="my-overdue-total">{{ myFigures()?.overdue ?? '' }}</strong>
         · Crew due-total: <strong data-testid="my-crew-due-total">{{ myCrewDueTotal() }}</strong>
         · Reviews assigned: <strong data-testid="my-reviews-count">{{ myReviewsCount() }}</strong>
+        · Watched due-total: <strong data-testid="watched-due-total">{{ watchedDueTotal() }}</strong>
       </p>
       <p aria-label="Steward's dashboard" data-testid="dash">
         Steward — Pending: <strong data-testid="dash-pending-count">{{ dashboard()?.pending ?? '' }}</strong>
@@ -1424,6 +1425,13 @@ export class People {
       out.set(p.id, formatCents(Number(roundHalfEven(total, 10_000n))));
     }
     return out;
+  });
+  /** The signed-in user's watched total: the due-totals of the people they watch added up (n/a adds nothing); 0.00 when none. */
+  protected readonly watchedDueTotal = computed(() => {
+    const due = this.dueCentsByPerson();
+    let total = 0;
+    for (const id of this.watched()) total += due.get(id) ?? 0;
+    return formatCents(total);
   });
   /** The sheet's due-total: everyone's due-total added up, skipping n/a, trimmed (see {@link trimmedSum}). */
   protected readonly dueTotal = computed(() => formatCents(trimmedSum([...this.dueCentsByPerson().values()])));
