@@ -1,0 +1,60 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyReassign.java b/src/main/java/net/officefloor/hq/app/claim/ApplyReassign.java
+index 5e78204..3856f60 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyReassign.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyReassign.java
+@@ -12,13 +12,13 @@ import net.officefloor.plugin.variable.Val;
+ 
+ /** Move a DRAFT, OPEN or PENDING claim to another person on the sheet. Only the roles the permission matrix allows (by default stewards) move a claim;
+  *  a SETTLED or VOID claim cannot move, nor a correction (it corrects a claim of its own person), nor
+- *  a claim whose due-by falls in a closed period or after its new person's retirement. The claim keeps its number
+- *  and date, loses any figure a statement bound it to (live again until its new person's next
++ *  a claim whose due-by falls in a closed period or after its new person's retirement. The claim keeps its date,
++ *  takes the next number in its sequence (a draft gets none), loses any figure a statement bound it to (live again until its new person's next
+  *  statement) and is listed as its new person's newest claim. */
+ public class ApplyReassign {
+ 
+     public void apply(@Val ReassignTarget target, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
+-            PersonRepository people, SheetRoleRepository roles, PeriodRepository periods, HttpServletRequest http,
++            PersonRepository people, SheetRoleRepository roles, PeriodRepository periods, ClaimNumbering numbering, HttpServletRequest http,
+             Out<Reassignment> reassignmentOut) throws InvalidClaimException {
+         String user = Audit.user(http);
+         String role = roles.roleOf(sheet.getId(), user);
+@@ -42,8 +42,17 @@ public class ApplyReassign {
+         String from = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
+         claim.setPersonId(to.getId());
+         claim.unbind();
++        renumber(claim, sheet, numbering);
+         repository.save(claim);
+         repository.relist(claim.getId());
+         reassignmentOut.set(new Reassignment(from, to.getName()));
+     }
++
++    /** A moved claim that has a number takes the next number in the sequence it would be numbered in
++     *  (its old number is never used again); a draft, having no number, gets none. */
++    static void renumber(Claim claim, Sheet sheet, ClaimNumbering numbering) {
++        if (claim.getNumber() != null) {
++            claim.setNumber(numbering.next(sheet, ClaimResponse.dueBy(claim, sheet)));
++        }
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkReassignClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkReassignClaims.java
+index 240ebb0..b028992 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkReassignClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkReassignClaims.java
+@@ -31,7 +31,7 @@ public class BulkReassignClaims {
+ 
+     public void reassign(@Val BulkReassignSelection selected, @Val Sheet sheet, ClaimRepository claims,
+             PersonRepository people, RateRepository rates, StatementRepository statements, PeriodRepository periods,
+-            SheetRoleRepository roles, Audit audit, HttpServletRequest http, Out<BulkReassignResult> resultOut) {
++            SheetRoleRepository roles, ClaimNumbering numbering, Audit audit, HttpServletRequest http, Out<BulkReassignResult> resultOut) {
+         String user = Audit.user(http);
+         Set<Long> ids = new HashSet<>(selected.claimIds());
+         List<Person> persons = people.findBySheetIdOrderByIdAsc(sheet.getId());
+@@ -69,6 +69,7 @@ public class BulkReassignClaims {
+             String from = names.getOrDefault(claim.getPersonId(), "");
+             claim.setPersonId(to.getId());
+             claim.unbind();
++            ApplyReassign.renumber(claim, sheet, numbering);
+             claims.save(claim);
+             claims.relist(claim.getId());
+             claims.flush();
