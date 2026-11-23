@@ -116,6 +116,30 @@ import { QuickAdd } from './quick-add';
               >
                 {{ p.hold === 'yes' ? 'Release' : 'Hold' }}
               </button>
+              — patrons <span data-testid="person-patrons">{{ p.patrons }}</span>
+              backing <span data-testid="person-backing">{{ p.backing }}</span>
+              <label [for]="'person-patron-select-' + p.id">Add patron</label>
+              <select
+                [id]="'person-patron-select-' + p.id"
+                data-testid="person-patron-select"
+                (change)="onPatron(p.id, $event)"
+              >
+                <option value="" [selected]="!patronChoices()[p.id]">Choose…</option>
+                @for (o of patronOptions(p); track o.id) {
+                  <option [value]="o.id" [selected]="patronChoices()[p.id] === '' + o.id">{{ o.name }}</option>
+                }
+              </select>
+              <button
+                type="button"
+                data-testid="person-patron-add"
+                [attr.aria-label]="'Add patron of ' + p.name"
+                (click)="addPatron(p)"
+              >
+                Add patron
+              </button>
+              @if (patronErrors()[p.id]; as patronError) {
+                <p role="alert" data-testid="person-patron-error">{{ patronError }}</p>
+              }
               @if (rowErrors()[p.id]; as rowError) {
                 <p role="alert" data-testid="person-error">{{ rowError }}</p>
               }
@@ -148,6 +172,10 @@ export class People {
   protected readonly error = signal('');
   /** Each person row's error from its last refused action, by person id. */
   protected readonly rowErrors = signal<Record<number, string>>({});
+  /** Each person row's chosen patron (a person id, '' for none), by person id. */
+  protected readonly patronChoices = signal<Record<number, string>>({});
+  /** Each person row's error from its last refused patron, by person id. */
+  protected readonly patronErrors = signal<Record<number, string>>({});
   /** The version of the person the open editor loaded. */
   private readonly version = signal(0);
   /** A submit is waiting for its answer: another submit meanwhile is ignored. */
@@ -171,6 +199,50 @@ export class People {
     });
   }
 
+  /** The people a person may name as patron: everyone else on the sheet. */
+  protected patronOptions(p: PersonDto): PersonDto[] {
+    return (this.sheets.current()?.people ?? []).filter((o) => o.id !== p.id);
+  }
+
+  private setPatronError(id: number, message: string): void {
+    this.patronErrors.update((errors) => {
+      const next = { ...errors };
+      if (message) next[id] = message;
+      else delete next[id];
+      return next;
+    });
+  }
+
+  protected onPatron(id: number, e: Event): void {
+    const value = (e.target as HTMLSelectElement).value;
+    this.patronChoices.update((choices) => ({ ...choices, [id]: value }));
+    this.setPatronError(id, '');
+  }
+
+  protected async addPatron(p: PersonDto): Promise<void> {
+    this.setPatronError(p.id, '');
+    this.setRowError(p.id, '');
+    const choice = this.patronChoices()[p.id] ?? '';
+    if (choice === '') {
+      this.setPatronError(p.id, 'Choose a person to name as patron.');
+      return;
+    }
+    try {
+      await this.sheets.addPatron(p.id, Number(choice));
+      this.patronChoices.update((choices) => {
+        const next = { ...choices };
+        delete next[p.id];
+        return next;
+      });
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setPatronError(p.id, reason || 'The patron could not be added.');
+    }
+  }
+
   protected onShowRetired(e: Event): void {
     this.showRetired.set((e.target as HTMLInputElement).checked);
   }
@@ -183,6 +255,7 @@ export class People {
 
   protected async retire(p: PersonDto): Promise<void> {
     this.setRowError(p.id, '');
+    this.setPatronError(p.id, '');
     const from = (this.retireDates()[p.id] ?? '').trim();
     if (from !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(from)) {
       this.setRowError(p.id, 'The retirement date must be a real date (yyyy-mm-dd).');
@@ -206,6 +279,7 @@ export class People {
 
   protected async toggleHold(p: PersonDto): Promise<void> {
     this.setRowError(p.id, '');
+    this.setPatronError(p.id, '');
     try {
       await this.sheets.hold(p.id, p.hold !== 'yes');
     } catch (err) {
@@ -219,6 +293,7 @@ export class People {
 
   protected async takeStatement(p: PersonDto): Promise<void> {
     this.setRowError(p.id, '');
+    this.setPatronError(p.id, '');
     try {
       await this.sheets.takeStatement(p.id);
     } catch (err) {

@@ -22,10 +22,27 @@ import net.officefloor.hq.app.statement.Statement;
  *  then count in neither claimed nor dueTotal (their SETTLED claims still do). overdueCount is how
  *  many of their claims that count are overdue, overdueTotal the sum of those claims' due figures,
  *  skipping those that are n/a (two decimals). A claim's due includes its late charge while
- *  it is overdue. */
+ *  it is overdue. patrons are the names of the people they named as patrons (sorted, comma and
+ *  space separated) and backing those patrons' due-totals added up, skipping n/a (see
+ *  {@link #withPatrons}). */
 public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
         String dueTotal, int statementCount, String statedTotal, String statementDate,
-        String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal) {
+        String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal,
+        String patrons, String backing) {
+
+    /** The person with their {@code patrons}' names (sorted, comma and space separated) and backing:
+     *  those patrons' due-totals added up, skipping n/a (0.00 with no patrons). */
+    public PersonResponse withPatrons(List<PersonResponse> patronsOf) {
+        String names = patronsOf.stream().map(PersonResponse::name)
+                .sorted(java.util.Comparator.comparing((String n) -> n.toLowerCase(java.util.Locale.ROOT))
+                        .thenComparing(java.util.Comparator.naturalOrder()))
+                .collect(java.util.stream.Collectors.joining(", "));
+        BigDecimal backingTotal = patronsOf.stream().map(PersonResponse::dueTotal).filter(d -> !"n/a".equals(d))
+                .map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+        return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
+                statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, names,
+                backingTotal.toPlainString());
+    }
 
     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
      *  {@code statements} are the person's statements in the order they were taken. */
@@ -68,7 +85,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString(),
                 person.isRetired() ? "yes" : "no",
                 person.isRetired() ? person.getRetiredFrom().toString() : "",
-                person.isHeld() ? "yes" : "no", overdue.size(), overdueTotal.toPlainString());
+                person.isHeld() ? "yes" : "no", overdue.size(), overdueTotal.toPlainString(), "", "0.00");
     }
 
     private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday,

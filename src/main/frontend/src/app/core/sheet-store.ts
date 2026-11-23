@@ -69,6 +69,10 @@ export interface PersonDto {
   overdueCount: number;
   /** The sum of those overdue claims' due figures, skipping n/a (two decimals). */
   overdueTotal: string;
+  /** The names of the people this person named as patrons, sorted, comma and space separated. */
+  patrons: string;
+  /** The patrons' due-totals added up, skipping n/a (0.00 with no patrons). */
+  backing: string;
   /** The late percent with two decimals: an overdue claim's due gains it of its figure for every
    *  full 30 days it is overdue (starts at 0.00). */
   latePct: string;
@@ -231,6 +235,18 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/hold`,
         { hold },
+      ),
+    );
+  }
+
+  /** Name another person on the sheet as a person's patron. Rejects (HTTP 400) for the person
+   *  themselves or a patron already named. */
+  async addPatron(personId: number, patronId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/patrons`,
+        { patronId },
       ),
     );
   }

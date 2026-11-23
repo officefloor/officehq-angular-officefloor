@@ -12,6 +12,7 @@ import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimResponse;
 import net.officefloor.hq.app.claim.ClaimStatus;
 import net.officefloor.hq.app.period.Period;
+import net.officefloor.hq.app.person.Patron;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonResponse;
 import net.officefloor.hq.app.rate.Rate;
@@ -26,7 +27,8 @@ import net.officefloor.hq.app.statement.Statement;
  *  clerkLimit (two decimals; "" when there is no limit) roles (the roles assigned, by user name) and
  *  floor (two decimals: the least a claim's live due may be), terms (days: a claim's due-by is its
  *  date plus them), overdueCount and overdueTotal (everyone's added up), latePct (two decimals: an overdue claim's
- *  due gains it of its figure for every full 30 days it is overdue). */
+ *  due gains it of its figure for every full 30 days it is overdue). Each person shows their
+ *  patrons and backing (see {@link PersonResponse#withPatrons}). */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
         String clerkLimit, List<RoleRow> roles, String floor, int terms, int overdueCount, String overdueTotal, String latePct) {
@@ -50,10 +52,16 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public record RateRow(String grade, String from, String pct) {
     }
 
-    /** {@code claims} are the sheet's claims, newest first; {@code statements} its statements in the
-     *  order they were taken. */
+    /** As {@link #from(Sheet, List, List, List, List, List, List, List)} with no patrons. */
     public static SheetResponse from(Sheet sheet, List<Person> people, List<Claim> claims, List<Rate> rates,
             List<Statement> statements, List<Period> periods, List<RoleRow> roles) {
+        return from(sheet, people, claims, rates, statements, periods, roles, List.of());
+    }
+
+    /** {@code claims} are the sheet's claims, newest first; {@code statements} its statements in the
+     *  order they were taken; {@code patrons} the patrons its people named. */
+    public static SheetResponse from(Sheet sheet, List<Person> people, List<Claim> claims, List<Rate> rates,
+            List<Statement> statements, List<Period> periods, List<RoleRow> roles, List<Patron> patrons) {
         Map<Long, List<Claim>> byPerson = claims.stream().collect(Collectors.groupingBy(Claim::getPersonId));
         Map<Long, List<Statement>> statementsOf = statements.stream()
                 .collect(Collectors.groupingBy(Statement::getPersonId));
@@ -62,6 +70,13 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 .map(p -> PersonResponse.from(p, byPerson.getOrDefault(p.getId(), List.of()), rates, today, sheet.getFloor(),
                         statementsOf.getOrDefault(p.getId(), List.of()), periods, sheet.getTerms(), sheet.getLatePct()))
                 .toList();
+        Map<Long, PersonResponse> byId = shown.stream()
+                .collect(Collectors.toMap(PersonResponse::id, p -> p));
+        Map<Long, List<PersonResponse>> patronsOf = patrons.stream()
+                .filter(pt -> byId.containsKey(pt.getPatronId()))
+                .collect(Collectors.groupingBy(Patron::getPersonId,
+                        Collectors.mapping(pt -> byId.get(pt.getPatronId()), Collectors.toList())));
+        shown = shown.stream().map(p -> p.withPatrons(patronsOf.getOrDefault(p.id(), List.of()))).toList();
         BigDecimal dueTotal = shown.stream().map(PersonResponse::dueTotal).filter(d -> !"n/a".equals(d))
                 .map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
         Map<String, String> rateText = new TreeMap<>();
