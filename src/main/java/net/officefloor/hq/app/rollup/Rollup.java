@@ -285,6 +285,32 @@ public class Rollup {
         return new Preview(count, diff.setScale(2));
     }
 
+    /** A claim's date and its due when it counts in live totals (null: it does not count, or has no due). */
+    public record ClaimDue(LocalDate date, BigDecimal due) {
+    }
+
+    /** Every claim of the sheet with its due as the screen shows it, when it counts in live totals. */
+    public List<ClaimDue> claimDues(String sheetId) {
+        LocalDate today = sheets.find(sheetId).map(Sheet::today).orElse(null);
+        RateRepository.RateBook book = rates.book(sheetId);
+        var floor = settings.floor(sheetId);
+        Dues.Late late = settings.late(sheetId, today);
+        Map<Long, Person> byId = new LinkedHashMap<>();
+        for (Person p : people.list(sheetId)) {
+            byId.put(p.id(), p);
+        }
+        List<ClaimDue> out = new ArrayList<>();
+        for (Claim c : claims.list(sheetId)) {
+            Person p = byId.get(c.personId());
+            BigDecimal due = null;
+            if (p != null && Dues.countsLive(c, p.leftOutLive(today))) {
+                due = Dues.due(c, rateOn(book.rates(c.id()), p.gradeOn(c.date()), c.date()), floor, late);
+            }
+            out.add(new ClaimDue(c.date(), due));
+        }
+        return out;
+    }
+
     /** Write the ROLLUP and TOTALS lines for whatever moved since {@code before}. */
     public void record(String sheetId, String user, Snapshot before) {
         Snapshot after = snapshot(sheetId);

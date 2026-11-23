@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/policy-export — the sheet's policy versions, oldest first, with their claims' count and due-total.
+export:
+  class: net.officefloor.hq.app.setting.ExportPolicyVersions
+  govern: [ readonly-transaction ]
