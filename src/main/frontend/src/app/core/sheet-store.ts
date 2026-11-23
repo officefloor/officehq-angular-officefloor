@@ -87,7 +87,7 @@ export interface PersonDto {
   grade: Grade;
   /** Raised by one each time the person is edited; an edit sends the version its form loaded. */
   version: number;
-  /** The sum of the amounts of the person's OPEN and SETTLED claims, with two decimals. */
+  /** The sum of the amounts of the person's claims that count, leaving out corrections, with two decimals. */
   claimed: string;
   /** The person's claims, newest first. */
   claims: ClaimDto[];
