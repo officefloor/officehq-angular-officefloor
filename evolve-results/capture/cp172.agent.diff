@@ -1,0 +1,40 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 3438789..d43ed08 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -492,10 +492,10 @@ public class Claim {
+         this.statedDue = null;
+     }
+ 
+-    /** Whether the claim's figure is bound by a statement now: it is stated and not PENDING (a
+-     *  PENDING claim shows and totals its live figure; rejected, it is bound again). */
++    /** Whether the claim's figure is bound by a statement now: it is stated (a PENDING claim too,
++     *  which shows and totals the bound figure like any other claim that counts). */
+     public boolean isBound() {
+-        return stated && getStatus() != ClaimStatus.PENDING;
++        return stated;
+     }
+ 
+     public LocalDate getDeferredUntil() {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 74a0e5d..c39e8ee 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -81,7 +81,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+      *  person's retirement date is reached, a statement binds it. */
+     public boolean counts(ClaimResponse claim, LocalDate today) {
+         net.officefloor.hq.app.claim.ClaimStatus status = net.officefloor.hq.app.claim.ClaimStatus.valueOf(claim.status());
+-        boolean bound = "yes".equals(claim.stated()) && status != net.officefloor.hq.app.claim.ClaimStatus.PENDING;
++        boolean bound = "yes".equals(claim.stated());
+         LocalDate date = LocalDate.parse(claim.date());
+         if ("yes".equals(claim.deferred())) {
+             return false;
+@@ -119,7 +119,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+             return false;
+         }
+         net.officefloor.hq.app.claim.ClaimStatus now = net.officefloor.hq.app.claim.ClaimStatus.valueOf(claim.status());
+-        boolean bound = "yes".equals(claim.stated()) && now != net.officefloor.hq.app.claim.ClaimStatus.PENDING;
++        boolean bound = "yes".equals(claim.stated());
+         LocalDate date = LocalDate.parse(claim.date());
+         if (now.isOpen() && !bound && (retiredOn(today) || holds.stream().anyMatch(h -> h.covers(date)))) {
+             return false; // a hold, or a retirement reached, takes a claim still open out of totals
