@@ -1,0 +1,94 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index cb2ab1c..86554ed 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -120,13 +120,22 @@ import { PersonPlans } from '../plans/person-plans';
+         />
+         Show retired
+       </label>
++      <label>
++        Sort by
++        <select data-testid="sort-by" [value]="sortKey()" (change)="onSortBy($event)">
++          <option value="added">Added</option>
++          <option value="name">Name</option>
++          <option value="grade">Grade</option>
++          <option value="due-total">Due total</option>
++        </select>
++      </label>
+       <app-bulk-grade />
+       <app-bulk-retire />
+       @if (people().length === 0) {
+         <p data-testid="people-empty">No people yet.</p>
+       } @else {
+         <ul data-testid="people-list">
+-          @for (p of people(); track p.id) {
++          @for (p of shownPeople(); track p.id) {
+             <li [attr.data-testid]="'person-row-' + p.id">
+               <input
+                 type="checkbox"
+@@ -386,6 +395,18 @@ export class People {
+     const all = this.sheets.current()?.people ?? [];
+     return this.showRetired() ? all : all.filter((p) => p.retired !== 'yes');
+   });
++  /** How this user's screen orders the list; only the display changes, never the stored positions. */
++  protected readonly sortKey = signal<SortKey>('added');
++  /** The listed people in the screen's chosen order; equal keys keep list order (a stable sort). */
++  protected readonly shownPeople = computed(() => {
++    const list = this.people();
++    const key = this.sortKey();
++    if (key === 'added') return list;
++    return list
++      .map((p, i) => ({ p, i }))
++      .sort((a, b) => compareBy(key, a.p, b.p) || a.i - b.i)
++      .map((e) => e.p);
++  });
+   /** Each person row's typed retirement date, by person id. */
+   protected readonly retireDates = signal<Record<number, string>>({});
+   /** The as-of date typed beside each person's statement button (blank: the statement now). */
+@@ -651,6 +672,10 @@ export class People {
+     setTimeout(() => URL.revokeObjectURL(url), 1000);
+   }
+ 
++  protected onSortBy(e: Event): void {
++    this.sortKey.set((e.target as HTMLSelectElement).value as SortKey);
++  }
++
+   protected onShowRetired(e: Event): void {
+     this.showRetired.set((e.target as HTMLInputElement).checked);
+   }
+@@ -955,3 +980,35 @@ export class People {
+ function csvField(value: string): string {
+   return /[",\r\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
+ }
++
++/** The orders the screen can list people in. */
++type SortKey = 'added' | 'name' | 'grade' | 'due-total';
++
++/** A name's comparison key, as the server compares names: trimmed and lower-cased. */
++function nameKey(name: string): string {
++  return name.trim().toLowerCase();
++}
++
++function compareText(a: string, b: string): number {
++  return a < b ? -1 : a > b ? 1 : 0;
++}
++
++/** Compares two people by the key; 0 when the keys are equal. A due total of n/a goes last. */
++function compareBy(key: SortKey, a: PersonDto, b: PersonDto): number {
++  switch (key) {
++    case 'name':
++      return compareText(nameKey(a.name), nameKey(b.name));
++    case 'grade':
++      return compareText(a.grade, b.grade);
++    case 'due-total': {
++      const x = Number.parseFloat(a.dueTotal);
++      const y = Number.parseFloat(b.dueTotal);
++      const xNa = Number.isNaN(x);
++      const yNa = Number.isNaN(y);
++      if (xNa || yNa) return xNa === yNa ? 0 : xNa ? 1 : -1;
++      return x - y;
++    }
++    default:
++      return 0;
++  }
++}
