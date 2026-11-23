@@ -1,0 +1,748 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index e52a1c7..2cef716 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -20,6 +20,8 @@ export interface ClaimDto {
+   openedBy: string;
+   /** 'yes' while the person's last statement binds the claim to the figure it showed then. */
+   stated: 'yes' | 'no';
++  /** The name of the sheet's period whose dates contain the claim's date; '' when none does. */
++  period: string;
+ }
+ 
+ /** A claim starts DRAFT; only OPEN and SETTLED claims count toward claimed and due totals. */
+@@ -80,6 +82,23 @@ export interface SheetDto {
+   dueTotal: string;
+   /** Every rate set, by grade then from-date. */
+   rateRows: RateRowDto[];
++  /** The sheet's periods, by from-date. */
++  periods: PeriodDto[];
++}
++
++/** A period of the sheet: a name unique on the sheet and its from and to dates (yyyy-MM-dd),
++ *  inclusive, with its due-total: the due figures of the counting claims dated in it (two decimals). */
++export interface PeriodDto {
++  name: string;
++  from: string;
++  to: string;
++  dueTotal: string;
++}
++
++export interface PeriodInput {
++  name: string;
++  from: string;
++  to: string;
+ }
+ 
+ /** A rate of a grade, in force from its from-date (yyyy-MM-dd; '' from the beginning of time). */
+@@ -192,6 +211,15 @@ export class SheetStore {
+     );
+   }
+ 
++  /** Add a period to the active sheet. Rejects (HTTP 400) when its name is blank or already used,
++   *  a date is not real, its from-date is after its to-date, or it overlaps another period. */
++  async addPeriod(period: PeriodInput): Promise<void> {
++    const sheet = this.requireSheet();
++    await this.apply(
++      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods`, period),
++    );
++  }
++
+   private requireSheet(): SheetDto {
+     const sheet = this.current();
+     if (!sheet) throw new Error('No sheet loaded.');
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 82aa224..5d34ca3 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -53,6 +53,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+             <span data-testid="claim-status">{{ c.status }}</span>
+             @if (c.openedBy) {opened by }<span data-testid="claim-opened-by">{{ c.openedBy }}</span>
+             — stated <span data-testid="claim-stated">{{ c.stated }}</span>
++            @if (c.period) {— period }<span data-testid="claim-period">{{ c.period }}</span>
+             @for (a of actions; track a.action) {
+               <button
+                 type="button"
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 6d4e0a3..0d88c70 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -2,12 +2,13 @@ import { Component, effect, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { SheetStore } from '../../core/sheet-store';
+ import { People } from '../people/people';
++import { Periods } from '../periods/periods';
+ import { Rates } from '../rates/rates';
+ 
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [People, Rates],
++  imports: [People, Periods, Rates],
+   template: `
+     @if (session.user(); as user) {
+       <section aria-label="Session">
+@@ -42,6 +43,7 @@ import { Rates } from '../rates/rates';
+             <button type="submit" data-testid="sheet-today-save">Set today</button>
+           </form>
+           <app-rates />
++          <app-periods />
+           <app-people />
+         } @else {
+           <p data-testid="home-empty">No sheet loaded.</p>
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+new file mode 100644
+index 0000000..f50defb
+--- /dev/null
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -0,0 +1,147 @@
++import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
++import { HttpErrorResponse } from '@angular/common/http';
++import { SheetStore } from '../../core/sheet-store';
++
++const DATE = /^\d{4}-\d{2}-\d{2}$/;
++
++// The sheet's periods, each with the due-total of the counting claims dated in it, and a form that
++// adds one.
++@Component({
++  selector: 'app-periods',
++  template: `
++    <section aria-label="Periods">
++      <h2>Periods</h2>
++      <table>
++        <caption>Periods and their due-totals</caption>
++        <thead>
++          <tr>
++            <th scope="col">Period</th>
++            <th scope="col">From</th>
++            <th scope="col">To</th>
++            <th scope="col">Due-total</th>
++          </tr>
++        </thead>
++        <tbody>
++          @for (p of periods(); track p.name) {
++            <tr [attr.data-testid]="'period-row-' + p.name">
++              <th scope="row" data-testid="period-name">{{ p.name }}</th>
++              <td data-testid="period-from">{{ p.from }}</td>
++              <td data-testid="period-to">{{ p.to }}</td>
++              <td data-testid="period-due-total">{{ p.dueTotal }}</td>
++            </tr>
++          }
++        </tbody>
++      </table>
++      <form (submit)="submit($event)" aria-label="Add period">
++        <label for="period-form-name">Name</label>
++        <input
++          id="period-form-name"
++          data-testid="period-form-name"
++          [value]="name()"
++          (input)="onName($event)"
++        />
++        <label for="period-form-from">From</label>
++        <input
++          id="period-form-from"
++          type="date"
++          data-testid="period-form-from"
++          [value]="from()"
++          (input)="onFrom($event)"
++        />
++        <label for="period-form-to">To</label>
++        <input
++          id="period-form-to"
++          type="date"
++          data-testid="period-form-to"
++          [value]="to()"
++          (input)="onTo($event)"
++        />
++        <button type="submit" data-testid="period-form-submit">Add period</button>
++        @if (error()) {
++          <p role="alert" data-testid="period-form-error">{{ error() }}</p>
++        }
++      </form>
++    </section>
++  `,
++})
++export class Periods {
++  private readonly sheets = inject(SheetStore);
++  protected readonly periods = computed(() => this.sheets.current()?.periods ?? []);
++  protected readonly name = signal('');
++  protected readonly from = signal('');
++  protected readonly to = signal('');
++  protected readonly error = signal('');
++  /** A submit is waiting for its answer: another submit meanwhile is ignored. */
++  private busy = false;
++  private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
++
++  constructor() {
++    // A different sheet empties the form.
++    effect(() => {
++      this.sheetId();
++      untracked(() => {
++        this.name.set('');
++        this.from.set('');
++        this.to.set('');
++        this.error.set('');
++      });
++    });
++  }
++
++  protected onName(e: Event): void {
++    this.name.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
++  protected onFrom(e: Event): void {
++    this.from.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
++  protected onTo(e: Event): void {
++    this.to.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy) return;
++    this.busy = true;
++    try {
++      await this.save();
++    } finally {
++      this.busy = false;
++    }
++  }
++
++  private async save(): Promise<void> {
++    this.error.set('');
++    const name = this.name().trim();
++    if (name === '') {
++      this.error.set('Type a name for the period.');
++      return;
++    }
++    const from = this.from().trim();
++    const to = this.to().trim();
++    if (!DATE.test(from) || !DATE.test(to)) {
++      this.error.set('The from and to dates must be real dates (yyyy-mm-dd).');
++      return;
++    }
++    if (from > to) {
++      this.error.set('The from-date must be on or before the to-date.');
++      return;
++    }
++    try {
++      await this.sheets.addPeriod({ name, from, to });
++      this.name.set('');
++      this.from.set('');
++      this.to.set('');
++    } catch (err) {
++      const reason =
++        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
++          ? err.error
++          : '';
++      this.error.set(reason || 'The period could not be added.');
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 3611bdd..6bbff9a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -8,18 +8,24 @@ import net.officefloor.hq.app.rate.Rate;
+  *  decimals), or "n/a" when no rate of that grade is in force then (a claim settled with a rate shows the due fixed when it was settled); status is DRAFT, OPEN, SETTLED or VOID; number is the claim's number on the
+  *  sheet, or "" when it has none; openedBy is the user who opened it, or "" when none; stated is
+  *  "yes" while the person's last statement binds the claim to the figure it showed then (shown and
+- *  totalled instead of the live figure), else "no". */
++ *  totalled instead of the live figure), else "no"; period is the name of the sheet's period whose
++ *  dates contain the claim's date, or "" when none does. */
+ public record ClaimResponse(long id, String amount, String date, String note, String due,
+-        String status, String number, String openedBy, String stated) {
++        String status, String number, String openedBy, String stated, String period) {
+ 
+     /** {@code pct} is the rate for the claim's person's grade on the claim's date, or null when none. */
+     public static ClaimResponse from(Claim claim, BigDecimal pct) {
++        return from(claim, pct, "");
++    }
++
++    /** {@code period} is the name of the period containing the claim's date ("" when none). */
++    public static ClaimResponse from(Claim claim, BigDecimal pct, String period) {
+         return new ClaimResponse(claim.getId(), claim.getAmount().setScale(2).toPlainString(),
+                 claim.getDate().toString(), claim.getNote(),
+                 due(claim, pct),
+                 claim.getStatus().name(), claim.getNumber() == null ? "" : claim.getNumber().toString(),
+                 claim.getOpenedBy() == null ? "" : claim.getOpenedBy(),
+-                claim.isStated() ? "yes" : "no");
++                claim.isStated() ? "yes" : "no", period);
+     }
+ 
+     private static String due(Claim claim, BigDecimal pct) {
+diff --git a/src/main/java/net/officefloor/hq/app/period/ApplyPeriod.java b/src/main/java/net/officefloor/hq/app/period/ApplyPeriod.java
+new file mode 100644
+index 0000000..ac6c8ed
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/ApplyPeriod.java
+@@ -0,0 +1,26 @@
++package net.officefloor.hq.app.period;
++
++import java.util.List;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Add the period to the sheet, refusing a name already used or dates overlapping another period. */
++public class ApplyPeriod {
++
++    public void apply(@Val PeriodInput input, @Val Sheet sheet, PeriodRepository repository)
++            throws InvalidPeriodException {
++        repository.lockSheet(sheet.getId());
++        List<Period> periods = repository.findBySheetIdOrderByFromAsc(sheet.getId());
++        for (Period p : periods) {
++            if (p.getName().equals(input.name())) {
++                throw new InvalidPeriodException("The sheet already has a period named " + input.name() + ".");
++            }
++        }
++        for (Period p : periods) {
++            if (p.overlaps(input.from(), input.to())) {
++                throw new InvalidPeriodException("The dates overlap period " + p.getName() + ".");
++            }
++        }
++        repository.save(new Period(sheet.getId(), input.name(), input.from(), input.to()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/AuditPeriodAdded.java b/src/main/java/net/officefloor/hq/app/period/AuditPeriodAdded.java
+new file mode 100644
+index 0000000..3e7cbab
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/AuditPeriodAdded.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.period;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Record the period added in the audit file (once the change is written). */
++public class AuditPeriodAdded {
++
++    public void audit(@Val PeriodInput input, @Val Sheet sheet, PeriodRepository repository, Audit audit,
++            HttpServletRequest http) {
++        repository.flush(); // a refused write fails here, before anything is audited
++        audit.change("PERIOD_ADDED", sheet.getId(), Audit.user(http), "period=" + input.name(),
++                "from=" + input.from(), "to=" + input.to());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/HandleInvalidPeriod.java b/src/main/java/net/officefloor/hq/app/period/HandleInvalidPeriod.java
+new file mode 100644
+index 0000000..10e2a19
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/HandleInvalidPeriod.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.period;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++public class HandleInvalidPeriod {
++
++    public void handle(@Parameter InvalidPeriodException ex, ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/InvalidPeriodException.java b/src/main/java/net/officefloor/hq/app/period/InvalidPeriodException.java
+new file mode 100644
+index 0000000..6524966
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/InvalidPeriodException.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.period;
++
++/** The period is refused: a blank name, a name already used on the sheet, a date that is not a real
++ *  date, a from-date after its to-date, or dates overlapping another period of the sheet. */
++public class InvalidPeriodException extends Exception {
++
++    public InvalidPeriodException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/Period.java b/src/main/java/net/officefloor/hq/app/period/Period.java
+new file mode 100644
+index 0000000..1f6fd64
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/Period.java
+@@ -0,0 +1,77 @@
++package net.officefloor.hq.app.period;
++
++import jakarta.persistence.Column;
++import jakarta.persistence.Entity;
++import jakarta.persistence.GeneratedValue;
++import jakarta.persistence.GenerationType;
++import jakarta.persistence.Id;
++import jakarta.persistence.Table;
++import java.time.LocalDate;
++import java.util.Collection;
++
++/** A sheet's period: a name unique on the sheet and a from and to date, inclusive. */
++@Entity
++@Table(name = "period")
++public class Period {
++
++    @Id
++    @GeneratedValue(strategy = GenerationType.IDENTITY)
++    private Long id;
++
++    @Column(name = "sheet_id", nullable = false)
++    private String sheetId;
++
++    @Column(nullable = false)
++    private String name;
++
++    @Column(name = "from_date", nullable = false)
++    private LocalDate from;
++
++    @Column(name = "to_date", nullable = false)
++    private LocalDate to;
++
++    protected Period() {
++    }
++
++    public Period(String sheetId, String name, LocalDate from, LocalDate to) {
++        this.sheetId = sheetId;
++        this.name = name;
++        this.from = from;
++        this.to = to;
++    }
++
++    public Long getId() {
++        return id;
++    }
++
++    public String getSheetId() {
++        return sheetId;
++    }
++
++    public String getName() {
++        return name;
++    }
++
++    public LocalDate getFrom() {
++        return from;
++    }
++
++    public LocalDate getTo() {
++        return to;
++    }
++
++    /** Whether {@code date} falls in this period (both ends included). */
++    public boolean contains(LocalDate date) {
++        return date != null && !date.isBefore(from) && !date.isAfter(to);
++    }
++
++    /** Whether this period shares a day with the dates {@code from} to {@code to}, inclusive. */
++    public boolean overlaps(LocalDate from, LocalDate to) {
++        return !from.isAfter(this.to) && !to.isBefore(this.from);
++    }
++
++    /** The name of the period containing {@code date}, or "" when none does. */
++    public static String nameOn(Collection<Period> periods, LocalDate date) {
++        return periods.stream().filter(p -> p.contains(date)).map(Period::getName).findFirst().orElse("");
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodInput.java b/src/main/java/net/officefloor/hq/app/period/PeriodInput.java
+new file mode 100644
+index 0000000..e457957
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodInput.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.period;
++
++import java.time.LocalDate;
++
++/** A validated period: a non-blank name and a from-date on or before its to-date. */
++public record PeriodInput(String name, LocalDate from, LocalDate to) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+new file mode 100644
+index 0000000..a3754e5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodRepository.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.period;
++
++import java.util.List;
++import org.springframework.data.jpa.repository.JpaRepository;
++import org.springframework.data.jpa.repository.Query;
++import org.springframework.data.repository.query.Param;
++
++public interface PeriodRepository extends JpaRepository<Period, Long> {
++
++    List<Period> findBySheetIdOrderByFromAsc(String sheetId);
++
++    /** Lock the sheet's row until the transaction ends, so periods added at once are checked one
++     *  after the other. */
++    @Query(value = "SELECT id FROM sheet WHERE id = :id FOR UPDATE", nativeQuery = true)
++    String lockSheet(@Param("id") String id);
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodRequest.java b/src/main/java/net/officefloor/hq/app/period/PeriodRequest.java
+new file mode 100644
+index 0000000..5d6a893
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.period;
++
++/** Body of adding a period: its name and its from and to dates (yyyy-MM-dd), inclusive. */
++public record PeriodRequest(String name, String from, String to) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/ValidatePeriod.java b/src/main/java/net/officefloor/hq/app/period/ValidatePeriod.java
+new file mode 100644
+index 0000000..c57dceb
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/ValidatePeriod.java
+@@ -0,0 +1,39 @@
++package net.officefloor.hq.app.period;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeFormatter;
++import java.time.format.DateTimeParseException;
++import java.time.format.ResolverStyle;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Bind the period and check it on its own before anything is loaded or written. */
++public class ValidatePeriod {
++
++    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
++            .withResolverStyle(ResolverStyle.STRICT);
++
++    public void validate(@RequestBody PeriodRequest request, Out<PeriodInput> body) throws InvalidPeriodException {
++        String name = request == null || request.name() == null ? "" : request.name().trim();
++        if (name.isEmpty()) {
++            throw new InvalidPeriodException("Type a name for the period.");
++        }
++        if (name.length() > 200 || name.chars().anyMatch(Character::isWhitespace)) {
++            throw new InvalidPeriodException("The period's name must be one word of at most 200 characters.");
++        }
++        LocalDate from = date(request.from(), "from-date");
++        LocalDate to = date(request.to(), "to-date");
++        if (from.isAfter(to)) {
++            throw new InvalidPeriodException("The from-date must be on or before the to-date.");
++        }
++        body.set(new PeriodInput(name, from, to));
++    }
++
++    private static LocalDate date(String text, String what) throws InvalidPeriodException {
++        try {
++            return LocalDate.parse(text == null ? "" : text.trim(), ISO);
++        } catch (DateTimeParseException e) {
++            throw new InvalidPeriodException("The " + what + " must be a real date (yyyy-mm-dd).");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index a33abfd..33821be 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -5,6 +5,7 @@ import java.time.LocalDate;
+ import java.util.List;
+ import net.officefloor.hq.app.claim.Claim;
+ import net.officefloor.hq.app.claim.ClaimResponse;
++import net.officefloor.hq.app.period.Period;
+ import net.officefloor.hq.app.rate.Rate;
+ import net.officefloor.hq.app.statement.Statement;
+ 
+@@ -23,12 +24,19 @@ public record PersonResponse(long id, String name, String grade, long version, S
+      *  {@code statements} are the person's statements in the order they were taken. */
+     public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
+             List<Statement> statements) {
++        return from(person, claims, rates, today, statements, List.of());
++    }
++
++    /** As above, each claim showing the name of the {@code periods} one containing its date. */
++    public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
++            List<Statement> statements, List<Period> periods) {
+         Statement last = statements.isEmpty() ? null : statements.get(statements.size() - 1);
+         BigDecimal claimed = claimed(claims);
+         BigDecimal pct = Rate.pctOn(rates, person.getGrade(), today);
+         return new PersonResponse(person.getId(), person.getName(), person.getGrade(), person.getVersion(),
+                 claimed.toPlainString(),
+-                claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.getGrade(), c.getDate()))).toList(),
++                claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.getGrade(), c.getDate()),
++                        Period.nameOn(periods, c.getDate()))).toList(),
+                 dueTotal(person, claims, rates, pct), statements.size(),
+                 last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString());
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/RollupSnapshot.java b/src/main/java/net/officefloor/hq/app/rollup/RollupSnapshot.java
+index 22890d6..4bbcb33 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/RollupSnapshot.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/RollupSnapshot.java
+@@ -1,6 +1,7 @@
+ package net.officefloor.hq.app.rollup;
+ 
+ import java.util.LinkedHashMap;
++import java.util.List;
+ import java.util.Map;
+ import java.util.Objects;
+ import net.officefloor.hq.app.claim.ClaimRepository;
+@@ -28,7 +29,7 @@ public record RollupSnapshot(Map<Long, Figures> people, String claimedTotal, Str
+             StatementRepository statements) {
+         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
+-                statements.findBySheetIdOrderByIdAsc(sheet.getId()));
++                statements.findBySheetIdOrderByIdAsc(sheet.getId()), List.of());
+         Map<Long, Figures> figures = new LinkedHashMap<>();
+         for (PersonResponse p : shown.people()) {
+             figures.put(p.id(), new Figures(p.name(), p.claimed(), p.dueTotal()));
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
+index c2cca67..117159a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
+@@ -1,6 +1,7 @@
+ package net.officefloor.hq.app.sheet;
+ 
+ import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.period.PeriodRepository;
+ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.rate.RateRepository;
+ import net.officefloor.hq.app.statement.StatementRepository;
+@@ -12,9 +13,9 @@ import net.officefloor.web.ObjectResponse;
+ public class RespondWithSheet {
+ 
+     public void respond(@Val Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates,
+-            StatementRepository statements, ObjectResponse<SheetResponse> response) {
++            StatementRepository statements, PeriodRepository periods, ObjectResponse<SheetResponse> response) {
+         response.send(SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
+-                statements.findBySheetIdOrderByIdAsc(sheet.getId())));
++                statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId())));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 0964335..2ee6ff1 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -3,11 +3,15 @@ package net.officefloor.hq.app.sheet;
+ import java.math.BigDecimal;
+ import java.time.LocalDate;
+ import java.util.Comparator;
++import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.TreeMap;
+ import java.util.stream.Collectors;
+ import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimResponse;
++import net.officefloor.hq.app.claim.ClaimStatus;
++import net.officefloor.hq.app.period.Period;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonResponse;
+ import net.officefloor.hq.app.rate.Rate;
+@@ -16,9 +20,15 @@ import net.officefloor.hq.app.statement.Statement;
+ /** The sheet: its today, its people (each with their claims), claimedTotal (everyone's claimed
+  *  added up), rates (each grade's rate in force on the sheet's today as a percent with two
+  *  decimals; a grade with none in force is absent), dueTotal (everyone's due-total added up,
+- *  skipping those that are n/a) and rateRows (every rate set, by grade then from-date). */
++ *  skipping those that are n/a), rateRows (every rate set, by grade then from-date) and periods
++ *  (the sheet's periods by from-date, each with its due-total: the due figures of the claims that
++ *  count whose date falls in it, skipping those that are n/a). */
+ public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
+-        Map<String, String> rates, String dueTotal, List<RateRow> rateRows) {
++        Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods) {
++
++    /** One of the sheet's periods: its name, from and to dates and due-total with two decimals. */
++    public record PeriodRow(String name, String from, String to, String dueTotal) {
++    }
+ 
+     /** One of the sheet's rates: its grade, from-date ("" when none) and percent with two decimals. */
+     public record RateRow(String grade, String from, String pct) {
+@@ -27,14 +37,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+     /** {@code claims} are the sheet's claims, newest first; {@code statements} its statements in the
+      *  order they were taken. */
+     public static SheetResponse from(Sheet sheet, List<Person> people, List<Claim> claims, List<Rate> rates,
+-            List<Statement> statements) {
++            List<Statement> statements, List<Period> periods) {
+         Map<Long, List<Claim>> byPerson = claims.stream().collect(Collectors.groupingBy(Claim::getPersonId));
+         Map<Long, List<Statement>> statementsOf = statements.stream()
+                 .collect(Collectors.groupingBy(Statement::getPersonId));
+         LocalDate today = sheet.getToday();
+         List<PersonResponse> shown = people.stream()
+                 .map(p -> PersonResponse.from(p, byPerson.getOrDefault(p.getId(), List.of()), rates, today,
+-                        statementsOf.getOrDefault(p.getId(), List.of())))
++                        statementsOf.getOrDefault(p.getId(), List.of()), periods))
+                 .toList();
+         BigDecimal dueTotal = shown.stream().map(PersonResponse::dueTotal).filter(d -> !"n/a".equals(d))
+                 .map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+@@ -51,7 +61,21 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 .map(r -> new RateRow(r.getGrade(), r.getFrom() == null ? "" : r.getFrom().toString(),
+                         r.getPct().setScale(2).toPlainString()))
+                 .toList();
++        Map<String, BigDecimal> periodDue = new HashMap<>();
++        for (PersonResponse p : shown) {
++            for (ClaimResponse c : p.claims()) {
++                if (!c.period().isEmpty() && ClaimStatus.valueOf(c.status()).counts() && !"n/a".equals(c.due())) {
++                    periodDue.merge(c.period(), new BigDecimal(c.due()), BigDecimal::add);
++                }
++            }
++        }
++        List<PeriodRow> periodRows = periods.stream()
++                .sorted(Comparator.comparing(Period::getFrom))
++                .map(p -> new PeriodRow(p.getName(), p.getFrom().toString(), p.getTo().toString(),
++                        periodDue.getOrDefault(p.getName(), BigDecimal.ZERO).setScale(2).toPlainString()))
++                .toList();
+         return new SheetResponse(sheet.getId(), sheet.getToday().toString(), shown,
+-                PersonResponse.claimed(claims).toPlainString(), rateText, dueTotal.toPlainString(), rateRows);
++                PersonResponse.claimed(claims).toPlainString(), rateText, dueTotal.toPlainString(), rateRows,
++                periodRows);
+     }
+ }
+diff --git a/src/main/resources/db/migration/V14__period.sql b/src/main/resources/db/migration/V14__period.sql
+new file mode 100644
+index 0000000..cb29e6a
+--- /dev/null
++++ b/src/main/resources/db/migration/V14__period.sql
+@@ -0,0 +1,11 @@
++-- A sheet's periods: a name unique on the sheet and a from and to date, inclusive. No two periods
++-- of a sheet overlap (checked by the app while it holds the sheet row). A claim belongs to the
++-- period whose dates contain its date, or to none.
++CREATE TABLE period (
++    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet(id),
++    name VARCHAR(200) NOT NULL,
++    from_date DATE NOT NULL,
++    to_date DATE NOT NULL,
++    CONSTRAINT period_name_unique UNIQUE (sheet_id, name)
++);
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.period.InvalidPeriodException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.period.InvalidPeriodException.yml
+new file mode 100644
+index 0000000..3d0320e
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.period.InvalidPeriodException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.period.HandleInvalidPeriod
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods.POST.yml
+new file mode 100644
+index 0000000..6ae5e5f
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods.POST.yml
+@@ -0,0 +1,20 @@
++# Add a period to the sheet. Validate first so a bad name or dates are refused (400) and nothing is
++# written; a name already used or dates overlapping another period are refused when applied.
++validate:
++  class: net.officefloor.hq.app.period.ValidatePeriod
++  next: load
++load:
++  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
++  govern: [ transaction ]
++  next: apply
++apply:
++  class: net.officefloor.hq.app.period.ApplyPeriod
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.period.AuditPeriodAdded
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
++  govern: [ transaction ]
