@@ -49,7 +49,7 @@ public class ApplyResettle {
 
     /** The due the claim would show today as an open claim bound by no statement; null with no rate. */
     static BigDecimal openDue(Claim claim, BigDecimal pct, Sheet sheet, String grade) {
-        java.math.RoundingMode mode = claim.roundingMode(sheet.policyDateInForce());
+        java.math.RoundingMode mode = claim.roundingMode(sheet);
         BigDecimal figure = ClaimResponse.liveDue(claim.getAmount(), pct, null, mode);
         if (figure == null || claim.isCorrection()) {
             return figure;

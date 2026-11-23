@@ -331,6 +331,8 @@ export interface SheetDto {
   pot: string;
   /** The alert threshold, two decimals ('' when off). Not dated. */
   alertThreshold: string;
+  /** The rounding mode in force on the sheet's today: half-up or half-even, '' when none. */
+  rounding: string;
   /** The parent sheet's id ('' when none): its rates stand in where this sheet has none. Not dated. */
   parent: string;
   /** The ids of the people whose name or an alias another sheet of the sheet's tree uses. */
@@ -455,6 +457,8 @@ export interface SettingsChange {
   graceDays?: string;
   pot?: string;
   alertThreshold?: string;
+  rounding?: string;
+  roundingFrom?: string;
   parent?: string;
   fiscalStartMonth?: string;
   graceA?: string;

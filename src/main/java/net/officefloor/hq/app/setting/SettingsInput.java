@@ -16,7 +16,8 @@ import java.math.BigDecimal;
  *  whether the pot is saved and its value with two decimals (null: none);
  *  whether the parent sheet is saved and its id, trimmed (null: none);
  *  the fiscal year start month, 1 to 12 (null: not saved);
- *  whether the alert threshold is saved and its value with two decimals (null: off). */
+ *  whether the alert threshold is saved and its value with two decimals (null: off);
+ *  whether the rounding mode is saved and its value, half-up or half-even (null: none). */
 public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigDecimal floor, Integer terms, BigDecimal latePct,
         boolean policyDateGiven, java.time.LocalDate policyDate,
         boolean periodNumberingFromGiven, java.time.LocalDate periodNumberingFrom,
@@ -29,7 +30,8 @@ public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigD
         java.util.SortedMap<String, java.util.Optional<Integer>> gradeGrace,
         java.util.SortedMap<String, java.util.Optional<BigDecimal>> gradeProof,
         boolean potGiven, BigDecimal pot, boolean parentGiven, String parent, Integer fiscalStartMonth,
-        boolean alertThresholdGiven, BigDecimal alertThreshold) {
+        boolean alertThresholdGiven, BigDecimal alertThreshold,
+        boolean roundingGiven, String rounding) {
 
     /** The from-date given for {@code key}, or null when none was (the sheet's today). */
     public java.time.LocalDate fromOf(String key) {

@@ -322,6 +322,9 @@ public class Sheet {
     public static final String CAP = "cap";
     public static final String PROOF_THRESHOLD = "proof-threshold";
     public static final String NOTE_THRESHOLD = "note-threshold";
+    public static final String ROUNDING = "rounding";
+    public static final String HALF_UP = "half-up";
+    public static final String HALF_EVEN = "half-even";
 
     /** The actions the permission matrix covers, in the order they are saved and shown. */
     public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
@@ -602,6 +605,30 @@ public class Sheet {
     /** The note threshold in force on the sheet's today (null: none). */
     public BigDecimal getNoteThreshold() {
         return noteThresholdOn(today);
+    }
+
+    /** The rounding mode in force on {@code date}, half-up or half-even (null: none, rounding by the
+     *  policy date). */
+    public String roundingOn(LocalDate date) {
+        String v = valueOn(ROUNDING, date);
+        return v == null || v.isBlank() ? null : v.trim();
+    }
+
+    /** The rounding mode in force on the sheet's today (null: none). */
+    public String getRounding() {
+        return roundingOn(today);
+    }
+
+    /** The rounding mode in force on {@code date} as a {@link java.math.RoundingMode} (null: none). */
+    public java.math.RoundingMode roundingModeOn(LocalDate date) {
+        String v = roundingOn(date);
+        if (HALF_UP.equals(v)) {
+            return java.math.RoundingMode.HALF_UP;
+        }
+        if (HALF_EVEN.equals(v)) {
+            return java.math.RoundingMode.HALF_EVEN;
+        }
+        return null;
     }
 
     /** The floor in force on {@code date} (the starting 1.00 before any is recorded). */

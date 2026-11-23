@@ -57,6 +57,9 @@ public class ApplySettings {
                 days.map(String::valueOf).orElse(null)));
         input.gradeProof().forEach((grade, value) -> record(sheet, input, Sheet.gradeProofKey(grade),
                 value.map(ApplySettings::money).orElse(null)));
+        if (input.roundingGiven()) {
+            record(sheet, input, Sheet.ROUNDING, input.rounding());
+        }
         if (input.potGiven()) {
             sheet.setPot(input.pot());
         }

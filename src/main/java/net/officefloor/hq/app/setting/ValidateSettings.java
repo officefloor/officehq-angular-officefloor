@@ -33,6 +33,7 @@ public class ValidateSettings {
         String rawParent = request == null ? null : request.parent();
         String rawFiscal = request == null ? null : request.fiscalStartMonth();
         String rawAlert = request == null ? null : request.alertThreshold();
+        String rawRounding = request == null ? null : request.rounding();
         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
         if (request != null) {
             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
@@ -57,7 +58,7 @@ public class ValidateSettings {
                         && rawGradeTerms.isEmpty() && rawCap == null && rawProof == null && rawPerms.isEmpty()
                         && rawGrace == null && rawNote == null && rawEntry == null && rawGradeGrace.isEmpty()
                         && rawGradeProof.isEmpty() && rawPot == null && rawParent == null && rawFiscal == null
-                        && rawAlert == null);
+                        && rawAlert == null && rawRounding == null);
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -232,6 +233,17 @@ public class ValidateSettings {
                 alertThreshold = new BigDecimal(text).setScale(2);
             }
         }
+        String rounding = null;
+        if (rawRounding != null) {
+            String text = rawRounding.trim();
+            if (!text.isEmpty()) {
+                if (!Sheet.HALF_UP.equals(text) && !Sheet.HALF_EVEN.equals(text)) {
+                    throw new InvalidSettingException(
+                            "The rounding mode must be half-up or half-even, or blank for none.");
+                }
+                rounding = text;
+            }
+        }
         Integer fiscalStartMonth = null;
         if (rawFiscal != null) {
             String text = rawFiscal.trim();
@@ -290,6 +302,7 @@ public class ValidateSettings {
             if (gradeProof.containsKey("A")) fromDate(from, Sheet.gradeProofKey("A"), request.proofThresholdAFrom());
             if (gradeProof.containsKey("B")) fromDate(from, Sheet.gradeProofKey("B"), request.proofThresholdBFrom());
             if (gradeProof.containsKey("C")) fromDate(from, Sheet.gradeProofKey("C"), request.proofThresholdCFrom());
+            if (rawRounding != null) fromDate(from, Sheet.ROUNDING, request.roundingFrom());
         }
         body.set(new SettingsInput(limitGiven, limit, floor, terms, latePct, rawPolicy != null, policyDate,
                 rawNumbering != null, numberingFrom, gradeTerms,
@@ -297,7 +310,7 @@ public class ValidateSettings {
                 rawGrace != null, graceDays, rawNote != null, noteThreshold,
                 rawEntry != null, entryDate, gradeGrace, gradeProof, rawPot != null, pot,
                 rawParent != null, rawParent == null || rawParent.trim().isEmpty() ? null : rawParent.trim(), fiscalStartMonth,
-                rawAlert != null, alertThreshold));
+                rawAlert != null, alertThreshold, rawRounding != null, rounding));
     }
 
     /** Put {@code key}'s from-date into {@code from} when one is given (blank: none, the sheet's today). */

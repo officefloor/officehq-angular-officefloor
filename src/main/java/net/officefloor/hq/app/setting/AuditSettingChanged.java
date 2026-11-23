@@ -66,6 +66,9 @@ public class AuditSettingChanged {
                 days.map(String::valueOf).orElse("")));
         input.gradeProof().forEach((grade, value) -> dated(audit, sheet, user, input, Sheet.gradeProofKey(grade),
                 value.map(BigDecimal::toPlainString).orElse("")));
+        if (input.roundingGiven()) {
+            dated(audit, sheet, user, input, Sheet.ROUNDING, input.rounding() == null ? "" : input.rounding());
+        }
         if (input.potGiven()) {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=pot",
                     "value=" + (input.pot() == null ? "" : input.pot().toPlainString()));

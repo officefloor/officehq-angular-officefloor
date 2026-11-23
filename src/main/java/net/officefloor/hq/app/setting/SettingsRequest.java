@@ -20,7 +20,8 @@ package net.officefloor.hq.app.setting;
  *  pot: up to two decimals, blank for none. Not dated.
  *  alertThreshold: up to two decimals, blank for off. Not dated.
  *  fiscalStartMonth: a whole month, 1 to 12; anything else (blank too) is refused. Not dated.
- *  parent: the id of a sheet already loaded, blank for none; its rates stand in where this sheet has none. Not dated. */
+ *  parent: the id of a sheet already loaded, blank for none; its rates stand in where this sheet has none. Not dated.
+ *  rounding: half-up or half-even, blank for none (rounding by the policy date); dated by roundingFrom like the rest. */
 public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
         String periodNumberingFrom, String termsA, String termsB, String termsC, String cap,
         String clerkLimitFrom, String floorFrom, String termsFrom, String latePctFrom, String termsAFrom,
@@ -30,7 +31,7 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
         String entryDate, String graceA, String graceB, String graceC, String graceAFrom, String graceBFrom,
         String graceCFrom, String proofThresholdA, String proofThresholdB, String proofThresholdC,
         String proofThresholdAFrom, String proofThresholdBFrom, String proofThresholdCFrom, String pot, String parent, String fiscalStartMonth,
-        String alertThreshold) {
+        String alertThreshold, String rounding, String roundingFrom) {
 
     /** The permission matrix entries given, by action (an entry left out is absent). */
     public java.util.Map<String, String> perms() {

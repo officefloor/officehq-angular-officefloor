@@ -110,7 +110,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         if (figure == null || claim.isCorrection() || !isOverdue(claim, sheet, grade)) {
             return BigDecimal.ZERO.setScale(2);
         }
-        return chargeByBoundary(figure, graceDueBy(claim, sheet, grade), sheet, claim.roundingMode(sheet.policyDateInForce()));
+        return chargeByBoundary(figure, graceDueBy(claim, sheet, grade), sheet, claim.roundingMode(sheet));
     }
 
     /** The late charges at each full-30-day boundary after {@code dueBy} up to the sheet's today, each
@@ -143,7 +143,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         if (claim.isBound()) {
             return claim.getStatedDue() == null ? null : claim.getStatedDue().setScale(2);
         }
-        return liveDue(claim.getAmount(), pct, null, claim.roundingMode(sheet.policyDateInForce()));
+        return liveDue(claim.getAmount(), pct, null, claim.roundingMode(sheet));
     }
 
     /** The live due of {@code amount}: its amount at {@code pct} rounded by {@code mode}, raised to

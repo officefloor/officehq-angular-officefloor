@@ -20,6 +20,7 @@ public class ApplyToday {
             net.officefloor.hq.app.person.PersonRepository people) {
         if (!today.equals(sheet.getToday())) {
             String user = Audit.user(http);
+            history.hold(sheet); // the state as it stood at the end of the day left, before its snapshot lines
             for (java.util.Map.Entry<Long, RollupSnapshot.Figures> entry : before.people().entrySet()) {
                 RollupSnapshot.Figures person = entry.getValue();
                 people.findById(entry.getKey()).ifPresent(p -> {
@@ -29,7 +30,6 @@ public class ApplyToday {
                 audit.change("SNAPSHOT", sheet.getId(), user, "name=" + person.name(),
                         "due-total=" + person.dueTotal());
             }
-            history.hold(sheet);
             for (Claim claim : claims.findBySheetIdOrderByIdDesc(sheet.getId())) {
                 if (claim.getLockedBy() != null) {
                     claim.setLockedBy(null);

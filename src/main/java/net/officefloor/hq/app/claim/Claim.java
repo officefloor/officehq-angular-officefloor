@@ -363,8 +363,15 @@ public class Claim {
         return correctsDate != null ? correctsDate : date;
     }
 
-    /** How the claim's live figures round under the sheet's {@code policyDate} (in force: the
-     *  sheet's today when none is set): half up when dated before it, else half to even. */
+    /** How the claim's live figures round: by the sheet's rounding mode in force on its rounding
+     *  date when one is; else under the sheet's policy date (in force: the sheet's today when none is
+     *  set): half up when dated before it, else half to even. */
+    public java.math.RoundingMode roundingMode(net.officefloor.hq.app.sheet.Sheet sheet) {
+        java.math.RoundingMode set = sheet.roundingModeOn(roundingDate());
+        return set != null ? set : roundingMode(sheet.policyDateInForce());
+    }
+
+    /** How the claim's live figures round under the sheet's {@code policyDate} alone. */
     public java.math.RoundingMode roundingMode(LocalDate policyDate) {
         return policyDate != null && roundingDate().isBefore(policyDate) ? java.math.RoundingMode.HALF_UP
                 : java.math.RoundingMode.HALF_EVEN;
