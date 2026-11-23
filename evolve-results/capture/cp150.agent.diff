@@ -1,0 +1,208 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 3d84e90..1cf20e6 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -1099,6 +1099,15 @@ export class SheetStore {
+     return firstValueFrom(this.http.get<ConsolidatedDto>(`/api/sheets/${encodeURIComponent(id)}/consolidated`));
+   }
+ 
++  /** Every person of the sheet's tree whose name or an alias contains the text (case ignored), one
++   *  line each as "sheet-id name due-total": this sheet's people first, then the other sheets' by id. */
++  async treeSearch(id: string, text: string): Promise<string[]> {
++    const res = await firstValueFrom(
++      this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(id)}/search`, { params: { text } }),
++    );
++    return res.lines;
++  }
++
+   /** The active sheet's audit lines as the audit file holds them, newest first; with a name, only the
+    *  lines about that person (name=… or person=…). Saves nothing. */
+   async auditLines(name: string): Promise<string[]> {
+diff --git a/src/main/frontend/src/app/features/consolidated/tree-search.ts b/src/main/frontend/src/app/features/consolidated/tree-search.ts
+new file mode 100644
+index 0000000..46f0db3
+--- /dev/null
++++ b/src/main/frontend/src/app/features/consolidated/tree-search.ts
+@@ -0,0 +1,58 @@
++import { Component, inject, signal } from '@angular/core';
++import { SheetStore } from '../../core/sheet-store';
++
++// Searches the active sheet's tree (this sheet, its ancestors and descendants) for people whose name
++// or an alias contains the typed text, case ignored. Reads only.
++@Component({
++  selector: 'app-tree-search',
++  template: `
++    <section aria-label="Tree search">
++      <h2>Search this sheet's tree</h2>
++      <form (submit)="search($event)">
++        <label for="search-name">Name or alias contains</label>
++        <input id="search-name" data-testid="search-name" [value]="text()" (input)="onInput($event)" />
++        <button type="submit" data-testid="search">Search</button>
++      </form>
++      @if (error()) {
++        <p role="alert" data-testid="search-error">{{ error() }}</p>
++      }
++      <p>Found: <strong data-testid="search-count">{{ count() }}</strong></p>
++      <ul>
++        @for (line of lines(); track $index) {
++          <li data-testid="search-line">{{ line }}</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class TreeSearch {
++  private readonly sheets = inject(SheetStore);
++  protected readonly text = signal('');
++  protected readonly lines = signal<string[]>([]);
++  protected readonly count = signal('');
++  protected readonly error = signal('');
++  private seq = 0;
++
++  protected onInput(e: Event): void {
++    this.text.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
++  protected async search(e: Event): Promise<void> {
++    e.preventDefault();
++    const sheet = this.sheets.current();
++    if (!sheet) return;
++    const mine = ++this.seq;
++    this.count.set('');
++    this.lines.set([]);
++    this.error.set('');
++    try {
++      const got = await this.sheets.treeSearch(sheet.id, this.text());
++      if (mine !== this.seq) return;
++      this.lines.set(got);
++      this.count.set(String(got.length));
++    } catch {
++      if (mine === this.seq) this.error.set('The search could not be run.');
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 514b23f..f972c49 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -15,6 +15,7 @@ import { Pools } from '../pools/pools';
+ import { AuditViewer } from '../audit/audit-viewer';
+ import { Header } from '../header/header';
+ import { Consolidated } from '../consolidated/consolidated';
++import { TreeSearch } from '../consolidated/tree-search';
+ import { People } from '../people/people';
+ import { Periods } from '../periods/periods';
+ import { Rates } from '../rates/rates';
+@@ -25,7 +26,7 @@ import { Summary } from '../summary/summary';
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [AuditViewer, ImportRates, Consolidated, BulkOpen, BulkSettle, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Templates, Pools, Header, People, Periods, Rates, Settings, Summary],
++  imports: [AuditViewer, ImportRates, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Templates, Pools, Header, People, Periods, Rates, Settings, Summary],
+   template: `
+     @if (session.user(); as user) {
+       <app-header />
+@@ -52,6 +53,7 @@ import { Summary } from '../summary/summary';
+           <p>Archived: <strong data-testid="sheet-archived">{{ sheet.archived }}</strong></p>
+           <p>Parent sheet: <strong data-testid="sheet-parent">{{ sheet.parent }}</strong></p>
+           <app-consolidated />
++          <app-tree-search />
+           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
+           <form (submit)="cloneSheet($event)" aria-label="Clone sheet">
+             <label for="sheet-clone-to">Clone to sheet id</label>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithTreeSearch.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithTreeSearch.java
+new file mode 100644
+index 0000000..2aad2c7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithTreeSearch.java
+@@ -0,0 +1,64 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Locale;
++import java.util.Map;
++import java.util.TreeSet;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.PatronRepository;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonResponse;
++import net.officefloor.hq.app.person.SheetTree;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.statement.StatementRepository;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/** Respond with every person of the sheet's tree whose name or an alias contains the text (case
++ *  ignored): this sheet's people first in list order, then the other sheets' by sheet id, each line
++ *  "sheet-id name due-total" with the due-total as that sheet shows it. Reads only. */
++public class RespondWithTreeSearch {
++
++    public void respond(@PathVariable("sheetId") String sheetId,
++            @RequestParam(name = "text", required = false) String text, SheetTree tree, SheetRepository sheets,
++            PersonRepository people, ClaimRepository claims, RateRepository rates, StatementRepository statements,
++            PeriodRepository periods, PatronRepository patrons, ObjectResponse<TreeSearchResponse> response) {
++        String id = sheetId.trim();
++        String needle = text == null ? "" : text.toLowerCase(Locale.ROOT);
++        List<String> order = new ArrayList<>();
++        order.add(id);
++        order.addAll(new TreeSet<>(tree.othersOf(id)));
++        List<String> lines = new ArrayList<>();
++        for (String sid : order) {
++            Sheet sheet = sheets.findById(sid).orElse(null);
++            if (sheet == null) {
++                continue;
++            }
++            List<Person> persons = people.findBySheetIdOrderByPositionAscIdAsc(sid);
++            Map<Long, Person> byId = new HashMap<>();
++            for (Person p : persons) {
++                byId.put(p.getId(), p);
++            }
++            SheetResponse shown = SheetResponse.from(sheet, persons, claims.findBySheetIdOrderByListedDescIdDesc(sid),
++                    rates.findInForce(sid), statements.findBySheetIdOrderByIdAsc(sid),
++                    periods.findBySheetIdOrderByFromAsc(sid), List.of(), patrons.findBySheetIdOrderByIdAsc(sid));
++            for (PersonResponse p : shown.people()) {
++                Person person = byId.get(p.id());
++                if (matches(p.name(), needle) || (person != null
++                        && person.getAliases().stream().anyMatch(a -> matches(a.getAlias(), needle)))) {
++                    lines.add(sid + " " + p.name() + " " + p.dueTotal());
++                }
++            }
++        }
++        response.send(new TreeSearchResponse(lines));
++    }
++
++    private static boolean matches(String value, String needle) {
++        return value != null && value.toLowerCase(Locale.ROOT).contains(needle);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/TreeSearchResponse.java b/src/main/java/net/officefloor/hq/app/sheet/TreeSearchResponse.java
+new file mode 100644
+index 0000000..35406be
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/TreeSearchResponse.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.List;
++
++/** The people of a sheet's tree matching a search, each line "sheet-id name due-total". */
++public record TreeSearchResponse(List<String> lines) {
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/search.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/search.GET.yml
+new file mode 100644
+index 0000000..58ce889
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/search.GET.yml
+@@ -0,0 +1,6 @@
++# Search the sheet's tree (this sheet, then its ancestors and descendants by sheet id) for every person
++# whose name or an alias contains the text, case ignored: one line per person, sheet id, name and
++# due-total as that sheet shows it. A read: nothing is saved and nothing is audited.
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithTreeSearch
++  govern: [ readonly-transaction ]
