@@ -22,12 +22,13 @@ import net.officefloor.plugin.variable.Val;
  * Once the new fiscal year's periods are made, add each person's open figure at the end of the old year's last period
  * (the due of their counting claims belonging to a period of the old year, OPEN or PENDING at that period's end) to
  * their opening for the new year's first period, one OPENING_SET each (only when the rollover made periods: a repeat
- * that makes none carries nothing again); then record the ROLLOVER and log it so it can be undone.
+ * that makes none carries nothing again); then record the ROLLOVER and log it so it can be undone; then soft-close every
+ * period of the old year still open, in start-date order, as a soft close would (PERIOD_SOFT_CLOSED).
  */
 public class ApplyRollover {
     public void apply(@Val Rollover rollover, @Val PeriodGenerated generated, PeriodRepository periods,
             ClaimRepository claims, PersonRepository people, RateRepository rates, SettingsRepository settings,
-            SheetRepository sheets, RolloverLogRepository log, Audit audit) {
+            SheetRepository sheets, RolloverLogRepository log, PeriodCloser closer, Audit audit) {
         List<RolloverRecord.Opening> added = new java.util.ArrayList<>();
         String sheetId = rollover.sheetId();
         List<Period> all = periods.list(sheetId);
@@ -80,5 +81,17 @@ public class ApplyRollover {
                 + " periods=" + generated.made());
         log.record(sheetId, "FY" + rollover.year(), rollover.user(), sheets.find(sheetId).orElseThrow().today(),
                 generated.periods().stream().map(PeriodResponse::name).toList(), added);
+        // Every period of the old year still open is soft-closed, in start-date order, as a soft close would.
+        List<Period> stillOpen = periods.list(sheetId).stream()
+                .filter(p -> !p.from().isBefore(rollover.oldFrom()) && !p.to().isAfter(rollover.oldTo()))
+                .filter(p -> !p.closed() && !p.soft())
+                .sorted(Comparator.comparing(Period::from).thenComparing(Period::name)).toList();
+        for (Period p : stillOpen) {
+            try {
+                closer.softClose(sheetId, rollover.user(), p.name());
+            } catch (InvalidPeriodException refused) {
+                // a soft close by hand would be refused too: it stays open
+            }
+        }
     }
 }
