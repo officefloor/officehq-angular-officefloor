@@ -50,6 +50,7 @@ public class ApplySplit {
         LocalDate date = claim.getDate();
         Claim split = new Claim(sheet.getId(), claim.getPersonId(), amount.value(), date, claim.getNote(), null);
         split.setDueBy(ClosedPeriods.dueByFor(person, sheet, date));
+        split.setDueTerms(ClosedPeriods.termsFor(person, sheet, date));
         split.setLateEntry(ClosedPeriods.isLateEntry(periods, sheet.getId(), split.getDueBy()));
         split.setNumber(numbering.next(sheet, split.getDueBy()));
         split.setOpenedBy(user);

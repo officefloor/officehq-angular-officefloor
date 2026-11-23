@@ -66,6 +66,7 @@ public class PasteClaims {
                     input.corrects());
             claim.setRef(input.ref());
             claim.setDueBy(ClosedPeriods.dueByFor(person, sheet, date));
+            claim.setDueTerms(ClosedPeriods.termsFor(person, sheet, date));
             claim.setLateEntry(ClosedPeriods.isLateEntry(periods, sheet.getId(), claim.getDueBy()));
             claim.setCorrectsDate(Corrections.correctedDate(claims, sheet.getId(), person.getId(), input));
             ClaimLog.record(claim, sheet, person, rates, user);

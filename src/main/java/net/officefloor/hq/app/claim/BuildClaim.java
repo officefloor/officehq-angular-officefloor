@@ -24,6 +24,7 @@ public class BuildClaim {
         claim.setTags(input.tags());
         sheet.useTags(input.tags());
         claim.setDueBy(dueBy);
+        claim.setDueTerms(ClosedPeriods.termsFor(person, sheet, input.dateOn(sheet)));
         claim.setLateEntry(ClosedPeriods.isLateEntry(periods, sheet.getId(), dueBy));
         claim.setCorrectsDate(Corrections.correctedDate(repository, sheet.getId(), person.getId(), input));
         ClaimLog.record(claim, sheet, person, rates, net.officefloor.hq.app.Audit.user(http));

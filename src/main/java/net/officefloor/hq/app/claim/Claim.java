@@ -75,9 +75,13 @@ public class Claim {
     private Long listed;
 
     /** The claim's due-by: fixed when the claim is created, from the terms of its person's grade in
-     *  force on its date; it does not change later. */
+     *  force on its date; it changes later only when a holiday is added on or before it (see ApplyHoliday). */
     @Column(name = "due_by")
     private LocalDate dueBy;
+
+    /** The terms (business days after its date) the due-by was fixed with; null when not recorded. */
+    @Column(name = "due_terms")
+    private Integer dueTerms;
 
     /** The claim's status log: one line per status it has had, oldest first (see {@link ClaimLog}). */
     @Column(name = "status_log", nullable = false, length = 1000000)
@@ -255,6 +259,14 @@ public class Claim {
 
     public void setDueBy(LocalDate dueBy) {
         this.dueBy = dueBy;
+    }
+
+    public Integer getDueTerms() {
+        return dueTerms;
+    }
+
+    public void setDueTerms(Integer dueTerms) {
+        this.dueTerms = dueTerms;
     }
 
     public Long getId() {

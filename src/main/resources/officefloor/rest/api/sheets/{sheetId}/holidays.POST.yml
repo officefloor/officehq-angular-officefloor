@@ -1,10 +1,15 @@
 # Add a holiday to the sheet's list. Validate first so a bad date is refused (400) and nothing is
-# written; a date already on the list is refused too.
+# written; a date already on the list is refused too. Adding it re-fixes the due-by of every claim not
+# SETTLED or VOID whose due-by is on or after it, so the figures it moved follow its HOLIDAY_ADDED line.
 validate:
   class: net.officefloor.hq.app.setting.ValidateHoliday
   next: load
 load:
   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: rollupBefore
+rollupBefore:
+  class: net.officefloor.hq.app.rollup.SnapshotRollup
   govern: [ transaction ]
   next: apply
 apply:
@@ -13,6 +18,10 @@ apply:
   next: audit
 audit:
   class: net.officefloor.hq.app.setting.AuditHolidayAdded
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.AuditRollup
   govern: [ transaction ]
   next: respond
 respond:
