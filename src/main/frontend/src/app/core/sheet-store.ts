@@ -69,6 +69,9 @@ export interface PersonDto {
   overdueCount: number;
   /** The sum of those overdue claims' due figures, skipping n/a (two decimals). */
   overdueTotal: string;
+  /** The late percent with two decimals: an overdue claim's due gains it of its figure for every
+   *  full 30 days it is overdue (starts at 0.00). */
+  latePct: string;
 }
 
 export interface PersonInput {
@@ -111,6 +114,9 @@ export interface SheetDto {
   overdueCount: number;
   /** Everyone's overdue-total added up, with two decimals. */
   overdueTotal: string;
+  /** The late percent with two decimals: an overdue claim's due gains it of its figure for every
+   *  full 30 days it is overdue (starts at 0.00). */
+  latePct: string;
 }
 
 /** A user's role on the sheet: a steward settles any claim, a clerk only up to the clerk limit. */
@@ -303,9 +309,10 @@ export class SheetStore {
   }
 
   /** Save the sheet's settings given: the clerk limit ('' for no limit), the floor ('' for 1.00)
-   *  and/or the terms in days ('' for 14); a setting left out is kept. Rejects (HTTP 400) when one
+   *  the terms in days ('' for 14)
+   *  and/or the late percent ('' for 0.00); a setting left out is kept. Rejects (HTTP 400) when one
    *  is not valid. */
-  async saveSettings(settings: { clerkLimit?: string; floor?: string; terms?: string }): Promise<void> {
+  async saveSettings(settings: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string }): Promise<void> {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, settings),

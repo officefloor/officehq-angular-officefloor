@@ -31,6 +31,14 @@ public class Sheet {
     @Column(nullable = false)
     private int terms = DEFAULT_TERMS;
 
+    /** The late percent: an overdue claim's due gains it of its figure for every full 30 days it is
+     *  overdue (two decimals; starts at 0.00). */
+    @Column(name = "late_pct", nullable = false, precision = 7, scale = 2)
+    private BigDecimal latePct = DEFAULT_LATE_PCT;
+
+    /** The late percent a sheet starts with. */
+    public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
+
     /** The terms a sheet starts with. */
     public static final int DEFAULT_TERMS = 14;
 
@@ -80,5 +88,13 @@ public class Sheet {
 
     public void setTerms(int terms) {
         this.terms = terms;
+    }
+
+    public BigDecimal getLatePct() {
+        return latePct == null ? DEFAULT_LATE_PCT : latePct;
+    }
+
+    public void setLatePct(BigDecimal latePct) {
+        this.latePct = latePct;
     }
 }

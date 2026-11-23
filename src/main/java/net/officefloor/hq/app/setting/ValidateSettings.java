@@ -11,13 +11,16 @@ public class ValidateSettings {
 
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
 
+    private static final Pattern PCT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
+
     private static final Pattern MONEY = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
     public void validate(@RequestBody SettingsRequest request, Out<SettingsInput> body) throws InvalidSettingException {
         String rawLimit = request == null ? null : request.clerkLimit();
         String rawFloor = request == null ? null : request.floor();
         String rawTerms = request == null ? null : request.terms();
-        boolean limitGiven = rawLimit != null || (rawFloor == null && rawTerms == null);
+        String rawLate = request == null ? null : request.latePct();
+        boolean limitGiven = rawLimit != null || (rawFloor == null && rawTerms == null && rawLate == null);
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -53,6 +56,18 @@ public class ValidateSettings {
                         "The terms must be a whole number of days, 0 or more (blank: 14).");
             }
         }
-        body.set(new SettingsInput(limitGiven, limit, floor, terms));
+        BigDecimal latePct = null;
+        if (rawLate != null) {
+            String text = rawLate.trim();
+            if (text.isEmpty()) {
+                latePct = Sheet.DEFAULT_LATE_PCT;
+            } else if (PCT.matcher(text).matches()) {
+                latePct = new BigDecimal(text).setScale(2);
+            } else {
+                throw new InvalidSettingException(
+                        "The late percent must be a number of 0.00 or more, with up to two decimals (blank: 0.00).");
+            }
+        }
+        body.set(new SettingsInput(limitGiven, limit, floor, terms, latePct));
     }
 }

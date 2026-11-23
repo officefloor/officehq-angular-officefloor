@@ -21,7 +21,8 @@ import net.officefloor.hq.app.statement.Statement;
  *  retiredFrom that date ("" when none). hold is yes while the person is on hold: their OPEN claims
  *  then count in neither claimed nor dueTotal (their SETTLED claims still do). overdueCount is how
  *  many of their claims that count are overdue, overdueTotal the sum of those claims' due figures,
- *  skipping those that are n/a (two decimals). */
+ *  skipping those that are n/a (two decimals). A claim's due includes its late charge while
+ *  it is overdue. */
 public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
         String dueTotal, int statementCount, String statedTotal, String statementDate,
         String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal) {
@@ -42,10 +43,18 @@ public record PersonResponse(long id, String name, String grade, long version, S
     /** As above, with the sheet's {@code terms}: a claim's due-by is its date plus that many days. */
     public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
             BigDecimal floor, List<Statement> statements, List<Period> periods, int terms) {
+        return from(person, claims, rates, today, floor, statements, periods, terms, Sheet.DEFAULT_LATE_PCT);
+    }
+
+    /** As above, with the sheet's {@code latePct}: an overdue claim's due (and so every total it
+     *  counts in) carries its late charge. */
+    public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
+            BigDecimal floor, List<Statement> statements, List<Period> periods, int terms, BigDecimal latePct) {
         List<Claim> overdue = claims.stream()
                 .filter(c -> c.countsFor(person.isHeld()) && ClaimResponse.isOverdue(c, terms, today)).toList();
         BigDecimal overdueTotal = overdue.stream()
-                .map(c -> ClaimResponse.figure(c, Rate.pctOn(rates, person.getGrade(), c.getDate()), floor))
+                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.getGrade(), c.getDate()), floor,
+                        terms, today, latePct))
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
         Statement last = statements.isEmpty() ? null : statements.get(statements.size() - 1);
@@ -54,8 +63,8 @@ public record PersonResponse(long id, String name, String grade, long version, S
         return new PersonResponse(person.getId(), person.getName(), person.getGrade(), person.getVersion(),
                 claimed.toPlainString(),
                 claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.getGrade(), c.getDate()), floor,
-                        Period.nameOn(periods, c.getDate()), terms, today)).toList(),
-                dueTotal(person, claims, rates, pct, floor), statements.size(),
+                        Period.nameOn(periods, c.getDate()), terms, today, latePct)).toList(),
+                dueTotal(person, claims, rates, pct, floor, terms, today, latePct), statements.size(),
                 last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString(),
                 person.isRetired() ? "yes" : "no",
                 person.isRetired() ? person.getRetiredFrom().toString() : "",
@@ -63,14 +72,15 @@ public record PersonResponse(long id, String name, String grade, long version, S
     }
 
     private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday,
-            BigDecimal floor) {
+            BigDecimal floor, int terms, LocalDate today, BigDecimal latePct) {
         List<Claim> counting = claims.stream().filter(c -> c.countsFor(person.isHeld())).toList();
         if (pctToday == null && counting.stream()
                 .noneMatch(c -> c.getSettledDue() != null || (c.isStated() && c.getStatedDue() != null))) {
             return "n/a";
         }
         return counting.stream()
-                .map(c -> ClaimResponse.figure(c, Rate.pctOn(rates, person.getGrade(), c.getDate()), floor))
+                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.getGrade(), c.getDate()), floor,
+                        terms, today, latePct))
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
     }

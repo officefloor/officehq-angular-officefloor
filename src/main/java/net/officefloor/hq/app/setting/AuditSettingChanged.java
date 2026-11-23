@@ -7,7 +7,7 @@ import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Val;
 
 /** Record each setting saved in the audit file (once the change is written): the clerk limit
- *  (blank when no limit), then the floor, then the terms. */
+ *  (blank when no limit), then the floor, then the terms, then the late percent. */
 public class AuditSettingChanged {
 
     public void audit(@Val SettingsInput input, @Val Sheet sheet, SheetRepository repository, Audit audit,
@@ -24,6 +24,10 @@ public class AuditSettingChanged {
         }
         if (input.terms() != null) {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=terms", "value=" + input.terms());
+        }
+        if (input.latePct() != null) {
+            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=late-pct",
+                    "value=" + input.latePct().toPlainString());
         }
     }
 }

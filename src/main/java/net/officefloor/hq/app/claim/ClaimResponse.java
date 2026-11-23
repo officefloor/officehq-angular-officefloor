@@ -32,9 +32,16 @@ public record ClaimResponse(long id, String amount, String date, String note, St
     /** As above, with the sheet's {@code terms} (days) and {@code today} (null: never overdue). */
     public static ClaimResponse from(Claim claim, BigDecimal pct, BigDecimal floor, String period, int terms,
             LocalDate today) {
+        return from(claim, pct, floor, period, terms, today, Sheet.DEFAULT_LATE_PCT);
+    }
+
+    /** As above, with the sheet's {@code latePct}: an overdue claim's due carries its late charge. */
+    public static ClaimResponse from(Claim claim, BigDecimal pct, BigDecimal floor, String period, int terms,
+            LocalDate today, BigDecimal latePct) {
+        BigDecimal due = shownDue(claim, pct, floor, terms, today, latePct);
         return new ClaimResponse(claim.getId(), claim.getAmount().setScale(2).toPlainString(),
                 claim.getDate().toString(), claim.getNote(),
-                due(claim, pct, floor),
+                due == null ? "n/a" : due.toPlainString(),
                 claim.getStatus().name(), claim.getNumber() == null ? "" : claim.getNumber().toString(),
                 claim.getOpenedBy() == null ? "" : claim.getOpenedBy(),
                 claim.isStated() ? "yes" : "no", period, dueBy(claim, terms).toString(),
@@ -51,9 +58,29 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         return today != null && claim.getStatus() == ClaimStatus.OPEN && dueBy(claim, terms).isBefore(today);
     }
 
-    private static String due(Claim claim, BigDecimal pct, BigDecimal floor) {
+    /** The due the claim shows: its {@link #figure} plus, while it is overdue, its late charge; null
+     *  when it has no figure. */
+    public static BigDecimal shownDue(Claim claim, BigDecimal pct, BigDecimal floor, int terms, LocalDate today,
+            BigDecimal latePct) {
         BigDecimal figure = figure(claim, pct, floor);
-        return figure == null ? "n/a" : figure.toPlainString();
+        return figure == null ? null : figure.add(lateCharge(claim, figure, terms, today, latePct));
+    }
+
+    /** The late charge of an overdue claim whose figure is {@code figure}: {@code latePct} of it for
+     *  every full 30 days it is overdue (past its due-by, up to {@code today}), rounded like due
+     *  (half to even, two decimals); 0.00 when it is not overdue. Never bound by a statement: it
+     *  follows the sheet's today until the claim is settled. */
+    public static BigDecimal lateCharge(Claim claim, BigDecimal figure, int terms, LocalDate today,
+            BigDecimal latePct) {
+        BigDecimal zero = BigDecimal.ZERO.setScale(2);
+        if (figure == null || latePct == null || latePct.signum() == 0 || !isOverdue(claim, terms, today)) {
+            return zero;
+        }
+        long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy(claim, terms), today) / 30;
+        if (periods <= 0) {
+            return zero;
+        }
+        return Rate.due(figure, latePct.multiply(BigDecimal.valueOf(periods)));
     }
 
     /** The claim's due figure: the due fixed when it was settled, else the figure a statement bound

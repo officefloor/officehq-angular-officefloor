@@ -25,10 +25,11 @@ import net.officefloor.hq.app.statement.Statement;
  *  count (a held person's OPEN claims do not) whose date falls in it, skipping those that are n/a),
  *  clerkLimit (two decimals; "" when there is no limit) roles (the roles assigned, by user name) and
  *  floor (two decimals: the least a claim's live due may be), terms (days: a claim's due-by is its
- *  date plus them), overdueCount and overdueTotal (everyone's added up). */
+ *  date plus them), overdueCount and overdueTotal (everyone's added up), latePct (two decimals: an overdue claim's
+ *  due gains it of its figure for every full 30 days it is overdue). */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
-        String clerkLimit, List<RoleRow> roles, String floor, int terms, int overdueCount, String overdueTotal) {
+        String clerkLimit, List<RoleRow> roles, String floor, int terms, int overdueCount, String overdueTotal, String latePct) {
 
     /** A role assigned on the sheet: the user name and the role (clerk or steward). */
     public record RoleRow(String user, String role) {
@@ -59,7 +60,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         LocalDate today = sheet.getToday();
         List<PersonResponse> shown = people.stream()
                 .map(p -> PersonResponse.from(p, byPerson.getOrDefault(p.getId(), List.of()), rates, today, sheet.getFloor(),
-                        statementsOf.getOrDefault(p.getId(), List.of()), periods, sheet.getTerms()))
+                        statementsOf.getOrDefault(p.getId(), List.of()), periods, sheet.getTerms(), sheet.getLatePct()))
                 .toList();
         BigDecimal dueTotal = shown.stream().map(PersonResponse::dueTotal).filter(d -> !"n/a".equals(d))
                 .map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
@@ -98,6 +99,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 roles, sheet.getFloor().setScale(2).toPlainString(), sheet.getTerms(),
                 shown.stream().mapToInt(PersonResponse::overdueCount).sum(),
                 shown.stream().map(p -> new BigDecimal(p.overdueTotal())).reduce(BigDecimal.ZERO, BigDecimal::add)
-                        .setScale(2).toPlainString());
+                        .setScale(2).toPlainString(),
+                sheet.getLatePct().setScale(2).toPlainString());
     }
 }

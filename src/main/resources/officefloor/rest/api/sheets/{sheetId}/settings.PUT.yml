@@ -1,5 +1,5 @@
-# Save the sheet's settings (the clerk limit and/or the floor). Validate first so a bad value is
-# refused (400) and nothing is written. A floor change moves live dues, so the figures it moved
+# Save the sheet's settings (the clerk limit, floor, terms and/or late percent). Validate first so a bad value is
+# refused (400) and nothing is written. A floor or late-percent change moves dues, so the figures it moved
 # follow its SETTING_CHANGED line.
 validate:
   class: net.officefloor.hq.app.setting.ValidateSettings

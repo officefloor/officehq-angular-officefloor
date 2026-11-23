@@ -13,7 +13,7 @@ import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
 /** Take a statement of the person: record their due-total now and bind each of their counting claims
- *  to the figure it shows now; a claim that does not count is left unbound (live again). */
+ *  to the figure it shows now (its late charge is never bound: it keeps following the sheet's today); a claim that does not count is left unbound (live again). */
 public class TakeStatement {
 
     public void take(@Val Sheet sheet, @Val Person person, ClaimRepository claims, RateRepository rates,
@@ -21,7 +21,7 @@ public class TakeStatement {
         List<Claim> theirs = claims.findBySheetIdAndPersonIdOrderByIdDesc(sheet.getId(), person.getId());
         List<Rate> sheetRates = rates.findBySheetId(sheet.getId());
         String dueTotal = PersonResponse.from(person, theirs, sheetRates, sheet.getToday(), sheet.getFloor(),
-                List.of()).dueTotal();
+                List.of(), List.of(), sheet.getTerms(), sheet.getLatePct()).dueTotal();
         int counting = 0;
         for (Claim claim : theirs) {
             if (claim.countsFor(person.isHeld())) {
