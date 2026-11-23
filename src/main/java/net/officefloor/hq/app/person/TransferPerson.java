@@ -144,6 +144,7 @@ public class TransferPerson {
         patrons.deleteAll(patrons.findBySheetIdOrderByIdAsc(fromId).stream()
                 .filter(p -> p.getPersonId().equals(personId) || p.getPatronId().equals(personId)).toList());
         sheet.removePoolMembers(personId);
+        sheet.removeCrewMembers(personId);
         sheets.save(sheet);
         statements.joinInto(fromId, personId, toId, into != null ? into.getId() : personId);
         watches.deleteAll(watches.findByPersonIdOrderByIdAsc(personId));

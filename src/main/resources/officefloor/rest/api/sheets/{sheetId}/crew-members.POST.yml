@@ -1,0 +1,19 @@
+# Add a person to one of the sheet's crews; the crew's lead, or a person already in it, is refused (400).
+validate:
+  class: net.officefloor.hq.app.crew.ValidateCrewMember
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.crew.ApplyCrewMember
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.crew.AuditCrewMemberAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

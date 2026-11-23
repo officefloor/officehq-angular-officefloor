@@ -1,0 +1,19 @@
+# Add a crew (a name and a lead) to the sheet. Validate first so a blank name is refused (400) and nothing is written; a name the sheet already has is refused too.
+validate:
+  class: net.officefloor.hq.app.crew.ValidateCrew
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.crew.ApplyCrew
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.crew.AuditCrewAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

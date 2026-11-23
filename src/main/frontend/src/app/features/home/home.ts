@@ -13,6 +13,7 @@ import { Holidays } from '../holidays/holidays';
 import { VoidReasons } from '../void-reasons/void-reasons';
 import { Templates } from '../templates/templates';
 import { Pools } from '../pools/pools';
+import { Crews } from '../crews/crews';
 import { AuditViewer } from '../audit/audit-viewer';
 import { Header } from '../header/header';
 import { Consolidated } from '../consolidated/consolidated';
@@ -27,7 +28,7 @@ import { Summary } from '../summary/summary';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [AuditViewer, ImportRates, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Templates, Pools, Header, People, Periods, Rates, Settings, Summary],
+  imports: [AuditViewer, ImportRates, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Templates, Pools, Crews, Header, People, Periods, Rates, Settings, Summary],
   template: `
     @if (session.user(); as user) {
       <app-header />
@@ -114,6 +115,7 @@ import { Summary } from '../summary/summary';
           <app-void-reasons />
           <app-templates />
           <app-pools />
+          <app-crews />
           <app-rates />
           <app-import-rates />
           <app-periods />

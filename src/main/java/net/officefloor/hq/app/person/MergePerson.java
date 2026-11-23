@@ -89,6 +89,7 @@ public class MergePerson {
 
         // Pools: memberships move to the other, shares added when already a member.
         sheet.mergePoolMembers(fromId, intoId);
+        sheet.mergeCrews(fromId, intoId);
         sheet.mergePlans(fromId, intoId);
         sheets.saveAndFlush(sheet);
 

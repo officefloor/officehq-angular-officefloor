@@ -64,6 +64,16 @@ public class Sheet {
     @CollectionTable(name = "sheet_pool_member", joinColumns = @JoinColumn(name = "sheet_id"))
     private List<PoolMember> poolMembers = new ArrayList<>();
 
+    /** The sheet's crews. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "sheet_crew", joinColumns = @JoinColumn(name = "sheet_id"))
+    private List<Crew> crews = new ArrayList<>();
+
+    /** The members of the sheet's crews. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "sheet_crew_member", joinColumns = @JoinColumn(name = "sheet_id"))
+    private List<CrewMember> crewMembers = new ArrayList<>();
+
     /** The sheet's plans (see {@link Plan}). */
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "sheet_plan", joinColumns = @JoinColumn(name = "sheet_id"))
@@ -231,6 +241,83 @@ public class Sheet {
         poolMembers.add(new PoolMember(pool, personId, share,
                 poolMembers.stream().mapToInt(PoolMember::getSeq).max().orElse(0) + 1).dated(from, to));
         return true;
+    }
+
+    /** The sheet's crews, in the order they were added. */
+    public List<Crew> getCrews() {
+        return crews == null ? List.of()
+                : crews.stream().sorted(java.util.Comparator.comparingInt(Crew::getSeq)).toList();
+    }
+
+    /** The crew named {@code name}, or null when the sheet has none. */
+    public Crew crew(String name) {
+        return crews == null ? null : crews.stream().filter(c -> c.getName().equals(name)).findFirst().orElse(null);
+    }
+
+    /** Add a crew named {@code name} led by the person of {@code leadId}; false when the sheet already has
+     *  one of that name. */
+    public boolean addCrew(String name, Long leadId) {
+        if (crews == null) {
+            crews = new ArrayList<>();
+        }
+        if (crew(name) != null) {
+            return false;
+        }
+        crews.add(new Crew(name, leadId, crews.stream().mapToInt(Crew::getSeq).max().orElse(0) + 1));
+        return true;
+    }
+
+    /** The members of the crew named {@code crew}, in the order they were added. */
+    public List<CrewMember> crewMembers(String crew) {
+        return crewMembers == null ? List.of()
+                : crewMembers.stream().filter(m -> m.getCrew().equals(crew))
+                        .sorted(java.util.Comparator.comparingInt(CrewMember::getSeq)).toList();
+    }
+
+    /** Add the person of {@code personId} to the crew named {@code crew}; the caller checks the crew
+     *  exists, and the person is neither its lead nor already in it. */
+    public void addCrewMember(String crew, Long personId) {
+        if (crewMembers == null) {
+            crewMembers = new ArrayList<>();
+        }
+        crewMembers.add(new CrewMember(crew, personId,
+                crewMembers.stream().mapToInt(CrewMember::getSeq).max().orElse(0) + 1));
+    }
+
+    /** Move the crews of the person of {@code fromId} to the person of {@code intoId}: a crew they lead is
+     *  led by the other; a membership moves unless the other leads that crew or is already in it. */
+    public void mergeCrews(Long fromId, Long intoId) {
+        if (crews != null) {
+            crews.stream().filter(c -> java.util.Objects.equals(c.getLeadId(), fromId))
+                    .forEach(c -> c.setLeadId(intoId));
+        }
+        if (crewMembers == null) {
+            return;
+        }
+        List<CrewMember> moving = crewMembers.stream()
+                .filter(m -> java.util.Objects.equals(m.getPersonId(), fromId)).toList();
+        crewMembers.removeAll(moving);
+        for (CrewMember m : moving) {
+            Crew c = crew(m.getCrew());
+            boolean taken = (c != null && java.util.Objects.equals(c.getLeadId(), intoId))
+                    || crewMembers.stream().anyMatch(o -> o.getCrew().equals(m.getCrew())
+                            && java.util.Objects.equals(o.getPersonId(), intoId));
+            if (!taken) {
+                crewMembers.add(new CrewMember(m.getCrew(), intoId, m.getSeq()));
+            }
+        }
+        // a crew the other led and the merged person was a member of: the other stays its lead only
+        crewMembers.removeIf(m -> {
+            Crew c = crew(m.getCrew());
+            return c != null && java.util.Objects.equals(c.getLeadId(), m.getPersonId());
+        });
+    }
+
+    /** Drop every crew membership of the person. */
+    public void removeCrewMembers(Long personId) {
+        if (crewMembers != null) {
+            crewMembers.removeIf(m -> java.util.Objects.equals(m.getPersonId(), personId));
+        }
     }
 
     /** The sheet's claim templates, sorted by name. */

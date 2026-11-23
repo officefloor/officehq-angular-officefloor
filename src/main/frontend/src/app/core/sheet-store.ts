@@ -336,6 +336,8 @@ export interface SheetDto {
   templates: TemplateDto[];
   /** The sheet's pools, in the order they were added. */
   pools: PoolDto[];
+  /** The sheet's crews, in the order they were added. */
+  crews?: CrewDto[];
   /** The pot, two decimals ('' when none): split among a balanced pool's members by share. Not dated. */
   pot: string;
   /** The alert threshold, two decimals ('' when off). Not dated. */
@@ -385,6 +387,22 @@ export interface PlanInput {
 /** The answer to a generate of the plans: how many claims were made. */
 export interface GeneratePlansResult {
   made: number;
+}
+
+/** A crew: its name, its lead (id and name; '' when no longer on the sheet), its members in the order
+ *  added and its due-total (the lead's and members' due-totals added up, n/a skipped, two decimals). */
+export interface CrewDto {
+  name: string;
+  leadId: number;
+  lead: string;
+  members: CrewMemberDto[];
+  dueTotal: string;
+}
+
+/** A member of a crew: the person's id and name. */
+export interface CrewMemberDto {
+  personId: number;
+  name: string;
 }
 
 /** A pool: its name, total share (two decimals; a retired member's share counts as given), balanced
@@ -1383,6 +1401,21 @@ export class SheetStore {
         from,
         to,
       }),
+    );
+  }
+
+  /** Add a crew with a lead to the sheet. Rejects (HTTP 400) when the name is blank or the sheet
+   *  already has it. */
+  async addCrew(name: string, leadId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/crews`, { name, leadId }));
+  }
+
+  /** Add a person to a crew. Rejects (HTTP 400) when the person leads the crew or is already in it. */
+  async addCrewMember(crew: string, personId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/crew-members`, { crew, personId }),
     );
   }
 

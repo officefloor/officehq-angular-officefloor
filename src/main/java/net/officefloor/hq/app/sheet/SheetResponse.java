@@ -45,7 +45,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<VoidReasonRow> voidReasons, Map<String, String> gradeProof, Map<String, String> monthTotals,
         String lastBatch, List<TemplateRow> templates, List<PoolRow> pools, String pot, String parent,
         List<Long> clashing, List<PlanRow> plans, String fiscalStartMonth, String alertThreshold, String rounding,
-        String classicDueTotal, String reviewThreshold, String escalateAfter) {
+        String classicDueTotal, String reviewThreshold, String escalateAfter, List<CrewRow> crews) {
 
     /** A person's plan: its id (its place in the order plans were added), the person's id, amount (two
      *  decimals), start, every (days; 0 for a monthly plan), end, how many claims it has made so far and
@@ -59,7 +59,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withWatched(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter);
+                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews);
     }
 
     /** The sheet with the ids of its people whose name or an alias is used on another sheet of its tree
@@ -67,14 +67,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withClashing(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter);
+                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews);
     }
 
     /** The sheet with its delegations, in the order they were made. */
     public SheetResponse withDelegations(List<DelegationRow> rows) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter);
+                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews);
     }
 
     /** The sheet with the people {@code user} watches and the sheet's delegations. */
@@ -228,7 +228,42 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sheet.getRounding() == null ? "" : sheet.getRounding(),
                 plainSum(shown.stream().map(PersonResponse::dueTotal).filter(d -> !"n/a".equals(d)).toList()),
                 sheet.getReviewThreshold() == null ? "" : sheet.getReviewThreshold().setScale(2).toPlainString(),
-                sheet.getEscalateAfter() == null ? "" : String.valueOf(sheet.getEscalateAfter()));
+                sheet.getEscalateAfter() == null ? "" : String.valueOf(sheet.getEscalateAfter()),
+                crews(sheet, shown));
+    }
+
+    /** A crew member: the person's id and name. */
+    public record CrewMemberRow(long personId, String name) {
+    }
+
+    /** One of the sheet's crews: its name, its lead's id and name ("" when the lead is no longer on the
+     *  sheet), its members in the order added and its due-total (the lead's and the members' due-totals
+     *  added up, n/a skipped, two decimals). */
+    public record CrewRow(String name, long leadId, String lead, List<CrewMemberRow> members, String dueTotal) {
+    }
+
+    /** The sheet's crews in the order they were added, worked out from {@code shown}. */
+    static List<CrewRow> crews(Sheet sheet, List<PersonResponse> shown) {
+        Map<Long, PersonResponse> byId = shown.stream().collect(Collectors.toMap(PersonResponse::id, p -> p));
+        return sheet.getCrews().stream().map(c -> {
+            PersonResponse lead = byId.get(c.getLeadId());
+            List<PersonResponse> in = new java.util.ArrayList<>();
+            if (lead != null) {
+                in.add(lead);
+            }
+            List<CrewMemberRow> members = new java.util.ArrayList<>();
+            for (CrewMember m : sheet.crewMembers(c.getName())) {
+                PersonResponse p = byId.get(m.getPersonId());
+                if (p != null) {
+                    in.add(p);
+                    members.add(new CrewMemberRow(p.id(), p.name()));
+                }
+            }
+            BigDecimal due = in.stream().map(PersonResponse::dueTotal).filter(d -> d != null && !"n/a".equals(d))
+                    .map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+            return new CrewRow(c.getName(), c.getLeadId(), lead == null ? "" : lead.name(), members,
+                    due.toPlainString());
+        }).toList();
     }
 
     /** A member of a pool: the person's id and name (for a pool as the member: 0 and the pool's name, with
