@@ -71,6 +71,9 @@ public class BulkOpenClaims {
             }
             claim.setOpenedBy(user);
             claim.setStatus(review ? ClaimStatus.REVIEW : ClaimAction.OPEN.to());
+            if (review) {
+                claim.setReviewDay(sheet.getToday());
+            }
             ClaimLog.record(claim, sheet, people, rates, user);
             claims.save(claim);
             claims.flush();

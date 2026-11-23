@@ -36,6 +36,7 @@ public class ValidateSettings {
         String rawRounding = request == null ? null : request.rounding();
         String rawReview = request == null ? null : request.reviewThreshold();
         String rawEscalate = request == null ? null : request.escalateAfter();
+        String rawSla = request == null ? null : request.reviewSla();
         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
         if (request != null) {
             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
@@ -60,7 +61,8 @@ public class ValidateSettings {
                         && rawGradeTerms.isEmpty() && rawCap == null && rawProof == null && rawPerms.isEmpty()
                         && rawGrace == null && rawNote == null && rawEntry == null && rawGradeGrace.isEmpty()
                         && rawGradeProof.isEmpty() && rawPot == null && rawParent == null && rawFiscal == null
-                        && rawAlert == null && rawRounding == null && rawReview == null && rawEscalate == null);
+                        && rawAlert == null && rawRounding == null && rawReview == null && rawEscalate == null
+                        && rawSla == null);
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -287,6 +289,17 @@ public class ValidateSettings {
                 escalateAfter = Integer.valueOf(text);
             }
         }
+        Integer reviewSla = null;
+        if (rawSla != null) {
+            String text = rawSla.trim();
+            if (!text.isEmpty()) {
+                if (!DAYS.matcher(text).matches()) {
+                    throw new InvalidSettingException(
+                            "The review SLA must be a whole number of days, 0 or more, or blank for none.");
+                }
+                reviewSla = Integer.valueOf(text);
+            }
+        }
         java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
         for (String action : Sheet.PERM_ACTIONS) {
             String raw = rawPerms.get(action);
@@ -336,7 +349,8 @@ public class ValidateSettings {
                 rawEntry != null, entryDate, gradeGrace, gradeProof, rawPot != null, pot,
                 rawParent != null, rawParent == null || rawParent.trim().isEmpty() ? null : rawParent.trim(), fiscalStartMonth,
                 rawAlert != null, alertThreshold, rawRounding != null, rounding,
-                rawReview != null, reviewThreshold, rawEscalate != null, escalateAfter));
+                rawReview != null, reviewThreshold, rawEscalate != null, escalateAfter,
+                rawSla != null, reviewSla));
     }
 
     /** Put {@code key}'s from-date into {@code from} when one is given (blank: none, the sheet's today). */

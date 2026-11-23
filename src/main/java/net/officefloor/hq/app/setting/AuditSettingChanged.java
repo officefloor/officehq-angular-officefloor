@@ -85,6 +85,10 @@ public class AuditSettingChanged {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=escalate-after",
                     "value=" + (input.escalateAfter() == null ? "" : input.escalateAfter()));
         }
+        if (input.reviewSlaGiven()) {
+            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=review-sla",
+                    "value=" + (input.reviewSla() == null ? "" : input.reviewSla()));
+        }
         if (input.fiscalStartMonth() != null) {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=fiscal-start-month",
                     "value=" + input.fiscalStartMonth());

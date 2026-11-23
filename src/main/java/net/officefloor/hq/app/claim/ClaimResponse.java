@@ -31,7 +31,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         String status, String number, String openedBy, String stated, String period, String dueBy,
         String overdue, String corrects, java.util.List<String> log, String deferred, String deferredUntil,
         int proofs, String splitFrom, String lockedBy, String lateEntry, String reminded, String ref, String tags,
-        java.util.List<String> comments, String batch, java.util.List<String> lines) {
+        java.util.List<String> comments, String batch, java.util.List<String> lines, String reviewLate) {
 
     /** {@code pct} is the rate for the claim's person's grade on the claim's date, or null when none;
      *  {@code period} is the name of the period containing the claim's due-by ("" when none). The
@@ -54,7 +54,16 @@ public record ClaimResponse(long id, String amount, String date, String note, St
                 claim.getRemindedOn() == null ? "" : claim.getRemindedOn().toString(),
                 claim.getRef() == null ? "" : claim.getRef(), ClaimTags.shown(claim.getTags()),
                 claim.getComments(), claim.getBatch() == null ? "" : claim.getBatch().toString(),
-                claim.getLines().stream().map(ClaimLine::shown).toList());
+                claim.getLines().stream().map(ClaimLine::shown).toList(),
+                isReviewLate(claim, sheet) ? "yes" : "no");
+    }
+
+    /** Whether the claim is review-late: REVIEW, and its review day plus the sheet's review SLA is
+     *  before the sheet's today (never when the sheet has no SLA). */
+    public static boolean isReviewLate(Claim claim, Sheet sheet) {
+        Integer sla = sheet.getReviewSla();
+        return sla != null && claim.getStatus() == ClaimStatus.REVIEW && claim.getReviewDay() != null
+                && claim.getReviewDay().plusDays(sla).isBefore(sheet.getToday());
     }
 
     /** The claim's due-by: the one fixed when it was created (or, for a claim without one, the business day that

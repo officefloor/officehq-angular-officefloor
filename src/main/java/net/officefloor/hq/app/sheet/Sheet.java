@@ -606,6 +606,20 @@ public class Sheet {
         this.escalateAfter = escalateAfter;
     }
 
+    /** The review SLA in whole days (null: none): a REVIEW claim whose review day plus this many days
+     *  is before the sheet's today is review-late. Not dated. */
+    @Column(name = "review_sla")
+    private Integer reviewSla;
+
+    /** The review SLA in days, or null when none. */
+    public Integer getReviewSla() {
+        return reviewSla;
+    }
+
+    public void setReviewSla(Integer reviewSla) {
+        this.reviewSla = reviewSla;
+    }
+
     /** The parent sheet's id (null: none): its rates stand in where this sheet has none. Not dated. */
     @Column(name = "parent")
     private String parent;
@@ -885,6 +899,7 @@ public class Sheet {
         copy.pot = pot;
         copy.alertThreshold = alertThreshold;
         copy.escalateAfter = escalateAfter;
+        copy.reviewSla = reviewSla;
         copy.fiscalStartMonth = fiscalStartMonth;
         copy.parent = parent;
         copy.lastBatch = lastBatch;

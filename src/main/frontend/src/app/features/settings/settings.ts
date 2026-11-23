@@ -206,6 +206,13 @@ function reasonOf(err: unknown, fallback: string): string {
         }
       </p>
       <p>
+        Review SLA (days):
+        <strong data-testid="setting-review-sla-current">{{ reviewSla() }}</strong>
+        @if (reviewSla() === '') {
+          <span>(none)</span>
+        }
+      </p>
+      <p>
         Fiscal year start month (1 to 12):
         <strong data-testid="setting-fiscal-start-month-current">{{ fiscalStartMonth() }}</strong>
       </p>
@@ -497,6 +504,15 @@ function reasonOf(err: unknown, fallback: string): string {
           (input)="onEscalateAfter($event)"
           (focus)="escalateAfterTouched = true"
         />
+        <label for="setting-review-sla">Review SLA, days a claim may stay in review (blank: none)</label>
+        <input
+          id="setting-review-sla"
+          data-testid="setting-review-sla"
+          inputmode="numeric"
+          [value]="reviewSlaField()"
+          (input)="onReviewSla($event)"
+          (focus)="reviewSlaTouched = true"
+        />
         <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12)</label>
         <input
           id="setting-fiscal-start-month"
@@ -638,6 +654,9 @@ export class Settings {
   protected readonly escalateAfter = computed(() => this.sheets.current()?.escalateAfter ?? '');
   protected readonly escalateAfterField = signal('');
   protected escalateAfterTouched = false;
+  protected readonly reviewSla = computed(() => this.sheets.current()?.reviewSla ?? '');
+  protected readonly reviewSlaField = signal('');
+  protected reviewSlaTouched = false;
   protected readonly fiscalStartMonth = computed(() => this.sheets.current()?.fiscalStartMonth ?? '1');
   protected readonly fiscalStartMonthField = signal('');
   protected fiscalStartMonthTouched = false;
@@ -713,6 +732,8 @@ export class Settings {
         this.alertThresholdTouched = false;
         this.escalateAfterField.set(this.escalateAfter());
         this.escalateAfterTouched = false;
+        this.reviewSlaField.set(this.reviewSla());
+        this.reviewSlaTouched = false;
         this.fiscalStartMonthField.set(this.fiscalStartMonth());
         this.fiscalStartMonthTouched = false;
         this.parentField.set(this.parent());
@@ -825,6 +846,11 @@ export class Settings {
     this.graceDaysField.set((e.target as HTMLInputElement).value);
     this.graceDaysTouched = true;
     this.settingsError.set('');
+  }
+
+  protected onReviewSla(e: Event): void {
+    this.reviewSlaField.set((e.target as HTMLInputElement).value);
+    this.reviewSlaTouched = true;
   }
 
   protected onEscalateAfter(e: Event): void {
@@ -992,6 +1018,11 @@ export class Settings {
         this.settingsError.set('The escalation gap must be a whole number of days, 0 or more, or blank for off.');
         return;
       }
+      const reviewSla = this.reviewSlaField().trim();
+      if (this.reviewSlaTouched && reviewSla !== '' && !DAYS.test(reviewSla)) {
+        this.settingsError.set('The review SLA must be a whole number of days, 0 or more, or blank for none.');
+        return;
+      }
       const pot = this.potField().trim();
       if (this.potTouched && pot !== '' && !LIMIT.test(pot)) {
         this.settingsError.set('The pot must be a number of 0.00 or more, with up to two decimals, or blank for none.');
@@ -1020,7 +1051,7 @@ export class Settings {
           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
           !this.proofThresholdTouched && !this.noteThresholdTouched && !this.reviewThresholdTouched && !this.roundingTouched && this.permTouched.size === 0 &&
           !this.graceDaysTouched && !this.entryDateTouched && this.gradeGraceTouched.size === 0 &&
-          this.gradeProofTouched.size === 0 && !this.potTouched && !this.alertThresholdTouched && !this.escalateAfterTouched && !this.parentTouched &&
+          this.gradeProofTouched.size === 0 && !this.potTouched && !this.alertThresholdTouched && !this.escalateAfterTouched && !this.reviewSlaTouched && !this.parentTouched &&
           !this.fiscalStartMonthTouched)
       ) {
         settings.clerkLimit = limit;
@@ -1039,6 +1070,7 @@ export class Settings {
       if (this.potTouched) settings.pot = pot;
       if (this.alertThresholdTouched) settings.alertThreshold = alertThreshold;
       if (this.escalateAfterTouched) settings.escalateAfter = escalateAfter;
+      if (this.reviewSlaTouched) settings.reviewSla = reviewSla;
       if (this.parentTouched) settings.parent = this.parentField().trim();
       if (this.fiscalStartMonthTouched) settings.fiscalStartMonth = fiscalStartMonth;
       if (this.entryDateTouched) settings.entryDate = entryDate;
@@ -1127,6 +1159,8 @@ export class Settings {
         this.alertThresholdField.set(this.alertThreshold());
         this.escalateAfterTouched = false;
         this.escalateAfterField.set(this.escalateAfter());
+        this.reviewSlaTouched = false;
+        this.reviewSlaField.set(this.reviewSla());
         this.fiscalStartMonthTouched = false;
         this.fiscalStartMonthField.set(this.fiscalStartMonth());
         this.parentTouched = false;

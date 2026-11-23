@@ -231,6 +231,9 @@ public class ApplyClaimAction {
             }
         }
         claim.setStatus(pending ? ClaimStatus.PENDING : review ? ClaimStatus.REVIEW : action.to());
+        if (review) {
+            claim.setReviewDay(sheet.getToday());
+        }
         ClaimLog.record(claim, sheet, people, rates, user);
         repository.save(claim);
         return new ClaimNumber(claim.getNumber());

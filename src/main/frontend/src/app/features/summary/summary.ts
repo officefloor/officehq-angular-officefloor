@@ -95,6 +95,9 @@ function text(c: number): string {
           }
         </tbody>
       </table>
+      <p>
+        Late reviews: <span data-testid="summary-review-late-count">{{ reviewLateCount() }}</span>
+      </p>
       <table>
         <caption>Voided by reason</caption>
         <thead>
@@ -170,6 +173,10 @@ export class Summary {
   protected readonly classicDueTotal = computed(() => this.sheets.current()?.classicDueTotal ?? '');
 
   protected readonly statuses = computed(() => statusCounts(this.people()));
+
+  protected readonly reviewLateCount = computed(
+    () => this.people().flatMap((p) => p.claims).filter((c) => c.reviewLate === 'yes').length,
+  );
 
   protected readonly voidReasons = computed(() => this.sheets.current()?.voidReasons ?? []);
 }

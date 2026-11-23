@@ -72,6 +72,9 @@ public class ApplySettings {
         if (input.escalateAfterGiven()) {
             sheet.setEscalateAfter(input.escalateAfter());
         }
+        if (input.reviewSlaGiven()) {
+            sheet.setReviewSla(input.reviewSla());
+        }
         if (input.fiscalStartMonth() != null) {
             sheet.setFiscalStartMonth(input.fiscalStartMonth());
         }

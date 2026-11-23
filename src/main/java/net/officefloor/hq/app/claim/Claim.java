@@ -150,6 +150,18 @@ public class Claim {
         this.escalated = escalated;
     }
 
+    /** The sheet's today when the claim last went to REVIEW (null: never). */
+    @Column(name = "review_day")
+    private LocalDate reviewDay;
+
+    public LocalDate getReviewDay() {
+        return reviewDay;
+    }
+
+    public void setReviewDay(LocalDate reviewDay) {
+        this.reviewDay = reviewDay;
+    }
+
     @Column(name = "reminded_on")
     private LocalDate remindedOn;
 
@@ -537,6 +549,7 @@ public class Claim {
         copy.voidReason = voidReason;
         copy.remindedOn = remindedOn;
         copy.escalated = escalated;
+        copy.reviewDay = reviewDay;
         copy.lateEntry = lateEntry;
         copy.splitFrom = splitFrom;
         copy.proofs = proofs;

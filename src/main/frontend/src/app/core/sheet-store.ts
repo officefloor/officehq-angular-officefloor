@@ -57,6 +57,8 @@ export interface ClaimDto {
   comments: string[];
   /** The claim's lines, oldest first: "<label> <qty> x <unit>". */
   lines: string[];
+  /** 'yes' when the claim is REVIEW and its review day plus the review SLA is before the sheet's today. */
+  reviewLate: 'yes' | 'no';
 }
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
@@ -350,6 +352,8 @@ export interface SheetDto {
   alertThreshold: string;
   /** The escalation gap, whole days ('' when off). Not dated. */
   escalateAfter: string;
+  /** The review SLA, whole days ('' when none). Not dated. */
+  reviewSla: string;
   /** The rounding mode in force on the sheet's today: half-up or half-even, '' when none. */
   rounding: string;
   /** Everyone's due-total added up, with no trimming (skipping n/a), two decimals. */
@@ -497,6 +501,7 @@ export interface SettingsChange {
   pot?: string;
   alertThreshold?: string;
   escalateAfter?: string;
+  reviewSla?: string;
   rounding?: string;
   roundingFrom?: string;
   parent?: string;
