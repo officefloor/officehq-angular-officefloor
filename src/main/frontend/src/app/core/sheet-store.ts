@@ -492,6 +492,17 @@ export class SheetStore {
     );
   }
 
+  /** Re-date an OPEN or PENDING claim (steward only). Rejects (HTTP 400) when refused. */
+  async redateClaim(claimId: number, date: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/redate`,
+        { date },
+      ),
+    );
+  }
+
   /** Split an amount off an OPEN claim into a new OPEN claim. Rejects (HTTP 400) when refused. */
   async splitClaim(claimId: number, amount: string): Promise<void> {
     const sheet = this.requireSheet();
