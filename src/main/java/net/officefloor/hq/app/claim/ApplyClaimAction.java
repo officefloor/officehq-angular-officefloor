@@ -95,10 +95,10 @@ public class ApplyClaimAction {
         return ClaimResponse.shownDue(claim, pct, sheet, grade);
     }
 
-    /** Make the change to the claim by {@code user} (or refuse it, changing nothing); the number to audit. */
-    static ClaimNumber change(ClaimAction action, Claim claim, Sheet sheet, ClaimRepository repository,
-            PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
-            SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
+    /** Refuse the change to the claim by {@code user} that {@link #change} would refuse, changing nothing
+     *  (going PENDING is not a refusal). */
+    static void refuse(ClaimAction action, Claim claim, Sheet sheet, PersonRepository people, RateRepository rates,
+            String user, PeriodRepository periods, SheetRoleRepository roles) throws InvalidClaimException {
         ClosedPeriods.refuseIfClosed(periods, sheet.getId(), switch (action) {
             case OPEN -> "opened";
             case SETTLE -> "settled";
@@ -167,6 +167,16 @@ public class ApplyClaimAction {
                         + " without a proof.");
             }
         }
+    }
+
+    /** Make the change to the claim by {@code user} (or refuse it, changing nothing); the number to audit. */
+    static ClaimNumber change(ClaimAction action, Claim claim, Sheet sheet, ClaimRepository repository,
+            PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
+            SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
+        refuse(action, claim, sheet, people, rates, user, periods, roles);
+        boolean steward = SheetRole.STEWARD.equals(roles.roleOf(sheet.getId(), user));
+        BigDecimal due = action == ClaimAction.SETTLE || action == ClaimAction.APPROVE
+                ? liveDue(claim, sheet, people, rates) : null;
         boolean pending = action == ClaimAction.SETTLE && sheet.getClerkLimit() != null && due != null
                 && due.compareTo(sheet.getClerkLimit()) > 0 && !steward;
         switch (action) {

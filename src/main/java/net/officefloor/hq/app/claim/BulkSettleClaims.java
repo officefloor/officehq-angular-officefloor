@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.claim;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -25,8 +26,10 @@ import net.officefloor.plugin.variable.Val;
  *  newest first), each as its own change by exactly the rules of settling one claim (see
  *  {@link ApplyClaimAction}), by the signed-in user: it writes its CLAIM_SETTLED (or CLAIM_PENDING) line and
  *  the ROLLUP and TOTALS lines it moved. A claim that goes PENDING counts as settled; a selected claim that
- *  cannot be settled (or is not on the sheet) is left as it is and counted as refused. A bulk settle that
- *  settles at least one claim is the sheet's next batch: each claim it settled carries the batch number. */
+ *  cannot be settled (or is not on the sheet) refuses the whole bulk settle: none is settled, every selected
+ *  claim counts as refused and nothing is written. Otherwise the bulk settle is the sheet's next batch: each
+ *  claim carries the batch number, and after the claims' own lines BATCH_SETTLED is written with the batch,
+ *  the count of claims and the frozen dues of those SETTLED added up. */
 public class BulkSettleClaims {
 
     public void settle(@Val BulkSettleRequest selected, @Val Sheet sheet, ClaimRepository claims,
@@ -45,10 +48,21 @@ public class BulkSettleClaims {
             ordered.addAll(byPerson.getOrDefault(p.getId(), List.of()));
         }
         int settled = 0;
-        Integer batch = null; // numbered once the first claim is settled: a bulk settle settling none is no batch
-        if (sheet.isArchived()) {
-            ordered = List.of(); // an archived sheet changes nothing: every selected claim is refused
+        boolean refused = sheet.isArchived() // an archived sheet changes nothing
+                || ordered.size() != selected.claimIds().size(); // a selected claim not on the sheet
+        for (Claim claim : refused ? List.<Claim>of() : ordered) {
+            try {
+                ApplyClaimAction.refuse(ClaimAction.SETTLE, claim, sheet, people, rates, user, periods, roles);
+            } catch (InvalidClaimException e) {
+                refused = true; // all or nothing: one refusal refuses them all
+                break;
+            }
         }
+        if (refused) {
+            ordered = List.of();
+        }
+        Integer batch = null;
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (Claim claim : ordered) {
             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
             ClaimNumber number;
@@ -56,7 +70,7 @@ public class BulkSettleClaims {
                 number = ApplyClaimAction.change(ClaimAction.SETTLE, claim, sheet, claims, people, rates, user,
                         periods, roles, numbering);
             } catch (InvalidClaimException e) {
-                continue;
+                throw new IllegalStateException("Claim " + claim.getId() + " passed its settle check", e);
             }
             if (batch == null) {
                 batch = (sheet.getLastBatch() == null ? 0 : sheet.getLastBatch()) + 1;
@@ -65,11 +79,18 @@ public class BulkSettleClaims {
             }
             claim.setBatch(batch);
             claims.flush();
+            if (claim.getStatus() == ClaimStatus.SETTLED && claim.getSettledDue() != null) {
+                total = total.add(claim.getSettledDue());
+            }
             AuditClaimAction.record(ClaimAction.SETTLE, claim, number, new ClaimReason(""), sheet, people, audit,
                     user);
             AuditClaimAction.notifyWatchers(ClaimAction.SETTLE, claim, number, sheet, people, watches, audit, user);
             RollupLines.record(before, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit, user);
             settled++;
+        }
+        if (batch != null) {
+            audit.change("BATCH_SETTLED", sheet.getId(), user, "batch=" + batch, "count=" + settled,
+                    "total=" + total.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString());
         }
         resultOut.set(new BulkSettleResult(settled, selected.claimIds().size() - settled));
     }
