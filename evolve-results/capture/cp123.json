@@ -1,0 +1,64 @@
+{
+  "checkpoint": 123,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp123_bulk-retire",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Selected people can be retired together from a date: a date entry and a button beside the bulk\nbuttons. Each selected person is retired in list order exactly as the row's retire does (with its\nPERSON_RETIRED and rollup lines); show how many were retired.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nSelected people can be retired together from a date: a date entry and a button beside the bulk\nbuttons. Each selected person is retired in list order exactly as the row's retire does (with its\nPERSON_RETIRED and rollup lines); show how many were retired.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d698df2e1e1c679655d94428885842e128b35ef5",
+  "reset_sha": "",
+  "preagent_sha": "c8ab7cf6eac52fe11595d6b5fbcb44ea52fbe18f",
+  "prev_sha": "c8ab7cf6eac52fe11595d6b5fbcb44ea52fbe18f",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6854747999999999,
+    "input_tokens": 26,
+    "output_tokens": 7726,
+    "cache_read_tokens": 534014,
+    "cache_creation_tokens": 53006,
+    "num_turns": 13,
+    "duration_ms": 296158,
+    "duration_api_ms": 69431,
+    "model": "claude-opus-5-5",
+    "session_id": "f12dcd1a-009c-428e-b79a-7b81875a412f",
+    "stop_reason": "success",
+    "result_text": "You can now tick several people and retire them all from one date using a new date box and button next to the bulk buttons. All 4 tests in `bin/e2e` pass.\n\n**How it behaves**\n- People are retired in list order, whatever order they were ticked in, and each one is handled exactly like the row's own retire. Each gets its `PERSON_RETIRED` audit line, followed by the `ROLLUP`/`TOTALS` lines that person's retirement changed.\n- A blank date means the sheet's today. A date that isn't a real date is refused and shows the error.\n- Ticking someone who is already retired retires them again from the new date (the test does this).\n- The number retired shows in `bulk-retired` and is cleared as soon as the button is pressed again. The ticks are cleared once the action finishes.\n- A viewer, or anyone on an archived sheet, can press the button but nothing changes: it reports 0 and writes nothing to the store or the audit file. This works the same way as the existing bulk grade.\n\n**What changed**\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/bulk-retire`, defined in `bulk-retire.POST.yml`. Its steps are in `person/`: `ValidateBulkRetire`, `BulkRetirePeople` and `RespondWithBulkRetire`, plus small request/result/response classes. I also added `/bulk-retire` to the bulk actions `ViewerGuard` lets viewers through to, which is how they get 0 instead of an error.\n- **Front end:** a new `features/people/bulk-retire.ts` component placed next to `<app-bulk-grade />` in `people.ts`, and a `bulkRetire()` method in `core/sheet-store.ts`.\n- No database change was needed, because people already store a retirement date.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6854747999999999,
+        "num_turns": 13,
+        "duration_ms": 296158,
+        "duration_api_ms": 69431,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp123.agent.jsonl",
+  "agent_diff_file": "cp123.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
