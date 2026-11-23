@@ -1,0 +1,73 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+index 5ec752c..c782c60 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaim.java
+@@ -31,6 +31,7 @@ public class ApplyClaim {
+             RetiredPeople.refuseIfAfterRetirement(person, input.dateOn(sheet));
+         }
+         Corrections.refuseIfNotCorrecting(repository, sheet.getId(), claim.getPersonId(), input);
++        Corrections.refuseIfOverRemaining(repository, sheet.getId(), claim.getPersonId(), input, claim.getId());
+         ClaimRefs.refuseIfUsed(repository, sheet.getId(), input.ref(), claim.getId());
+         claim.setAmount(input.amount());
+         claim.setCorrects(input.corrects());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+index c324a7e..bd549f7 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+@@ -17,6 +17,7 @@ public class BuildClaim {
+         ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "added", dueBy);
+         RetiredPeople.refuseIfAfterRetirement(person, input.dateOn(sheet));
+         Corrections.refuseIfNotCorrecting(repository, sheet.getId(), person.getId(), input);
++        Corrections.refuseIfOverRemaining(repository, sheet.getId(), person.getId(), input, null);
+         ClaimRefs.refuseIfUsed(repository, sheet.getId(), input.ref(), null);
+         Claim claim = new Claim(sheet.getId(), person.getId(), input.amount(), input.dateOn(sheet), input.note(),
+                 input.corrects());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Corrections.java b/src/main/java/net/officefloor/hq/app/claim/Corrections.java
+index a7d24fd..26a8a2e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Corrections.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Corrections.java
+@@ -33,4 +33,32 @@ public final class Corrections {
+                     + input.corrects() + " is not one).");
+         }
+     }
++
++    /** Refuse a correction of {@code personId} larger than what remains of the claim it corrects: that
++     *  claim's amount less the amounts of the corrections already made against it (VOID or DELETED ones
++     *  left out, as is the claim {@code selfId} being edited, if any). */
++    public static void refuseIfOverRemaining(ClaimRepository repository, String sheetId, Long personId,
++            ClaimInput input, Long selfId) throws InvalidClaimException {
++        if (!input.isCorrection()) {
++            return;
++        }
++        Claim target = repository.findBySheetIdAndNumber(sheetId, input.corrects()).stream()
++                .filter(c -> c.getPersonId().equals(personId) && c.getStatus() == ClaimStatus.SETTLED)
++                .findFirst().orElse(null);
++        if (target == null) {
++            return;
++        }
++        java.math.BigDecimal remaining = target.getAmount();
++        for (Claim c : repository.findBySheetIdAndPersonIdOrderByIdDesc(sheetId, personId)) {
++            if (input.corrects().equals(c.getCorrects()) && !c.getId().equals(selfId)
++                    && c.getStatus() != ClaimStatus.VOID && c.getStatus() != ClaimStatus.DELETED) {
++                remaining = remaining.subtract(c.getAmount().abs());
++            }
++        }
++        if (input.amount().abs().compareTo(remaining) > 0) {
++            throw new InvalidClaimException("A correction may not exceed what remains of claim no. "
++                    + input.corrects() + " (" + remaining.max(java.math.BigDecimal.ZERO).setScale(2).toPlainString()
++                    + ").");
++        }
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java b/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
+index c958da1..396faf0 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
+@@ -136,6 +136,7 @@ public class PasteClaims {
+         ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "added", ClosedPeriods.dueByFor(person, sheet, date));
+         RetiredPeople.refuseIfAfterRetirement(person, date);
+         Corrections.refuseIfNotCorrecting(claims, sheet.getId(), person.getId(), input);
++        Corrections.refuseIfOverRemaining(claims, sheet.getId(), person.getId(), input, null);
+         Claim claim = new Claim(sheet.getId(), person.getId(), input.amount(), date, input.note(), input.corrects());
+         claim.setRef(input.ref());
+         claim.setDueBy(ClosedPeriods.dueByFor(person, sheet, date));
