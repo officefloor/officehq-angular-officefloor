@@ -1,0 +1,64 @@
+{
+  "checkpoint": 18,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp18_close-period",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A period can be closed. Closing fixes its due-total at that moment: later changes to rates do not\nalter it. No claim dated inside a closed period can be added, edited, opened, settled or voided;\neach is refused with an error. Show closed yes/no on the period. Closing writes PERIOD_CLOSED\nperiod=<name> total=<due-total>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA period can be closed. Closing fixes its due-total at that moment: later changes to rates do not\nalter it. No claim dated inside a closed period can be added, edited, opened, settled or voided;\neach is refused with an error. Show closed yes/no on the period. Closing writes PERIOD_CLOSED\nperiod=<name> total=<due-total>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "8eb28c041b1fd1bb8c059f0cff9ba8a59778e5c6",
+  "reset_sha": "",
+  "preagent_sha": "84f4cf90f3fa2b611fdb6088b086ccebc9c100fa",
+  "prev_sha": "84f4cf90f3fa2b611fdb6088b086ccebc9c100fa",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8281537999999999,
+    "input_tokens": 32,
+    "output_tokens": 10677,
+    "cache_read_tokens": 738069,
+    "cache_creation_tokens": 58359,
+    "num_turns": 17,
+    "duration_ms": 206191,
+    "duration_api_ms": 91801,
+    "model": "claude-opus-5-5",
+    "session_id": "2fd6e18a-5959-4fbe-b2f8-e77190dddabc",
+    "stop_reason": "success",
+    "result_text": "You can now close a period, and all 4 tests in `bin/e2e` pass.\n\n**What it does**\n- **Close button:** each period row has a Close button (`period-close`) and a Closed column that shows yes/no (`period-closed`). The button goes away once the period is closed. Closing a period that's already closed is refused, and the reason shows in the row's `period-error`.\n- **Frozen total:** closing records the period's due-total at that moment, and the period shows that figure from then on. A later rate change doesn't move it. Each claim's own due and the overall sheet totals still update with rates; only the period's total is fixed. That's what the test expects.\n- **Refused claim changes:** a claim dated inside a closed period can't be added, edited, opened, settled or voided. Each attempt comes back with an error and changes nothing. This includes a new claim whose date is left blank when the sheet's today falls in a closed period. An edit is refused if either the claim's current date or its new date is in a closed period.\n- **Audit record:** closing writes `PERIOD_CLOSED sheet=<id> by=<user> period=<name> total=<due-total>`. It doesn't write a ROLLUP record, because closing changes no one's dues.\n\n**Main changes**\n- A new migration, `V15__period_closed.sql`, adds a `closed` flag and a `closed_total` column to the period table.\n- A new endpoint, `POST /api/sheets/{sheetId}/periods/{name}/close`, works out the total by reusing the existing period due-total calculation. Its main code is in `ClosePeriod.java` and `AuditPeriodClosed.java`. An unknown period name returns a 404.\n- The claim checks are in a shared helper, `claim/ClosedPeriods.java`, called from `BuildClaim`, `ApplyClaim` and `ApplyClaimAction`.\n- Closing locks the sheet, and so do the claim checks. That stops a claim change and a close of the same period from both going through when they happen at the same moment.\n- On the front end, `sheet-store.ts` gets a `closePeriod()` method and `periods.ts` gets the new column, button and error.\n\nThere's no way to reopen a closed period, since the request didn't ask for one.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8281537999999999,
+        "num_turns": 17,
+        "duration_ms": 206191,
+        "duration_api_ms": 91801,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp18.agent.jsonl",
+  "agent_diff_file": "cp18.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
