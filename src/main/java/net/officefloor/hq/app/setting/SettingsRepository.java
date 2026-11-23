@@ -276,10 +276,10 @@ public class SettingsRepository {
         return current(sheetId, CAP).map(BigDecimal::new);
     }
 
-    /** The grade a new person takes when added without one: the default grade, or A while it is blank. */
+    /** The grade a new person takes when added without one: the default grade, or A while it is blank or retired. */
     public String defaultGrade(String sheetId) {
         String v = get(sheetId, DEFAULT_GRADE).orElse("");
-        return v.isBlank() ? FALLBACK_GRADE : v;
+        return v.isBlank() || isRetiredGrade(sheetId, v) ? FALLBACK_GRADE : v;
     }
 
     /** The proof kinds the sheet lists (empty: none). */
@@ -385,6 +385,22 @@ public class SettingsRepository {
     public java.util.SortedSet<LocalDate> holidays(String sheetId) {
         return new java.util.TreeSet<>(jdbc.query("SELECT holiday_date FROM sheet_holiday WHERE sheet_id = ?",
                 (rs, n) -> rs.getObject(1, LocalDate.class), sheetId));
+    }
+
+    /** The sheet's retired grades. */
+    public java.util.SortedSet<String> retiredGrades(String sheetId) {
+        return new java.util.TreeSet<>(jdbc.query("SELECT grade FROM sheet_retired_grade WHERE sheet_id = ?",
+                (rs, n) -> rs.getString(1), sheetId));
+    }
+
+    /** Whether the grade is retired on the sheet. */
+    public boolean isRetiredGrade(String sheetId, String grade) {
+        return retiredGrades(sheetId).contains(grade);
+    }
+
+    /** Retire a grade on the sheet. */
+    public void retireGrade(String sheetId, String grade) {
+        jdbc.update("INSERT INTO sheet_retired_grade (sheet_id, grade) VALUES (?, ?)", sheetId, grade);
     }
 
     /** Add a date to the sheet's holidays. */

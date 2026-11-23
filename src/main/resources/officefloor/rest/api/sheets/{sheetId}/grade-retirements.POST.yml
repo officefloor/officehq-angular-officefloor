@@ -1,0 +1,11 @@
+# POST /api/sheets/{sheetId}/grade-retirements — retire a grade (an unknown or already retired grade is refused).
+validate:
+  class: net.officefloor.hq.app.setting.ValidateGradeRetire
+  next: apply
+apply:
+  class: net.officefloor.hq.app.setting.ApplyGradeRetire
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.setting.RespondWithGrades
+  govern: [ transaction ]

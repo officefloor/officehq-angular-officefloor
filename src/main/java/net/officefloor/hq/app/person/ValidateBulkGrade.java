@@ -18,6 +18,7 @@ public class ValidateBulkGrade {
         // the person form's rules, with a stand-in name (a bulk grade keeps each person's name)
         PersonChange rules = PersonRules.check(sheetId, request == null ? null
                 : new PersonRequest(request.user(), "-", request.grade(), request.gradeFrom(), null, null, null, null), sheets);
+        PersonRules.refuseRetired(rules.sheetId(), rules.grade(), settings);
         Set<Long> ids = new LinkedHashSet<>();
         for (String raw : request.personIds() == null ? java.util.List.<String>of() : request.personIds()) {
             try {

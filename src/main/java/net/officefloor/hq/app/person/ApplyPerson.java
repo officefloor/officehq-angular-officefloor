@@ -15,7 +15,8 @@ import org.springframework.web.bind.annotation.PathVariable;
  */
 public class ApplyPerson {
     public void apply(@PathVariable("personId") String personId, @Val PersonChange change,
-            PersonRepository repository, NameTree tree, SheetRepository sheets, Audit audit, Rollup rollup, Out<Person> personOut) throws PersonNotFoundException, InvalidPersonException,
+            PersonRepository repository, NameTree tree, SheetRepository sheets, Audit audit, Rollup rollup,
+            net.officefloor.hq.app.setting.SettingsRepository settings, Out<Person> personOut) throws PersonNotFoundException, InvalidPersonException,
             PersonConflictException {
         long id;
         try {
@@ -26,6 +27,10 @@ public class ApplyPerson {
         Person current = repository.find(change.sheetId(), id).orElseThrow(() -> new PersonNotFoundException(personId));
         if (change.version() != null && change.version() != current.version()) {
             throw new PersonConflictException();
+        }
+        // a retired grade may be kept (left as the row showed it, with no from-date), never chosen
+        if (change.gradeFrom() != null || !change.grade().equals(current.grade())) {
+            PersonRules.refuseRetired(change.sheetId(), change.grade(), settings);
         }
         if (repository.nameTaken(change.sheetId(), change.name(), id)) {
             throw new InvalidPersonException("The name " + change.name() + " is already on this sheet");

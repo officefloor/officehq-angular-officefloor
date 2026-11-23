@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public class ValidateImportPeople {
     public void validate(@PathVariable("sheetId") String sheetId, @RequestBody ImportPeopleRequest request, SettingsRepository settings,
-            SheetRepository sheets, Out<ImportPeopleChange> out) throws InvalidPersonException {
+            SheetRepository sheets, PersonRepository repository, Out<ImportPeopleChange> out) throws InvalidPersonException {
         String user = request == null ? null : request.user();
         if (settings.isViewer(sheetId, user)) {
             throw new InvalidPersonException(SettingsRepository.VIEWER_REFUSED);
@@ -43,6 +43,13 @@ public class ValidateImportPeople {
             try {
                 change = PersonRules.check(sheetId, new PersonRequest(user, f[0], f.length > 1 && !f[1].isBlank() ? f[1] : settings.defaultGrade(sheetId), "", null,
                         f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "", null), sheets);
+                // a retired grade is refused, unless the line leaves a person on the sheet on it as they are
+                PersonChange checked = change;
+                boolean kept = repository.findByNameOrAlias(checked.sheetId(), checked.name())
+                        .map(p -> checked.grade().equals(p.grade())).orElse(false);
+                if (!kept) {
+                    PersonRules.refuseRetired(checked.sheetId(), checked.grade(), settings);
+                }
             } catch (InvalidPersonException e) {
                 throw new InvalidPersonException("Line " + number + ": " + e.getMessage());
             }

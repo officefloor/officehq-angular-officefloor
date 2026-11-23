@@ -72,6 +72,14 @@ public final class PersonRules {
                 contact.isEmpty() ? null : contact, tags(request.tags()), termsFrom);
     }
 
+    /** Refuse a retired grade: it cannot be chosen for a new person or in an edit. */
+    public static void refuseRetired(String sheetId, String grade, net.officefloor.hq.app.setting.SettingsRepository settings)
+            throws InvalidPersonException {
+        if (grade != null && settings.isRetiredGrade(sheetId, grade)) {
+            throw new InvalidPersonException("The grade " + grade + " is retired");
+        }
+    }
+
     /** The tags of a comma separated text: each trimmed and lower-cased, blanks and repeats dropped, sorted and
      *  comma separated ("" when none; null when none were given, leaving them as they are). */
     static String tags(String raw) throws InvalidPersonException {
