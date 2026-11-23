@@ -1,0 +1,64 @@
+{
+  "checkpoint": 34,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp34_bulk-open",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Claims can be selected (a checkbox on each) and opened together with one button. Each selected\nclaim that can be opened is opened and numbered in list order (the list order of people, newest\nclaim first within a person); each that cannot is left as it is. Show how many were opened and\nhow many were refused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims can be selected (a checkbox on each) and opened together with one button. Each selected\nclaim that can be opened is opened and numbered in list order (the list order of people, newest\nclaim first within a person); each that cannot is left as it is. Show how many were opened and\nhow many were refused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "033ca91d43cf74b5144d3efb83a949bcdcae9271",
+  "reset_sha": "",
+  "preagent_sha": "00891e52f0de988408bd32ab393488116ab2ce2e",
+  "prev_sha": "00891e52f0de988408bd32ab393488116ab2ce2e",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0251904,
+    "input_tokens": 6,
+    "output_tokens": 921,
+    "cache_read_tokens": 173834,
+    "cache_creation_tokens": 1321,
+    "num_turns": 2,
+    "duration_ms": 9636,
+    "duration_api_ms": 95746,
+    "model": "claude-opus-5-5",
+    "session_id": "270aa2aa-49d8-40e2-bd66-7adc7759a044",
+    "stop_reason": "success",
+    "result_text": "Bulk open is in: each claim now has a checkbox, and one \"Open selected claims\" button opens all the ticked claims at once. All 4 tests pass in `bin/e2e`.\n\n**How it behaves**\n- The selected claims are handled in list order: people in the order they were added, newest claim first within each person.\n- A claim that can be opened gets the sheet's next number and records who opened it.\n- A claim that can't be opened is left unchanged and counted as refused. That covers a claim that isn't a draft, one dated in a closed period, or one that isn't on the sheet.\n- Each opened claim is treated as its own change in the audit file: its `CLAIM_OPENED` line is followed by the `ROLLUP` and `TOTALS` lines it moved. Refused claims write nothing.\n- After the action the screen shows the counts in `bulk-opened` and `bulk-refused`. The old counts disappear as soon as the button is pressed again, and the selection is cleared once the result comes back.\n- Pressing the button with nothing ticked shows an error in `bulk-open-error`. The spec doesn't test that error id.\n\n**Server**\n- **New endpoint:** `POST /api/sheets/{sheetId}/claims/bulk-open`, defined in `claims/bulk-open.POST.yml`. It takes `{ claimIds }` and answers with the updated sheet plus the opened and refused counts.\n- **New Java classes in the `claim` package:** `ValidateBulkOpen`, `BulkOpenClaims` (which reuses the existing closed-period and status checks) and `RespondWithBulkOpen`, plus three small request/result records.\n- **No data change:** there is no database migration, because nothing new is stored.\n\n**Front end**\n- `SheetStore` now keeps the set of ticked claims and has a `bulkOpen()` call. Loading a sheet clears the selection.\n- `claims.ts` adds the `claim-select` checkbox to each claim row.\n- The new `features/claims/bulk-open.ts` component holds the button and counts and sits on the home screen above the people list.\n\nThe bulk path repeats the open step (numbering, recording the opener, setting the status) rather than sharing it with the single-claim open in `ApplyClaimAction`. If the open rules change later, both places need updating.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0251904,
+        "num_turns": 2,
+        "duration_ms": 9636,
+        "duration_api_ms": 95746,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp34.agent.jsonl",
+  "agent_diff_file": "cp34.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
