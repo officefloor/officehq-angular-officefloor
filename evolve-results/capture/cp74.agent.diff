@@ -1,0 +1,470 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index a8e2d46..6afb942 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -312,8 +312,25 @@ export class SheetStore {
+   readonly today = computed(() => this.current()?.today ?? '');
+   /** The ids of the claims selected (ticked) for a bulk action. */
+   readonly selectedClaims = signal<ReadonlySet<number>>(new Set());
++  /** The as-of date of this user's screen (yyyy-MM-dd; '' when off): while set, the sheet is shown as it
++   *  stood at the end of that day and every change is refused. */
++  readonly asOf = signal('');
+   private seq = 0;
+ 
++  /** Show the sheet as of a date ('' to show it as it is now), re-reading the active sheet. */
++  async setAsOf(date: string): Promise<void> {
++    const was = this.asOf();
++    this.asOf.set(date);
++    const sheet = this.current();
++    if (!sheet) return;
++    try {
++      await this.load(sheet.id);
++    } catch (e) {
++      this.asOf.set(was);
++      throw e;
++    }
++  }
++
+   /** Tick (true) or untick (false) a claim for a bulk action. */
+   selectClaim(claimId: number, selected: boolean): void {
+     this.selectedClaims.update((ids) => {
+@@ -327,16 +344,20 @@ export class SheetStore {
+   async load(id: string): Promise<void> {
+     const mine = ++this.seq;
+     this.selectedClaims.set(new Set());
++    const asOf = this.asOf();
+     const sheet = await firstValueFrom(
+-      this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(id)}`, {}),
++      this.http.put<SheetDto>(
++        `/api/sheets/${encodeURIComponent(id)}`,
++        {},
++        asOf ? { params: { asOf } } : {},
++      ),
+     );
+     if (mine === this.seq) this.current.set(sheet);
+   }
+ 
+   /** Change the active sheet's today. Rejects (HTTP 400) when the date is not a real date. */
+   async setToday(today: string): Promise<void> {
+-    const sheet = this.current();
+-    if (!sheet) throw new Error('No sheet loaded.');
++    const sheet = this.requireSheet();
+     const mine = ++this.seq;
+     const updated = await firstValueFrom(
+       this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/today`, { today }),
+@@ -731,9 +752,12 @@ export class SheetStore {
+     );
+   }
+ 
++  /** The active sheet, for a change: refused while an as-of date is set (the screen then shows the
++   *  past, and nothing is written). */
+   private requireSheet(): SheetDto {
+     const sheet = this.current();
+     if (!sheet) throw new Error('No sheet loaded.');
++    if (this.asOf()) throw new Error('Nothing can be changed while the sheet is shown as of a date.');
+     return sheet;
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 77e90dc..d21c033 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -52,6 +52,22 @@ import { Summary } from '../summary/summary';
+             />
+             <button type="submit" data-testid="sheet-today-save">Set today</button>
+           </form>
++          <form (submit)="setAsOf($event)" aria-label="As of">
++            <label for="asof-date">Show as of</label>
++            <input
++              id="asof-date"
++              type="date"
++              data-testid="asof-date"
++              [value]="asOfInput()"
++              (input)="onAsOfInput($event)"
++            />
++            <button type="submit" data-testid="asof-set">Set as of</button>
++            <button type="button" data-testid="asof-clear" (click)="clearAsOf()">Clear as of</button>
++          </form>
++          <p>As of: <strong data-testid="sheet-asof">{{ sheets.asOf() }}</strong></p>
++          @if (asOfError()) {
++            <p role="alert" data-testid="asof-error">{{ asOfError() }}</p>
++          }
+           <app-summary />
+           <app-settings />
+           <app-delegations />
+@@ -92,6 +108,8 @@ export class Home {
+   protected readonly sheetId = signal('');
+   protected readonly sheetError = signal('');
+   protected readonly todayInput = signal('');
++  protected readonly asOfInput = signal('');
++  protected readonly asOfError = signal('');
+ 
+   constructor() {
+     // The today field starts at the loaded sheet's today each time the sheet (or its today) changes.
+@@ -103,6 +121,38 @@ export class Home {
+     this.sheetError.set('');
+   }
+ 
++  protected onAsOfInput(e: Event): void {
++    this.asOfInput.set((e.target as HTMLInputElement).value);
++    this.asOfError.set('');
++  }
++
++  /** Show the sheet as it stood at the end of the date typed (this user's screen only). */
++  protected async setAsOf(e: Event): Promise<void> {
++    e.preventDefault();
++    this.asOfError.set('');
++    const date = this.asOfInput().trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      this.asOfError.set('Type a date (yyyy-mm-dd) to show the sheet as of.');
++      return;
++    }
++    try {
++      await this.sheets.setAsOf(date);
++    } catch {
++      this.asOfError.set('The sheet could not be shown as of that date: it must be a real date.');
++    }
++  }
++
++  /** Show the sheet as it is now again. */
++  protected async clearAsOf(): Promise<void> {
++    this.asOfError.set('');
++    this.asOfInput.set('');
++    try {
++      await this.sheets.setAsOf('');
++    } catch {
++      this.asOfError.set('The sheet could not be re-read.');
++    }
++  }
++
+   protected async saveToday(e: Event): Promise<void> {
+     e.preventDefault();
+     if (this.busy) return;
+@@ -125,7 +175,9 @@ export class Home {
+       await this.sheets.setToday(today);
+     } catch {
+       this.sheetError.set(
+-        this.sheets.current()?.archived === 'yes'
++        this.sheets.asOf()
++          ? 'Today cannot be changed while the sheet is shown as of a date.'
++          : this.sheets.current()?.archived === 'yes'
+           ? 'Today could not be changed: the sheet is archived.'
+           : 'Today could not be changed: it must be a real date.',
+       );
+@@ -139,7 +191,11 @@ export class Home {
+     try {
+       await this.sheets.archive();
+     } catch {
+-      this.sheetError.set('The sheet could not be archived: only a steward may, and only once.');
++      this.sheetError.set(
++        this.sheets.asOf()
++          ? 'The sheet cannot be archived while it is shown as of a date.'
++          : 'The sheet could not be archived: only a steward may, and only once.',
++      );
+     } finally {
+       this.busy = false;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/history/SheetHistories.java b/src/main/java/net/officefloor/hq/app/history/SheetHistories.java
+new file mode 100644
+index 0000000..e9a25d0
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/history/SheetHistories.java
+@@ -0,0 +1,90 @@
++package net.officefloor.hq.app.history;
++
++import java.time.LocalDate;
++import java.util.ArrayList;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.PatronRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonWatchRepository;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.setting.DelegationRepository;
++import net.officefloor.hq.app.setting.SheetRoleRepository;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.statement.StatementRepository;
++import org.springframework.stereotype.Service;
++
++/** Captures a sheet's state (see {@link SheetState}) and finds the state it stood in at the end of a day. */
++@Service
++public class SheetHistories {
++
++    private final PersonRepository people;
++    private final ClaimRepository claims;
++    private final RateRepository rates;
++    private final StatementRepository statements;
++    private final PeriodRepository periods;
++    private final SheetRoleRepository roles;
++    private final PatronRepository patrons;
++    private final PersonWatchRepository watches;
++    private final DelegationRepository delegations;
++    private final SheetHistoryRepository history;
++
++    public SheetHistories(PersonRepository people, ClaimRepository claims, RateRepository rates,
++            StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
++            PatronRepository patrons, PersonWatchRepository watches, DelegationRepository delegations,
++            SheetHistoryRepository history) {
++        this.people = people;
++        this.claims = claims;
++        this.rates = rates;
++        this.statements = statements;
++        this.periods = periods;
++        this.roles = roles;
++        this.patrons = patrons;
++        this.watches = watches;
++        this.delegations = delegations;
++        this.history = history;
++    }
++
++    /** The sheet's state now, as JSON. */
++    public String capture(Sheet sheet) {
++        String id = sheet.getId();
++        SheetState state = new SheetState();
++        state.sheet = sheet;
++        state.rates = new ArrayList<>(rates.findBySheetId(id));
++        state.people = new ArrayList<>(people.findBySheetIdOrderByIdAsc(id));
++        state.claims = new ArrayList<>(claims.findBySheetIdOrderByListedDescIdDesc(id));
++        state.statements = new ArrayList<>(statements.findBySheetIdOrderByIdAsc(id));
++        state.periods = new ArrayList<>(periods.findBySheetIdOrderByFromAsc(id));
++        state.roles = new ArrayList<>(roles.findBySheetIdOrderByUserAsc(id));
++        state.patrons = new ArrayList<>(patrons.findBySheetIdOrderByIdAsc(id));
++        state.watches = new ArrayList<>(watches.findBySheetIdOrderByIdAsc(id));
++        state.delegations = new ArrayList<>(delegations.findBySheetIdOrderByIdAsc(id));
++        return state.toJson();
++    }
++
++    /** Keep the sheet's state as it stands at the end of its today (called as its today moves on). */
++    public void hold(Sheet sheet) {
++        history.save(new SheetHistory(sheet.getId(), sheet.getToday(), capture(sheet)));
++    }
++
++    /** The sheet as it stood at the end of {@code date}: every change made while the sheet's today was on
++     *  or before it, none made later (its state now when the date is on or after its today; an empty sheet
++     *  when nothing was held by then), with the date standing in for the sheet's today. Detached: never
++     *  saved. */
++    public SheetState asOf(Sheet sheet, LocalDate date) {
++        SheetState state;
++        if (!date.isBefore(sheet.getToday())) {
++            state = SheetState.restore(capture(sheet));
++        } else {
++            state = history.findFirstBySheetIdAndHeldOnLessThanEqualOrderByIdDesc(sheet.getId(), date)
++                    .map(h -> SheetState.restore(h.getState()))
++                    .orElseGet(() -> {
++                        SheetState empty = new SheetState();
++                        empty.sheet = new Sheet(sheet.getId(), date);
++                        return empty;
++                    });
++        }
++        state.sheet.setToday(date);
++        return state;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/history/SheetState.java b/src/main/java/net/officefloor/hq/app/history/SheetState.java
+index 1d8d54d..66386e9 100644
+--- a/src/main/java/net/officefloor/hq/app/history/SheetState.java
++++ b/src/main/java/net/officefloor/hq/app/history/SheetState.java
+@@ -5,18 +5,22 @@ import com.fasterxml.jackson.annotation.PropertyAccessor;
+ import java.util.ArrayList;
+ import java.util.List;
+ import net.officefloor.hq.app.claim.Claim;
+-import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.period.Period;
++import net.officefloor.hq.app.person.Patron;
+ import net.officefloor.hq.app.person.Person;
+-import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonWatch;
+ import net.officefloor.hq.app.rate.Rate;
+-import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.setting.Delegation;
++import net.officefloor.hq.app.setting.SheetRole;
+ import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.statement.Statement;
+ import tools.jackson.databind.DeserializationFeature;
+ import tools.jackson.databind.json.JsonMapper;
+ 
+-/** A copy of everything a sheet's figures use: the sheet (its today and dated settings), its rates, its
+- *  people (grades, holds, retirement, terms) and its claims (status, figures, bindings). Kept as JSON of
+- *  the entities' fields; restored as detached entities that are never saved. */
++/** A copy of everything a sheet's screen shows: the sheet (its today and dated settings), its rates, its
++ *  people (grades, holds, retirement, terms), its claims (status, figures, bindings), its statements,
++ *  periods, roles, patrons, watches and delegations. Kept as JSON of the entities' fields; restored as
++ *  detached entities that are never saved. Captured by {@link SheetHistories}. */
+ public class SheetState {
+ 
+     private static final JsonMapper JSON = JsonMapper.builder()
+@@ -28,16 +32,18 @@ public class SheetState {
+     public Sheet sheet;
+     public List<Rate> rates = new ArrayList<>();
+     public List<Person> people = new ArrayList<>();
++    /** The sheet's claims as listed: each person's newest (or most recently moved to them) first. */
+     public List<Claim> claims = new ArrayList<>();
+-
+-    /** The sheet's state now, as JSON. */
+-    public static String capture(Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates) {
+-        SheetState state = new SheetState();
+-        state.sheet = sheet;
+-        state.rates = new ArrayList<>(rates.findBySheetId(sheet.getId()));
+-        state.people = new ArrayList<>(people.findBySheetIdOrderByIdAsc(sheet.getId()));
+-        state.claims = new ArrayList<>(claims.findBySheetIdOrderByIdDesc(sheet.getId()));
+-        return JSON.writeValueAsString(state);
++    public List<Statement> statements = new ArrayList<>();
++    public List<Period> periods = new ArrayList<>();
++    public List<SheetRole> roles = new ArrayList<>();
++    public List<Patron> patrons = new ArrayList<>();
++    public List<PersonWatch> watches = new ArrayList<>();
++    public List<Delegation> delegations = new ArrayList<>();
++
++    /** This state as JSON. */
++    public String toJson() {
++        return JSON.writeValueAsString(this);
+     }
+ 
+     /** The state held in {@code json}. */
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonWatchRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonWatchRepository.java
+index 0aa3d95..a4b4460 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonWatchRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonWatchRepository.java
+@@ -9,6 +9,9 @@ public interface PersonWatchRepository extends JpaRepository<PersonWatch, Long>
+     /** The person's watchers, in the order they started watching. */
+     List<PersonWatch> findByPersonIdOrderByIdAsc(Long personId);
+ 
++    /** Every watch on a sheet, in the order they were started. */
++    List<PersonWatch> findBySheetIdOrderByIdAsc(String sheetId);
++
+     /** The watches a user holds on a sheet. */
+     List<PersonWatch> findBySheetIdAndUser(String sheetId, String user);
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+index c1c1ab8..4a5f362 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+@@ -3,23 +3,18 @@ package net.officefloor.hq.app.sheet;
+ import java.time.LocalDate;
+ import net.officefloor.hq.app.claim.Claim;
+ import net.officefloor.hq.app.claim.ClaimRepository;
+-import net.officefloor.hq.app.history.SheetHistory;
+-import net.officefloor.hq.app.history.SheetHistoryRepository;
+-import net.officefloor.hq.app.history.SheetState;
+-import net.officefloor.hq.app.person.PersonRepository;
+-import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.history.SheetHistories;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /** Set the sheet's today. A change of today first keeps the sheet's state as it stood at the end of the
+- *  today it leaves (for statements taken as of a date), then releases every claim editor's lock on the
++ *  today it leaves (for statements taken as of a date and the as-of view), then releases every claim editor's lock on the
+  *  sheet. */
+ public class ApplyToday {
+ 
+     public void apply(@Val LocalDate today, @Val Sheet sheet, SheetRepository repository, ClaimRepository claims,
+-            PersonRepository people, RateRepository rates, SheetHistoryRepository history) {
++            SheetHistories history) {
+         if (!today.equals(sheet.getToday())) {
+-            history.save(new SheetHistory(sheet.getId(), sheet.getToday(),
+-                    SheetState.capture(sheet, people, claims, rates)));
++            history.hold(sheet);
+             for (Claim claim : claims.findBySheetIdOrderByIdDesc(sheet.getId())) {
+                 if (claim.getLockedBy() != null) {
+                     claim.setLockedBy(null);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheetAsOf.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheetAsOf.java
+new file mode 100644
+index 0000000..4e4a05b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheetAsOf.java
+@@ -0,0 +1,49 @@
++package net.officefloor.hq.app.sheet;
++
++import jakarta.servlet.http.HttpServletRequest;
++import java.time.LocalDate;
++import java.time.format.DateTimeFormatter;
++import java.time.format.DateTimeParseException;
++import java.time.format.ResolverStyle;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.history.SheetHistories;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.PatronRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonWatchRepository;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.setting.DelegationRepository;
++import net.officefloor.hq.app.setting.SheetRoleRepository;
++import net.officefloor.hq.app.statement.StatementRepository;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/** Respond with the loaded sheet. With an as-of date ({@code asOf}, yyyy-MM-dd): the sheet as it stood
++ *  at the end of that day, the date standing in for the sheet's today (see {@link SheetHistories#asOf});
++ *  nothing is written. Without one: the sheet as the store holds it now (see {@link RespondWithSheet}). */
++public class RespondWithSheetAsOf {
++
++    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
++            .withResolverStyle(ResolverStyle.STRICT);
++
++    public void respond(@Val Sheet sheet, @RequestParam(value = "asOf", required = false) String asOf,
++            SheetHistories histories, PersonRepository people, ClaimRepository claims, RateRepository rates,
++            StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
++            PatronRepository patrons, PersonWatchRepository watches, DelegationRepository delegations,
++            HttpServletRequest http, ObjectResponse<SheetResponse> response) throws InvalidTodayException {
++        if (asOf == null || asOf.isBlank()) {
++            new RespondWithSheet().respond(sheet, people, claims, rates, statements, periods, roles, patrons, watches,
++                    delegations, http, response);
++            return;
++        }
++        LocalDate date;
++        try {
++            date = LocalDate.parse(asOf.trim(), ISO);
++        } catch (DateTimeParseException e) {
++            throw new InvalidTodayException("The as-of date must be a real date (yyyy-mm-dd).");
++        }
++        response.send(SheetResponse.of(histories.asOf(sheet, date), Audit.user(http)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 62eabe8..626fc7d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -65,6 +65,26 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 .toList());
+     }
+ 
++    /** The sheet with the people {@code user} watches among {@code watches} and the delegations given
++     *  (in the order they were made): for a sheet as it stood on a past day. */
++    public SheetResponse forUser(String user, List<net.officefloor.hq.app.person.PersonWatch> watches,
++            List<net.officefloor.hq.app.setting.Delegation> delegations) {
++        return withWatched(watches.stream().filter(w -> user.equals(w.getUser()))
++                .map(net.officefloor.hq.app.person.PersonWatch::getPersonId).sorted().toList())
++                .withDelegations(delegations.stream()
++                        .map(d -> new DelegationRow(d.getId(), d.getDelegator(), d.getUser(),
++                                d.getFromDate().toString(), d.getToDate().toString()))
++                        .toList());
++    }
++
++    /** The sheet as held in {@code state} (its today standing in as the sheet's today), for {@code user}. */
++    public static SheetResponse of(net.officefloor.hq.app.history.SheetState state, String user) {
++        return from(state.sheet, state.people, state.claims, state.rates, state.statements,
++                state.periods.stream().sorted(Comparator.comparing(Period::getFrom)).toList(),
++                state.roles.stream().map(r -> new RoleRow(r.getUser(), r.getRole())).toList(), state.patrons)
++                .forUser(user, state.watches, state.delegations);
++    }
++
+     /** A delegation of the steward role: who delegated, to whom, and its from- and to-dates (yyyy-MM-dd). */
+     public record DelegationRow(long id, String by, String user, String from, String to) {
+     }
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}.PUT.yml
+index e353c37..7c8f595 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}.PUT.yml
+@@ -1,7 +1,8 @@
+-# Load a sheet by id: a sheet never loaded before starts empty (it is created).
++# Load a sheet by id: a sheet never loaded before starts empty (it is created). With ?asOf=yyyy-MM-dd
++# the sheet is shown as it stood at the end of that day (nothing is written for the view).
+ load:
+   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+   govern: [ transaction ]
+   next: respond
+ respond:
+-  class: net.officefloor.hq.app.sheet.RespondWithSheet
++  class: net.officefloor.hq.app.sheet.RespondWithSheetAsOf

@@ -1,0 +1,64 @@
+{
+  "checkpoint": 74,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp74_as-of-view",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "An as-of date can be set on the screen (an entry, a set button and a clear button; show the as-of\ndate, or nothing). While it is set, every cell on the screen for the signed-in user (every figure,\nflag, list and line: in every row, every total, the header, the periods, the rates, the summary, and\nany panel added later unless its request says otherwise) is shown as it stood at the end of the last\nday on or before that date: every change made while the sheet's today was on or before the as-of\ndate counts, every later change does not, and the as-of date stands in for the sheet's today in\nevery figure (overdue, late charges, holds, deferrals, retirements, the grade and rate in force).\nThe audit file is unaffected, and every change, a statement as of a date included, is refused with\nits usual error while the as-of date is set. The as-of date belongs to the signed-in user's screen;\nother users are unaffected.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAn as-of date can be set on the screen (an entry, a set button and a clear button; show the as-of\ndate, or nothing). While it is set, every cell on the screen for the signed-in user (every figure,\nflag, list and line: in every row, every total, the header, the periods, the rates, the summary, and\nany panel added later unless its request says otherwise) is shown as it stood at the end of the last\nday on or before that date: every change made while the sheet's today was on or before the as-of\ndate counts, every later change does not, and the as-of date stands in for the sheet's today in\nevery figure (overdue, late charges, holds, deferrals, retirements, the grade and rate in force).\nThe audit file is unaffected, and every change, a statement as of a date included, is refused with\nits usual error while the as-of date is set. The as-of date belongs to the signed-in user's screen;\nother users are unaffected.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "81d58d7fce2298b1d706f029ff660f078f140ee8",
+  "reset_sha": "",
+  "preagent_sha": "c452173b2225841813d139ba1f5a6ea1fe980994",
+  "prev_sha": "c452173b2225841813d139ba1f5a6ea1fe980994",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.7723632000000002,
+    "input_tokens": 58,
+    "output_tokens": 22528,
+    "cache_read_tokens": 2300576,
+    "cache_creation_tokens": 107682,
+    "num_turns": 31,
+    "duration_ms": 457965,
+    "duration_api_ms": 208852,
+    "model": "claude-opus-5-5",
+    "session_id": "365f4996-67c0-4c3e-b15a-f54a7c2634a6",
+    "stop_reason": "success",
+    "result_text": "I've added the as-of date to the screen, and all 4 tests in the spec pass when run with `bin/e2e`.\n\n**What the user sees:** next to \"Change today\" there is now a date entry (`asof-date`), a set button (`asof-set`) and a clear button (`asof-clear`). `sheet-asof` shows the as-of date, or nothing when it's off. The date lives only in that user's browser session, so other users don't see it, and it stays set when they reload the sheet.\n\n**How the past view is built:** the app already saved a copy of the sheet each time its today moved on, for statements taken as of a date. I reused those saved copies.\n- **More saved per copy:** each copy used to hold only the sheet, rates, people and claims. It now also holds statements, periods, roles, patrons, watches and delegations, so every panel can be shown as it stood. The saving is done by a new `history/SheetHistories.java`, which `ApplyToday` now calls.\n- **Loading as of a date:** loading the sheet with `?asOf=yyyy-MM-dd` returns the view (new `sheet/RespondWithSheetAsOf.java`). It picks the last saved copy dated on or before that date and treats the as-of date as the sheet's today, so overdue, late charges, holds, deferrals, retirements and rates work as they did then. It writes nothing to the store or the audit file. If the as-of date is on or after the sheet's today, it shows the sheet as it is now. If nothing was saved by that date, it shows an empty sheet.\n- **Changes are refused:** every change in the front end goes through one check in the sheet store, which refuses it while an as-of date is set. The change is never sent, and each form or action shows its usual error.\n\n**Limits:**\n- **Today moved backwards:** if someone sets the sheet's today to an earlier date and keeps working, the saved copies can't fully separate changes made before and after that. The view may then include a change made later, or miss one made earlier. Statements as of a date already worked this way.\n- **Old saved copies:** copies saved before this change have no statements, periods, roles, patrons, watches or delegations, so an as-of view built from one shows those as empty. That only matters if the database is kept between runs; the test setup starts with a fresh in-memory one.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.7723632000000002,
+        "num_turns": 31,
+        "duration_ms": 457965,
+        "duration_api_ms": 208852,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp74.agent.jsonl",
+  "agent_diff_file": "cp74.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
