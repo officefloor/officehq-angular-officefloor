@@ -1,0 +1,204 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 23696ce..1d76967 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -124,6 +124,8 @@ export interface PersonDto {
+   contact: string;
+   /** The person's aliases, sorted as names are compared, comma and space separated ('' when none). */
+   aliases: string;
++  /** The id of the sheet the person was transferred from ('' for a person never transferred). */
++  origin: string;
+   /** 'yes' when they have an OPEN or PENDING claim that counts dated within the 30 days up to and
+    *  including the sheet's today. */
+   active: 'yes' | 'no';
+diff --git a/src/main/frontend/src/app/features/audit/audit-viewer.ts b/src/main/frontend/src/app/features/audit/audit-viewer.ts
+index f5c6ee1..5ec1823 100644
+--- a/src/main/frontend/src/app/features/audit/audit-viewer.ts
++++ b/src/main/frontend/src/app/features/audit/audit-viewer.ts
+@@ -2,7 +2,8 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
+ import { SheetStore } from '../../core/sheet-store';
+ 
+ // The audit viewer: the sheet's audit lines as the audit file holds them, newest first, optionally only
+-// the lines about one person. It reads the file; it records nothing.
++// the lines about one person (for a person transferred here, followed by the lines about them from the
++// sheet they came from, newest first). It reads the file; it records nothing.
+ @Component({
+   selector: 'app-audit-viewer',
+   template: `
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index e629d8c..afd20a7 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -127,6 +127,7 @@ import { ImportPeople } from './import-people';
+               — grade <span data-testid="person-grade">{{ p.grade }}</span>
+               — own terms <span data-testid="person-terms">{{ p.terms }}</span>
+               — contact <span data-testid="person-contact">{{ p.contact }}</span>
++              — from sheet <span data-testid="person-origin">{{ p.origin }}</span>
+               <button
+                 type="button"
+                 [attr.data-testid]="'person-edit-' + p.id"
+diff --git a/src/main/java/net/officefloor/hq/app/audit/ViewAudit.java b/src/main/java/net/officefloor/hq/app/audit/ViewAudit.java
+index 1804537..e01ee5f 100644
+--- a/src/main/java/net/officefloor/hq/app/audit/ViewAudit.java
++++ b/src/main/java/net/officefloor/hq/app/audit/ViewAudit.java
+@@ -6,30 +6,46 @@ import java.util.regex.Matcher;
+ import java.util.regex.Pattern;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestParam;
+ 
+ /** Read a sheet's audit lines from the audit file, newest first. With a name, only the lines carrying
+  *  {@code name=<the name>} or {@code person=<the name>}, names compared trimmed and case ignored. A read:
+- *  nothing is saved and nothing is audited. */
++ *  nothing is saved and nothing is audited. When the name is that of a person on the sheet who was
++ *  transferred here, the lines about them from the sheet they came from follow, newest first, as that
++ *  sheet's lines are held in the file. */
+ public class ViewAudit {
+ 
+     /** A name or person field: its value runs up to the next {@code <key>=} field or the end of the line. */
+     private static final Pattern NAME_FIELD = Pattern.compile(" (?:name|person)=(.*?)(?= [^ =]+=|$)");
+ 
+     public void view(@PathVariable("sheetId") String sheetId,
+-            @RequestParam(value = "name", required = false) String name, Audit audit,
++            @RequestParam(value = "name", required = false) String name, Audit audit, PersonRepository people,
+             ObjectResponse<AuditViewResponse> response) {
++        String id = sheetId.trim();
+         String key = name == null ? "" : Person.nameKey(name);
++        List<String> lines = linesAbout(audit, id, key);
++        if (!key.isEmpty()) {
++            String origin = people.findBySheetIdAndNameKey(id, key).map(Person::getOrigin).orElse(null);
++            if (origin != null && !origin.equals(id)) {
++                lines.addAll(linesAbout(audit, origin, key));
++            }
++        }
++        response.send(new AuditViewResponse(lines));
++    }
++
++    /** The sheet's lines (about the person with {@code key}, unless blank), newest first. */
++    private static List<String> linesAbout(Audit audit, String sheetId, String key) {
+         List<String> lines = new ArrayList<>();
+-        for (String line : audit.linesOf(sheetId.trim())) {
++        for (String line : audit.linesOf(sheetId)) {
+             if (key.isEmpty() || about(line, key)) {
+                 lines.add(line);
+             }
+         }
+         java.util.Collections.reverse(lines);
+-        response.send(new AuditViewResponse(lines));
++        return lines;
+     }
+ 
+     private static boolean about(String line, String key) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 48bb453..6a3564c 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -82,9 +82,19 @@ public class Person {
+     @org.hibernate.annotations.OptimisticLock(excluded = true)
+     private long position;
+ 
++    /** The id of the sheet the person was last transferred from; null for a person never transferred. */
++    @Column(name = "origin")
++    @org.hibernate.annotations.OptimisticLock(excluded = true)
++    private String origin;
++
+     protected Person() {
+     }
+ 
++    /** The id of the sheet the person was last transferred from; null when never transferred. */
++    public String getOrigin() {
++        return origin;
++    }
++
+     public long getPosition() {
+         return position;
+     }
+@@ -237,6 +247,7 @@ public class Person {
+ 
+     /** Move the person to another sheet: their aliases go with them, their holds are dropped. */
+     public void transferTo(String toSheetId) {
++        this.origin = this.sheetId;
+         this.sheetId = toSheetId;
+         List<String> names = aliases.stream().map(PersonAlias::getAlias).toList();
+         aliases.clear();
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 2161b32..cfba0b1 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -34,12 +34,14 @@ import net.officefloor.hq.app.statement.Statement;
+  *  count (at their frozen figures, corrections included) and openTotal the due of their OPEN and
+  *  PENDING claims that count, each skipping n/a (two decimals): together they make the due-total
+  *  before the cap (see {@link #statusTotal}). contact is the person's contact ("" when none). aliases are the
+- *  person's aliases, sorted as names are compared, comma and space separated ("" when none). */
++ *  person's aliases, sorted as names are compared, comma and space separated ("" when none). origin is
++ *  the id of the sheet the person was transferred from ("" for a person never transferred). */
+ public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
+         String dueTotal, int statementCount, String statedTotal, String statementDate,
+         String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal,
+         String patrons, String backing, List<HoldRow> holds, String excess, List<PeriodTotal> periodTotals, String terms, String active,
+-        String aged0to30, String aged31to60, String aged61, String settledTotal, String openTotal, String contact, String aliases) {
++        String aged0to30, String aged31to60, String aged61, String settledTotal, String openTotal, String contact, String aliases,
++        String origin) {
+ 
+     /** The person's due-total for one of the sheet's periods: the period's name and the due of their
+      *  claims that count whose due-by falls in it, skipping n/a (two decimals; the figure fixed when the period was
+@@ -51,7 +53,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+     public PersonResponse withPeriodTotals(List<PeriodTotal> totals) {
+         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, patrons, backing, holds, excess,
+-                totals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases);
++                totals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin);
+     }
+ 
+     /** One of the person's holds: from (yyyy-MM-dd, "" for the beginning of time) to (yyyy-MM-dd,
+@@ -153,7 +155,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         BigDecimal backingTotal = backingSum.setScale(2, java.math.RoundingMode.HALF_EVEN);
+         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, names,
+-                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases);
++                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin);
+     }
+ 
+     /** Shares of 100.00 among {@code n} patrons in the order they were named: each the equal split
+@@ -186,7 +188,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         }
+         return new PersonResponse(id, name, grade, version, claimed, claims, cap.setScale(2).toPlainString(),
+                 statementCount, statedTotal, statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal,
+-                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases);
++                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin);
+     }
+ 
+     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
+@@ -223,7 +225,8 @@ public record PersonResponse(long id, String name, String grade, long version, S
+                 aged(person, claims, rates, sheet, 0, 30), aged(person, claims, rates, sheet, 31, 60),
+                 aged(person, claims, rates, sheet, 61, Long.MAX_VALUE),
+                 statusTotal(person, claims, rates, sheet, false), statusTotal(person, claims, rates, sheet, true),
+-                person.getContact() == null ? "" : person.getContact(), person.aliasesShown());
++                person.getContact() == null ? "" : person.getContact(), person.aliasesShown(),
++                person.getOrigin() == null ? "" : person.getOrigin());
+     }
+ 
+     /** The sum of the due figures (skipping n/a, two decimals) of the person's OPEN and PENDING claims
+diff --git a/src/main/resources/db/migration/V65__person_origin.sql b/src/main/resources/db/migration/V65__person_origin.sql
+new file mode 100644
+index 0000000..c240700
+--- /dev/null
++++ b/src/main/resources/db/migration/V65__person_origin.sql
+@@ -0,0 +1,2 @@
++-- The sheet a transferred person came from (null for a person never transferred).
++ALTER TABLE person ADD COLUMN origin VARCHAR(255);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml
+index 38c8157..162459c 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/audit.GET.yml
+@@ -1,5 +1,6 @@
+ # The sheet's audit lines as the audit file holds them, newest first (query: name, optional — only the
+ # lines carrying name=<name> or person=<name>, names compared trimmed and case ignored). A read: nothing
+-# is saved and nothing is audited.
++# is saved and nothing is audited. With a name of a person transferred here, the lines about them from
++# the sheet they came from follow, newest first.
+ view:
+   class: net.officefloor.hq.app.audit.ViewAudit
