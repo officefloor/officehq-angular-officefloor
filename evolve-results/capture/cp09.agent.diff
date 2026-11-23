@@ -1,0 +1,221 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 2196ce7..b2013ea 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -14,6 +14,8 @@ export interface ClaimDto {
+   /** The amount times the person's grade's rate, divided by 100 (two decimals), or "n/a". */
+   due: string;
+   status: ClaimStatus;
++  /** The claim's number on the sheet, given when it is opened; '' for a draft or a voided claim. */
++  number: string;
+ }
+ 
+ /** A claim starts DRAFT; only OPEN and SETTLED claims count toward claimed and due totals. */
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index ea4f7e3..9552d78 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -45,6 +45,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+       <ul [attr.aria-label]="'Claims of ' + person().name">
+         @for (c of person().claims; track c.id) {
+           <li [attr.data-testid]="'claim-row-' + c.id">
++            @if (c.number) {No. }<span data-testid="claim-number">{{ c.number }}</span>
+             <span data-testid="claim-amount">{{ c.amount }}</span>
+             on <span data-testid="claim-date">{{ c.date }}</span>
+             <span data-testid="claim-note">{{ c.note }}</span>
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+index 6a75c25..0aeb45d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+@@ -1,19 +1,30 @@
+ package net.officefloor.hq.app.claim;
+ 
+ import java.util.Locale;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Change the claim's status, refusing a change its current status does not allow. */
++/** Change the claim's status, refusing a change its current status does not allow. Opening gives the
++ *  claim the sheet's next number; voiding clears it. */
+ public class ApplyClaimAction {
+ 
+-    public void apply(@Val ClaimAction action, @Val Claim claim, ClaimRepository repository)
+-            throws InvalidClaimException {
++    public void apply(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
++            SheetRepository sheets, Out<ClaimNumber> numberOut) throws InvalidClaimException {
+         ClaimStatus status = claim.getStatus();
+         if (!action.allowedFrom(status)) {
+             throw new InvalidClaimException("A " + status + " claim cannot be "
+                     + action.to().name().toLowerCase(Locale.ROOT) + ".");
+         }
++        Long had = claim.getNumber();
++        switch (action) {
++            case OPEN -> claim.setNumber(sheets.nextClaimNumber(sheet.getId()));
++            case VOID -> claim.setNumber(null);
++            default -> { }
++        }
+         claim.setStatus(action.to());
+         repository.save(claim);
++        numberOut.set(new ClaimNumber(action == ClaimAction.VOID ? had : claim.getNumber()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
+index 2999a0c..56de1d0 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
+@@ -1,5 +1,7 @@
+ package net.officefloor.hq.app.claim;
+ 
++import java.util.ArrayList;
++import java.util.List;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonRepository;
+@@ -7,14 +9,19 @@ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.plugin.variable.Val;
+ import jakarta.servlet.http.HttpServletRequest;
+ 
+-/** Record the claim's status change in the audit file (once the change is written). */
++/** Record the claim's status change in the audit file (once the change is written), with the claim's
++ *  number at the end when it has (or, voided, had) one. */
+ public class AuditClaimAction {
+ 
+-    public void audit(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
+-            PersonRepository people, Audit audit, HttpServletRequest http) {
++    public void audit(@Val ClaimAction action, @Val Claim claim, @Val ClaimNumber number, @Val Sheet sheet,
++            ClaimRepository repository, PersonRepository people, Audit audit, HttpServletRequest http) {
+         repository.flush(); // a refused write fails here, before anything is audited
+         String person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
+-        audit.change(action.event(), sheet.getId(), Audit.user(http), "person=" + person,
+-                "amount=" + claim.getAmount().setScale(2).toPlainString(), "date=" + claim.getDate());
++        List<String> fields = new ArrayList<>(List.of("person=" + person,
++                "amount=" + claim.getAmount().setScale(2).toPlainString(), "date=" + claim.getDate()));
++        if (number.value() != null) {
++            fields.add("number=" + number.value());
++        }
++        audit.change(action.event(), sheet.getId(), Audit.user(http), fields.toArray(String[]::new));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AuditClaimEdited.java b/src/main/java/net/officefloor/hq/app/claim/AuditClaimEdited.java
+index c990b13..74d243f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AuditClaimEdited.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AuditClaimEdited.java
+@@ -14,7 +14,8 @@ public class AuditClaimEdited {
+             Audit audit, HttpServletRequest http) {
+         repository.flush(); // a refused write fails here, before anything is audited
+         String person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
+-        audit.change("CLAIM_EDITED", sheet.getId(), Audit.user(http), "person=" + person,
+-                "amount=" + claim.getAmount().setScale(2).toPlainString(), "date=" + claim.getDate());
++        String fields = "person=" + person + " amount=" + claim.getAmount().setScale(2).toPlainString()
++                + " date=" + claim.getDate() + (claim.getNumber() == null ? "" : " number=" + claim.getNumber());
++        audit.change("CLAIM_EDITED", sheet.getId(), Audit.user(http), fields);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 581b6f6..1edf723 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -36,6 +36,10 @@ public class Claim {
+     @Column(nullable = false)
+     private String status;
+ 
++    /** Given when the claim is opened (the sheet's next number); null for a draft or a voided claim. */
++    @Column(name = "claim_number")
++    private Long number;
++
+     protected Claim() {
+     }
+ 
+@@ -92,6 +96,14 @@ public class Claim {
+         this.status = status.name();
+     }
+ 
++    public Long getNumber() {
++        return number;
++    }
++
++    public void setNumber(Long number) {
++        this.number = number;
++    }
++
+     /** Whether the claim counts toward claimed, due-total and every total. */
+     public boolean counts() {
+         return getStatus().counts();
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimNumber.java b/src/main/java/net/officefloor/hq/app/claim/ClaimNumber.java
+new file mode 100644
+index 0000000..b1485f7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimNumber.java
+@@ -0,0 +1,6 @@
++package net.officefloor.hq.app.claim;
++
++/** The number to audit for a claim's status change: the number it has, or for a void the number it
++ *  had; {@code value} is null when the claim has none. */
++public record ClaimNumber(Long value) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 35a393e..095fbd0 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -5,15 +5,16 @@ import net.officefloor.hq.app.rate.Rate;
+ 
+ /** A claim as the screen shows it: the amount with two decimals, the date as yyyy-MM-dd, and due:
+  *  the amount times its person's grade's rate, divided by 100 (two decimals), or "n/a" when that
+- *  grade has no rate; status is DRAFT, OPEN, SETTLED or VOID. */
++ *  grade has no rate; status is DRAFT, OPEN, SETTLED or VOID; number is the claim's number on the
++ *  sheet, or "" when it has none. */
+ public record ClaimResponse(long id, String amount, String date, String note, String due,
+-        String status) {
++        String status, String number) {
+ 
+     /** {@code pct} is the rate for the claim's person's grade, or null when it has none. */
+     public static ClaimResponse from(Claim claim, BigDecimal pct) {
+         return new ClaimResponse(claim.getId(), claim.getAmount().setScale(2).toPlainString(),
+                 claim.getDate().toString(), claim.getNote(),
+                 pct == null ? "n/a" : Rate.due(claim.getAmount(), pct).toPlainString(),
+-                claim.getStatus().name());
++                claim.getStatus().name(), claim.getNumber() == null ? "" : claim.getNumber().toString());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index f185178..82e253e 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -1,6 +1,24 @@
+ package net.officefloor.hq.app.sheet;
+ 
+ import org.springframework.data.jpa.repository.JpaRepository;
++import org.springframework.data.jpa.repository.Modifying;
++import org.springframework.data.jpa.repository.Query;
++import org.springframework.data.repository.query.Param;
+ 
+ public interface SheetRepository extends JpaRepository<Sheet, String> {
++
++    /** Increment the sheet's last claim number. The row stays locked until the transaction ends, so
++     *  concurrent openings on the sheet take their numbers one after the other. */
++    @Modifying
++    @Query(value = "UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = :id", nativeQuery = true)
++    int incrementLastClaimNumber(@Param("id") String id);
++
++    @Query(value = "SELECT last_claim_number FROM sheet WHERE id = :id", nativeQuery = true)
++    long lastClaimNumber(@Param("id") String id);
++
++    /** Take the next claim number on the sheet (within the caller's transaction). */
++    default long nextClaimNumber(String id) {
++        incrementLastClaimNumber(id);
++        return lastClaimNumber(id);
++    }
+ }
+diff --git a/src/main/resources/db/migration/V8__claim_number.sql b/src/main/resources/db/migration/V8__claim_number.sql
+new file mode 100644
+index 0000000..055ffe7
+--- /dev/null
++++ b/src/main/resources/db/migration/V8__claim_number.sql
+@@ -0,0 +1,5 @@
++-- A claim's number: given when the claim is opened, the next on its sheet (1, 2, ...), with no gaps
++-- and never reused. A draft has none; voiding a claim clears it (the number is not given again).
++-- The sheet keeps the last number it gave; opening a claim increments it under the sheet row's lock.
++ALTER TABLE sheet ADD COLUMN last_claim_number BIGINT DEFAULT 0 NOT NULL;
++ALTER TABLE claim ADD COLUMN claim_number BIGINT;
