@@ -161,6 +161,8 @@ export interface PersonDto {
 export interface PersonPeriodTotalDto {
   period: string;
   dueTotal: string;
+  /** The due of their counting claims of earlier periods still OPEN or PENDING at this period's end. */
+  carried: string;
 }
 
 /** One of a person's holds: from (yyyy-MM-dd; '' for the beginning of time) to (yyyy-MM-dd; '' when open-ended). */

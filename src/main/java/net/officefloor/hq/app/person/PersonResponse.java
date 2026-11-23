@@ -48,8 +48,9 @@ public record PersonResponse(long id, String name, String grade, long version, S
 
     /** The person's due-total for one of the sheet's periods: the period's name and the due of their
      *  claims that count whose due-by falls in it, skipping n/a (two decimals; the figure fixed when the period was
-     *  closed, once closed). */
-    public record PeriodTotal(String period, String dueTotal) {
+     *  closed, once closed). carried is the due of their counting claims belonging to a period ending
+     *  before this one starts that were still OPEN or PENDING at the end of its last day (two decimals). */
+    public record PeriodTotal(String period, String dueTotal, String carried) {
     }
 
     /** The person with their due-totals for the sheet's periods. */

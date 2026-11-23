@@ -180,7 +180,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 .toList();
         List<Period> sortedPeriods = periods.stream().sorted(Comparator.comparing(Period::getFrom)).toList();
         shown = shown.stream().map(p -> p.withPeriodTotals(sortedPeriods.stream()
-                .map(pd -> new PersonResponse.PeriodTotal(pd.getName(), personPeriodDue(p, pd, sheet.getToday()).toPlainString()))
+                .map(pd -> new PersonResponse.PeriodTotal(pd.getName(), personPeriodDue(p, pd, sheet.getToday()).toPlainString(),
+                        carriedInto(p, pd, sortedPeriods, sheet.getToday()).toPlainString()))
                 .toList())).toList();
         final List<PersonResponse> withPeriods = shown;
         List<PeriodRow> periodRows = sortedPeriods.stream()
@@ -520,6 +521,22 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         return person.claims().stream()
                 .filter(c -> c.period().equals(period.getName()) && person.countsAsOf(c, period.getTo(), today)
                         && !"n/a".equals(c.due()))
+                .map(c -> new BigDecimal(c.due())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+    }
+
+    /** The due carried into the period: of the person's claims belonging to a period ending before it
+     *  starts, those that count at the end of its last day (see {@link PersonResponse#countsAsOf}) and were
+     *  then still OPEN or PENDING by their status log, each at the due shown now, skipping n/a (two decimals). */
+    private static BigDecimal carriedInto(PersonResponse person, Period period, List<Period> periods, LocalDate today) {
+        java.util.Set<String> earlier = periods.stream().filter(pd -> pd.getTo().isBefore(period.getFrom()))
+                .map(Period::getName).collect(Collectors.toSet());
+        return person.claims().stream()
+                .filter(c -> earlier.contains(c.period()) && !"n/a".equals(c.due())
+                        && person.countsAsOf(c, period.getTo(), today))
+                .filter(c -> {
+                    net.officefloor.hq.app.claim.ClaimStatus s = PersonResponse.statusAsOf(c, period.getTo());
+                    return s != null && s.isOpen();
+                })
                 .map(c -> new BigDecimal(c.due())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
     }
 

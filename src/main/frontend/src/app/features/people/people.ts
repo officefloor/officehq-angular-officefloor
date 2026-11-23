@@ -201,6 +201,8 @@ import { ColumnPrefs, PERSON_COLUMNS, PersonColumn } from '../../core/column-pre
               @for (t of p.periodTotals; track t.period) {
                 — {{ t.period }} due
                 <span [attr.data-testid]="'person-period-' + t.period + '-due-total'">{{ t.dueTotal }}</span>
+                — {{ t.period }} carried
+                <span [attr.data-testid]="'person-period-' + t.period + '-carried'">{{ t.carried }}</span>
               }
               @if (col('statement-count')) {— statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>}
               @if (col('stated-total')) {@if (p.statementCount > 0) {— last }<span data-testid="person-stated-total">{{ p.statedTotal }}</span>}
