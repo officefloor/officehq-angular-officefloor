@@ -10,7 +10,8 @@ import net.officefloor.plugin.variable.Val;
 /** Change a draft claim's amount, date and note; a blank date takes the sheet's today. Only a DRAFT can be
  *  edited (to change an open claim, void it and add a new one). A claim whose due-by (as fixed at creation,
  *  which an edit leaves as it is) falls inside a closed period, a new date after its person's retirement date, or one another user's open editor locks, is
- *  refused. A saved edit releases the editor's lock on the claim. */
+ *  refused. A saved edit releases the editor's lock on the claim and
+ *  records its user as the claim's last editor (who then cannot settle or approve it). */
 public class ApplyClaim {
 
     public void apply(@Val ClaimInput input, @Val Sheet sheet, @Val Claim claim, ClaimRepository repository,
@@ -36,6 +37,7 @@ public class ApplyClaim {
         claim.setRef(input.ref());
         claim.setTags(input.tags());
         sheet.useTags(input.tags());
+        claim.setEditedBy(Audit.user(http));
         claim.setLockedBy(null);
         repository.save(claim);
     }

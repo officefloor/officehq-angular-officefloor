@@ -21,7 +21,8 @@ import net.officefloor.hq.app.Audit;
  *  claim the sheet's next number; voiding keeps it (a number is never reused). Settling fixes the claim's due as it shows: the figure a statement bound it to, else what its
  *  person's grade's rate in force on the claim's date gives, at least the sheet's floor (left unfixed when none is),
  *  plus its late charge while it is overdue (frozen in). Opening
- *  records who opened the claim; that user cannot settle it (four eyes). Voiding keeps who opened it. A claim whose due-by falls
+ *  records who opened the claim; that user cannot settle it (four eyes), nor can the user who last edited it
+ *  (claim form or amount entry). Voiding keeps who opened it. A claim whose due-by falls
  *  inside a closed period cannot change status. A clerk (any user not assigned steward) settles only a
  *  claim whose due is at or below the sheet's clerk limit in force on its today (no limit: any; a due of n/a is within any);
  *  a claim above it goes PENDING instead. A steward other than its opener approves a PENDING claim (SETTLED,
@@ -116,6 +117,11 @@ public class ApplyClaimAction {
         }
         if (action == ClaimAction.SETTLE && claim.getOpenedBy() != null && claim.getOpenedBy().equals(user)) {
             throw new InvalidClaimException("The user who opened a claim cannot settle it.");
+        }
+        if ((action == ClaimAction.SETTLE || action == ClaimAction.APPROVE) && claim.getEditedBy() != null
+                && claim.getEditedBy().equals(user)) {
+            throw new InvalidClaimException("The user who last edited a claim cannot "
+                    + (action == ClaimAction.SETTLE ? "settle" : "approve") + " it.");
         }
         String role = roles.roleOf(sheet.getId(), user);
         boolean steward = SheetRole.STEWARD.equals(role);
