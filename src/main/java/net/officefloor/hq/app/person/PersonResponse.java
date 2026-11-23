@@ -205,7 +205,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
         List<Claim> overdue = claims.stream()
                 .filter(c -> c.countsFor(person, sheet.getToday()) && ClaimResponse.isOverdue(c, sheet, person.gradeOn(c.getDate()))).toList();
         BigDecimal overdueTotal = overdue.stream()
-                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet,
+                .map(c -> ClaimResponse.shownDue(c, Rate.pctFor(rates, person.gradeOn(c.getDate()), c), sheet,
                         person.gradeOn(c.getDate())))
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
@@ -214,7 +214,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
         BigDecimal pct = Rate.pctOn(rates, person.gradeOn(today), today);
         return new PersonResponse(person.getId(), person.getName(), person.gradeOn(today), person.getVersion(),
                 claimed.toPlainString(),
-                claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()),
+                claims.stream().map(c -> ClaimResponse.from(c, Rate.pctFor(rates, person.gradeOn(c.getDate()), c),
                         sheet, Period.nameOn(periods, ClaimResponse.dueBy(c, sheet)), person.gradeOn(c.getDate()))).toList(),
                 dueTotal(person, claims, rates, pct, sheet), statements.size(),
                 last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString(),
@@ -248,7 +248,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
                     long age = Math.max(0, java.time.temporal.ChronoUnit.DAYS.between(c.getDate(), today));
                     return age >= from && age <= to;
                 })
-                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet,
+                .map(c -> ClaimResponse.shownDue(c, Rate.pctFor(rates, person.gradeOn(c.getDate()), c), sheet,
                         person.gradeOn(c.getDate())))
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
@@ -261,7 +261,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 .filter(c -> c.countsFor(person, sheet.getToday()))
                 .filter(c -> open ? c.getStatus().isOpen()
                         : c.getStatus() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED)
-                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet,
+                .map(c -> ClaimResponse.shownDue(c, Rate.pctFor(rates, person.gradeOn(c.getDate()), c), sheet,
                         person.gradeOn(c.getDate())))
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
@@ -289,11 +289,11 @@ public record PersonResponse(long id, String name, String grade, long version, S
         if (pctToday == null && counting.stream()
                 .noneMatch(c -> c.getSettledDue() != null || (c.isBound() && c.getStatedDue() != null)
                         || ((!gradeToday.equals(person.gradeOn(c.getDate())) || !c.getDate().isAfter(today))
-                                && Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()) != null))) {
+                                && Rate.pctFor(rates, person.gradeOn(c.getDate()), c) != null))) {
             return "n/a";
         }
         return counting.stream()
-                .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), sheet,
+                .map(c -> ClaimResponse.shownDue(c, Rate.pctFor(rates, person.gradeOn(c.getDate()), c), sheet,
                         person.gradeOn(c.getDate())))
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();

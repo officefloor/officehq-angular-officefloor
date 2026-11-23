@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.sheet.Sheet;
 
 /** The rate form's rules, shared by setting one rate and importing many: checking a rate, setting it
@@ -60,7 +61,8 @@ public final class RateRules {
 
     /** Set the rate as the rate form does: a grade and from-date that already have a rate keep the value
      *  it replaces as an older version, and the new value becomes the rate's newest version. */
-    public static void set(RateInput input, Sheet sheet, RateRepository repository, RateVersionRepository versions) {
+    public static void set(RateInput input, Sheet sheet, RateRepository repository, RateVersionRepository versions,
+            ClaimRepository claims) {
         java.util.Optional<Rate> existing = repository.findRate(sheet.getId(), input.grade(), input.from());
         Rate rate;
         if (existing.isPresent()) {
@@ -72,6 +74,13 @@ public final class RateRules {
         }
         rate.setPct(input.pct());
         rate.setTo(input.to());
+        // with a from-date on or after the sheet's today, the rate applies only to claims added from now on
+        boolean forward = input.from() != null && sheet.getToday() != null && !input.from().isBefore(sheet.getToday());
+        if (!forward) {
+            rate.setForwardAfter(null);
+        } else if (rate.getForwardAfter() == null || existing.isEmpty()) {
+            rate.setForwardAfter(claims.maxKey());
+        }
         repository.save(rate);
     }
 

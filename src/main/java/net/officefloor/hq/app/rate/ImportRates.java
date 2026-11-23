@@ -22,7 +22,7 @@ public class ImportRates {
         String user = Audit.user(http);
         for (RateInput input : imported.lines()) {
             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
-            RateRules.set(input, sheet, rates, versions);
+            RateRules.set(input, sheet, rates, versions, claims);
             rates.flush();
             RateRules.record(input, sheet, audit, user);
             RollupLines.record(before, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit, user);

@@ -21,6 +21,10 @@ public class Claim {
     @Column(name = "sheet_id", nullable = false)
     private String sheetId;
 
+    /** For a cloned claim, the key of the claim it was cloned from (null: its own id is its key). */
+    @Column(name = "added_key")
+    private Long addedKey;
+
     @Column(name = "person_id", nullable = false)
     private Long personId;
 
@@ -307,6 +311,12 @@ public class Claim {
         this.batch = batch;
     }
 
+    /** The order in which the claim was added, compared with a forward-only rate's
+     *  {@code forwardAfter}: its id, or for a clone the key of its original; null while unsaved. */
+    public Long getAddedKey() {
+        return addedKey != null ? addedKey : id;
+    }
+
     public Long getId() {
         return id;
     }
@@ -519,6 +529,7 @@ public class Claim {
         copy.proofs = proofs;
         copy.comments = comments;
         copy.lines = lines;
+        copy.addedKey = getAddedKey();
         return copy;
     }
 }

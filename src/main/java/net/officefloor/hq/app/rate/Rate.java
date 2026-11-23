@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 
 /** A sheet's rate for a grade: a percent with two decimals, in force from its from-date (null: from
@@ -41,6 +42,11 @@ public class Rate {
      *  values on this row are always the newest version, the one in force. */
     @Column(nullable = false)
     private int version = 1;
+
+    /** Forward-only (saved with a from-date on or after the sheet's today): the largest claim key
+     *  when it was saved, so it applies only to claims with a larger key. Null: applies to every claim. */
+    @Column(name = "forward_after")
+    private Long forwardAfter;
 
     /** How many sheets up the rate comes from: 0 this sheet's own, 1 its parent's, and so on. Never stored. */
     private transient int level;
@@ -95,6 +101,14 @@ public class Rate {
         this.version = version;
     }
 
+    public Long getForwardAfter() {
+        return forwardAfter;
+    }
+
+    public void setForwardAfter(Long forwardAfter) {
+        this.forwardAfter = forwardAfter;
+    }
+
     /** Whether this rate is inherited from a sheet further up rather than the sheet's own. */
     public boolean isInherited() {
         return level > 0;
@@ -105,6 +119,7 @@ public class Rate {
         Rate copy = new Rate(sheetId, grade, from, pct);
         copy.to = to;
         copy.version = version;
+        copy.forwardAfter = forwardAfter;
         copy.level = level;
         return copy;
     }
@@ -149,6 +164,23 @@ public class Rate {
             return null;
         }
         return best.pct;
+    }
+
+    /** The percent of the grade's rate that applies to {@code claim} on its date: as
+     *  {@link #pctOn(Collection, String, LocalDate)}, leaving out forward-only rates saved after the
+     *  claim was added. */
+    public static BigDecimal pctFor(Collection<Rate> rates, String grade, net.officefloor.hq.app.claim.Claim claim) {
+        Long key = claim.getAddedKey();
+        if (key == null) {
+            return pctOn(rates, grade, claim.getDate()); // not yet added: every rate applies
+        }
+        List<Rate> applying = new java.util.ArrayList<>();
+        for (Rate r : rates) {
+            if (r.forwardAfter == null || key > r.forwardAfter) {
+                applying.add(r);
+            }
+        }
+        return pctOn(applying, grade, claim.getDate());
     }
 
     /** {@code amount} times {@code pct}, divided by 100, rounded half to even to two decimals. */

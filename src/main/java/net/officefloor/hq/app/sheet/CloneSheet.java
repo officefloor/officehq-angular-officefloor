@@ -71,6 +71,7 @@ public class CloneSheet {
             Rate copy = new Rate(toId, rate.getGrade(), rate.getFrom(), rate.getPct());
             copy.setTo(rate.getTo());
             copy.setVersion(rate.getVersion());
+            copy.setForwardAfter(rate.getForwardAfter());
             copy = rates.save(copy);
             for (RateVersion older : rateVersions.findByRateIdOrderByVersionAsc(rate.getId())) {
                 rateVersions.save(new RateVersion(copy.getId(), older.getVersion(), older.getPct(), older.getTo()));

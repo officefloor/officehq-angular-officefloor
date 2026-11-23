@@ -9,6 +9,10 @@ import org.springframework.data.repository.query.Param;
 
 public interface ClaimRepository extends JpaRepository<Claim, Long> {
 
+    /** The largest claim key yet given (0: none): a claim added later has a larger one. */
+    @Query(value = "SELECT COALESCE(MAX(id), 0) FROM claim", nativeQuery = true)
+    long maxKey();
+
     /** A sheet's claims, newest first. */
     List<Claim> findBySheetIdOrderByIdDesc(String sheetId);
 

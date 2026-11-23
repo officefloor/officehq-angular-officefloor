@@ -8,7 +8,7 @@ import net.officefloor.plugin.variable.Val;
 public class ApplyRate {
 
     public void apply(@Val RateInput input, @Val Sheet sheet, RateRepository repository,
-            RateVersionRepository versions) {
-        RateRules.set(input, sheet, repository, versions);
+            RateVersionRepository versions, net.officefloor.hq.app.claim.ClaimRepository claims) {
+        RateRules.set(input, sheet, repository, versions, claims);
     }
 }

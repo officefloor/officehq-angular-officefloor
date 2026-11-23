@@ -44,7 +44,7 @@ public class PreviewRate {
                 if (!input.grade().equals(grade)) {
                     continue;
                 }
-                BigDecimal now = ClaimResponse.shownDue(claim, Rate.pctOn(sheetRates, grade, claim.getDate()), sheet, grade);
+                BigDecimal now = ClaimResponse.shownDue(claim, Rate.pctFor(sheetRates, grade, claim), sheet, grade);
                 BigDecimal then = ClaimResponse.shownDue(claim, input.pct(), sheet, grade);
                 if (Objects.equals(now == null ? null : now.setScale(2), then == null ? null : then.setScale(2))) {
                     continue;

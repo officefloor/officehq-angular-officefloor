@@ -67,7 +67,7 @@ public class TakeStatement {
         for (Claim claim : basisClaims) {
             if (claim.countsFor(basisPerson, date)) {
                 figures.put(claim.getId(), ClaimResponse.figure(claim,
-                        Rate.pctOn(basisRates, basisPerson.gradeOn(claim.getDate()), claim.getDate()), basisSheet));
+                        Rate.pctFor(basisRates, basisPerson.gradeOn(claim.getDate()), claim), basisSheet));
             }
         }
         for (Claim claim : theirs) {
