@@ -303,6 +303,28 @@ public class Sheet {
         return moneyOn(PROOF_THRESHOLD, date);
     }
 
+    /** The key of {@code grade}'s own proof threshold. */
+    public static String gradeProofKey(String grade) {
+        return PROOF_THRESHOLD + "-" + grade;
+    }
+
+    /** {@code grade}'s own proof threshold in force on {@code date} (null: none). */
+    public BigDecimal gradeProofThresholdOn(String grade, LocalDate date) {
+        return grade == null ? null : moneyOn(gradeProofKey(grade), date);
+    }
+
+    /** {@code grade}'s own proof threshold in force on the sheet's today (null: none). */
+    public BigDecimal getGradeProofThreshold(String grade) {
+        return gradeProofThresholdOn(grade, today);
+    }
+
+    /** The proof threshold in force for a claim of {@code grade} dated {@code date}: the grade's own
+     *  when one is set, else the sheet's (null: none). */
+    public BigDecimal proofThresholdFor(String grade, LocalDate date) {
+        BigDecimal own = gradeProofThresholdOn(grade, date);
+        return own != null ? own : proofThresholdOn(date);
+    }
+
     /** The proof threshold in force on the sheet's today (null: none). */
     public BigDecimal getProofThreshold() {
         return proofThresholdOn(today);

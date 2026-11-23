@@ -51,6 +51,8 @@ public class ApplySettings {
         }
         input.gradeGrace().forEach((grade, days) -> record(sheet, input, Sheet.gradeGraceKey(grade),
                 days.map(String::valueOf).orElse(null)));
+        input.gradeProof().forEach((grade, value) -> record(sheet, input, Sheet.gradeProofKey(grade),
+                value.map(ApplySettings::money).orElse(null)));
         repository.save(sheet);
     }
 

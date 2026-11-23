@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.setting;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.sheet.Sheet;
@@ -63,6 +64,8 @@ public class AuditSettingChanged {
         }
         input.gradeGrace().forEach((grade, days) -> dated(audit, sheet, user, input, Sheet.gradeGraceKey(grade),
                 days.map(String::valueOf).orElse("")));
+        input.gradeProof().forEach((grade, value) -> dated(audit, sheet, user, input, Sheet.gradeProofKey(grade),
+                value.map(BigDecimal::toPlainString).orElse("")));
     }
 
     private static void dated(Audit audit, Sheet sheet, String user, SettingsInput input, String key, String value) {

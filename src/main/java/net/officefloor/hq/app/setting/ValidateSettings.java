@@ -41,11 +41,18 @@ public class ValidateSettings {
             if (request.graceB() != null) rawGradeGrace.put("B", request.graceB());
             if (request.graceC() != null) rawGradeGrace.put("C", request.graceC());
         }
+        java.util.Map<String, String> rawGradeProof = new java.util.TreeMap<>();
+        if (request != null) {
+            if (request.proofThresholdA() != null) rawGradeProof.put("A", request.proofThresholdA());
+            if (request.proofThresholdB() != null) rawGradeProof.put("B", request.proofThresholdB());
+            if (request.proofThresholdC() != null) rawGradeProof.put("C", request.proofThresholdC());
+        }
         java.util.Map<String, String> rawPerms = request == null ? java.util.Map.of() : request.perms();
         boolean limitGiven = rawLimit != null
                 || (rawFloor == null && rawTerms == null && rawLate == null && rawPolicy == null && rawNumbering == null
                         && rawGradeTerms.isEmpty() && rawCap == null && rawProof == null && rawPerms.isEmpty()
-                        && rawGrace == null && rawNote == null && rawEntry == null && rawGradeGrace.isEmpty());
+                        && rawGrace == null && rawNote == null && rawEntry == null && rawGradeGrace.isEmpty()
+                        && rawGradeProof.isEmpty());
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -103,6 +110,18 @@ public class ValidateSettings {
             } else {
                 throw new InvalidSettingException("The grace days for grade " + e.getKey()
                         + " must be a whole number of days, 0 or more, or blank for none.");
+            }
+        }
+        java.util.SortedMap<String, java.util.Optional<BigDecimal>> gradeProof = new java.util.TreeMap<>();
+        for (java.util.Map.Entry<String, String> e : rawGradeProof.entrySet()) {
+            String text = e.getValue().trim();
+            if (text.isEmpty()) {
+                gradeProof.put(e.getKey(), java.util.Optional.empty());
+            } else if (MONEY.matcher(text).matches()) {
+                gradeProof.put(e.getKey(), java.util.Optional.of(new BigDecimal(text).setScale(2)));
+            } else {
+                throw new InvalidSettingException("The proof threshold for grade " + e.getKey()
+                        + " must be a number of 0.00 or more, with up to two decimals, or blank for none.");
             }
         }
         BigDecimal latePct = null;
@@ -233,12 +252,15 @@ public class ValidateSettings {
             if (gradeGrace.containsKey("A")) fromDate(from, Sheet.gradeGraceKey("A"), request.graceAFrom());
             if (gradeGrace.containsKey("B")) fromDate(from, Sheet.gradeGraceKey("B"), request.graceBFrom());
             if (gradeGrace.containsKey("C")) fromDate(from, Sheet.gradeGraceKey("C"), request.graceCFrom());
+            if (gradeProof.containsKey("A")) fromDate(from, Sheet.gradeProofKey("A"), request.proofThresholdAFrom());
+            if (gradeProof.containsKey("B")) fromDate(from, Sheet.gradeProofKey("B"), request.proofThresholdBFrom());
+            if (gradeProof.containsKey("C")) fromDate(from, Sheet.gradeProofKey("C"), request.proofThresholdCFrom());
         }
         body.set(new SettingsInput(limitGiven, limit, floor, terms, latePct, rawPolicy != null, policyDate,
                 rawNumbering != null, numberingFrom, gradeTerms,
                 rawCap != null, cap, from, rawProof != null, proofThreshold, perms,
                 rawGrace != null, graceDays, rawNote != null, noteThreshold,
-                rawEntry != null, entryDate, gradeGrace));
+                rawEntry != null, entryDate, gradeGrace, gradeProof));
     }
 
     /** Put {@code key}'s from-date into {@code from} when one is given (blank: none, the sheet's today). */

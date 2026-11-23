@@ -266,6 +266,8 @@ export interface SheetDto {
   holidays: string[];
   /** Each grade's grace days in force on the sheet's today; '' when none. */
   gradeGrace: Record<string, string>;
+  /** Each grade's own proof threshold in force on the sheet's today; '' when none (the sheet's applies). */
+  gradeProof: Record<string, string>;
   /** For every tag ever used on the sheet, sorted: the due of the claims that count carrying it. */
   tagTotals: Record<string, string>;
   /** The sheet's list of void reasons, sorted, each with how many VOID claims were voided with it.
@@ -329,6 +331,12 @@ export interface SettingsChange {
   graceAFrom?: string;
   graceBFrom?: string;
   graceCFrom?: string;
+  proofThresholdA?: string;
+  proofThresholdB?: string;
+  proofThresholdC?: string;
+  proofThresholdAFrom?: string;
+  proofThresholdBFrom?: string;
+  proofThresholdCFrom?: string;
 }
 
 /** A user's role on the sheet: a steward settles any claim, a clerk only up to the clerk limit, a

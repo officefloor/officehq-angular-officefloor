@@ -12,7 +12,7 @@ const ASSIGNABLE_ROLES = ['clerk', 'steward', 'viewer'];
 const GRADES = ['A', 'B', 'C'] as const;
 type GradeKey = (typeof GRADES)[number];
 /** The settings that carry a figure: each is saved from a from-date (blank: the sheet's today). */
-const DATED = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C'] as const;
+const DATED = ['clerk-limit', 'floor', 'terms', 'terms-A', 'terms-B', 'terms-C', 'late-pct', 'cap', 'proof-threshold', 'note-threshold', 'grace-A', 'grace-B', 'grace-C', 'proof-threshold-A', 'proof-threshold-B', 'proof-threshold-C'] as const;
 type DatedKey = (typeof DATED)[number];
 /** The request field carrying each dated setting's from-date. */
 const FROM_FIELD: Record<DatedKey, keyof SettingsChange> = {
@@ -29,6 +29,9 @@ const FROM_FIELD: Record<DatedKey, keyof SettingsChange> = {
   'grace-A': 'graceAFrom',
   'grace-B': 'graceBFrom',
   'grace-C': 'graceCFrom',
+  'proof-threshold-A': 'proofThresholdAFrom',
+  'proof-threshold-B': 'proofThresholdBFrom',
+  'proof-threshold-C': 'proofThresholdCFrom',
 };
 /** The actions of the permission matrix, the request field carrying each, and its standing rule. */
 const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
@@ -54,6 +57,7 @@ const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', r
 const NO_FROM: Record<DatedKey, string> = {
   'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '',
   'grace-A': '', 'grace-B': '', 'grace-C': '',
+  'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '',
 };
 
 /** The reason a 400 gave, or `fallback`. */
@@ -140,6 +144,15 @@ function reasonOf(err: unknown, fallback: string): string {
           <span>(none)</span>
         }
       </p>
+      @for (g of grades; track g) {
+        <p>
+          Proof threshold for grade {{ g }} (in place of the sheet's for a claim of that grade):
+          <strong [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ gradeProof()[g] }}</strong>
+          @if (gradeProof()[g] === '') {
+            <span>(none: the sheet's)</span>
+          }
+        </p>
+      }
       <p>
         Note threshold (a claim due above it needs a note to be opened):
         <strong data-testid="setting-note-threshold-current">{{ noteThreshold() }}</strong>
@@ -261,6 +274,24 @@ function reasonOf(err: unknown, fallback: string): string {
             [attr.data-testid]="'setting-grace-' + g + '-from'"
             [value]="fromField()[graceKey(g)]"
             (input)="onFrom(graceKey(g), $event)"
+          />
+        }
+        @for (g of grades; track g) {
+          <label [for]="'setting-proof-threshold-' + g">Proof threshold for grade {{ g }} (blank: none, the sheet's)</label>
+          <input
+            [id]="'setting-proof-threshold-' + g"
+            [attr.data-testid]="'setting-proof-threshold-' + g"
+            inputmode="decimal"
+            [value]="gradeProofField()[g]"
+            (input)="onGradeProof(g, $event)"
+            (focus)="gradeProofTouched.add(g)"
+          />
+          <label [for]="'setting-proof-threshold-' + g + '-from'">Proof threshold for grade {{ g }} from, yyyy-MM-dd (blank: the sheet's today)</label>
+          <input
+            [id]="'setting-proof-threshold-' + g + '-from'"
+            [attr.data-testid]="'setting-proof-threshold-' + g + '-from'"
+            [value]="fromField()[proofKey(g)]"
+            (input)="onFrom(proofKey(g), $event)"
           />
         }
         <label for="setting-late-pct">Late percent (blank: 0.00)</label>
@@ -435,6 +466,13 @@ export class Settings {
   protected readonly gradeGraceField = signal<Record<GradeKey, string>>({ A: '', B: '', C: '' });
   /** The grades whose grace days were typed into (or focused) since the last save. */
   protected gradeGraceTouched = new Set<GradeKey>();
+  protected readonly gradeProof = computed(() => {
+    const own = this.sheets.current()?.gradeProof ?? {};
+    return { A: own['A'] ?? '', B: own['B'] ?? '', C: own['C'] ?? '' } as Record<GradeKey, string>;
+  });
+  protected readonly gradeProofField = signal<Record<GradeKey, string>>({ A: '', B: '', C: '' });
+  /** The grades whose own proof threshold was typed into (or focused) since the last save. */
+  protected gradeProofTouched = new Set<GradeKey>();
   protected readonly latePct = computed(() => this.sheets.current()?.latePct ?? '');
   protected readonly latePctField = signal('');
   private latePctTouched = false;
@@ -499,6 +537,8 @@ export class Settings {
         this.gradeTermsTouched = new Set();
         this.gradeGraceField.set(this.gradeGrace());
         this.gradeGraceTouched = new Set();
+        this.gradeProofField.set(this.gradeProof());
+        this.gradeProofTouched = new Set();
         this.latePctField.set(this.latePct());
         this.latePctTouched = false;
         this.policyDateField.set(this.policyDate());
@@ -558,6 +598,13 @@ export class Settings {
     const value = (e.target as HTMLInputElement).value;
     this.gradeGraceField.update((f) => ({ ...f, [grade]: value }));
     this.gradeGraceTouched.add(grade);
+    this.settingsError.set('');
+  }
+
+  protected onGradeProof(grade: GradeKey, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.gradeProofField.update((f) => ({ ...f, [grade]: value }));
+    this.gradeProofTouched.add(grade);
     this.settingsError.set('');
   }
 
@@ -630,6 +677,10 @@ export class Settings {
     return `grace-${g}`;
   }
 
+  protected proofKey(g: GradeKey): DatedKey {
+    return `proof-threshold-${g}`;
+  }
+
   protected onUser(e: Event): void {
     this.user.set((e.target as HTMLInputElement).value);
     this.roleError.set('');
@@ -670,6 +721,13 @@ export class Settings {
         const days = this.gradeGraceField()[g].trim();
         if (days !== '' && !DAYS.test(days)) {
           this.settingsError.set(`The grace days for grade ${g} must be a whole number of days, 0 or more, or blank for none.`);
+          return;
+        }
+      }
+      for (const g of this.gradeProofTouched) {
+        const value = this.gradeProofField()[g].trim();
+        if (value !== '' && !LIMIT.test(value)) {
+          this.settingsError.set(`The proof threshold for grade ${g} must be a number of 0.00 or more, with up to two decimals, or blank for none.`);
           return;
         }
       }
@@ -727,7 +785,8 @@ export class Settings {
         (!this.floorTouched && !this.termsTouched && !this.latePctTouched && !this.policyDateTouched &&
           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
           !this.proofThresholdTouched && !this.noteThresholdTouched && this.permTouched.size === 0 &&
-          !this.graceDaysTouched && !this.entryDateTouched && this.gradeGraceTouched.size === 0)
+          !this.graceDaysTouched && !this.entryDateTouched && this.gradeGraceTouched.size === 0 &&
+          this.gradeProofTouched.size === 0)
       ) {
         settings.clerkLimit = limit;
       }
@@ -747,6 +806,9 @@ export class Settings {
       for (const g of this.gradeGraceTouched) {
         settings[`grace${g}`] = this.gradeGraceField()[g].trim();
       }
+      for (const g of this.gradeProofTouched) {
+        settings[`proofThreshold${g}`] = this.gradeProofField()[g].trim();
+      }
       for (const a of this.permTouched) {
         settings[PERM_FIELD[a]] = this.permField()[a].trim();
       }
@@ -765,6 +827,9 @@ export class Settings {
         'grace-A': settings.graceA !== undefined,
         'grace-B': settings.graceB !== undefined,
         'grace-C': settings.graceC !== undefined,
+        'proof-threshold-A': settings.proofThresholdA !== undefined,
+        'proof-threshold-B': settings.proofThresholdB !== undefined,
+        'proof-threshold-C': settings.proofThresholdC !== undefined,
       };
       for (const key of DATED) {
         const from = this.fromField()[key].trim();
@@ -801,6 +866,8 @@ export class Settings {
         this.gradeTermsField.set(this.gradeTerms());
         this.gradeGraceTouched = new Set();
         this.gradeGraceField.set(this.gradeGrace());
+        this.gradeProofTouched = new Set();
+        this.gradeProofField.set(this.gradeProof());
         this.fromField.set({ ...NO_FROM });
         this.permTouched = new Set();
         this.permField.set(this.perms());

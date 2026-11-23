@@ -158,7 +158,9 @@ public class ApplyClaimAction {
         BigDecimal due = !fixes ? null
                 : liveDue(claim, sheet, people, rates);
         if (fixes && claim.getProofs() == 0 && due != null) {
-            BigDecimal threshold = sheet.proofThresholdOn(claim.getDate());
+            Person owner = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).orElse(null);
+            BigDecimal threshold = sheet.proofThresholdFor(
+                    owner == null ? null : owner.gradeOn(claim.getDate()), claim.getDate());
             if (threshold != null && due.compareTo(threshold) > 0) {
                 throw new InvalidClaimException("A claim whose due is above the proof threshold (" + threshold
                         + ") cannot be " + (action == ClaimAction.SETTLE ? "settled" : "approved")
