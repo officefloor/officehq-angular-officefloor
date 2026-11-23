@@ -1,0 +1,78 @@
+{
+  "checkpoint": 240,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp240_shared-due-per-holder",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    217,
+    226,
+    228,
+    229,
+    233,
+    234
+  ],
+  "replaced_tests": [
+    "cp217_shared-claims.spec.ts::shared claims",
+    "cp226_preview-date.spec.ts::preview date scenario 1",
+    "cp228_rollover-soft-closes.spec.ts::rollover soft closes scenario 2",
+    "cp229_grades-editable.spec.ts::grades editable scenario 2",
+    "cp233_due-by-override.spec.ts::due by override scenario 1",
+    "cp234_tree-export.spec.ts::tree export scenario 2"
+  ],
+  "request": {
+    "spec": "A shared claim's parts are now worked out per holder: each holder's part is the claim's amount\ntimes their share divided by 100, times the rate of the holder's own grade in force on the claim's\ndate, divided by 100, rounded like the claim (0.00 when their grade has no rate); the claim's own\nperson counts the claim's due less those parts. A settled claim keeps its parts as frozen.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA shared claim's parts are now worked out per holder: each holder's part is the claim's amount\ntimes their share divided by 100, times the rate of the holder's own grade in force on the claim's\ndate, divided by 100, rounded like the claim (0.00 when their grade has no rate); the claim's own\nperson counts the claim's due less those parts. A settled claim keeps its parts as frozen.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "692a65800d14809db8d4e442c3db24c5adf27d35",
+  "reset_sha": "",
+  "preagent_sha": "96d1f5247133965b6516dfe847c953e7d36b75c4",
+  "prev_sha": "96d1f5247133965b6516dfe847c953e7d36b75c4",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7546528000000001,
+    "input_tokens": 34,
+    "output_tokens": 8793,
+    "cache_read_tokens": 732804,
+    "cache_creation_tokens": 54012,
+    "num_turns": 17,
+    "duration_ms": 360062,
+    "duration_api_ms": 87479,
+    "model": "claude-opus-5-5",
+    "session_id": "90c50723-f704-4c2b-b592-e2a32fc402fa",
+    "stop_reason": "success",
+    "result_text": "Shared claims now work out each holder's part from the holder's own grade, and `bin/e2e` passes all 4 tests in the spec.\n\n**What changed:** a holder's part is now the claim's amount \u00d7 their share \u00f7 100 \u00d7 the rate of the holder's own grade in force on the claim's date \u00f7 100, rounded the same way the claim is. If the holder's grade has no rate, the part is 0.00. The claim's own person gets the claim's due minus all those parts. I made the same change in two places, because both work out the figures:\n- **Server:** `Rollup.shareParts`, which feeds the ROLLUP/TOTALS audit lines and statements, plus a new `ClaimShare.partOf(amount, rate, rounding)` and a `Dues.partsFrozen` check.\n- **Front end:** `people.ts`, using a new `holderPartCents` helper in `claims.service.ts`.\n\nNo change to the stored data was needed.\n\n**How I read \"a settled claim keeps its parts as frozen\":** the spec shows that once a claim is settled, its parts no longer follow rates. They are its fixed settled due \u00d7 each share \u00f7 100, which is the old formula. In the first test, Ben's part of the settled 20.00 claim is 1.00 both when it's settled and after his grade's rate changes. So settled claims (and settled claims later voided) keep the old calculation, and every other claim uses the new one.\n\n**Not covered by the spec:** if the claim's own person has no due because their grade has no rate, the claim still moves nothing, as before. Holders get no part from it even if their own grade has a rate.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7546528000000001,
+        "num_turns": 17,
+        "duration_ms": 360062,
+        "duration_api_ms": 87479,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp240.agent.jsonl",
+  "agent_diff_file": "cp240.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
