@@ -1,0 +1,242 @@
+diff --git a/src/main/frontend/src/app/core/rates.service.ts b/src/main/frontend/src/app/core/rates.service.ts
+index 9d0a0d9..c35c682 100644
+--- a/src/main/frontend/src/app/core/rates.service.ts
++++ b/src/main/frontend/src/app/core/rates.service.ts
+@@ -149,6 +149,20 @@ export class RatesService {
+     return res.set;
+   }
+ 
++  /**
++   * Withdraw the newest version of the grade's rate for `from` (null: the one without a from-date): the version
++   * before it applies again, or with none the rate is gone. Re-reads the rates.
++   */
++  async withdraw(sheetId: string, user: string, grade: Grade, from: string | null): Promise<void> {
++    await firstValueFrom(
++      this.http.post(`${this.base(sheetId)}/${encodeURIComponent(grade)}/withdraw`, { user, from: from ?? '' }),
++    );
++    const seq = ++this.loadSeq;
++    const list = await firstValueFrom(this.http.get<Rate[]>(this.base(sheetId)));
++    if (seq === this.loadSeq) this.rates.set([...list].sort(byGradeThenFrom));
++    await this.reloadEffective(sheetId);
++  }
++
+   /** Set the grade's rate from `from` (blank: from the beginning of time), replacing one with that from-date. */
+   async set(sheetId: string, user: string, grade: Grade, rate: string, from: string, to = ''): Promise<Rate> {
+     const saved = await firstValueFrom(
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 756d30b..6f0bf13 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -153,6 +153,7 @@ import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rate
+             <th scope="col">To</th>
+             <th scope="col">Rate (%)</th>
+             <th scope="col">Versions</th>
++            <th scope="col"><span class="visually-hidden">Actions</span></th>
+           </tr>
+         </thead>
+         <tbody>
+@@ -163,6 +164,16 @@ import { RATE_PATTERN, RatePreview, RatesService, rateOn } from '../../core/rate
+               <td data-testid="rate-to">{{ r.to ?? '' }}</td>
+               <td data-testid="rate-pct">{{ r.rate }}</td>
+               <td data-testid="rate-version">{{ r.version ?? 1 }}</td>
++              <td>
++                <button
++                  type="button"
++                  data-testid="rate-withdraw"
++                  [attr.aria-label]="'Withdraw rate ' + r.grade + ' from ' + (r.from ?? 'start')"
++                  (click)="withdraw(r.grade, r.from)"
++                >
++                  Withdraw
++                </button>
++              </td>
+             </tr>
+           }
+         </tbody>
+@@ -306,6 +317,27 @@ export class Rates {
+     }
+   }
+ 
++  /** Withdraw the rate's newest version (stewards only): a refusal shows on the rate form's error. */
++  protected async withdraw(grade: Grade, from: string | null): Promise<void> {
++    if (this.submitting) return;
++    this.error.set(null);
++    const sheet = this.sheets.current();
++    const user = this.session.user();
++    if (!sheet || !user) {
++      this.error.set('Load a sheet first.');
++      return;
++    }
++    this.submitting = true;
++    try {
++      await this.rates.withdraw(sheet.id, user, grade, from);
++    } catch (e) {
++      const msg = e instanceof HttpErrorResponse && typeof e.error === 'string' && e.error ? e.error : null;
++      this.error.set(msg ?? 'The rate could not be withdrawn.');
++    } finally {
++      this.submitting = false;
++    }
++  }
++
+   protected async submit(event: Event): Promise<void> {
+     event.preventDefault();
+     if (this.submitting) return;
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+index c7bdad1..23ab201 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+@@ -350,6 +350,24 @@ public class RateRepository {
+                 + " VALUES (?, ?, ?, ?, ?, ?, ?)", sheetId, grade, pct, from, to, version, afterClaim);
+     }
+ 
++    /**
++     * Withdraw the newest version of the grade's rate for this from-date: the version before it (the newest kept in
++     * rate_version) becomes the one in force again; with none, the rate is removed.
++     */
++    public void withdraw(String sheetId, String grade, LocalDate from) {
++        String match = from == null ? "from_date IS NULL" : "from_date = ?";
++        Object[] args = from == null ? new Object[] { sheetId, grade } : new Object[] { sheetId, grade, from };
++        jdbc.update("DELETE FROM rate WHERE sheet_id = ? AND grade = ? AND " + match, args);
++        List<Long> previous = jdbc.query("SELECT id FROM rate_version WHERE sheet_id = ? AND grade = ? AND " + match
++                + " ORDER BY version DESC, id DESC LIMIT 1", (rs, n) -> rs.getLong(1), args);
++        if (!previous.isEmpty()) {
++            long id = previous.get(0);
++            jdbc.update("INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version, after_claim)"
++                    + " SELECT sheet_id, grade, pct, from_date, to_date, version, after_claim FROM rate_version WHERE id = ?", id);
++            jdbc.update("DELETE FROM rate_version WHERE id = ?", id);
++        }
++    }
++
+     /** The version number of each of the sheet's rates (the newest, in force), keyed by grade and from-key. */
+     public Map<String, Integer> versions(String sheetId) {
+         Map<String, Integer> out = new HashMap<>();
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateWithdrawRequest.java b/src/main/java/net/officefloor/hq/app/rate/RateWithdrawRequest.java
+new file mode 100644
+index 0000000..ace9cbb
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/RateWithdrawRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.rate;
++
++/** Request body to withdraw a rate's newest version: who is acting and the rate's from-date (blank or "start": none). */
++public record RateWithdrawRequest(String user, String from) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateWithdrawResponse.java b/src/main/java/net/officefloor/hq/app/rate/RateWithdrawResponse.java
+new file mode 100644
+index 0000000..b77841b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/RateWithdrawResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.rate;
++
++/** The rate withdrawn: its grade and from-date (null: none). */
++public record RateWithdrawResponse(String grade, String from) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateWithdrawal.java b/src/main/java/net/officefloor/hq/app/rate/RateWithdrawal.java
+new file mode 100644
+index 0000000..dced6fe
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/RateWithdrawal.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.rate;
++
++import java.time.LocalDate;
++
++/** A validated withdrawal, by a steward, of the newest version of a grade's rate for a from-date (null: none). */
++public record RateWithdrawal(String sheetId, String user, String grade, LocalDate from) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ValidateRateWithdraw.java b/src/main/java/net/officefloor/hq/app/rate/ValidateRateWithdraw.java
+new file mode 100644
+index 0000000..f50bb78
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/ValidateRateWithdraw.java
+@@ -0,0 +1,46 @@
++package net.officefloor.hq.app.rate;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import net.officefloor.hq.app.setting.Role;
++import net.officefloor.hq.app.setting.SettingsRepository;
++import net.officefloor.hq.app.sheet.SheetRepository;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Bind and check a withdrawal of a grade's rate: by a steward only, of a rate that is on the sheet. */
++public class ValidateRateWithdraw {
++    public void validate(@PathVariable("sheetId") String sheetId, @PathVariable("grade") String grade,
++            @RequestBody RateWithdrawRequest request, SettingsRepository settings, SheetRepository sheets,
++            RateRepository rates, Out<RateWithdrawal> out) throws InvalidRateException {
++        String id = sheetId == null ? "" : sheetId.trim();
++        if (id.isEmpty() || sheets.find(id).isEmpty()) {
++            throw new InvalidRateException("Load the sheet first");
++        }
++        if (request == null || request.user() == null || request.user().isBlank()) {
++            throw new InvalidRateException("Sign in first");
++        }
++        String user = request.user().trim();
++        if (settings.isArchived(id)) {
++            throw new InvalidRateException(SettingsRepository.ARCHIVED_REFUSED);
++        }
++        if (settings.roleOf(id, user) != Role.STEWARD) {
++            throw new InvalidRateException("Only a steward can withdraw a rate");
++        }
++        String g = grade == null ? "" : grade.trim();
++        String raw = request.from() == null ? "" : request.from().trim();
++        LocalDate from = null;
++        if (!raw.isEmpty() && !raw.equals("start")) {
++            try {
++                from = LocalDate.parse(raw);
++            } catch (DateTimeParseException e) {
++                throw new InvalidRateException("The from-date must be yyyy-mm-dd");
++            }
++        }
++        if (rates.find(id, g, from).isEmpty()) {
++            throw new InvalidRateException("There is no such rate to withdraw");
++        }
++        out.set(new RateWithdrawal(id, user, g, from));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/rate/WithdrawRate.java b/src/main/java/net/officefloor/hq/app/rate/WithdrawRate.java
+new file mode 100644
+index 0000000..7ec6c40
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/rate/WithdrawRate.java
+@@ -0,0 +1,23 @@
++package net.officefloor.hq.app.rate;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.plugin.variable.Val;
++import net.officefloor.web.ObjectResponse;
++
++/**
++ * Withdraw the newest version of a grade's rate for its from-date: the version before it applies again, or with none
++ * the rate is gone. Writes RATE_WITHDRAWN and records any rollup change.
++ */
++public class WithdrawRate {
++    public void withdraw(@Val RateWithdrawal change, RateRepository repository, Audit audit, Rollup rollup,
++            ObjectResponse<RateWithdrawResponse> response) {
++        Rollup.Snapshot before = rollup.snapshot(change.sheetId());
++        repository.withdraw(change.sheetId(), change.grade(), change.from());
++        audit.record("RATE_WITHDRAWN sheet=" + change.sheetId() + " by=" + change.user()
++                + " grade=" + change.grade()
++                + (change.from() == null ? "" : " from=" + change.from()));
++        rollup.record(change.sheetId(), change.user(), before);
++        response.send(new RateWithdrawResponse(change.grade(), change.from() == null ? null : change.from().toString()));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/{grade}/withdraw.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/{grade}/withdraw.POST.yml
+new file mode 100644
+index 0000000..fdf0439
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/rates/{grade}/withdraw.POST.yml
+@@ -0,0 +1,9 @@
++# POST /api/sheets/{sheetId}/rates/{grade}/withdraw — a steward withdraws the newest version of the grade's rate for a
++# from-date (body: user, from; blank from: the rate without one). The version before it applies again; with none the
++# rate is gone. Refused for anyone else, or when there is no such rate.
++validate:
++  class: net.officefloor.hq.app.rate.ValidateRateWithdraw
++  next: withdraw
++withdraw:
++  class: net.officefloor.hq.app.rate.WithdrawRate
++  govern: [ transaction ]
