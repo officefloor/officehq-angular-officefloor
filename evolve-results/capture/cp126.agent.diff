@@ -1,0 +1,468 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index b3446ff..c4aceee 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -551,6 +551,17 @@ export class SheetStore {
+     if (mine === this.seq) this.current.set(updated);
+   }
+ 
++  /** Clone the active sheet to the sheet `toSheet`. Rejects (HTTP 400) unless the user is a steward
++   *  and that sheet is empty (never used). The active sheet stays loaded. */
++  async cloneSheet(toSheet: string): Promise<void> {
++    const sheet = this.requireSheet();
++    const mine = ++this.seq;
++    const updated = await firstValueFrom(
++      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/clone`, { toSheet }),
++    );
++    if (mine === this.seq) this.current.set(updated);
++  }
++
+   /** Add a person to the active sheet. Rejects (HTTP 400) when the name is empty. */
+   async addPerson(person: PersonInput): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index c5c1622..f30eb1d 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -51,6 +51,17 @@ import { Summary } from '../summary/summary';
+           <p>Parent sheet: <strong data-testid="sheet-parent">{{ sheet.parent }}</strong></p>
+           <app-consolidated />
+           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
++          <form (submit)="cloneSheet($event)" aria-label="Clone sheet">
++            <label for="sheet-clone-to">Clone to sheet id</label>
++            <input
++              id="sheet-clone-to"
++              data-testid="sheet-clone-to"
++              [value]="cloneTo()"
++              (input)="onCloneInput($event)"
++            />
++            <button type="submit" data-testid="sheet-clone">Clone sheet</button>
++          </form>
++          <p>Cloned to: <strong data-testid="sheet-cloned-to">{{ clonedTo() }}</strong></p>
+           <form (submit)="saveToday($event)" aria-label="Sheet today">
+             <label for="sheet-today-input">Change today</label>
+             <input
+@@ -127,6 +138,9 @@ export class Home {
+   protected readonly todayInput = signal('');
+   protected readonly asOfInput = signal('');
+   protected readonly asOfError = signal('');
++  protected readonly cloneTo = signal('');
++  /** The id the sheet was last cloned to ('' while a clone runs or after a refused one). */
++  protected readonly clonedTo = signal('');
+ 
+   constructor() {
+     // The today field starts at the loaded sheet's today each time the sheet (or its today) changes.
+@@ -218,6 +232,36 @@ export class Home {
+     }
+   }
+ 
++  protected onCloneInput(e: Event): void {
++    this.cloneTo.set((e.target as HTMLInputElement).value);
++    this.sheetError.set('');
++  }
++
++  protected async cloneSheet(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy) return;
++    this.busy = true;
++    this.sheetError.set('');
++    this.clonedTo.set('');
++    const to = this.cloneTo().trim();
++    try {
++      if (to === '') {
++        this.sheetError.set('Type the id of a sheet to clone to.');
++        return;
++      }
++      await this.sheets.cloneSheet(to);
++      this.clonedTo.set(to);
++    } catch {
++      this.sheetError.set(
++        this.sheets.asOf()
++          ? 'The sheet cannot be cloned while it is shown as of a date.'
++          : 'The sheet could not be cloned: only a steward may, and only to a sheet never used.',
++      );
++    } finally {
++      this.busy = false;
++    }
++  }
++
+   protected onNameInput(e: Event): void {
+     this.name.set((e.target as HTMLInputElement).value);
+     this.signinError.set('');
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 622c8c9..a22cc12 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -465,4 +465,31 @@ public class Claim {
+         return !isDeferredOn(today)
+                 && getStatus().countsFor((person.heldOn(getDate()) || person.retiredOn(today)) && !isBound());
+     }
++
++    /** A copy of this claim on the sheet {@code sheetId} under the person {@code personId}, for a
++     *  clone: its status, figures, dates, note and logs kept; unbound (statements are not copied),
++     *  unlocked, and numbered by the caller. */
++    public Claim cloneTo(String sheetId, Long personId) {
++        Claim copy = new Claim(sheetId, personId, amount, date, note, corrects);
++        copy.status = status;
++        copy.number = number;
++        copy.settledDue = settledDue;
++        copy.openedBy = openedBy;
++        copy.editedBy = editedBy;
++        copy.correctsDate = correctsDate;
++        copy.dueBy = dueBy;
++        copy.dueTerms = dueTerms;
++        copy.batch = batch;
++        copy.statusLog = statusLog;
++        copy.deferredUntil = deferredUntil;
++        copy.ref = ref;
++        copy.tags = tags;
++        copy.voidReason = voidReason;
++        copy.remindedOn = remindedOn;
++        copy.lateEntry = lateEntry;
++        copy.splitFrom = splitFrom;
++        copy.proofs = proofs;
++        copy.comments = comments;
++        return copy;
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 1858d35..6880d74 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -299,4 +299,25 @@ public class Person {
+                 .map(PersonAlias::getAlias)
+                 .collect(java.util.stream.Collectors.joining(", "));
+     }
++
++    /** A copy of this person on the sheet {@code sheetId}, for a clone: their name, grades, terms,
++     *  contact, aliases, holds, retirements, place in the list and origin. */
++    public Person cloneTo(String sheetId) {
++        Person copy = new Person();
++        copy.sheetId = sheetId;
++        copy.name = name;
++        copy.nameKey = nameKey;
++        copy.grade = grade;
++        grades.forEach(g -> copy.grades.add(new PersonGrade(g.getFrom(), g.getGrade())));
++        copy.retiredFrom = retiredFrom;
++        pastRetirements.forEach(r -> copy.pastRetirements.add(new PastRetirement(r.getFrom(), r.getTo())));
++        copy.held = held;
++        holds.forEach(h -> copy.holds.add(new PersonHold(h.getFrom(), h.getTo())));
++        aliases.forEach(a -> copy.aliases.add(new PersonAlias(sheetId, a.getAlias())));
++        copy.terms = terms;
++        copy.contact = contact;
++        copy.position = position;
++        copy.origin = origin;
++        return copy;
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/CloneInput.java b/src/main/java/net/officefloor/hq/app/sheet/CloneInput.java
+new file mode 100644
+index 0000000..3af67e8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/CloneInput.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** A clone's checked request: the (trimmed) id of the sheet to clone to. */
++public record CloneInput(String toSheet) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/CloneRefusedException.java b/src/main/java/net/officefloor/hq/app/sheet/CloneRefusedException.java
+new file mode 100644
+index 0000000..a18d6d2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/CloneRefusedException.java
+@@ -0,0 +1,10 @@
++package net.officefloor.hq.app.sheet;
++
++/** The sheet may not be cloned: the user is not a steward, no id is entered, or the other sheet is not
++ *  empty (it was used before). */
++public class CloneRefusedException extends Exception {
++
++    public CloneRefusedException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/CloneRequest.java b/src/main/java/net/officefloor/hq/app/sheet/CloneRequest.java
+new file mode 100644
+index 0000000..599cccf
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/CloneRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** Body of cloning the sheet: the id of the (empty) sheet to clone it to. */
++public record CloneRequest(String toSheet) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/CloneSheet.java b/src/main/java/net/officefloor/hq/app/sheet/CloneSheet.java
+new file mode 100644
+index 0000000..9edbb2a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/CloneSheet.java
+@@ -0,0 +1,146 @@
++package net.officefloor.hq.app.sheet;
++
++import jakarta.servlet.http.HttpServletRequest;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.Comparator;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimNumbering;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.period.Period;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.Patron;
++import net.officefloor.hq.app.person.PatronRepository;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rate.Rate;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.rollup.RollupSnapshot;
++import net.officefloor.hq.app.setting.SheetRole;
++import net.officefloor.hq.app.setting.SheetRoleRepository;
++import net.officefloor.hq.app.statement.StatementRepository;
++import net.officefloor.plugin.variable.Val;
++
++/** Clone the sheet to another, empty (never used) sheet. Only a steward clones.
++ *  <ul>
++ *  <li>The clone gets this sheet's today, settings, roles, rates, holidays, void reasons, templates,
++ *  pools and periods (all open).</li>
++ *  <li>It gets the people (grades, terms, contacts, aliases, tags, holds, retirements, patrons, pool
++ *  memberships) in their list order.</li>
++ *  <li>It gets the claims (status, frozen figures, dates, notes, logs), each person's listed in the
++ *  same order; each claim that had a number takes the clone's next number, in the order the claims
++ *  were opened (the sheet's today when each was opened, then the order they were added to the clone:
++ *  people in list order, each person's claims oldest first). Statements are not copied, so no figure
++ *  is bound.</li>
++ *  </ul>
++ *  Records SHEET_CLONE_MADE to= on this sheet, and on the clone SHEET_CLONED from= followed by a
++ *  ROLLUP line for every person and its TOTALS. */
++public class CloneSheet {
++
++    private static final Pattern OPENED = Pattern.compile("OPEN by .* on (\\d{4}-\\d{2}-\\d{2}) due=.*");
++
++    public void cloneSheet(@Val CloneInput input, @Val Sheet sheet, SheetRepository sheets, SheetRoleRepository roles,
++            PersonRepository people, ClaimRepository claims, PatronRepository patrons, RateRepository rates,
++            PeriodRepository periods, StatementRepository statements, ClaimNumbering numbering, Audit audit,
++            HttpServletRequest http) throws CloneRefusedException {
++        String user = Audit.user(http);
++        if (!SheetRole.STEWARD.equals(roles.roleOf(sheet.getId(), user))) {
++            throw new CloneRefusedException("Only a steward may clone the sheet.");
++        }
++        String toId = input.toSheet();
++        if (toId.equals(sheet.getId()) || sheets.existsById(toId)) {
++            throw new CloneRefusedException("Sheet " + toId + " is not empty: a sheet may only be cloned to a new one.");
++        }
++        String fromId = sheet.getId();
++
++        // The sheet itself, its roles, rates and periods (all open).
++        Sheet to = sheets.saveAndFlush(sheet.cloneAs(toId));
++        for (SheetRole role : roles.findBySheetIdOrderByUserAsc(fromId)) {
++            roles.save(new SheetRole(toId, role.getUser(), role.getRole()));
++        }
++        for (Rate rate : rates.findBySheetId(fromId)) {
++            Rate copy = new Rate(toId, rate.getGrade(), rate.getFrom(), rate.getPct());
++            copy.setTo(rate.getTo());
++            rates.save(copy);
++        }
++        for (Period period : periods.findBySheetIdOrderByFromAsc(fromId)) {
++            periods.save(new Period(toId, period.getName(), period.getFrom(), period.getTo()));
++        }
++        periods.flush();
++
++        // The people, in list order, with their patrons and pool memberships.
++        List<Person> originals = people.findBySheetIdOrderByPositionAscIdAsc(fromId);
++        Map<Long, Long> personIds = new HashMap<>();
++        Map<Long, Integer> personOrder = new HashMap<>();
++        for (Person person : originals) {
++            Person copy = people.save(person.cloneTo(toId));
++            personIds.put(person.getId(), copy.getId());
++            personOrder.put(person.getId(), personOrder.size());
++        }
++        for (Patron patron : patrons.findBySheetIdOrderByIdAsc(fromId)) {
++            Long personId = personIds.get(patron.getPersonId());
++            Long patronId = personIds.get(patron.getPatronId());
++            if (personId != null && patronId != null) {
++                patrons.save(new Patron(toId, personId, patronId));
++            }
++        }
++        to.copyPoolMembersFrom(sheet, personIds);
++
++        // The claims: each person's in the order listed (oldest listed first, so the clone lists them alike).
++        List<Claim> listed = new ArrayList<>(claims.findBySheetIdOrderByListedDescIdDesc(fromId));
++        java.util.Collections.reverse(listed);
++        listed.removeIf(c -> !personIds.containsKey(c.getPersonId()));
++        // Numbered afresh in the order opened, then in the order added to the clone.
++        List<Claim> added = new ArrayList<>(listed);
++        added.sort(Comparator.comparing((Claim c) -> personOrder.get(c.getPersonId())));
++        List<Claim> numbered = new ArrayList<>(added.stream().filter(c -> c.getNumber() != null).toList());
++        numbered.sort(Comparator.comparing(CloneSheet::openedOn)); // stable: ties keep the order added
++        Map<String, String> renumbered = new HashMap<>();
++        for (Claim claim : numbered) {
++            renumbered.put(claim.getNumber(), numbering.next(to, claim.getDate()));
++        }
++        for (Claim claim : listed) {
++            Claim copy = claim.cloneTo(toId, personIds.get(claim.getPersonId()));
++            if (claim.getNumber() != null) {
++                copy.setNumber(renumbered.get(claim.getNumber()));
++            }
++            if (claim.getCorrects() != null) {
++                copy.setCorrects(renumbered.getOrDefault(claim.getCorrects(), claim.getCorrects()));
++            }
++            if (claim.getSplitFrom() != null) {
++                copy.setSplitFrom(renumbered.getOrDefault(claim.getSplitFrom(), claim.getSplitFrom()));
++            }
++            claims.save(copy);
++        }
++        sheets.save(to);
++        claims.flush();
++        sheets.flush(); // a refused write fails here, before anything is audited
++
++        audit.change("SHEET_CLONE_MADE", fromId, user, "to=" + toId);
++        audit.change("SHEET_CLONED", toId, user, "from=" + fromId);
++        RollupSnapshot after = RollupSnapshot.of(to, people, claims, rates, statements);
++        for (RollupSnapshot.Figures figures : after.people().values()) {
++            audit.change("ROLLUP", toId, user, "person=" + figures.name(), "claimed=" + figures.claimed(),
++                    "due-total=" + figures.dueTotal(), "overdue-total=" + figures.overdueTotal());
++        }
++        audit.change("TOTALS", toId, user, "claimed-total=" + after.claimedTotal(), "due-total=" + after.dueTotal(),
++                "overdue-total=" + after.overdueTotal());
++    }
++
++    /** The sheet's today on which the claim was first opened (from its status log), else its date. */
++    private static LocalDate openedOn(Claim claim) {
++        for (String line : claim.getStatusLog()) {
++            Matcher m = OPENED.matcher(line);
++            if (m.matches()) {
++                return LocalDate.parse(m.group(1));
++            }
++        }
++        return claim.getDate();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/HandleCloneRefused.java b/src/main/java/net/officefloor/hq/app/sheet/HandleCloneRefused.java
+new file mode 100644
+index 0000000..45bbc8a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/HandleCloneRefused.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++public class HandleCloneRefused {
++
++    public void handle(@Parameter CloneRefusedException ex, ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index f97c43d..49843a6 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -636,4 +636,46 @@ public class Sheet {
+     public LocalDate policyDateInForce() {
+         return policyDate != null ? policyDate : today;
+     }
++
++    /** A copy of this sheet under {@code id}, for a clone: its today, settings, holidays, tags, void
++     *  reasons, templates, pools and other settings (not archived; no pool members yet, see
++     *  {@link #copyPoolMembersFrom}). */
++    public Sheet cloneAs(String id) {
++        Sheet copy = new Sheet(id, today);
++        settings.forEach(s -> copy.settings.add(new SheetSetting(s.getKey(), s.getFrom(), s.getValue())));
++        copy.holidays.addAll(holidays);
++        if (tags != null) {
++            copy.tags.addAll(tags);
++        }
++        if (voidReasons != null) {
++            copy.voidReasons.addAll(voidReasons);
++        }
++        getTemplates().forEach(t -> copy.templates.add(new ClaimTemplate(t.getName(), t.getAmount(), t.getNote())));
++        getPools().forEach(p -> copy.pools.add(new Pool(p.getName(), p.getSeq())));
++        copy.policyDate = policyDate;
++        copy.periodNumberingFrom = periodNumberingFrom;
++        copy.entryDate = entryDate;
++        copy.graceDays = graceDays;
++        copy.pot = pot;
++        copy.parent = parent;
++        copy.lastBatch = lastBatch;
++        return copy;
++    }
++
++    /** Copy {@code from}'s pool members onto this sheet, each person's membership mapped to the person
++     *  of {@code personIds} (by their id on {@code from}). */
++    public void copyPoolMembersFrom(Sheet from, java.util.Map<Long, Long> personIds) {
++        if (poolMembers == null) {
++            poolMembers = new ArrayList<>();
++        }
++        if (from.poolMembers == null) {
++            return;
++        }
++        for (PoolMember m : from.poolMembers) {
++            PoolMember copy = m.getMemberPool() != null
++                    ? PoolMember.ofPool(m.getPool(), m.getMemberPool(), m.getShare(), m.getSeq())
++                    : new PoolMember(m.getPool(), personIds.get(m.getPersonId()), m.getShare(), m.getSeq());
++            poolMembers.add(copy.dated(m.getFrom(), m.getTo()));
++        }
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateClone.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateClone.java
+new file mode 100644
+index 0000000..0c7d236
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateClone.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Bind the clone and check a sheet to clone to is entered, before anything is loaded. */
++public class ValidateClone {
++
++    public void validate(@RequestBody CloneRequest request, Out<CloneInput> inputOut) throws CloneRefusedException {
++        if (request == null || request.toSheet() == null || request.toSheet().isBlank()) {
++            throw new CloneRefusedException("Enter the id of the sheet to clone to.");
++        }
++        inputOut.set(new CloneInput(request.toSheet().trim()));
++    }
++}
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.sheet.CloneRefusedException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.sheet.CloneRefusedException.yml
+new file mode 100644
+index 0000000..bae5413
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.sheet.CloneRefusedException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.sheet.HandleCloneRefused
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/clone.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/clone.POST.yml
+new file mode 100644
+index 0000000..d9b6119
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/clone.POST.yml
+@@ -0,0 +1,16 @@
++# Clone the sheet to another, empty (never used) sheet by id (body: toSheet). Only a steward clones;
++# any other user, or a sheet already used, is refused (400).
++validate:
++  class: net.officefloor.hq.app.sheet.ValidateClone
++  next: load
++load:
++  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
++  govern: [ transaction ]
++  next: clone
++clone:
++  class: net.officefloor.hq.app.sheet.CloneSheet
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
++  govern: [ transaction ]
