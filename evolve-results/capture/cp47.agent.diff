@@ -1,0 +1,280 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index c88937f..b4f7f4d 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -87,11 +87,20 @@ export interface PersonDto {
+   backing: string;
+   /** How far the sum of their due figures is above the sheet's cap (0.00 when not). */
+   excess: string;
++  /** The person's due-total for each of the sheet's periods, by from-date (fixed once closed). */
++  periodTotals: PersonPeriodTotalDto[];
+   /** The late percent with two decimals: an overdue claim's due gains it of its figure for every
+    *  full 30 days it is overdue (starts at 0.00). */
+   latePct: string;
+ }
+ 
++/** A person's due-total for one period: the due of their counting claims dated in it (two
++ *  decimals); once the period is closed, the figure fixed then (0.00 for a person added since). */
++export interface PersonPeriodTotalDto {
++  period: string;
++  dueTotal: string;
++}
++
+ /** One of a person's holds: from (yyyy-MM-dd; '' for the beginning of time) to (yyyy-MM-dd; '' when open-ended). */
+ export interface HoldDto {
+   from: string;
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index d9e4d4b..25ca045 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -85,6 +85,10 @@ import { QuickAdd } from './quick-add';
+               — claimed <span data-testid="person-claimed">{{ p.claimed }}</span>
+               — due <span data-testid="person-due-total">{{ p.dueTotal }}</span>
+               — excess over cap <span data-testid="person-excess">{{ p.excess }}</span>
++              @for (t of p.periodTotals; track t.period) {
++                — {{ t.period }} due
++                <span [attr.data-testid]="'person-period-' + t.period + '-due-total'">{{ t.dueTotal }}</span>
++              }
+               — statements <span data-testid="person-statement-count">{{ p.statementCount }}</span>
+               @if (p.statementCount > 0) {— last }<span data-testid="person-stated-total">{{ p.statedTotal }}</span>
+               @if (p.statementCount > 0) {on }<span data-testid="person-statement-date">{{ p.statementDate }}</span>
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 07b5b34..c329be2 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -143,6 +143,7 @@ function reasonOf(err: unknown, fallback: string): string {
+           inputmode="decimal"
+           [value]="capField()"
+           (input)="onCap($event)"
++          (focus)="capTouched = true"
+         />
+         <button type="submit" data-testid="settings-save">Save settings</button>
+         @if (settingsError()) {
+@@ -216,7 +217,7 @@ export class Settings {
+   private termsTouched = false;
+   protected readonly cap = computed(() => this.sheets.current()?.cap ?? '');
+   protected readonly capField = signal('');
+-  private capTouched = false;
++  protected capTouched = false;
+   protected readonly limit = signal('');
+   protected readonly floorField = signal('');
+   /** Which settings were typed into since the last save: only those are saved. */
+diff --git a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+index 8cb459b..06f36c8 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+@@ -30,7 +30,11 @@ public class ClosePeriod {
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), all);
+         BigDecimal total = now.periods().stream().filter(r -> r.name().equals(period.getName()))
+                 .map(r -> new BigDecimal(r.dueTotal())).findFirst().orElse(BigDecimal.ZERO.setScale(2));
+-        period.close(total);
++        java.util.Map<Long, BigDecimal> personTotals = new java.util.HashMap<>();
++        now.people().forEach(p -> personTotals.put(p.id(), p.periodTotals().stream()
++                .filter(t -> t.period().equals(period.getName())).map(t -> new BigDecimal(t.dueTotal()))
++                .findFirst().orElse(BigDecimal.ZERO.setScale(2))));
++        period.close(total, personTotals);
+         periods.save(period);
+         periodOut.set(period);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/period/Period.java b/src/main/java/net/officefloor/hq/app/period/Period.java
+index ecf7e77..e782c2b 100644
+--- a/src/main/java/net/officefloor/hq/app/period/Period.java
++++ b/src/main/java/net/officefloor/hq/app/period/Period.java
+@@ -37,6 +37,14 @@ public class Period {
+     @Column(name = "closed_total")
+     private BigDecimal closedTotal;
+ 
++    /** Each person's due-total for the period (by person id), fixed when it was closed; empty while open. */
++    @jakarta.persistence.ElementCollection(fetch = jakarta.persistence.FetchType.EAGER)
++    @jakarta.persistence.CollectionTable(name = "period_person_total",
++            joinColumns = @jakarta.persistence.JoinColumn(name = "period_id"))
++    @jakarta.persistence.MapKeyColumn(name = "person_id")
++    @Column(name = "total", nullable = false)
++    private java.util.Map<Long, BigDecimal> closedPersonTotals = new java.util.HashMap<>();
++
+     protected Period() {
+     }
+ 
+@@ -78,14 +86,28 @@ public class Period {
+ 
+     /** Close the period, fixing its due-total at {@code total}. */
+     public void close(BigDecimal total) {
++        close(total, java.util.Map.of());
++    }
++
++    /** Close the period, fixing its due-total at {@code total} and each person's due-total for it at
++     *  {@code personTotals} (by person id). */
++    public void close(BigDecimal total, java.util.Map<Long, BigDecimal> personTotals) {
+         this.closed = true;
+         this.closedTotal = total;
++        this.closedPersonTotals.clear();
++        this.closedPersonTotals.putAll(personTotals);
++    }
++
++    /** The person's due-total fixed when the period was closed: 0.00 when they had none then (added later). */
++    public BigDecimal closedTotalOf(long personId) {
++        return closedPersonTotals.getOrDefault(personId, BigDecimal.ZERO).setScale(2);
+     }
+ 
+     /** Reopen the period: its due-total is live again. */
+     public void reopen() {
+         this.closed = false;
+         this.closedTotal = null;
++        this.closedPersonTotals.clear();
+     }
+ 
+     /** The closed period containing {@code date}, or null when none does. */
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index f505285..726b214 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -26,11 +26,25 @@ import net.officefloor.hq.app.statement.Statement;
+  *  it is overdue. patrons are the names of the people they named as patrons (sorted, comma and
+  *  space separated) and backing those patrons' due-totals added up, skipping n/a (see
+  *  {@link #withPatrons}). excess is how far the sum of their due figures is above the sheet's
+- *  cap (0.00 when not, see {@link #withCap}). */
++ *  cap (0.00 when not, see {@link #withCap}). periodTotals are their due-totals for each of the
++ *  sheet's periods (see {@link #withPeriodTotals}). */
+ public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
+         String dueTotal, int statementCount, String statedTotal, String statementDate,
+         String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal,
+-        String patrons, String backing, List<HoldRow> holds, String excess) {
++        String patrons, String backing, List<HoldRow> holds, String excess, List<PeriodTotal> periodTotals) {
++
++    /** The person's due-total for one of the sheet's periods: the period's name and the due of their
++     *  claims that count dated in it, skipping n/a (two decimals; the figure fixed when the period was
++     *  closed, once closed). */
++    public record PeriodTotal(String period, String dueTotal) {
++    }
++
++    /** The person with their due-totals for the sheet's periods. */
++    public PersonResponse withPeriodTotals(List<PeriodTotal> totals) {
++        return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
++                statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, patrons, backing, holds, excess,
++                totals);
++    }
+ 
+     /** One of the person's holds: from (yyyy-MM-dd, "" for the beginning of time) to (yyyy-MM-dd,
+      *  "" when open-ended). */
+@@ -61,7 +75,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+                 .map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, names,
+-                backingTotal.toPlainString(), holds, excess);
++                backingTotal.toPlainString(), holds, excess, periodTotals);
+     }
+ 
+     /** The person with their due-total held to the sheet's {@code cap} (null: no cap): above it, the
+@@ -77,7 +91,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         }
+         return new PersonResponse(id, name, grade, version, claimed, claims, cap.setScale(2).toPlainString(),
+                 statementCount, statedTotal, statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal,
+-                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString());
++                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals);
+     }
+ 
+     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
+@@ -131,7 +145,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+                 person.isRetired() ? person.getRetiredFrom().toString() : "",
+                 person.isHeld() ? "yes" : "no", overdue.size(), overdueTotal.toPlainString(), "", "0.00",
+                 person.getHolds().stream().map(h -> new HoldRow(h.getFrom() == null ? "" : h.getFrom().toString(),
+-                        h.getTo() == null ? "" : h.getTo().toString())).toList(), "0.00");
++                        h.getTo() == null ? "" : h.getTo().toString())).toList(), "0.00", List.of());
+     }
+ 
+     private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday,
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 1bc781d..6532610 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -3,7 +3,6 @@ package net.officefloor.hq.app.sheet;
+ import java.math.BigDecimal;
+ import java.time.LocalDate;
+ import java.util.Comparator;
+-import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.TreeMap;
+@@ -47,8 +46,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         return from(sheet, people, claims, rates, statements, periods, List.of());
+     }
+ 
+-    /** One of the sheet's periods: its name, from and to dates, due-total with two decimals (the one
+-     *  fixed when it was closed, once closed) and closed (yes/no). */
++    /** One of the sheet's periods: its name, from and to dates, due-total with two decimals (the sum of
++     *  its people's figures for it, fixed when it was closed, once closed) and closed (yes/no). */
+     public record PeriodRow(String name, String from, String to, String dueTotal, String closed) {
+     }
+ 
+@@ -97,20 +96,18 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 .map(r -> new RateRow(r.getGrade(), r.getFrom() == null ? "" : r.getFrom().toString(),
+                         r.getPct().setScale(2).toPlainString(), r.getTo() == null ? "" : r.getTo().toString()))
+                 .toList();
+-        Map<String, BigDecimal> periodDue = new HashMap<>();
+-        for (PersonResponse p : shown) {
+-            for (ClaimResponse c : p.claims()) {
+-                if (!c.period().isEmpty() && p.counts(c) && !"n/a".equals(c.due())) {
+-                    periodDue.merge(c.period(), new BigDecimal(c.due()), BigDecimal::add);
+-                }
+-            }
+-        }
+-        List<PeriodRow> periodRows = periods.stream()
+-                .sorted(Comparator.comparing(Period::getFrom))
+-                .map(p -> new PeriodRow(p.getName(), p.getFrom().toString(), p.getTo().toString(),
+-                        (p.isClosed() && p.getClosedTotal() != null ? p.getClosedTotal()
+-                                : periodDue.getOrDefault(p.getName(), BigDecimal.ZERO)).setScale(2).toPlainString(),
+-                        p.isClosed() ? "yes" : "no"))
++        List<Period> sortedPeriods = periods.stream().sorted(Comparator.comparing(Period::getFrom)).toList();
++        shown = shown.stream().map(p -> p.withPeriodTotals(sortedPeriods.stream()
++                .map(pd -> new PersonResponse.PeriodTotal(pd.getName(), personPeriodDue(p, pd).toPlainString()))
++                .toList())).toList();
++        final List<PersonResponse> withPeriods = shown;
++        List<PeriodRow> periodRows = sortedPeriods.stream()
++                .map(pd -> new PeriodRow(pd.getName(), pd.getFrom().toString(), pd.getTo().toString(),
++                        (withPeriods.stream().flatMap(p -> p.periodTotals().stream())
++                                        .filter(t -> t.period().equals(pd.getName()))
++                                        .map(t -> new BigDecimal(t.dueTotal()))
++                                        .reduce(BigDecimal.ZERO, BigDecimal::add)).setScale(2).toPlainString(),
++                        pd.isClosed() ? "yes" : "no"))
+                 .toList();
+         return new SheetResponse(sheet.getId(), sheet.getToday().toString(), shown,
+                 shown.stream().map(p -> new BigDecimal(p.claimed())).reduce(BigDecimal.ZERO, BigDecimal::add)
+@@ -126,6 +123,23 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 gradeTerms(sheet), sheet.getCap() == null ? "" : sheet.getCap().setScale(2).toPlainString());
+     }
+ 
++    /** The person's due-total for the period: fixed when it was closed (0.00 for a person added since),
++     *  else the due of their claims
++     *  that count dated in it, skipping n/a. */
++    private static BigDecimal personPeriodDue(PersonResponse person, Period period) {
++        if (period.isClosed()) {
++            return period.closedTotalOf(person.id());
++        }
++        return livePeriodDue(person, period);
++    }
++
++    /** The due of the person's claims that count dated in the period, skipping n/a (two decimals). */
++    private static BigDecimal livePeriodDue(PersonResponse person, Period period) {
++        return person.claims().stream()
++                .filter(c -> c.period().equals(period.getName()) && person.counts(c) && !"n/a".equals(c.due()))
++                .map(c -> new BigDecimal(c.due())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
++    }
++
+     private static Map<String, String> gradeTerms(Sheet sheet) {
+         Map<String, String> terms = new TreeMap<>();
+         for (String g : List.of("A", "B", "C")) {
+diff --git a/src/main/resources/db/migration/V33__period_person_total.sql b/src/main/resources/db/migration/V33__period_person_total.sql
+new file mode 100644
+index 0000000..0ea31cd
+--- /dev/null
++++ b/src/main/resources/db/migration/V33__period_person_total.sql
+@@ -0,0 +1,9 @@
++-- Each person's due-total for a closed period, fixed when it was closed (one row per person on the
++-- sheet at that moment). A person without a row shows 0.00 for the closed period. Reopening the
++-- period deletes its rows: the figures are live again.
++CREATE TABLE period_person_total (
++    period_id BIGINT NOT NULL REFERENCES period(id),
++    person_id BIGINT NOT NULL,
++    total DECIMAL(14, 2) NOT NULL,
++    PRIMARY KEY (period_id, person_id)
++);
