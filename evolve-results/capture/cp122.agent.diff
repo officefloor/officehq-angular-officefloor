@@ -1,0 +1,504 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 1d76967..296da19 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -332,7 +332,8 @@ export interface PoolMemberDto {
+   share: string;
+   retired: 'yes' | 'no';
+   /** Their cut of the pool's pot (the sheet's pot, or for a pool that is a member of another its cut
+-   *  there), two decimals; '' when the pool is not balanced or has no pot. */
++   *  there), two decimals; '' when the pool is not balanced or has no pot, or when the membership's
++   *  dates do not include the sheet's today (the member is then left out of the pool entirely). */
+   cut: string;
+ }
+ 
+@@ -1121,24 +1122,33 @@ export class SheetStore {
+   }
+ 
+   /** Add a person to a pool with a share percent. Rejects (HTTP 400) when the person is already in the
+-   *  pool or the share is not more than 0.00 and at most 100.00 with up to two decimals. */
+-  async addPoolMember(pool: string, personId: number, share: string): Promise<void> {
++   *  pool or the share is not more than 0.00 and at most 100.00 with up to two decimals, or the to-date
++   *  (optional, yyyy-MM-dd; '' when none) is before the from-date (likewise). */
++  async addPoolMember(pool: string, personId: number, share: string, from = '', to = ''): Promise<void> {
+     const sheet = this.requireSheet();
+     await this.apply(
+-      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`, { pool, personId, share }),
++      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`, {
++        pool,
++        personId,
++        share,
++        from,
++        to,
++      }),
+     );
+   }
+ 
+   /** Add another pool to a pool with a share percent. Rejects (HTTP 400) when that pool is already a
+    *  member of a pool, would contain itself, would make a chain of pools more than three deep, or the
+    *  share is not acceptable. */
+-  async addPoolPoolMember(pool: string, memberPool: string, share: string): Promise<void> {
++  async addPoolPoolMember(pool: string, memberPool: string, share: string, from = '', to = ''): Promise<void> {
+     const sheet = this.requireSheet();
+     await this.apply(
+       this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`, {
+         pool,
+         memberPool,
+         share,
++        from,
++        to,
+       }),
+     );
+   }
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 7ac4437..29ee20e 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
+ import { PersonDto, PoolDto, PoolMemberDto, SheetStore } from '../../core/sheet-store';
+ 
+ const SHARE = /^\d{1,3}(\.\d{1,2})?$/;
++const DATE = /^\d{4}-\d{2}-\d{2}$/;
+ 
+ /** The reason a 400 gave, or `fallback`. */
+ function reasonOf(err: unknown, fallback: string): string {
+@@ -54,6 +55,10 @@ function reasonOf(err: unknown, fallback: string): string {
+         [value]="share()"
+         (input)="onShare($event)"
+       />
++      <label [for]="ids.from">From (optional)</label>
++      <input [id]="ids.from" data-testid="pool-member-from" type="date" [value]="from()" (input)="onFrom($event)" />
++      <label [for]="ids.to">To (optional)</label>
++      <input [id]="ids.to" data-testid="pool-member-to" type="date" [value]="to()" (input)="onTo($event)" />
+       <button type="submit" data-testid="pool-member-add">Add member</button>
+       @if (error()) {
+         <p role="alert" data-testid="pool-error">{{ error() }}</p>
+@@ -69,11 +74,18 @@ export class PoolRow {
+   protected readonly poolNames = computed(() => this.pools().map((p) => p.name));
+   protected readonly personId = signal('');
+   protected readonly share = signal('');
++  protected readonly from = signal('');
++  protected readonly to = signal('');
+   protected readonly error = signal('');
+   private static next = 0;
+   protected readonly ids = (() => {
+     const n = ++PoolRow.next;
+-    return { select: `pool-member-select-${n}`, share: `pool-member-share-${n}` };
++    return {
++      select: `pool-member-select-${n}`,
++      share: `pool-member-share-${n}`,
++      from: `pool-member-from-${n}`,
++      to: `pool-member-to-${n}`,
++    };
+   })();
+   private busy = false;
+ 
+@@ -92,6 +104,16 @@ export class PoolRow {
+     this.error.set('');
+   }
+ 
++  protected onFrom(e: Event): void {
++    this.from.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
++  protected onTo(e: Event): void {
++    this.to.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
+   protected async add(e: Event): Promise<void> {
+     e.preventDefault();
+     if (this.busy) return;
+@@ -124,14 +146,26 @@ export class PoolRow {
+         this.error.set('The share must be more than 0.00 and at most 100.00.');
+         return;
+       }
++      const from = this.from().trim();
++      const to = this.to().trim();
++      if ((from && !DATE.test(from)) || (to && !DATE.test(to))) {
++        this.error.set('The dates must be real dates (yyyy-mm-dd).');
++        return;
++      }
++      if (from && to && to < from) {
++        this.error.set('The to-date cannot be before the from-date.');
++        return;
++      }
+       try {
+         if (memberPool) {
+-          await this.sheets.addPoolPoolMember(pool.name, memberPool, share);
++          await this.sheets.addPoolPoolMember(pool.name, memberPool, share, from, to);
+         } else {
+-          await this.sheets.addPoolMember(pool.name, id, share);
++          await this.sheets.addPoolMember(pool.name, id, share, from, to);
+         }
+         this.personId.set('');
+         this.share.set('');
++        this.from.set('');
++        this.to.set('');
+       } catch (err) {
+         this.error.set(reasonOf(err, 'The member could not be added to the pool.'));
+       }
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 82a730c..0947352 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -169,11 +169,15 @@ export class Rates {
+   protected onPreviewGrade(e: Event): void {
+     this.previewGrade.set((e.target as HTMLSelectElement).value as Grade);
+     this.previewError.set('');
++    this.previewResult.set(null); // a result for another candidate is stale
++    this.previewSeq++;
+   }
+ 
+   protected onPreviewPct(e: Event): void {
+     this.previewPct.set((e.target as HTMLInputElement).value);
+     this.previewError.set('');
++    this.previewResult.set(null); // a result for another candidate is stale
++    this.previewSeq++;
+   }
+ 
+   /** Show how a candidate rate would change the grade's open dues; the old result is gone meanwhile. */
+diff --git a/src/main/java/net/officefloor/hq/app/pool/AddedPoolMember.java b/src/main/java/net/officefloor/hq/app/pool/AddedPoolMember.java
+index c1e72e6..fee3799 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/AddedPoolMember.java
++++ b/src/main/java/net/officefloor/hq/app/pool/AddedPoolMember.java
+@@ -1,7 +1,9 @@
+ package net.officefloor.hq.app.pool;
+ 
+ import java.math.BigDecimal;
++import java.time.LocalDate;
+ 
+-/** A member added to a pool: the pool's name, the person's name and the share (two decimals). */
+-public record AddedPoolMember(String pool, String name, BigDecimal share) {
++/** A member added to a pool: the pool's name, the person's name and the share (two decimals) and the
++ *  membership's from- and to-dates (null when not given). */
++public record AddedPoolMember(String pool, String name, BigDecimal share, LocalDate from, LocalDate to) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/ApplyPoolMember.java b/src/main/java/net/officefloor/hq/app/pool/ApplyPoolMember.java
+index 5cc3c23..68b4e2a 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/ApplyPoolMember.java
++++ b/src/main/java/net/officefloor/hq/app/pool/ApplyPoolMember.java
+@@ -23,16 +23,18 @@ public class ApplyPoolMember {
+         if (member.memberPool() != null) {
+             addPool(member, sheet);
+             sheets.saveAndFlush(sheet);
+-            added.set(new AddedPoolMember(member.pool(), member.memberPool(), member.share()));
++            added.set(new AddedPoolMember(member.pool(), member.memberPool(), member.share(), member.from(),
++                    member.to()));
+             return;
+         }
+         Person person = people.findByIdAndSheetId(member.personId(), sheet.getId())
+                 .orElseThrow(() -> new InvalidPoolException("That person is not on this sheet."));
+-        if (!sheet.addPoolMember(member.pool(), person.getId(), member.share())) {
++        if (!sheet.addPoolMember(member.pool(), person.getId(), member.share(), member.from(), member.to())) {
+             throw new InvalidPoolException(person.getName() + " is already in pool \"" + member.pool() + "\".");
+         }
+         sheets.saveAndFlush(sheet); // one added at once by another user fails here, before anything is audited
+-        added.set(new AddedPoolMember(member.pool(), person.getName(), member.share()));
++        added.set(new AddedPoolMember(member.pool(), person.getName(), member.share(), member.from(),
++                member.to()));
+     }
+ 
+     private static void addPool(NewPoolMember member, Sheet sheet) throws InvalidPoolException {
+@@ -51,6 +53,6 @@ public class ApplyPoolMember {
+         if (sheet.poolDepth(pool) + sheet.poolHeight(child) > MAX_DEPTH) {
+             throw new InvalidPoolException("A chain of pools is at most " + MAX_DEPTH + " deep.");
+         }
+-        sheet.addPoolPoolMember(pool, child, member.share());
++        sheet.addPoolPoolMember(pool, child, member.share(), member.from(), member.to());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/AuditPoolMemberAdded.java b/src/main/java/net/officefloor/hq/app/pool/AuditPoolMemberAdded.java
+index bcf76cf..a429bd9 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/AuditPoolMemberAdded.java
++++ b/src/main/java/net/officefloor/hq/app/pool/AuditPoolMemberAdded.java
+@@ -9,7 +9,14 @@ import net.officefloor.plugin.variable.Val;
+ public class AuditPoolMemberAdded {
+ 
+     public void audit(@Val AddedPoolMember member, @Val Sheet sheet, HttpServletRequest http, Audit audit) {
+-        audit.change("POOL_MEMBER_ADDED", sheet.getId(), Audit.user(http), "pool=" + member.pool(),
+-                "name=" + member.name(), "share=" + member.share().setScale(2).toPlainString());
++        java.util.List<String> fields = new java.util.ArrayList<>(java.util.List.of("pool=" + member.pool(),
++                "name=" + member.name(), "share=" + member.share().setScale(2).toPlainString()));
++        if (member.from() != null) {
++            fields.add("from=" + member.from());
++        }
++        if (member.to() != null) {
++            fields.add("to=" + member.to());
++        }
++        audit.change("POOL_MEMBER_ADDED", sheet.getId(), Audit.user(http), fields.toArray(String[]::new));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/NewPoolMember.java b/src/main/java/net/officefloor/hq/app/pool/NewPoolMember.java
+index 489a525..47976f3 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/NewPoolMember.java
++++ b/src/main/java/net/officefloor/hq/app/pool/NewPoolMember.java
+@@ -1,8 +1,11 @@
+ package net.officefloor.hq.app.pool;
+ 
+ import java.math.BigDecimal;
++import java.time.LocalDate;
+ 
+ /** A member being added to a pool: the pool's name, the person's id (null when the member is a pool),
+- *  the share (two decimals) and the member pool's name (null when the member is a person). */
+-public record NewPoolMember(String pool, Long personId, BigDecimal share, String memberPool) {
++ *  the share (two decimals) and the member pool's name (null when the member is a person)
++ *  and the membership's from- and to-dates (null: open). */
++public record NewPoolMember(String pool, Long personId, BigDecimal share, String memberPool, LocalDate from,
++        LocalDate to) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolMemberRequest.java b/src/main/java/net/officefloor/hq/app/pool/PoolMemberRequest.java
+index 0286639..3145a52 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolMemberRequest.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolMemberRequest.java
+@@ -1,6 +1,6 @@
+ package net.officefloor.hq.app.pool;
+ 
+ /** Body of adding a member to a pool: the pool's name, the person's id (or, for a pool as the member,
+- *  memberPool: that pool's name) and the share percent. */
+-public record PoolMemberRequest(String pool, Long personId, String share, String memberPool) {
++ *  memberPool: that pool's name) the share percent and the optional from- and to-dates (yyyy-mm-dd). */
++public record PoolMemberRequest(String pool, Long personId, String share, String memberPool, String from, String to) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/pool/ValidatePoolMember.java b/src/main/java/net/officefloor/hq/app/pool/ValidatePoolMember.java
+index c66af5e..025d01e 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/ValidatePoolMember.java
++++ b/src/main/java/net/officefloor/hq/app/pool/ValidatePoolMember.java
+@@ -1,15 +1,23 @@
+ package net.officefloor.hq.app.pool;
+ 
+ import java.math.BigDecimal;
++import java.time.LocalDate;
++import java.time.format.DateTimeFormatter;
++import java.time.format.DateTimeParseException;
++import java.time.format.ResolverStyle;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** Bind the member and refuse a missing pool or person, or a share that is not a percent with up to two
+- *  decimals, more than 0.00 and at most 100.00, before anything is loaded or written. */
++ *  decimals, more than 0.00 and at most 100.00, before anything is loaded or written,
++ *  or a to-date before the from-date (both optional). */
+ public class ValidatePoolMember {
+ 
+     private static final BigDecimal HUNDRED = new BigDecimal("100.00");
+ 
++    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
++            .withResolverStyle(ResolverStyle.STRICT);
++
+     public void validate(@RequestBody PoolMemberRequest request, Out<NewPoolMember> body) throws InvalidPoolException {
+         String pool = request == null || request.pool() == null ? "" : request.pool().trim();
+         if (pool.isEmpty()) {
+@@ -27,7 +35,24 @@ public class ValidatePoolMember {
+         if (share.signum() <= 0 || share.compareTo(HUNDRED) > 0) {
+             throw new InvalidPoolException("The share must be more than 0.00 and at most 100.00.");
+         }
++        LocalDate from = parse(request.from(), "from");
++        LocalDate to = parse(request.to(), "to");
++        if (from != null && to != null && to.isBefore(from)) {
++            throw new InvalidPoolException("The to-date cannot be before the from-date.");
++        }
+         body.set(new NewPoolMember(pool, memberPool.isEmpty() ? request.personId() : null, share,
+-                memberPool.isEmpty() ? null : memberPool));
++                memberPool.isEmpty() ? null : memberPool, from, to));
++    }
++
++    private static LocalDate parse(String value, String which) throws InvalidPoolException {
++        String text = value == null ? "" : value.trim();
++        if (text.isEmpty()) {
++            return null;
++        }
++        try {
++            return LocalDate.parse(text, ISO);
++        } catch (DateTimeParseException e) {
++            throw new InvalidPoolException("The membership's " + which + "-date must be a real date (yyyy-mm-dd).");
++        }
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PoolMember.java b/src/main/java/net/officefloor/hq/app/sheet/PoolMember.java
+index 42016e7..759ff6c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/PoolMember.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/PoolMember.java
+@@ -3,6 +3,7 @@ package net.officefloor.hq.app.sheet;
+ import jakarta.persistence.Column;
+ import jakarta.persistence.Embeddable;
+ import java.math.BigDecimal;
++import java.time.LocalDate;
+ 
+ /** A member of a pool: a person on the sheet or another pool of the sheet (by name), its share percent (two decimals) and their place in
+  *  the order members were added. */
+@@ -24,6 +25,14 @@ public class PoolMember {
+     @Column(name = "seq", nullable = false)
+     private int seq;
+ 
++    /** The first day of the membership (inclusive), or null when open. */
++    @Column(name = "from_date")
++    private LocalDate from;
++
++    /** The last day of the membership (inclusive), or null when open. */
++    @Column(name = "to_date")
++    private LocalDate to;
++
+     protected PoolMember() {
+     }
+ 
+@@ -41,6 +50,29 @@ public class PoolMember {
+         return m;
+     }
+ 
++    /** This member with the dates {@code from} and {@code to} (either null: open). */
++    public PoolMember dated(LocalDate from, LocalDate to) {
++        this.from = from;
++        this.to = to;
++        return this;
++    }
++
++    public LocalDate getFrom() {
++        return from;
++    }
++
++    public LocalDate getTo() {
++        return to;
++    }
++
++    /** Whether the membership's dates include {@code date} (a null date: always). */
++    public boolean activeOn(LocalDate date) {
++        if (date == null) {
++            return true;
++        }
++        return (from == null || !date.isBefore(from)) && (to == null || !date.isAfter(to));
++    }
++
+     /** The name of the pool that is this member, or null when the member is a person. */
+     public String getMemberPool() {
+         return memberPool;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 387e971..f97c43d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -110,9 +110,10 @@ public class Sheet {
+             if (existing != null) {
+                 poolMembers.remove(existing);
+                 poolMembers.add(new PoolMember(existing.getPool(), intoId, existing.getShare().add(from.getShare()),
+-                        existing.getSeq()));
++                        existing.getSeq()).dated(existing.getFrom(), existing.getTo()));
+             } else {
+-                poolMembers.add(new PoolMember(from.getPool(), intoId, from.getShare(), from.getSeq()));
++                poolMembers.add(new PoolMember(from.getPool(), intoId, from.getShare(), from.getSeq())
++                        .dated(from.getFrom(), from.getTo()));
+             }
+         }
+     }
+@@ -180,18 +181,17 @@ public class Sheet {
+ 
+     /** Add the pool named {@code member} to the pool named {@code pool} with {@code share}. The caller
+      *  checks it is not already a member of a pool, does not make a cycle and keeps chains three deep. */
+-    public void addPoolPoolMember(String pool, String member, BigDecimal share) {
++    public void addPoolPoolMember(String pool, String member, BigDecimal share, LocalDate from, LocalDate to) {
+         if (poolMembers == null) {
+             poolMembers = new ArrayList<>();
+         }
+         poolMembers.add(PoolMember.ofPool(pool, member, share,
+-                poolMembers.stream().mapToInt(PoolMember::getSeq).max().orElse(0) + 1));
++                poolMembers.stream().mapToInt(PoolMember::getSeq).max().orElse(0) + 1).dated(from, to));
+     }
+ 
+     /** Add the person of {@code personId} to the pool named {@code pool} with {@code share}; false when
+-     *  they are already in it. */
+-
+-    public boolean addPoolMember(String pool, Long personId, BigDecimal share) {
++     *  they are already in it. The membership runs from {@code from} to {@code to} (either null: open). */
++    public boolean addPoolMember(String pool, Long personId, BigDecimal share, LocalDate from, LocalDate to) {
+         if (poolMembers == null) {
+             poolMembers = new ArrayList<>();
+         }
+@@ -199,7 +199,7 @@ public class Sheet {
+             return false;
+         }
+         poolMembers.add(new PoolMember(pool, personId, share,
+-                poolMembers.stream().mapToInt(PoolMember::getSeq).max().orElse(0) + 1));
++                poolMembers.stream().mapToInt(PoolMember::getSeq).max().orElse(0) + 1).dated(from, to));
+         return true;
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 1e3a4be..a0f999f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -240,7 +240,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 PoolMember m = work.shown().get(i);
+                 members.add(new PoolMemberRow(m.getPersonId() == null ? 0L : m.getPersonId(), work.names().get(i),
+                         m.getShare().setScale(2).toPlainString(), work.retired().get(i) ? "yes" : "no",
+-                        work.cuts() == null ? "" : work.cuts().get(i).toPlainString(),
++                        work.cuts() == null || work.cuts().get(i) == null ? "" : work.cuts().get(i).toPlainString(),
+                         m.getMemberPool() == null ? "" : m.getMemberPool()));
+             }
+             return new PoolRow(pool.getName(), work.total().toPlainString(), work.balanced() ? "yes" : "no", members);
+@@ -275,6 +275,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         List<Boolean> retired = new java.util.ArrayList<>();
+         List<Boolean> held = new java.util.ArrayList<>();
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
++        List<Boolean> inDates = new java.util.ArrayList<>();
+         for (PoolMember m : sheet.poolMembers(name)) {
+             boolean gone;
+             boolean onHold = false;
+@@ -290,16 +291,18 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 gone = person.isRetired();
+                 onHold = person.heldOn(sheet.getToday());
+             }
++            boolean active = m.activeOn(sheet.getToday());
+             shown.add(m);
+             retired.add(gone);
+             held.add(onHold);
+-            if (!gone) {
++            inDates.add(active);
++            if (!gone && active) {
+                 total = total.add(m.getShare());
+             }
+         }
+         total = total.setScale(2);
+         boolean balanced = total.compareTo(FULL_SHARE) == 0;
+-        List<BigDecimal> cuts = balanced && pot != null ? cuts(pot, shown, retired, held) : null;
++        List<BigDecimal> cuts = balanced && pot != null ? cuts(pot, shown, retired, held, inDates) : null;
+         PoolWork work = new PoolWork(shown, names, retired, total, balanced, cuts);
+         done.put(name, work);
+         visiting.remove(name);
+@@ -310,12 +313,13 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+      *  retired nor on a hold in force on the sheet's today; any other member gets 0.00. Each member with a cut
+      *  gets the pot times their share over the shares of the members with a cut added up, rounded half to
+      *  even to two decimals; the remainder (the pot minus the cuts added up) goes to the member with a cut
+-     *  with the largest share, the earliest added on a tie. When no member has a cut, each gets 0.00. */
++     *  with the largest share, the earliest added on a tie. When no member has a cut, each gets 0.00. A member
++     *  whose membership dates do not include the sheet's today is left out entirely: its cut is null. */
+     private static List<BigDecimal> cuts(BigDecimal pot, List<PoolMember> members, List<Boolean> retired,
+-            List<Boolean> held) {
++            List<Boolean> held, List<Boolean> inDates) {
+         BigDecimal shares = BigDecimal.ZERO;
+         for (int i = 0; i < members.size(); i++) {
+-            if (!retired.get(i) && !held.get(i)) {
++            if (inDates.get(i) && !retired.get(i) && !held.get(i)) {
+                 shares = shares.add(members.get(i).getShare());
+             }
+         }
+@@ -323,6 +327,10 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         BigDecimal sum = BigDecimal.ZERO.setScale(2);
+         int largest = -1;
+         for (int i = 0; i < members.size(); i++) {
++            if (!inDates.get(i)) {
++                cuts.add(null);
++                continue;
++            }
+             BigDecimal cut = BigDecimal.ZERO.setScale(2);
+             if (!retired.get(i) && !held.get(i) && shares.signum() > 0) {
+                 BigDecimal share = members.get(i).getShare();
+diff --git a/src/main/resources/db/migration/V66__pool_member_dates.sql b/src/main/resources/db/migration/V66__pool_member_dates.sql
+new file mode 100644
+index 0000000..dcefe13
+--- /dev/null
++++ b/src/main/resources/db/migration/V66__pool_member_dates.sql
+@@ -0,0 +1,4 @@
++-- A pool membership may carry a from-date and a to-date (both optional, inclusive; to never before from).
++-- A member whose dates do not include the sheet's today is left out of the pool entirely.
++ALTER TABLE sheet_pool_member ADD COLUMN from_date DATE;
++ALTER TABLE sheet_pool_member ADD COLUMN to_date DATE;
