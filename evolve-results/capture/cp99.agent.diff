@@ -1,0 +1,375 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 01726ca..3db40ae 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -118,6 +118,8 @@ export interface PersonDto {
+   periodTotals: PersonPeriodTotalDto[];
+   /** The person's own terms in days ('' when none): they take over from their grade's and the sheet's. */
+   terms: string;
++  /** The person's contact, trimmed and lower-cased ('' when none). */
++  contact: string;
+   /** 'yes' when they have an OPEN or PENDING claim that counts dated within the 30 days up to and
+    *  including the sheet's today. */
+   active: 'yes' | 'no';
+@@ -191,6 +193,8 @@ export interface PersonInput {
+   gradeFrom?: string;
+   /** The person's own terms in days ('' for none). */
+   terms?: string;
++  /** The person's contact ('' for none); one another person on the sheet has is refused. */
++  contact?: string;
+ }
+ 
+ /** An edit of a person: the new values and the version of the person the editor loaded. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index e8987d6..eb49d0a 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -77,6 +77,14 @@ import { BulkGrade } from './bulk-grade';
+           [value]="terms()"
+           (input)="onTerms($event)"
+         />
++        <label for="person-form-contact">Contact (blank: none)</label>
++        <input
++          id="person-form-contact"
++          type="text"
++          data-testid="person-form-contact"
++          [value]="contact()"
++          (input)="onContact($event)"
++        />
+         <button type="submit" data-testid="person-form-submit">
+           {{ editingId() === null ? 'Add person' : 'Save person' }}
+         </button>
+@@ -115,6 +123,7 @@ import { BulkGrade } from './bulk-grade';
+               <span data-testid="person-name">{{ p.name }}</span>
+               — grade <span data-testid="person-grade">{{ p.grade }}</span>
+               — own terms <span data-testid="person-terms">{{ p.terms }}</span>
++              — contact <span data-testid="person-contact">{{ p.contact }}</span>
+               <button
+                 type="button"
+                 [attr.data-testid]="'person-edit-' + p.id"
+@@ -301,6 +310,8 @@ export class People {
+   protected readonly gradeFrom = signal('');
+   /** The person's own terms in days ('' for none). */
+   protected readonly terms = signal('');
++  /** The person's contact ('' for none). */
++  protected readonly contact = signal('');
+   protected readonly editingId = signal<number | null>(null);
+   protected readonly error = signal('');
+   /** Each person row's error from its last refused action, by person id. */
+@@ -554,7 +565,13 @@ export class People {
+     this.error.set('');
+   }
+ 
++  protected onContact(e: Event): void {
++    this.contact.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
+   protected openEditor(p: PersonDto): void {
++    this.contact.set(p.contact ?? '');
+     this.gradeFrom.set('');
+     this.terms.set(p.terms ?? '');
+     this.editingId.set(p.id);
+@@ -578,6 +595,7 @@ export class People {
+       this.name.set(p.name);
+       this.grade.set(p.grade);
+       this.terms.set(p.terms ?? '');
++      this.contact.set(p.contact ?? '');
+       this.version.set(p.version);
+     }
+   }
+@@ -588,6 +606,7 @@ export class People {
+     this.grade.set('A');
+     this.gradeFrom.set('');
+     this.terms.set('');
++    this.contact.set('');
+     this.error.set('');
+   }
+ 
+@@ -605,7 +624,7 @@ export class People {
+   private async save(): Promise<void> {
+     this.error.set('');
+     const person = { name: this.name().trim(), grade: this.grade(), gradeFrom: this.gradeFrom(),
+-      terms: this.terms().trim() };
++      terms: this.terms().trim(), contact: this.contact().trim() };
+     if (person.name.trim() === '') {
+       this.error.set('Type a name for the person.');
+       return;
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+index c8d14c4..d5f48ec 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyPerson.java
+@@ -11,8 +11,17 @@ public class ApplyPerson {
+ 
+     static final String NAME_IN_USE = "That name is already in use on this sheet.";
+ 
++    static final String CONTACT_IN_USE = "That contact is already another person's on this sheet.";
++
++    /** Whether {@code contact} (null: none) is already the contact of a person on the sheet other than {@code self}. */
++    static boolean contactTaken(PersonRepository repository, String sheetId, String contact, Long self) {
++        return contact != null && repository.findBySheetIdAndContact(sheetId, contact).stream()
++                .anyMatch(other -> !other.getId().equals(self));
++    }
++
+     public void apply(@Val PersonRequest request, @Val Person person, @Val Sheet sheet, PersonRepository repository,
+-            net.officefloor.plugin.variable.Out<TermsChange> termsChange)
++            net.officefloor.plugin.variable.Out<TermsChange> termsChange,
++            net.officefloor.plugin.variable.Out<ContactChange> contactChange)
+             throws InvalidPersonException, PersonConflictException {
+         if (request.version() == null || request.version() != person.getVersion()) {
+             throw new PersonConflictException(STALE);
+@@ -23,6 +32,12 @@ public class ApplyPerson {
+         if (taken) {
+             throw new InvalidPersonException(NAME_IN_USE);
+         }
++        if (contactTaken(repository, person.getSheetId(), request.contact(), person.getId())) {
++            throw new InvalidPersonException(CONTACT_IN_USE);
++        }
++        contactChange.set(new ContactChange(!java.util.Objects.equals(person.getContact(), request.contact()),
++                request.contact()));
++        person.setContact(request.contact());
+         // terms differing from those the row showed are recorded (for the audit, see AuditPersonEdited)
+         termsChange.set(new TermsChange(!java.util.Objects.equals(person.getTerms(), request.termDays()),
+                 request.termDays()));
+diff --git a/src/main/java/net/officefloor/hq/app/person/AuditPersonAdded.java b/src/main/java/net/officefloor/hq/app/person/AuditPersonAdded.java
+index fa4c9cb..34e36df 100644
+--- a/src/main/java/net/officefloor/hq/app/person/AuditPersonAdded.java
++++ b/src/main/java/net/officefloor/hq/app/person/AuditPersonAdded.java
+@@ -1,5 +1,7 @@
+ package net.officefloor.hq.app.person;
+ 
++import java.util.ArrayList;
++import java.util.List;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.plugin.variable.Val;
+@@ -11,12 +13,13 @@ public class AuditPersonAdded {
+     public void audit(@Val PersonRequest request, @Val Sheet sheet, PersonRepository repository, Audit audit,
+             HttpServletRequest http) {
+         repository.flush(); // a refused write fails here, before anything is audited
+-        if (request.termDays() == null) {
+-            audit.change("PERSON_ADDED", sheet.getId(), Audit.user(http),
+-                    "name=" + request.name(), "grade=" + request.grade());
+-        } else {
+-            audit.change("PERSON_ADDED", sheet.getId(), Audit.user(http),
+-                    "name=" + request.name(), "grade=" + request.grade(), "terms=" + request.termDays());
++        List<String> fields = new ArrayList<>(List.of("name=" + request.name(), "grade=" + request.grade()));
++        if (request.termDays() != null) {
++            fields.add("terms=" + request.termDays());
+         }
++        if (request.contact() != null) {
++            fields.add("contact=" + request.contact());
++        }
++        audit.change("PERSON_ADDED", sheet.getId(), Audit.user(http), fields.toArray(String[]::new));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/AuditPersonEdited.java b/src/main/java/net/officefloor/hq/app/person/AuditPersonEdited.java
+index e413244..6c1a865 100644
+--- a/src/main/java/net/officefloor/hq/app/person/AuditPersonEdited.java
++++ b/src/main/java/net/officefloor/hq/app/person/AuditPersonEdited.java
+@@ -1,5 +1,7 @@
+ package net.officefloor.hq.app.person;
+ 
++import java.util.ArrayList;
++import java.util.List;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.plugin.variable.Val;
+@@ -8,16 +10,17 @@ import jakarta.servlet.http.HttpServletRequest;
+ /** Record the edited person in the audit file (once the change is written). */
+ public class AuditPersonEdited {
+ 
+-    public void audit(@Val Person person, @Val TermsChange terms, @Val Sheet sheet, PersonRepository repository, Audit audit,
+-            HttpServletRequest http) {
++    public void audit(@Val Person person, @Val TermsChange terms, @Val ContactChange contact, @Val Sheet sheet,
++            PersonRepository repository, Audit audit, HttpServletRequest http) {
+         repository.flush(); // a refused write fails here, before anything is audited
+-        if (!terms.changed()) {
+-            audit.change("PERSON_EDITED", sheet.getId(), Audit.user(http),
+-                    "name=" + person.getName(), "grade=" + person.gradeOn(sheet.getToday()));
+-        } else {
+-            audit.change("PERSON_EDITED", sheet.getId(), Audit.user(http),
+-                    "name=" + person.getName(), "grade=" + person.gradeOn(sheet.getToday()),
+-                    "terms=" + (terms.terms() == null ? "" : terms.terms()));
++        List<String> fields = new ArrayList<>(List.of("name=" + person.getName(),
++                "grade=" + person.gradeOn(sheet.getToday())));
++        if (terms.changed()) {
++            fields.add("terms=" + (terms.terms() == null ? "" : terms.terms()));
+         }
++        if (contact.changed()) {
++            fields.add("contact=" + (contact.contact() == null ? "" : contact.contact()));
++        }
++        audit.change("PERSON_EDITED", sheet.getId(), Audit.user(http), fields.toArray(String[]::new));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+index a8ce642..e2d5e80 100644
+--- a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+@@ -11,8 +11,12 @@ public class BuildPerson {
+         if (repository.findBySheetIdAndNameKey(sheet.getId(), Person.nameKey(request.name())).isPresent()) {
+             throw new InvalidPersonException(ApplyPerson.NAME_IN_USE);
+         }
++        if (ApplyPerson.contactTaken(repository, sheet.getId(), request.contact(), null)) {
++            throw new InvalidPersonException(ApplyPerson.CONTACT_IN_USE);
++        }
+         Person person = new Person(sheet.getId(), request.name(), request.grade());
+         person.setTerms(request.termDays());
++        person.setContact(request.contact());
+         repository.save(person);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ContactChange.java b/src/main/java/net/officefloor/hq/app/person/ContactChange.java
+new file mode 100644
+index 0000000..d01d8ad
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ContactChange.java
+@@ -0,0 +1,6 @@
++package net.officefloor.hq.app.person;
++
++/** Whether an edit changed the person's contact from the one stored, and the contact it left
++ *  (null: none). */
++public record ContactChange(boolean changed, String contact) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 94c6a3f..460d1fb 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -67,9 +67,29 @@ public class Person {
+     @Column(name = "terms")
+     private Integer terms;
+ 
++    /** The person's contact, trimmed and lower-cased; null when none. No two people on a sheet share one. */
++    @Column(name = "contact")
++    private String contact;
++
+     protected Person() {
+     }
+ 
++    public String getContact() {
++        return contact;
++    }
++
++    public void setContact(String contact) {
++        this.contact = contactKey(contact);
++    }
++
++    /** A contact as stored: trimmed and lower-cased; null when blank. */
++    public static String contactKey(String contact) {
++        if (contact == null || contact.isBlank()) {
++            return null;
++        }
++        return contact.trim().toLowerCase(Locale.ROOT);
++    }
++
+     public Integer getTerms() {
+         return terms;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonChecks.java b/src/main/java/net/officefloor/hq/app/person/PersonChecks.java
+index 88e6248..9be444a 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonChecks.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonChecks.java
+@@ -39,6 +39,7 @@ public final class PersonChecks {
+             }
+             termDays = Integer.valueOf(terms);
+         }
+-        return new PersonRequest(name, grade, request.version(), gradeFrom, from, terms, termDays);
++        return new PersonRequest(name, grade, request.version(), gradeFrom, from, terms, termDays,
++                Person.contactKey(request.contact()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index 540b496..27d3666 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -12,5 +12,8 @@ public interface PersonRepository extends JpaRepository<Person, Long> {
+     /** The person on the sheet with this name key (see {@link Person#nameKey}), if any. */
+     Optional<Person> findBySheetIdAndNameKey(String sheetId, String nameKey);
+ 
++    /** The people on the sheet with this contact (see {@link Person#contactKey}). */
++    List<Person> findBySheetIdAndContact(String sheetId, String contact);
++
+     Optional<Person> findByIdAndSheetId(Long id, String sheetId);
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRequest.java b/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
+index 160a9af..84f7730 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRequest.java
+@@ -7,11 +7,12 @@ import java.time.LocalDate;
+  *  whatever it says). An edit also names the version of the person its form loaded (null on an add).
+  *  {@code terms} is the person's own terms in days (blank: none); {@code termDays} the checked terms
+  *  (null when blank), set by {@link PersonChecks}.
++ *  {@code contact} is the person's contact (trimmed and lower-cased by {@link PersonChecks}; null: none).
+  *  {@code from} is the checked from-date (null when blank), set by {@link PersonChecks}. */
+ public record PersonRequest(String name, String grade, Long version, String gradeFrom, LocalDate from,
+-        String terms, Integer termDays) {
++        String terms, Integer termDays, String contact) {
+ 
+     public PersonRequest(String name, String grade, Long version) {
+-        this(name, grade, version, null, null, null, null);
++        this(name, grade, version, null, null, null, null, null);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 1b54ee7..2a7103c 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -33,12 +33,12 @@ import net.officefloor.hq.app.statement.Statement;
+  *  age on the sheet's today (see {@link #aged}). settledTotal is the due of their SETTLED claims that
+  *  count (at their frozen figures, corrections included) and openTotal the due of their OPEN and
+  *  PENDING claims that count, each skipping n/a (two decimals): together they make the due-total
+- *  before the cap (see {@link #statusTotal}). */
++ *  before the cap (see {@link #statusTotal}). contact is the person's contact ("" when none). */
+ public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
+         String dueTotal, int statementCount, String statedTotal, String statementDate,
+         String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal,
+         String patrons, String backing, List<HoldRow> holds, String excess, List<PeriodTotal> periodTotals, String terms, String active,
+-        String aged0to30, String aged31to60, String aged61, String settledTotal, String openTotal) {
++        String aged0to30, String aged31to60, String aged61, String settledTotal, String openTotal, String contact) {
+ 
+     /** The person's due-total for one of the sheet's periods: the period's name and the due of their
+      *  claims that count whose due-by falls in it, skipping n/a (two decimals; the figure fixed when the period was
+@@ -50,7 +50,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+     public PersonResponse withPeriodTotals(List<PeriodTotal> totals) {
+         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, patrons, backing, holds, excess,
+-                totals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal);
++                totals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact);
+     }
+ 
+     /** One of the person's holds: from (yyyy-MM-dd, "" for the beginning of time) to (yyyy-MM-dd,
+@@ -137,7 +137,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+                 .map(c -> new BigDecimal(c.due())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, names,
+-                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal);
++                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact);
+     }
+ 
+     /** The person with their due-total held to the sheet's {@code cap} (null: no cap): above it, the
+@@ -153,7 +153,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         }
+         return new PersonResponse(id, name, grade, version, claimed, claims, cap.setScale(2).toPlainString(),
+                 statementCount, statedTotal, statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal,
+-                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal);
++                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact);
+     }
+ 
+     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
+@@ -189,7 +189,8 @@ public record PersonResponse(long id, String name, String grade, long version, S
+                 isActive(person, claims, today) ? "yes" : "no",
+                 aged(person, claims, rates, sheet, 0, 30), aged(person, claims, rates, sheet, 31, 60),
+                 aged(person, claims, rates, sheet, 61, Long.MAX_VALUE),
+-                statusTotal(person, claims, rates, sheet, false), statusTotal(person, claims, rates, sheet, true));
++                statusTotal(person, claims, rates, sheet, false), statusTotal(person, claims, rates, sheet, true),
++                person.getContact() == null ? "" : person.getContact());
+     }
+ 
+     /** The sum of the due figures (skipping n/a, two decimals) of the person's OPEN and PENDING claims
+diff --git a/src/main/resources/db/migration/V57__person_contact.sql b/src/main/resources/db/migration/V57__person_contact.sql
+new file mode 100644
+index 0000000..66c7974
+--- /dev/null
++++ b/src/main/resources/db/migration/V57__person_contact.sql
+@@ -0,0 +1 @@
++ALTER TABLE person ADD COLUMN contact VARCHAR(255);
