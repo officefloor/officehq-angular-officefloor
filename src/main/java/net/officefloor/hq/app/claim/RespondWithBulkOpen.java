@@ -17,14 +17,15 @@ public class RespondWithBulkOpen {
     public void respond(@Val BulkOpenResult result, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
             PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
-            jakarta.servlet.http.HttpServletRequest http, ObjectResponse<BulkOpenResponse> response) {
+            net.officefloor.hq.app.person.SheetTree tree, jakarta.servlet.http.HttpServletRequest http, ObjectResponse<BulkOpenResponse> response) {
         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
                 patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
-                .forUser(net.officefloor.hq.app.Audit.user(http), watches, delegations);
+                .forUser(net.officefloor.hq.app.Audit.user(http), watches, delegations)
+                .withClashing(tree.clashingOn(sheet.getId()));
         response.send(new BulkOpenResponse(shown, result.opened(), result.refused()));
     }
 }

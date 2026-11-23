@@ -19,7 +19,7 @@ public class ApplyPerson {
                 .anyMatch(other -> !other.getId().equals(self));
     }
 
-    public void apply(@Val PersonRequest request, @Val Person person, @Val Sheet sheet, PersonRepository repository,
+    public void apply(@Val PersonRequest request, @Val Person person, @Val Sheet sheet, PersonRepository repository, SheetTree tree,
             net.officefloor.plugin.variable.Out<TermsChange> termsChange,
             net.officefloor.plugin.variable.Out<ContactChange> contactChange)
             throws InvalidPersonException, PersonConflictException {
@@ -32,6 +32,10 @@ public class ApplyPerson {
                 || !repository.findBySheetIdAndAliasKey(person.getSheetId(), Person.nameKey(request.name())).isEmpty();
         if (taken) {
             throw new InvalidPersonException(NAME_IN_USE);
+        }
+        // a person clashing with the tree may be edited only to a name that does not (and with no clashing alias)
+        if (tree.takenInTree(person.getSheetId(), request.name()) || tree.aliasClashes(person)) {
+            throw new InvalidPersonException(SheetTree.NAME_IN_TREE);
         }
         if (contactTaken(repository, person.getSheetId(), request.contact(), person.getId())) {
             throw new InvalidPersonException(CONTACT_IN_USE);

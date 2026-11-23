@@ -856,9 +856,11 @@ export class Claims {
     const editing = this.editingId();
     // an editor whose lock is still being taken saves once it is held (its values are then filled)
     if (editing !== null && !(await this.locking)) {
-      // the editor's claim was refused at its edit button: nothing is saved
-      // (shown on the claim's row only: the form keeps no error of its own for it)
-      this.setRowError(editing, this.rowErrors()[editing] || 'The claim\'s editor could not be opened.');
+      // the editor's claim was refused at its edit button: nothing is saved, shown on the claim's
+      // row and on the form (a submit of the form must always show its outcome)
+      const reason = this.rowErrors()[editing] || 'The claim\'s editor could not be opened.';
+      this.setRowError(editing, reason);
+      this.error.set(reason);
       return;
     }
     const claim = {

@@ -7,10 +7,13 @@ import net.officefloor.plugin.variable.Val;
  *  sheet. */
 public class AddAlias {
 
-    public void add(@Val AliasInput input, @Val Person person, @Val Sheet sheet, PersonRepository people)
+    public void add(@Val AliasInput input, @Val Person person, @Val Sheet sheet, PersonRepository people, SheetTree tree)
             throws InvalidPersonException {
         if (people.nameOrAliasTaken(sheet.getId(), input.alias())) {
             throw new InvalidPersonException("That name is already in use on this sheet.");
+        }
+        if (tree.takenInTree(sheet.getId(), input.alias())) {
+            throw new InvalidPersonException(SheetTree.NAME_IN_TREE);
         }
         person.addAlias(input.alias());
         people.save(person);

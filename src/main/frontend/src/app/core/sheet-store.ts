@@ -295,6 +295,8 @@ export interface SheetDto {
   pot: string;
   /** The parent sheet's id ('' when none): its rates stand in where this sheet has none. Not dated. */
   parent: string;
+  /** The ids of the people whose name or an alias another sheet of the sheet's tree uses. */
+  clashing: number[];
 }
 
 /** A pool: its name, total share (two decimals; a retired member's share counts as 0.00), balanced

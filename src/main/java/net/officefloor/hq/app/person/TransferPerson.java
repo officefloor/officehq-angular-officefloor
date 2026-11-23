@@ -41,7 +41,7 @@ public class TransferPerson {
     public void transfer(@Val TransferInput input, @Val Person person, @Val Sheet sheet, PersonRepository people,
             ClaimRepository claims, PatronRepository patrons, PersonWatchRepository watches,
             StatementRepository statements, SheetRepository sheets, SheetRoleRepository roles,
-            RateRepository rates, ClaimNumbering numbering, HttpServletRequest http, Out<Transfer> transferOut)
+            RateRepository rates, ClaimNumbering numbering, SheetTree tree, HttpServletRequest http, Out<Transfer> transferOut)
             throws InvalidPersonException {
         String role = roles.roleOf(sheet.getId(), Audit.user(http));
         if (!SheetRole.STEWARD.equals(role)) {
@@ -64,6 +64,9 @@ public class TransferPerson {
         for (String name : names) {
             if (people.nameOrAliasTaken(toId, name)) {
                 throw new InvalidPersonException(name + " is already on sheet " + toId + ".");
+            }
+            if (to != null && tree.takenInTree(toId, name, sheet.getId())) {
+                throw new InvalidPersonException(name + " is already on a sheet of sheet " + toId + "'s tree.");
             }
         }
         if (person.getContact() != null && !people.findBySheetIdAndContact(toId, person.getContact()).isEmpty()) {

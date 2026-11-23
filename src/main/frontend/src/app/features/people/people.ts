@@ -263,6 +263,7 @@ import { BulkGrade } from './bulk-grade';
                 Add patron
               </button>
               — aliases <span data-testid="person-aliases">{{ p.aliases }}</span>
+              — clashing <span data-testid="person-clashing">{{ isClashing(p) ? 'yes' : 'no' }}</span>
               <label [for]="'person-alias-input-' + p.id">Add alias</label>
               <input
                 [id]="'person-alias-input-' + p.id"
@@ -647,6 +648,12 @@ export class People {
   protected isWatched(p: PersonDto): boolean {
     return this.sheets.current()?.watched?.includes(p.id) ?? false;
   }
+
+  /** Whether the person's name or an alias is used on another sheet of the sheet's tree. */
+  protected isClashing(p: PersonDto): boolean {
+    return this.sheets.current()?.clashing?.includes(p.id) ?? false;
+  }
+
 
   protected async toggleWatch(p: PersonDto): Promise<void> {
     this.setRowError(p.id, '');

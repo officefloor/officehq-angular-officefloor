@@ -21,8 +21,13 @@ public class FindOrAddPerson {
 
     public void find(@Val PersonRequest request, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
             RateRepository rates, StatementRepository statements, Audit audit, HttpServletRequest http,
-            Out<Person> personOut) {
+            net.officefloor.hq.app.person.SheetTree tree, Out<Person> personOut)
+            throws net.officefloor.hq.app.person.InvalidPersonException {
         Person found = people.findBySheetIdAndNameOrAlias(sheet.getId(), request.name()).orElse(null);
+        if (found == null && tree.takenInTree(sheet.getId(), request.name())) {
+            throw new net.officefloor.hq.app.person.InvalidPersonException(
+                    "That name is already in use on a sheet of this sheet's tree.");
+        }
         if (found == null) {
             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
             found = people.save(new Person(sheet.getId(), request.name(), request.grade()));

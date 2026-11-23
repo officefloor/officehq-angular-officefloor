@@ -6,10 +6,13 @@ import net.officefloor.plugin.variable.Val;
 /** Add a new person to the sheet, refusing a name already in use on it (as a name or an alias). */
 public class BuildPerson {
 
-    public void build(@Val PersonRequest request, @Val Sheet sheet, PersonRepository repository)
+    public void build(@Val PersonRequest request, @Val Sheet sheet, PersonRepository repository, SheetTree tree)
             throws InvalidPersonException {
         if (repository.nameOrAliasTaken(sheet.getId(), request.name())) {
             throw new InvalidPersonException(ApplyPerson.NAME_IN_USE);
+        }
+        if (tree.takenInTree(sheet.getId(), request.name())) {
+            throw new InvalidPersonException(SheetTree.NAME_IN_TREE);
         }
         if (ApplyPerson.contactTaken(repository, sheet.getId(), request.contact(), null)) {
             throw new InvalidPersonException(ApplyPerson.CONTACT_IN_USE);

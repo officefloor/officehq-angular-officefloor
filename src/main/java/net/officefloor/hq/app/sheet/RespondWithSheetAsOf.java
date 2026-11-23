@@ -32,10 +32,10 @@ public class RespondWithSheetAsOf {
             SheetHistories histories, PersonRepository people, ClaimRepository claims, RateRepository rates,
             StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
             PatronRepository patrons, PersonWatchRepository watches, DelegationRepository delegations,
-            HttpServletRequest http, ObjectResponse<SheetResponse> response) throws InvalidTodayException {
+            net.officefloor.hq.app.person.SheetTree tree, HttpServletRequest http, ObjectResponse<SheetResponse> response) throws InvalidTodayException {
         if (asOf == null || asOf.isBlank()) {
             new RespondWithSheet().respond(sheet, people, claims, rates, statements, periods, roles, patrons, watches,
-                    delegations, http, response);
+                    delegations, tree, http, response);
             return;
         }
         LocalDate date;
@@ -44,6 +44,7 @@ public class RespondWithSheetAsOf {
         } catch (DateTimeParseException e) {
             throw new InvalidTodayException("The as-of date must be a real date (yyyy-mm-dd).");
         }
-        response.send(SheetResponse.of(histories.asOf(sheet, date), Audit.user(http)));
+        response.send(SheetResponse.of(histories.asOf(sheet, date), Audit.user(http))
+                .withClashing(tree.clashingOn(sheet.getId())));
     }
 }
