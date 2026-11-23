@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.claim;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Locale;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.PersonRepository;
@@ -34,9 +35,36 @@ public class ApplyClaimAction {
 
     public void apply(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
             SheetRepository sheets, PersonRepository people, RateRepository rates, Out<ClaimNumber> numberOut, HttpServletRequest http,
-            PeriodRepository periods, SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
+            PeriodRepository periods, SheetRoleRepository roles, ClaimNumbering numbering, @Val ClaimReason reason)
+            throws InvalidClaimException {
+        if (action == ClaimAction.VOID) {
+            refuseIfVoidReasonMissing(reason, sheet);
+        }
         numberOut.set(change(action, claim, sheet, repository, people, rates, Audit.user(http), periods, roles,
                 numbering));
+        if (action == ClaimAction.VOID && !reason.value().isEmpty()) {
+            claim.setVoidReason(reason.value());
+            repository.save(claim);
+        }
+    }
+
+    /** While the sheet's list of void reasons is not empty, a void needs a reason from it; one given
+     *  while the list is empty is refused too. */
+    static void refuseIfVoidReasonMissing(ClaimReason reason, Sheet sheet) throws InvalidClaimException {
+        List<String> list = sheet.getVoidReasons();
+        String given = reason == null ? "" : reason.value();
+        if (list.isEmpty()) {
+            if (!given.isEmpty()) {
+                throw new InvalidClaimException("The sheet has no void reasons to choose from.");
+            }
+            return;
+        }
+        if (given.isEmpty()) {
+            throw new InvalidClaimException("Choose the reason the claim is voided.");
+        }
+        if (!list.contains(given)) {
+            throw new InvalidClaimException("\"" + given + "\" is not one of the sheet's void reasons.");
+        }
     }
 
     /** Refuse opening a claim with an empty note whose live due is above the sheet's note threshold in

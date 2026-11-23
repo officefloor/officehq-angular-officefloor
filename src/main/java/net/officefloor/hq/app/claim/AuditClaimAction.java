@@ -55,7 +55,7 @@ public class AuditClaimAction {
         if (action == ClaimAction.VOID && claim.voidedFromSettled()) {
             fields.add("reversed=" + (claim.getSettledDue() == null ? "n/a" : claim.getSettledDue().setScale(2).toPlainString()));
         }
-        if (action == ClaimAction.REJECT) {
+        if (action == ClaimAction.REJECT || (action == ClaimAction.VOID && !reason.value().isEmpty())) {
             fields.add("reason=" + reason.value());
         }
         audit.change(pending && action == ClaimAction.SETTLE ? ClaimAction.PENDING_EVENT : action.event(), sheet.getId(), user, fields.toArray(String[]::new));

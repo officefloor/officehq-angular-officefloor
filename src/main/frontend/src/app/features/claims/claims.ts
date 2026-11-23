@@ -108,6 +108,19 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               [value]="rejectReasons()[c.id] ?? ''"
               (input)="onRejectReason(c, $event)"
             />
+            @if (voidReasons().length) {
+              <label [for]="'claim-void-reason-' + c.id">Void reason</label>
+              <select
+                [id]="'claim-void-reason-' + c.id"
+                data-testid="claim-void-reason"
+                (change)="onVoidReason(c, $event)"
+              >
+                <option value="" [selected]="!voidChoices()[c.id]">Choose a reason</option>
+                @for (r of voidReasons(); track r) {
+                  <option [value]="r" [selected]="voidChoices()[c.id] === r">{{ r }}</option>
+                }
+              </select>
+            }
             @for (a of actions; track a.action) {
               <button
                 type="button"
@@ -282,6 +295,12 @@ export class Claims {
   protected readonly rowErrors = signal<Record<number, string>>({});
   /** Each claim row's typed reason for rejecting it, by claim id. */
   protected readonly rejectReasons = signal<Record<number, string>>({});
+  /** Each claim row's chosen reason for voiding it, from the sheet's list, by claim id. */
+  protected readonly voidChoices = signal<Record<number, string>>({});
+  /** The sheet's list of void reasons: while it is not empty, a void needs one of them. */
+  protected readonly voidReasons = computed(() =>
+    (this.sheets.current()?.voidReasons ?? []).map((v) => v.reason),
+  );
   /** Each claim row's typed date to defer it until, by claim id. */
   protected readonly deferDates = signal<Record<number, string>>({});
   /** Each claim row's typed new date to re-date it to, by claim id. */
@@ -351,6 +370,12 @@ export class Claims {
     this.setRowError(c.id, '');
   }
 
+  protected onVoidReason(c: ClaimDto, e: Event): void {
+    const value = (e.target as HTMLSelectElement).value;
+    this.voidChoices.update((choices) => ({ ...choices, [c.id]: value }));
+    this.setRowError(c.id, '');
+  }
+
   private setRowError(id: number, message: string): void {
     this.rowErrors.update((errors) => {
       const next = { ...errors };
@@ -363,8 +388,24 @@ export class Claims {
   protected async act(c: ClaimDto, action: ClaimAction): Promise<void> {
     this.setRowError(c.id, '');
     try {
-      const reason = action === 'reject' ? (this.rejectReasons()[c.id] ?? '').trim() : '';
+      const reason =
+        action === 'reject'
+          ? (this.rejectReasons()[c.id] ?? '').trim()
+          : action === 'void'
+            ? (this.voidChoices()[c.id] ?? '')
+            : '';
+      if (action === 'void' && this.voidReasons().length && !reason) {
+        this.setRowError(c.id, 'Choose the reason the claim is voided.');
+        return;
+      }
       await this.sheets.claimAction(c.id, action, reason);
+      if (action === 'void') {
+        this.voidChoices.update((choices) => {
+          const next = { ...choices };
+          delete next[c.id];
+          return next;
+        });
+      }
       if (action === 'reject') {
         this.rejectReasons.update((reasons) => {
           const next = { ...reasons };

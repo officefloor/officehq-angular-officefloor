@@ -110,6 +110,18 @@ public class Claim {
         this.tags = tags;
     }
 
+    /** The reason the claim was voided with, from the sheet's list; null when none was given. */
+    @Column(name = "void_reason")
+    private String voidReason;
+
+    public String getVoidReason() {
+        return voidReason;
+    }
+
+    public void setVoidReason(String voidReason) {
+        this.voidReason = voidReason;
+    }
+
     @Column(name = "reminded_on")
     private LocalDate remindedOn;
 

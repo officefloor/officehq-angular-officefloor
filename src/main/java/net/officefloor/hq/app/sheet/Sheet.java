@@ -43,6 +43,25 @@ public class Sheet {
     @Column(name = "tag", nullable = false)
     private java.util.Set<String> tags = new java.util.HashSet<>();
 
+    /** The sheet's list of void reasons: while it is not empty, voiding a claim needs one of them. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "sheet_void_reason", joinColumns = @JoinColumn(name = "sheet_id"))
+    @Column(name = "reason", nullable = false)
+    private java.util.Set<String> voidReasons = new java.util.HashSet<>();
+
+    /** The sheet's void reasons, sorted. */
+    public List<String> getVoidReasons() {
+        return voidReasons == null ? List.of() : voidReasons.stream().sorted().toList();
+    }
+
+    /** Put {@code reason} on the list of void reasons; false when it is already there. */
+    public boolean addVoidReason(String reason) {
+        if (voidReasons == null) {
+            voidReasons = new java.util.HashSet<>();
+        }
+        return voidReasons.add(reason);
+    }
+
     /** Every tag ever used on the sheet's claims, sorted. */
     public List<String> getTags() {
         return tags == null ? List.of() : tags.stream().sorted().toList();

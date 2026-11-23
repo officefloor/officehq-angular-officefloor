@@ -260,6 +260,15 @@ export interface SheetDto {
   gradeGrace: Record<string, string>;
   /** For every tag ever used on the sheet, sorted: the due of the claims that count carrying it. */
   tagTotals: Record<string, string>;
+  /** The sheet's list of void reasons, sorted, each with how many VOID claims were voided with it.
+   *  While it is not empty, voiding a claim needs one of them. */
+  voidReasons: VoidReasonDto[];
+}
+
+/** A reason on the sheet's list of void reasons and the count of VOID claims voided with it. */
+export interface VoidReasonDto {
+  reason: string;
+  count: number;
 }
 
 /** A steward (by) delegating the steward role to a user from a from-date to a to-date (yyyy-MM-dd),
@@ -587,7 +596,8 @@ export class SheetStore {
     );
   }
 
-  /** Change a claim's status ({@code reason}: why a pending claim is rejected). Rejects (HTTP 400)
+  /** Change a claim's status ({@code reason}: why a pending claim is rejected, or the void reason chosen
+   *  from the sheet's list). Rejects (HTTP 400)
    *  when its current status does not allow it. */
   async claimAction(claimId: number, action: ClaimAction, reason = ''): Promise<void> {
     const sheet = this.requireSheet();
@@ -849,6 +859,15 @@ export class SheetStore {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/holidays`, { date }),
+    );
+  }
+
+  /** Add a reason to the sheet's list of void reasons. Rejects (HTTP 400) when it is blank or is
+   *  already on the list. */
+  async addVoidReason(reason: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/void-reasons`, { reason }),
     );
   }
 

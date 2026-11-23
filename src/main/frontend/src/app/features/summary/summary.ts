@@ -93,6 +93,27 @@ function text(c: number): string {
           }
         </tbody>
       </table>
+      <table>
+        <caption>Voided by reason</caption>
+        <thead>
+          <tr>
+            <th scope="col">Reason</th>
+            <th scope="col">Claims</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (v of voidReasons(); track v.reason) {
+            <tr>
+              <th scope="row">{{ v.reason }}</th>
+              <td [attr.data-testid]="'summary-void-' + v.reason + '-count'">{{ v.count }}</td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="2">No void reasons.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
     </section>
   `,
 })
@@ -114,4 +135,6 @@ export class Summary {
   protected readonly periods = computed(() => this.sheets.current()?.periods ?? []);
 
   protected readonly statuses = computed(() => statusCounts(this.people()));
+
+  protected readonly voidReasons = computed(() => this.sheets.current()?.voidReasons ?? []);
 }

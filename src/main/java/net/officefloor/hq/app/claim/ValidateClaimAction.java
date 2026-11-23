@@ -22,6 +22,6 @@ public class ValidateClaimAction {
             throw new InvalidClaimException("Give the reason the claim is rejected.");
         }
         actionOut.set(chosen);
-        reasonOut.set(new ClaimReason(chosen == ClaimAction.REJECT ? reason : ""));
+        reasonOut.set(new ClaimReason(chosen == ClaimAction.REJECT || chosen == ClaimAction.VOID ? reason : ""));
     }
 }
