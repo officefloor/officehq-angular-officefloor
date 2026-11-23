@@ -1,0 +1,467 @@
+diff --git a/src/main/frontend/src/app/app.config.ts b/src/main/frontend/src/app/app.config.ts
+index 2942db6..d19a921 100644
+--- a/src/main/frontend/src/app/app.config.ts
++++ b/src/main/frontend/src/app/app.config.ts
+@@ -3,9 +3,10 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
+ import { provideRouter } from '@angular/router';
+ import { routes } from './app.routes';
+ import { asOfInterceptor } from './core/as-of';
++import { previewInterceptor } from './core/preview';
+ import { storeReadsInterceptor } from './core/reads';
+ 
+ // The app's wiring: the router and the HTTP client (which sends the screen's as-of date and counts the reads in flight).
+ export const appConfig: ApplicationConfig = {
+-  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes), provideHttpClient(withInterceptors([asOfInterceptor, storeReadsInterceptor]))],
++  providers: [provideBrowserGlobalErrorListeners(), provideRouter(routes), provideHttpClient(withInterceptors([asOfInterceptor, previewInterceptor, storeReadsInterceptor]))],
+ };
+diff --git a/src/main/frontend/src/app/core/preview.ts b/src/main/frontend/src/app/core/preview.ts
+new file mode 100644
+index 0000000..e01bff6
+--- /dev/null
++++ b/src/main/frontend/src/app/core/preview.ts
+@@ -0,0 +1,18 @@
++import { HttpInterceptorFn } from '@angular/common/http';
++import { Injectable, inject, signal } from '@angular/core';
++
++/**
++ * The preview date of this screen (yyyy-mm-dd; null: none). While it is set, every figure the screen shows is shown
++ * as if the sheet's today were that date, over the sheet's current records; every change still uses the sheet's real
++ * today. It belongs to this screen only.
++ */
++@Injectable({ providedIn: 'root' })
++export class Preview {
++  readonly date = signal<string | null>(null);
++}
++
++/** Sends the screen's preview date with every request to the store (the store applies it to reads only). */
++export const previewInterceptor: HttpInterceptorFn = (req, next) => {
++  const date = inject(Preview).date();
++  return next(date ? req.clone({ setHeaders: { 'X-Preview': date } }) : req);
++};
+diff --git a/src/main/frontend/src/app/core/sheet.service.ts b/src/main/frontend/src/app/core/sheet.service.ts
+index d93fe9f..2a5acd9 100644
+--- a/src/main/frontend/src/app/core/sheet.service.ts
++++ b/src/main/frontend/src/app/core/sheet.service.ts
+@@ -1,11 +1,18 @@
+ import { HttpClient } from '@angular/common/http';
+ import { Injectable, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
++import { AsOf } from './as-of';
++import { Preview } from './preview';
+ 
+ export interface Sheet {
+   id: string;
+-  /** The sheet's own date (yyyy-mm-dd). Every date decision and default uses it, never the clock. */
++  /**
++   * The date every figure on this screen is shown for (yyyy-mm-dd): the sheet's own date, or the screen's preview date
++   * while one is set. Every figure uses it, never the clock.
++   */
+   today: string;
++  /** The sheet's own date (yyyy-mm-dd), whatever the preview: every change and default uses it. */
++  realToday: string;
+   /** An archived sheet stays visible, but nothing on it can be changed. */
+   archived: boolean;
+   /** The number of the sheet's last bulk settle batch; '' when there has been none. */
+@@ -16,6 +23,8 @@ export interface Sheet {
+ @Injectable({ providedIn: 'root' })
+ export class SheetService {
+   private readonly http = inject(HttpClient);
++  private readonly asOf = inject(AsOf);
++  private readonly preview = inject(Preview);
+   private loadSeq = 0;
+ 
+   readonly current = signal<Sheet | null>(null);
+@@ -26,7 +35,7 @@ export class SheetService {
+     const sheet = await firstValueFrom(
+       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(id)}`, { user }),
+     );
+-    if (seq === this.loadSeq) this.current.set(sheet);
++    if (seq === this.loadSeq) this.current.set(this.shown(sheet));
+   }
+ 
+   /** Change the active sheet's today, then re-read the sheet so everything uses the new date. */
+@@ -39,6 +48,12 @@ export class SheetService {
+     await this.load(sheet.id, user);
+   }
+ 
++  /** The sheet as this screen shows it: its figures for the preview date while one is set (not while shown as of a date). */
++  private shown(sheet: Sheet): Sheet {
++    const preview = this.asOf.date() ? null : this.preview.date();
++    return { ...sheet, realToday: sheet.today, today: preview ?? sheet.today };
++  }
++
+   /** Show the number of the sheet's last bulk settle batch, as a bulk settle reported it. */
+   setLastBatch(id: string, lastBatch: string): void {
+     const sheet = this.current();
+@@ -52,7 +67,7 @@ export class SheetService {
+     const archived = await firstValueFrom(
+       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/archive`, { user }),
+     );
+-    if (this.current()?.id === archived.id) this.current.set(archived);
++    if (this.current()?.id === archived.id) this.current.set(this.shown(archived));
+   }
+ 
+   /** Clone the active sheet to another, never used, id (a steward only). Resolves to the id cloned to. */
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index da9abdd..f6e4620 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
+ import { Component, DestroyRef, ElementRef, afterNextRender, inject, signal } from '@angular/core';
+ import { LOCALES, Locale, LocaleService } from '../../core/locale.service';
+ import { AsOf } from '../../core/as-of';
++import { Preview } from '../../core/preview';
+ import { ColumnsService } from '../../core/columns.service';
+ import { Session } from '../../core/session';
+ import { SheetService } from '../../core/sheet.service';
+@@ -61,7 +62,7 @@ import { TreeSearch } from '../people/tree-search';
+           Sheet: <strong data-testid="sheet-current-id">{{ sheets.current()?.id ?? '' }}</strong>
+         </p>
+         @if (sheets.current(); as sheet) {
+-          <p>Today: <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
++          <p>Today: <strong data-testid="sheet-today">{{ sheet.realToday }}</strong></p>
+           <p>
+             Archived: <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong>
+             <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
+@@ -108,6 +109,22 @@ import { TreeSearch } from '../people/tree-search';
+           @if (asOfError(); as err) {
+             <p role="alert" data-testid="asof-error">{{ err }}</p>
+           }
++          <form (submit)="setPreview($event)" aria-label="Preview date">
++            <label for="preview-date">Preview figures as if today were</label>
++            <input
++              id="preview-date"
++              type="date"
++              data-testid="preview-date"
++              [value]="previewInput()"
++              (input)="previewInput.set(value($event)); previewError.set(null)"
++            />
++            <button type="submit" data-testid="preview-set">Set preview</button>
++            <button type="button" data-testid="preview-clear" (click)="clearPreview()">Clear preview</button>
++          </form>
++          <p>Preview: <strong data-testid="sheet-preview">{{ previewShown() ?? '' }}</strong></p>
++          @if (previewError(); as err) {
++            <p role="alert" data-testid="preview-error">{{ err }}</p>
++          }
+         }
+       </section>
+       @if (sheets.current()) {
+@@ -143,6 +160,7 @@ export class Home {
+   protected readonly session = inject(Session);
+   protected readonly sheets = inject(SheetService);
+   protected readonly asOf = inject(AsOf);
++  private readonly preview = inject(Preview);
+   protected readonly settings = inject(SettingsService);
+   protected readonly localeService = inject(LocaleService);
+   private readonly columns = inject(ColumnsService);
+@@ -167,6 +185,10 @@ export class Home {
+   protected readonly asOfError = signal<string | null>(null);
+   /** The as-of date the sheet on screen was read as of. */
+   protected readonly asOfShown = signal<string | null>(null);
++  protected readonly previewInput = signal('');
++  protected readonly previewError = signal<string | null>(null);
++  /** The preview date the figures on screen were read for. */
++  protected readonly previewShown = signal<string | null>(null);
+   protected readonly cloneInput = signal('');
+   /** The id of the last clone made from the sheet on screen; null when none was made. */
+   protected readonly clonedTo = signal<string | null>(null);
+@@ -291,6 +313,40 @@ export class Home {
+     }
+   }
+ 
++  /** Show every figure as if the sheet's today were the typed date (this screen only), re-read from the store. */
++  protected async setPreview(event: Event): Promise<void> {
++    event.preventDefault();
++    this.previewError.set(null);
++    const date = this.previewInput().trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      this.previewError.set('Pick a date to preview.');
++      return;
++    }
++    await this.showPreview(date);
++  }
++
++  /** Show the figures for the sheet's real today again. */
++  protected async clearPreview(): Promise<void> {
++    this.previewError.set(null);
++    await this.showPreview(null);
++  }
++
++  private async showPreview(date: string | null): Promise<void> {
++    this.preview.date.set(date);
++    const sheet = this.sheets.current();
++    const user = this.session.user();
++    if (!sheet || !user) {
++      this.previewShown.set(date);
++      return;
++    }
++    try {
++      await this.sheets.load(sheet.id, user);
++      if (this.preview.date() === date) this.previewShown.set(date);
++    } catch {
++      this.previewError.set('The sheet could not be loaded.');
++    }
++  }
++
+   protected async cloneSheet(event: Event): Promise<void> {
+     event.preventDefault();
+     if (this.cloning) return;
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index b4a9bfe..e2392aa 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1711,7 +1711,7 @@ export class People {
+    */
+   protected readonly isSteward = computed(() => {
+     const user = this.session.user();
+-    const today = this.sheets.current()?.today ?? '';
++    const today = this.sheets.current()?.realToday ?? '';
+     if (!user) return false;
+     if (this.settings.roles().some((r) => r.name === user && r.role === 'steward')) return true;
+     return !!today && this.settings.delegations().some((d) => d.user === user && d.from <= today && today <= d.to);
+diff --git a/src/main/frontend/src/app/features/people/person-claims.ts b/src/main/frontend/src/app/features/people/person-claims.ts
+index 857bd6e..ff7adf0 100644
+--- a/src/main/frontend/src/app/features/people/person-claims.ts
++++ b/src/main/frontend/src/app/features/people/person-claims.ts
+@@ -587,7 +587,7 @@ export class PersonClaims {
+     // A change of the sheet's today releases every lock in the store: the open editor closes.
+     let today: string | undefined;
+     effect(() => {
+-      const now = this.sheets.current()?.today ?? '';
++      const now = this.sheets.current()?.realToday ?? '';
+       if (today !== undefined && now !== today) untracked(() => this.reset());
+       today = now;
+     });
+@@ -1210,7 +1210,7 @@ export class PersonClaims {
+       return;
+     }
+     // Refused at once where the screen already knows the store would refuse it; the store decides the rest.
+-    const known = this.knownRefusal(c, user, sheet.archived, sheet.today);
++    const known = this.knownRefusal(c, user, sheet.archived, sheet.realToday);
+     if (known) {
+       this.rowError.set({ id: c.id, message: known });
+       return;
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index a2c0760..b623ee5 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -446,8 +446,8 @@ export class Periods {
+       this.genError.set('Load a sheet first.');
+       return;
+     }
+-    const from = this.genFrom().trim() || sheet.today;
+-    const to = this.genTo().trim() || sheet.today;
++    const from = this.genFrom().trim() || sheet.realToday;
++    const to = this.genTo().trim() || sheet.realToday;
+     if (!DATE.test(from) || !DATE.test(to)) {
+       this.genError.set('Pick a from-date and a to-date.');
+       return;
+@@ -547,7 +547,7 @@ export class Periods {
+       this.error.set('Type a name.');
+       return;
+     }
+-    const from = this.from().trim() || sheet.today;
++    const from = this.from().trim() || sheet.realToday;
+     const to = this.to().trim();
+     if (!DATE.test(from) || !DATE.test(to)) {
+       this.error.set('Pick a from-date and a to-date.');
+diff --git a/src/main/java/net/officefloor/hq/app/history/AsOfSchema.java b/src/main/java/net/officefloor/hq/app/history/AsOfSchema.java
+index 11ca2d5..a01d4ff 100644
+--- a/src/main/java/net/officefloor/hq/app/history/AsOfSchema.java
++++ b/src/main/java/net/officefloor/hq/app/history/AsOfSchema.java
+@@ -21,9 +21,26 @@ public class AsOfSchema implements BeanPostProcessor {
+ 
+     private static final ThreadLocal<java.util.Map<String, String>> ANCESTORS = new ThreadLocal<>();
+ 
++    /** Whether this thread's reads are served from a preview of the live store (a preview date as today). */
++    private static final ThreadLocal<Boolean> PREVIEW = new ThreadLocal<>();
++
++    /**
++     * Serve this thread's reads from the preview schema (null: the live store): the live store with a preview date as
++     * every sheet's today. Not an as-of read: the parent sheets' rates are read live.
++     */
++    public static void usePreview(String schema) {
++        if (schema == null) {
++            CURRENT.remove();
++            PREVIEW.remove();
++        } else {
++            CURRENT.set(schema);
++            PREVIEW.set(Boolean.TRUE);
++        }
++    }
++
+     /** Whether this thread's reads are served as of a date. */
+     public static boolean asOf() {
+-        return CURRENT.get() != null;
++        return CURRENT.get() != null && PREVIEW.get() == null;
+     }
+ 
+     /**
+@@ -31,7 +48,7 @@ public class AsOfSchema implements BeanPostProcessor {
+      * did not exist then). Not served as of a date: the live store.
+      */
+     public static String ancestorSchema(String sheetId) {
+-        if (CURRENT.get() == null) {
++        if (CURRENT.get() == null || PREVIEW.get() != null) {
+             return LIVE;
+         }
+         java.util.Map<String, String> m = ANCESTORS.get();
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java b/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java
+index db0ebae..1922178 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyStatement.java
+@@ -45,9 +45,16 @@ public class ApplyStatement {
+         var floor = settings.floor(change.sheetId());
+         List<Claim> theirs = claims.listForPerson(change.sheetId(), id);
+         Dues.Late late = settings.late(change.sheetId(), today);
+-        BigDecimal total = Dues.capped(Dues.totalFor(theirs, person.leftOutLive(today), today,
++        BigDecimal own = Dues.totalFor(theirs, person.leftOutLive(today), today,
+                 (c, date) -> rates.findOn(change.sheetId(), person.gradeOn(date), date, c == null ? null : c.id()).orElse(null), floor,
+-                late, date -> !person.gradeOn(date).equals(person.gradeOn(today))), settings.cap(change.sheetId()).orElse(null),
++                late, date -> !person.gradeOn(date).equals(person.gradeOn(today)));
++        // shared claims move the due-total as the rollup counts them: a holder's part added, the owner's given away
++        BigDecimal part = Rollup.shareParts(people.list(change.sheetId()), claims.list(change.sheetId()), today,
++                rates.book(change.sheetId()), floor, late).get(id);
++        if (part != null && (own != null || part.signum() > 0)) {
++            own = (own == null ? BigDecimal.ZERO.setScale(2) : own).add(part);
++        }
++        BigDecimal total = Dues.capped(own, settings.cap(change.sheetId()).orElse(null),
+                 poolCuts.personTotals(change.sheetId()).getOrDefault(id, BigDecimal.ZERO));
+         Rollup.Snapshot before = rollup.snapshot(change.sheetId());
+         int counted = 0;
+diff --git a/src/main/java/net/officefloor/hq/app/preview/PreviewFilter.java b/src/main/java/net/officefloor/hq/app/preview/PreviewFilter.java
+new file mode 100644
+index 0000000..d6fdeb4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/preview/PreviewFilter.java
+@@ -0,0 +1,65 @@
++package net.officefloor.hq.app.preview;
++
++import jakarta.servlet.FilterChain;
++import jakarta.servlet.ServletException;
++import jakarta.servlet.http.HttpServletRequest;
++import jakarta.servlet.http.HttpServletResponse;
++import java.io.IOException;
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import java.util.regex.Pattern;
++import net.officefloor.hq.app.history.AsOfFilter;
++import net.officefloor.hq.app.history.AsOfSchema;
++import org.springframework.core.Ordered;
++import org.springframework.core.annotation.Order;
++import org.springframework.stereotype.Component;
++import org.springframework.web.filter.OncePerRequestFilter;
++
++/**
++ * A screen with a preview date sends it with every request ({@link #HEADER}). Its reads of a sheet are served as if
++ * the sheet's today were that date, over the sheet's current records ({@link PreviewViews}). Every change goes to the
++ * live store, under the sheet's real today. An as-of date, when also sent, takes precedence.
++ */
++@Component
++@Order(Ordered.HIGHEST_PRECEDENCE + 1)
++public class PreviewFilter extends OncePerRequestFilter {
++
++    /** The preview date (yyyy-mm-dd) of the screen making the request. */
++    public static final String HEADER = "X-Preview";
++
++    private static final Pattern SHEET_READ = Pattern.compile("^/api/sheets/[^/]+/.+$");
++
++    private final PreviewViews views;
++
++    public PreviewFilter(PreviewViews views) {
++        this.views = views;
++    }
++
++    @Override
++    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
++            throws ServletException, IOException {
++        String preview = request.getHeader(HEADER);
++        String asOf = request.getHeader(AsOfFilter.HEADER);
++        String path = request.getRequestURI().substring(request.getContextPath().length());
++        if (preview == null || preview.isBlank() || (asOf != null && !asOf.isBlank())
++                || !"GET".equals(request.getMethod()) || !SHEET_READ.matcher(path).matches()) {
++            chain.doFilter(request, response);
++            return;
++        }
++        LocalDate date;
++        try {
++            date = LocalDate.parse(preview.trim());
++        } catch (DateTimeParseException e) {
++            response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
++            response.setContentType("text/plain;charset=UTF-8");
++            response.getWriter().write("The preview date is not a date.");
++            return;
++        }
++        AsOfSchema.usePreview(views.schemaFor(date));
++        try {
++            chain.doFilter(request, response);
++        } finally {
++            AsOfSchema.usePreview(null);
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/preview/PreviewViews.java b/src/main/java/net/officefloor/hq/app/preview/PreviewViews.java
+new file mode 100644
+index 0000000..5b448c3
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/preview/PreviewViews.java
+@@ -0,0 +1,59 @@
++package net.officefloor.hq.app.preview;
++
++import java.time.LocalDate;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.stream.Collectors;
++import net.officefloor.hq.app.history.SheetTables;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Component;
++
++/**
++ * The store as it is now, but with a preview date standing in for every sheet's today: a schema of views over the
++ * live tables, the sheet's today replaced by the date. A screen with a preview date reads it in place of the store,
++ * so every figure it reads comes out as if the sheet's today were that date, over the sheet's current records.
++ */
++@Component
++public class PreviewViews {
++
++    private final JdbcTemplate jdbc;
++    private final Map<LocalDate, String> built = new HashMap<>();
++    private long next = 0;
++
++    public PreviewViews(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    /** The schema showing the live store with {@code date} as every sheet's today. */
++    public synchronized String schemaFor(LocalDate date) {
++        String schema = built.get(date);
++        if (schema != null) {
++            return schema;
++        }
++        schema = "PREVIEW_" + (++next);
++        jdbc.execute("CREATE SCHEMA " + schema);
++        try {
++            fill(schema, date);
++        } catch (RuntimeException e) {
++            jdbc.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
++            throw e;
++        }
++        built.put(date, schema);
++        return schema;
++    }
++
++    private void fill(String schema, LocalDate date) {
++        List<String> names = jdbc.queryForList("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC'"
++                + " AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME", String.class);
++        for (String name : names) {
++            String q = SheetTables.quote(name);
++            List<String> columns = jdbc.queryForList("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS"
++                    + " WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION", String.class, name);
++            String select = columns.stream().map(c -> name.equalsIgnoreCase("SHEET") && c.equalsIgnoreCase("TODAY")
++                    ? "DATE '" + date + "' AS " + SheetTables.quote(c)
++                    : SheetTables.quote(c)).collect(Collectors.joining(", "));
++            jdbc.execute("CREATE VIEW " + schema + "." + q + " AS SELECT " + select + " FROM PUBLIC." + q);
++        }
++    }
++}
