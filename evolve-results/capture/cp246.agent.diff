@@ -1,0 +1,90 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 898b021..0e4f4b8 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -623,6 +623,8 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+             <th scope="col">Snapshots</th>
+             <th scope="col">Settled</th>
+             <th scope="col">Open</th>
++            <th scope="col">Open claims</th>
++            <th scope="col">Settled claims</th>
+             <th scope="col">Score</th>
+             <th scope="col">Band</th>
+             @for (pd of periods.periods(); track pd.name) {
+@@ -716,6 +718,8 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+               </td>
+               <td data-testid="person-settled-total">{{ formatCents(settledOpen().get(p.id)?.settled ?? 0) }}</td>
+               <td data-testid="person-open-total">{{ formatCents(settledOpen().get(p.id)?.open ?? 0) }}</td>
++              <td data-testid="person-claims-OPEN-count">{{ openSettledCounts().get(p.id)?.open ?? 0 }}</td>
++              <td data-testid="person-claims-SETTLED-count">{{ openSettledCounts().get(p.id)?.settled ?? 0 }}</td>
+               <td data-testid="person-score">{{ score().get(p.id) ?? '0' }}</td>
+               <td data-testid="person-band">{{ band().get(p.id) ?? '' }}</td>
+               @for (pd of periods.periods(); track pd.name) {
+@@ -1176,8 +1180,13 @@ export class People {
+   /** How this user's screen orders the list; the screen only — list order itself is unchanged. */
+   protected readonly sortKey = signal<SortKey>('added');
+   /** The people listed, in the order the screen is sorted; equal keys keep list order. */
+-  protected readonly sortedPeople = computed(() => {
+-    const list = this.shownPeople();
++  protected readonly sortedPeople = computed(() => this.sortPeople(this.shownPeople()));
++  /** Everyone the user may see on the list, retired or not, in the chosen order (figures cover the retired too). */
++  private readonly sortedVisiblePeople = computed(() => {
++    const seen = this.restrictedSeen();
++    return this.sortPeople(seen ? this.people().filter((p) => seen.has(p.id)) : this.people());
++  });
++  private sortPeople(list: Person[]): Person[] {
+     const sort = this.sortKey();
+     if (sort === 'added') return list;
+     const keyed = list.map((p, i) => ({ p, i }));
+@@ -1204,7 +1213,7 @@ export class People {
+       };
+     }
+     return keyed.sort((a, b) => cmp(a.p, b.p) || a.i - b.i).map((k) => k.p);
+-  });
++  }
+   protected setSortKey(event: Event): void {
+     const v = (event.target as HTMLSelectElement).value;
+     this.sortKey.set(v === 'name' || v === 'grade' || v === 'due-total' ? v : 'added');
+@@ -1737,6 +1746,17 @@ export class People {
+     return totals;
+   });
+   /** The sheet's settled-total and open-total: everyone's figure added up, trimmed (see {@link trimmedSum}). */
++  /** Each person's count of their claims whose status is OPEN, and of those whose status is SETTLED. */
++  protected readonly openSettledCounts = computed(() => {
++    const by = new Map<string, { open: number; settled: number }>();
++    for (const [personId, claims] of this.claimsByPerson()) {
++      by.set(personId, {
++        open: claims.filter((c) => c.status === 'OPEN').length,
++        settled: claims.filter((c) => c.status === 'SETTLED').length,
++      });
++    }
++    return by;
++  });
+   protected readonly settledOpenTotals = computed(() => {
+     const figures = [...this.settledOpen().values()];
+     return {
+@@ -3171,7 +3191,7 @@ export class People {
+       return found;
+     };
+     this.snapshotLines.set(
+-      this.sortedPeople().map((p) => {
++      this.sortedVisiblePeople().map((p) => {
+         const then = on(p, from);
+         const now = to === '' ? (due.get(p.id) ?? 'n/a') : on(p, to);
+         return `${p.name} ${then} ${now}`.trim();
+diff --git a/src/main/java/net/officefloor/hq/app/claim/GeneratePlanClaims.java b/src/main/java/net/officefloor/hq/app/claim/GeneratePlanClaims.java
+index 4b7287a..84fb7d9 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/GeneratePlanClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/GeneratePlanClaims.java
+@@ -30,6 +30,11 @@ public class GeneratePlanClaims {
+             ClaimRepository claims, PeriodRepository periods, SettingsRepository settings, RateRepository rates, Audit audit,
+             Rollup rollup, Out<PlanClaims> out) throws InvalidPlanException {
+         String sheetId = change.sheetId();
++        if (SettingsRepository.VIEWER_REFUSED.equals(change.refusal())) {
++            // A viewer's generate makes nothing for them: it writes nothing and reports none made.
++            out.set(new PlanClaims(List.of()));
++            return;
++        }
+         periods.lockSheet(sheetId);
+         LocalDate today = sheets.find(sheetId).orElseThrow().today();
+         List<Claim> made = new ArrayList<>();
