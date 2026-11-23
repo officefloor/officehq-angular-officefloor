@@ -1,0 +1,64 @@
+{
+  "checkpoint": 1,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp01_signin-and-sheet",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Anyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAnyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c721c8973ecf342d5c8b544a9695bfb959c4609d",
+  "reset_sha": "",
+  "preagent_sha": "5231d898f19b4908baeb10173ff3cb46d33c76bc",
+  "prev_sha": "5231d898f19b4908baeb10173ff3cb46d33c76bc",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4326472,
+    "input_tokens": 22,
+    "output_tokens": 5654,
+    "cache_read_tokens": 307556,
+    "cache_creation_tokens": 32246,
+    "num_turns": 11,
+    "duration_ms": 118732,
+    "duration_api_ms": 49954,
+    "model": "claude-opus-5-5",
+    "session_id": "73f212a6-8cd3-4d09-8934-b93a0489a8c8",
+    "stop_reason": "success",
+    "result_text": "I added sign-in and sheet loading on the one screen at `/`, and `bin/e2e` passes (1 test, 1 passed).\n\n**What you see:**\n- You start at a sign-in form: type a name and press Sign in. There's no password. A blank name is refused with an error.\n- Once signed in, your name shows on screen with a sheet-id box and a Load button underneath.\n- Loading a sheet shows its id. A blank id is refused with an error, and so is a load that fails.\n\n**Stored data:** a new database migration (`V1__sheet.sql`) adds a `sheet` table. Loading an id that has never been used adds an empty sheet to it.\n\n**Server:** loading a sheet calls a new endpoint, `PUT /api/sheets/{sheetId}`. It reads the sheet from the database, or creates it if it's new, and returns it. Following `DESIGN.md`, the endpoint is a YAML route with one small class per step; the code is in the `sheet` package under `src/main/java/net/officefloor/hq/app`.\n\n**Front end:**\n- `features/home/home.ts` is now the sign-in and sheet screen.\n- Two small services hold the state: `core/session.ts` for who is signed in, and `core/sheet-store.ts` for the active sheet. A sheet is re-read from the server every time it's loaded.\n- If two loads overlap, only the last one updates the screen.\n\nThe signed-in name is kept only in the browser and isn't sent to the server yet. Later changes that need to know who made a change (for example, to fill `by=<user>` in audit records) will have to pass it along.\n\nThe old \"Nothing here yet\" placeholder's `home-empty` test id still exists and now shows \"No sheet loaded.\" until a sheet is loaded. I kept it because `AGENTS.md` says test ids are never removed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4326472,
+        "num_turns": 11,
+        "duration_ms": 118732,
+        "duration_api_ms": 49954,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp01.agent.jsonl",
+  "agent_diff_file": "cp01.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
