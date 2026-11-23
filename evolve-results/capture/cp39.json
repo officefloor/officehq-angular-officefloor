@@ -1,0 +1,64 @@
+{
+  "checkpoint": 39,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp39_claim-log",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each claim its status log: one line per status it has had, oldest first, as\n<STATUS> by <user> on <date> due=<due>, where the date is the sheet's today when the change was\nmade and the due is the claim's due as it was computed at that moment (including the DRAFT line\nwritten when the claim was added).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each claim its status log: one line per status it has had, oldest first, as\n<STATUS> by <user> on <date> due=<due>, where the date is the sheet's today when the change was\nmade and the due is the claim's due as it was computed at that moment (including the DRAFT line\nwritten when the claim was added).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2c20a2dc8a29ff7ae62ef368cb208eaa94337c5b",
+  "reset_sha": "",
+  "preagent_sha": "f914b2e78e73dd782c1883a078ada3b7fc557ec6",
+  "prev_sha": "f914b2e78e73dd782c1883a078ada3b7fc557ec6",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5463444,
+    "input_tokens": 26,
+    "output_tokens": 6037,
+    "cache_read_tokens": 458742,
+    "cache_creation_tokens": 41719,
+    "num_turns": 13,
+    "duration_ms": 158454,
+    "duration_api_ms": 56170,
+    "model": "claude-opus-5-5",
+    "session_id": "7d1359e5-23b9-41a1-8bd0-7e20508d7519",
+    "stop_reason": "success",
+    "result_text": "Each claim now shows its status log, and all 4 tests in `bin/e2e` pass.\n\nEach line reads `<STATUS> by <user> on <sheet's today> due=<due>`, oldest first. The due is the amount the claim would have shown just after that change, or `n/a` if no rate applied. A line is written when:\n- a claim is added (the DRAFT line), from either the claim form or quick-add;\n- a single claim's status changes: open, settle, approve, reject or void (a settle that goes to PENDING logs PENDING);\n- claims are opened in bulk.\n\nRefused actions write nothing, because the line is only added once the change has passed its checks.\n\n**How it's stored:**\n- **Database:** a new migration, `V29__claim_status_log.sql`, adds a `status_log` column to `claim`. Claims created before this change start with an empty log, since their past changes weren't recorded.\n- **Server:** the new `ClaimLog.java` builds each line. `BuildClaim`, `ApplyClaimAction` and `BulkOpenClaims` call it, and `ClaimResponse` sends the lines as a new `log` field.\n- **Screen:** `claims.ts` lists the lines under each claim, each marked `data-testid=\"claim-log-line\"`.\n\nEditing a claim or moving it to another person isn't a status change, so neither adds a line.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5463444,
+        "num_turns": 13,
+        "duration_ms": 158454,
+        "duration_api_ms": 56170,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp39.agent.jsonl",
+  "agent_diff_file": "cp39.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

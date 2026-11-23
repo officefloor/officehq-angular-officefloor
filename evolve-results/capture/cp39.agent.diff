@@ -1,0 +1,185 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 6e92c30..9af7edc 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -29,6 +29,8 @@ export interface ClaimDto {
+   overdue: 'yes' | 'no';
+   /** For a correction (a negative amount), the number of the settled claim it corrects; else ''. */
+   corrects: string;
++  /** The claim's status log, oldest first: "<STATUS> by <user> on <date> due=<due>". */
++  log: string[];
+ }
+ 
+ /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index fa4d51e..929e595 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -73,6 +73,11 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+             @if (c.period) {— period }<span data-testid="claim-period">{{ c.period }}</span>
+             — due by <span data-testid="claim-due-by">{{ c.dueBy }}</span>
+             — overdue <span data-testid="claim-overdue">{{ c.overdue }}</span>
++            <ol aria-label="Status log">
++              @for (line of c.log; track $index) {
++                <li data-testid="claim-log-line">{{ line }}</li>
++              }
++            </ol>
+             <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
+             <input
+               [id]="'claim-reject-reason-' + c.id"
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+index 7051b18..23b75bc 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+@@ -83,6 +83,7 @@ public class ApplyClaimAction {
+             }
+         }
+         claim.setStatus(pending ? ClaimStatus.PENDING : action.to());
++        ClaimLog.record(claim, sheet, people, rates, user);
+         repository.save(claim);
+         numberOut.set(new ClaimNumber(claim.getNumber()));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+index f69f33e..2a26990 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BuildClaim.java
+@@ -11,7 +11,8 @@ import net.officefloor.plugin.variable.Val;
+ public class BuildClaim {
+ 
+     public void build(@Val ClaimInput input, @Val Sheet sheet, @Val Person person, ClaimRepository repository,
+-            PeriodRepository periods) throws InvalidClaimException {
++            PeriodRepository periods,
++            net.officefloor.hq.app.rate.RateRepository rates, jakarta.servlet.http.HttpServletRequest http) throws InvalidClaimException {
+         ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "added", input.dateOn(sheet));
+         RetiredPeople.refuseIfAfterRetirement(person, input.dateOn(sheet));
+         Corrections.refuseIfNotCorrecting(repository, sheet.getId(), person.getId(), input);
+@@ -20,6 +21,7 @@ public class BuildClaim {
+         LocalDate date = input.dateOn(sheet);
+         claim.setDueBy(date.plusDays(sheet.termsFor(person.gradeOn(date))));
+         claim.setCorrectsDate(Corrections.correctedDate(repository, sheet.getId(), person.getId(), input));
++        ClaimLog.record(claim, sheet, person, rates, net.officefloor.hq.app.Audit.user(http));
+         repository.save(claim);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+index bce651f..dd08413 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+@@ -57,6 +57,7 @@ public class BulkOpenClaims {
+             claim.setNumber(numbering.next(sheet, claim.getDate()));
+             claim.setOpenedBy(user);
+             claim.setStatus(ClaimAction.OPEN.to());
++            ClaimLog.record(claim, sheet, people, rates, user);
+             claims.save(claim);
+             claims.flush();
+             audit.change(ClaimAction.OPEN.event(), sheet.getId(), user,
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index e84c722..79fdd4a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -75,6 +75,10 @@ public class Claim {
+     @Column(name = "due_by")
+     private LocalDate dueBy;
+ 
++    /** The claim's status log: one line per status it has had, oldest first (see {@link ClaimLog}). */
++    @Column(name = "status_log", nullable = false, length = 1000000)
++    private String statusLog = "";
++
+     protected Claim() {
+     }
+ 
+@@ -88,6 +92,16 @@ public class Claim {
+         this.status = ClaimStatus.DRAFT.name();
+     }
+ 
++    /** The claim's status log lines, oldest first. */
++    public java.util.List<String> getStatusLog() {
++        return statusLog == null || statusLog.isEmpty() ? java.util.List.of() : java.util.List.of(statusLog.split("\n"));
++    }
++
++    /** Add a line to the end of the claim's status log. */
++    public void appendStatusLog(String line) {
++        statusLog = statusLog == null || statusLog.isEmpty() ? line : statusLog + "\n" + line;
++    }
++
+     public LocalDate getDueBy() {
+         return dueBy;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimLog.java b/src/main/java/net/officefloor/hq/app/claim/ClaimLog.java
+new file mode 100644
+index 0000000..75b63d2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimLog.java
+@@ -0,0 +1,35 @@
++package net.officefloor.hq.app.claim;
++
++import java.math.BigDecimal;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rate.Rate;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.sheet.Sheet;
++
++/** Writes a line to a claim's status log for the status it now has: who made the change, the sheet's
++ *  today and the due the claim shows at that moment ("n/a" when none). */
++public final class ClaimLog {
++
++    private ClaimLog() {
++    }
++
++    /** Log the claim's current status, its person looked up on the sheet. */
++    public static void record(Claim claim, Sheet sheet, PersonRepository people, RateRepository rates, String user) {
++        Person person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).orElse(null);
++        record(claim, sheet, person, rates, user);
++    }
++
++    /** Log the claim's current status for its {@code person} (null: no rate applies). */
++    public static void record(Claim claim, Sheet sheet, Person person, RateRepository rates, String user) {
++        BigDecimal pct = null;
++        if (person != null) {
++            String grade = person.gradeOn(claim.getDate());
++            pct = Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), grade), grade, claim.getDate());
++        }
++        BigDecimal due = ClaimResponse.shownDue(claim, pct, sheet.getFloor(), sheet.getTerms(), sheet.getToday(),
++                sheet.getLatePct(), sheet.policyDateInForce());
++        claim.appendStatusLog(claim.getStatus().name() + " by " + user + " on " + sheet.getToday() + " due="
++                + (due == null ? "n/a" : due.toPlainString()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index b554106..041de18 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -13,11 +13,12 @@ import net.officefloor.hq.app.sheet.Sheet;
+  *  totalled instead of the live figure), else "no"; period is the name of the sheet's period whose
+  *  dates contain the claim's date, or "" when none does; dueBy is the due-by fixed when the claim
+  *  was created: its date plus the terms of its person's grade in force on that date (yyyy-MM-dd); overdue is "yes" when the claim is OPEN or PENDING and its due-by is before the sheet's
+- *  today, else "no"; corrects is, for a correction, the number of the claim it corrects, else "".
++ *  today, else "no"; corrects is, for a correction, the number of the claim it corrects, else "";
++ *  log is the claim's status log, oldest first.
+  *  A correction (a negative amount) has its amount times the rate, with no floor and no late charge. */
+ public record ClaimResponse(long id, String amount, String date, String note, String due,
+         String status, String number, String openedBy, String stated, String period, String dueBy,
+-        String overdue, String corrects) {
++        String overdue, String corrects, java.util.List<String> log) {
+ 
+     /** {@code pct} is the rate for the claim's person's grade on the claim's date, or null when none. */
+     public static ClaimResponse from(Claim claim, BigDecimal pct, BigDecimal floor) {
+@@ -54,7 +55,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
+                 claim.getOpenedBy() == null ? "" : claim.getOpenedBy(),
+                 claim.isStated() ? "yes" : "no", period, dueBy(claim, terms).toString(),
+                 isOverdue(claim, terms, today) ? "yes" : "no",
+-                claim.getCorrects() == null ? "" : claim.getCorrects().toString());
++                claim.getCorrects() == null ? "" : claim.getCorrects().toString(), claim.getStatusLog());
+     }
+ 
+     /** The claim's due-by: the one fixed when it was created (or, for a claim without one, its date
+diff --git a/src/main/resources/db/migration/V29__claim_status_log.sql b/src/main/resources/db/migration/V29__claim_status_log.sql
+new file mode 100644
+index 0000000..1cc315d
+--- /dev/null
++++ b/src/main/resources/db/migration/V29__claim_status_log.sql
+@@ -0,0 +1,3 @@
++-- A claim's status log: one line per status it has had, oldest first, each
++-- "<STATUS> by <user> on <sheet's today> due=<due as computed then>". Existing claims start empty.
++ALTER TABLE claim ADD COLUMN status_log VARCHAR(1000000) DEFAULT '' NOT NULL;
