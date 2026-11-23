@@ -333,6 +333,8 @@ export interface SheetDto {
   alertThreshold: string;
   /** The rounding mode in force on the sheet's today: half-up or half-even, '' when none. */
   rounding: string;
+  /** Everyone's due-total added up, with no trimming (skipping n/a), two decimals. */
+  classicDueTotal: string;
   /** The parent sheet's id ('' when none): its rates stand in where this sheet has none. Not dated. */
   parent: string;
   /** The ids of the people whose name or an alias another sheet of the sheet's tree uses. */
@@ -499,6 +501,9 @@ export interface PeriodDto {
   fy: string;
   /** The most OPEN or PENDING claims a person may have in the period; '' for no cap. */
   cap: string;
+  /** The classic due-total: the due of the claims in it that count by their status now (OPEN,
+   *  SETTLED, PENDING); once closed, the figure fixed when it was closed. */
+  classicDueTotal: string;
 }
 
 export interface PeriodInput {

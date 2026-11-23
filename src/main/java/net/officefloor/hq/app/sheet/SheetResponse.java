@@ -44,7 +44,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<String> holidays, Map<String, String> gradeGrace, Map<String, String> tagTotals,
         List<VoidReasonRow> voidReasons, Map<String, String> gradeProof, Map<String, String> monthTotals,
         String lastBatch, List<TemplateRow> templates, List<PoolRow> pools, String pot, String parent,
-        List<Long> clashing, List<PlanRow> plans, String fiscalStartMonth, String alertThreshold, String rounding) {
+        List<Long> clashing, List<PlanRow> plans, String fiscalStartMonth, String alertThreshold, String rounding,
+        String classicDueTotal) {
 
     /** A person's plan: its id (its place in the order plans were added), the person's id, amount (two
      *  decimals), start, every (days; 0 for a monthly plan), end, how many claims it has made so far and
@@ -58,7 +59,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withWatched(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding);
+                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal);
     }
 
     /** The sheet with the ids of its people whose name or an alias is used on another sheet of its tree
@@ -66,14 +67,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withClashing(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth, alertThreshold, rounding);
+                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal);
     }
 
     /** The sheet with its delegations, in the order they were made. */
     public SheetResponse withDelegations(List<DelegationRow> rows) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding);
+                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal);
     }
 
     /** The sheet with the people {@code user} watches and the sheet's delegations. */
@@ -127,7 +128,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
 
     /** One of the sheet's periods: its name, from and to dates, due-total with two decimals (the sum of
      *  its people's figures for it, fixed when it was closed, once closed) and closed (yes/no, or soft while soft-closed) and fy (FY<yyyy>, the fiscal year its from-date falls in) and cap (its cap on open claims per person, "" when none). */
-    public record PeriodRow(String name, String from, String to, String dueTotal, String closed, String fy, String cap) {
+    public record PeriodRow(String name, String from, String to, String dueTotal, String closed, String fy, String cap,
+            String classicDueTotal) {
     }
 
     /** One of the sheet's rates: its grade, from-date ("" when none) and percent with two decimals and to-date ("" when none), and how many
@@ -188,7 +190,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                                         .map(t -> new BigDecimal(t.dueTotal()))
                                         .reduce(BigDecimal.ZERO, BigDecimal::add)).setScale(2).toPlainString(),
                         pd.isSoftClosed() ? "soft" : pd.isClosed() ? "yes" : "no", sheet.fiscalYearOf(pd.getFrom()),
-                        pd.getCap() == null ? "" : pd.getCap().toString()))
+                        pd.getCap() == null ? "" : pd.getCap().toString(),
+                        classicPeriodDue(withPeriods, pd, today).toPlainString()))
                 .toList();
         return new SheetResponse(sheet.getId(), sheet.getToday().toString(), shown,
                 shown.stream().map(p -> new BigDecimal(p.claimed())).reduce(BigDecimal.ZERO, BigDecimal::add)
@@ -221,7 +224,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                         pl.nextDates(sheet.getToday(), 5).stream().map(LocalDate::toString).toList())).toList(),
                 String.valueOf(sheet.getFiscalStartMonth()),
                 sheet.getAlertThreshold() == null ? "" : sheet.getAlertThreshold().setScale(2).toPlainString(),
-                sheet.getRounding() == null ? "" : sheet.getRounding());
+                sheet.getRounding() == null ? "" : sheet.getRounding(),
+                plainSum(shown.stream().map(PersonResponse::dueTotal).filter(d -> !"n/a".equals(d)).toList()));
     }
 
     /** A member of a pool: the person's id and name (for a pool as the member: 0 and the pool's name, with
@@ -487,6 +491,25 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
             return period.closedTotalOf(person.id());
         }
         return livePeriodDue(person, period, today);
+    }
+
+    /** The classic due-total of the period: fixed when it was closed (each person's figure added up),
+     *  else the due of every person's claims in it that count by the status they have now (OPEN,
+     *  SETTLED and PENDING), each at the due shown now, skipping n/a. */
+    private static BigDecimal classicPeriodDue(List<PersonResponse> people, Period period, LocalDate today) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (PersonResponse p : people) {
+            if (period.isClosed()) {
+                total = total.add(period.closedTotalOf(p.id()));
+                continue;
+            }
+            for (ClaimResponse c : p.claims()) {
+                if (c.period().equals(period.getName()) && p.counts(c, today) && !"n/a".equals(c.due())) {
+                    total = total.add(new BigDecimal(c.due()));
+                }
+            }
+        }
+        return total.setScale(2);
     }
 
     /** The due of the person's claims dated in the period that counted by the status they had at the end

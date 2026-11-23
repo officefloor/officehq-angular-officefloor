@@ -117,6 +117,27 @@ function text(c: number): string {
         </tbody>
       </table>
     </section>
+    <section aria-label="Classic summary">
+      <h2>Classic summary</h2>
+      <p>Due-total: <strong data-testid="classic-due-total">{{ classicDueTotal() }}</strong></p>
+      <table>
+        <caption>By period (claims counted by their status now)</caption>
+        <thead>
+          <tr>
+            <th scope="col">Period</th>
+            <th scope="col">Due-total</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of classicPeriods(); track p.name) {
+            <tr>
+              <th scope="row">{{ p.name }}</th>
+              <td [attr.data-testid]="'classic-period-' + p.name + '-due-total'">{{ p.classicDueTotal }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </section>
   `,
 })
 export class Summary {
@@ -143,6 +164,10 @@ export class Summary {
     );
     return periods.map((p) => ({ ...p, change: change.get(p.name) ?? '' }));
   });
+
+  protected readonly classicPeriods = computed(() => this.sheets.current()?.periods ?? []);
+
+  protected readonly classicDueTotal = computed(() => this.sheets.current()?.classicDueTotal ?? '');
 
   protected readonly statuses = computed(() => statusCounts(this.people()));
 
