@@ -1,0 +1,64 @@
+{
+  "checkpoint": 26,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp26_late-charge",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a late percent (two decimals, settings, 0.00 unless changed; SETTING_CHANGED\nkey=late-pct value=<percent>). An overdue claim's due gains the late percent of its figure (the\nbound figure if a statement binds it, else the floored live figure) for every full 30 days it is\noverdue, rounded like due and added on top. The late charge is never bound by a statement: a\nstatement binds the figure under it, and the charge keeps following the sheet's today. Settling\nfreezes the charge in, and the overdue-total includes it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a late percent (two decimals, settings, 0.00 unless changed; SETTING_CHANGED\nkey=late-pct value=<percent>). An overdue claim's due gains the late percent of its figure (the\nbound figure if a statement binds it, else the floored live figure) for every full 30 days it is\noverdue, rounded like due and added on top. The late charge is never bound by a statement: a\nstatement binds the figure under it, and the charge keeps following the sheet's today. Settling\nfreezes the charge in, and the overdue-total includes it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "08698a770e6bdd71dcdee5fcec1039448c452bde",
+  "reset_sha": "",
+  "preagent_sha": "ecc854340e05d994c12ef07838c64eb1169b412d",
+  "prev_sha": "ecc854340e05d994c12ef07838c64eb1169b412d",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1293377999999998,
+    "input_tokens": 34,
+    "output_tokens": 13953,
+    "cache_read_tokens": 935869,
+    "cache_creation_tokens": 82871,
+    "num_turns": 17,
+    "duration_ms": 248102,
+    "duration_api_ms": 124266,
+    "model": "claude-opus-5-5",
+    "session_id": "b04c524f-ecae-4a82-925c-48d6540b2215",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a late percent setting, and overdue claims carry a late charge on top of their due. `bin/e2e` passes all 4 acceptance tests, including the audit-file checks.\n\n**How the charge works**\n- **Formula:** the charge is late percent \u00d7 number of full 30-day periods overdue, applied to the claim's figure. It's rounded the same way as due (half to even, two decimals) and added on top. The figure is the one a statement bound, or the live figure (raised to the floor) if no statement binds it.\n- **Statements:** a statement still binds only the figure under the charge, so the charge keeps following the sheet's today. The statement's own due-total does include the charge (the spec expects `STATEMENT \u2026 due-total=3.76`).\n- **Where it shows:** the charge is in the claim's due, the person and sheet due-totals, the overdue-totals, the period due-totals and the ROLLUP/TOTALS audit lines.\n\n**Two changes to existing behaviour you should know about**\n- **Settling now uses the bound figure.** Before, settling always fixed the live figure, ignoring any statement. Now it freezes what the claim shows: the bound figure if a statement binds it, plus any late charge. The spec requires this (the settled claim must show `due=2.40`, not the 4.80 the live figure would give). This applies to every stated claim, not only overdue ones, and the clerk-limit check uses the same figure.\n- **Statements now use the sheet's terms.** `TakeStatement` was computing the due-total with the default 14-day terms instead of the sheet's setting. It now uses the sheet's terms, so it knows correctly which claims are overdue.\n\n**Setting**\n- The `late-pct` field on the settings form takes up to two decimals; blank means 0.00. A bad value shows `settings-error`.\n- Saving it writes `SETTING_CHANGED \u2026 key=late-pct value=<pct>`, followed by any ROLLUP/TOTALS lines it moved.\n- It's stored in a new `sheet.late_pct` column (migration `V21__sheet_late_pct.sql`), defaulting to 0.00.\n\nThe main code changes are in `ClaimResponse` (new `shownDue` and `lateCharge`), `PersonResponse`, `SheetResponse`, `ApplyClaimAction`, `TakeStatement` and the settings classes. On the front end, `settings.ts` and `sheet-store.ts` changed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1293377999999998,
+        "num_turns": 17,
+        "duration_ms": 248102,
+        "duration_api_ms": 124266,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp26.agent.jsonl",
+  "agent_diff_file": "cp26.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
