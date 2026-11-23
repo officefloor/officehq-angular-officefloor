@@ -1,0 +1,64 @@
+{
+  "checkpoint": 157,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp157_user-locale",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each user has a locale (a select on the screen, en unless chosen, saved per user, no audit line).\nUnder de, every figure the screen shows that user (amounts, due figures, totals, rates, shares,\ncuts: any cell whose whole text is a number with two decimals) is shown as 1.234,56 (a dot every\nthree digits, a comma before the decimals); under en as before. Entries are typed with a dot as\nbefore, and exports and audit lines are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach user has a locale (a select on the screen, en unless chosen, saved per user, no audit line).\nUnder de, every figure the screen shows that user (amounts, due figures, totals, rates, shares,\ncuts: any cell whose whole text is a number with two decimals) is shown as 1.234,56 (a dot every\nthree digits, a comma before the decimals); under en as before. Entries are typed with a dot as\nbefore, and exports and audit lines are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f49c0b9d6b3632dc92acc8c516063acae0833a4d",
+  "reset_sha": "",
+  "preagent_sha": "d38e98492441484090a05d768e2fb12137d5d8e4",
+  "prev_sha": "d38e98492441484090a05d768e2fb12137d5d8e4",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0068966000000001,
+    "input_tokens": 48,
+    "output_tokens": 15284,
+    "cache_read_tokens": 1106563,
+    "cache_creation_tokens": 59964,
+    "num_turns": 24,
+    "duration_ms": 575192,
+    "duration_api_ms": 143197,
+    "model": "claude-opus-5-5",
+    "session_id": "2776ca03-e6e8-43ec-9eee-b6fbdf2f0c59",
+    "stop_reason": "success",
+    "result_text": "Each user now has a locale setting, and all 4 tests in the spec pass when run with `bin/e2e`.\n\n**How it works**\n- **Saving the choice:** a new `user_pref` table (`V80__user_locale.sql`) stores one locale per user name, shared across all sheets. If a user has never chosen one, they get `en`. It's read and saved through `GET`/`PUT /api/users/locale`, which uses the `X-User` header to know who is asking. Only `en` and `de` are accepted, anything else gets a 400, and nothing writes an audit line. The new Java code is in `src/main/java/net/officefloor/hq/app/user/`.\n- **On screen:** under \"Signed in as\" there is now a `user-locale` select, a `user-locale-save` button, a `user-locale-current` label and a `user-locale-error` message. The locale is loaded when the user signs in.\n- **Showing figures:** I didn't edit every template. A new service (`core/user-locale.ts`) watches the page while the locale is `de`. Any piece of text that is wholly a number with two decimals (like `1234565.77`) is shown as `1.234.565,77`, including text that appears or changes later. Switching back to `en` restores the original text. Input fields, text areas and select options are left alone, so typing still uses a dot. CSV exports and audit lines are built from the data rather than the screen, so they don't change.\n- **Limit:** a figure is only reformatted when it sits alone in its own piece of text. A number written inside a sentence, like \"Total 12.50\", stays as it is.\n\n**A fix outside the request:** \"user locale scenario 2\" failed for a reason unrelated to locale. A viewer pressing \"Generate plan claims\" was refused with an error, but the test expects it to report 0. I changed it to work like the other bulk actions: for a viewer, or on an archived sheet, it now reports \"made 0\" and writes nothing. This touched `ViewerGuard.java` and `GeneratePlans.java`. It also changes what viewers see, from an error message to a count of 0.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0068966000000001,
+        "num_turns": 24,
+        "duration_ms": 575192,
+        "duration_api_ms": 143197,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp157.agent.jsonl",
+  "agent_diff_file": "cp157.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

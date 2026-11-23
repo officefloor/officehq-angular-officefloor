@@ -1,0 +1,473 @@
+diff --git a/src/main/frontend/src/app/core/user-locale.ts b/src/main/frontend/src/app/core/user-locale.ts
+new file mode 100644
+index 0000000..a5289e4
+--- /dev/null
++++ b/src/main/frontend/src/app/core/user-locale.ts
+@@ -0,0 +1,126 @@
++import { DOCUMENT } from '@angular/common';
++import { HttpClient } from '@angular/common/http';
++import { Injectable, effect, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session } from './session';
++
++/** The locales a user may choose. */
++export const LOCALES = ['en', 'de'] as const;
++export type AppLocale = (typeof LOCALES)[number];
++
++/** A text that is wholly a figure with two decimals, as the app shows it under en (e.g. -1234.56). */
++const FIGURE = /^(\s*)(-?)(\d+)\.(\d{2})(\s*)$/;
++
++/** Elements whose text is not a shown figure (or is a form value), left untouched. */
++const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'OPTION']);
++
++/** A figure under de: a dot every three digits, a comma before the decimals. */
++export function deFigure(text: string): string | null {
++  const m = FIGURE.exec(text);
++  if (!m) return null;
++  const whole = m[3].replace(/\B(?=(\d{3})+(?!\d))/g, '.');
++  return `${m[1]}${m[2]}${whole},${m[4]}${m[5]}`;
++}
++
++/**
++ * The signed-in user's locale (en unless chosen, kept per user on the server, never audited) and how
++ * the screen shows figures under it. Under de every text on the screen that is wholly a number with
++ * two decimals is shown as 1.234,56; under en it is shown as the app renders it. Only the display
++ * changes: entries, exports and audit lines keep the dot.
++ */
++@Injectable({ providedIn: 'root' })
++export class UserLocale {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++  private readonly document = inject(DOCUMENT);
++
++  /** The locale stored for the signed-in user. */
++  readonly locale = signal<AppLocale>('en');
++
++  /** Text nodes shown under de: what the app rendered there and what is shown instead. */
++  private readonly shown = new Map<Text, { original: string; formatted: string }>();
++  private observer: MutationObserver | null = null;
++
++  constructor() {
++    effect(() => {
++      const user = this.session.user();
++      this.locale.set('en');
++      if (user) void this.load();
++    });
++    effect(() => this.apply(this.locale()));
++  }
++
++  /** Re-read the signed-in user's locale from the server. */
++  async load(): Promise<void> {
++    const user = this.session.user();
++    try {
++      const res = await firstValueFrom(this.http.get<{ locale: string }>('/api/users/locale'));
++      if (this.session.user() === user) this.locale.set(asLocale(res.locale));
++    } catch {
++      /* keep en */
++    }
++  }
++
++  /** Save the signed-in user's locale; throws when the server refuses it. */
++  async save(locale: string): Promise<void> {
++    const res = await firstValueFrom(this.http.put<{ locale: string }>('/api/users/locale', { locale }));
++    this.locale.set(asLocale(res.locale));
++  }
++
++  private apply(locale: AppLocale): void {
++    const body = this.document.body;
++    const view = this.document.defaultView;
++    if (!body || !view || typeof view.MutationObserver === 'undefined') return;
++    if (locale === 'de') {
++      if (!this.observer) {
++        this.observer = new view.MutationObserver((records) => this.onMutations(records));
++        this.observer.observe(body, { subtree: true, childList: true, characterData: true });
++      }
++      this.formatTree(body);
++    } else {
++      this.observer?.disconnect();
++      this.observer = null;
++      for (const [node, s] of this.shown) {
++        if (node.data === s.formatted) node.data = s.original;
++      }
++      this.shown.clear();
++    }
++  }
++
++  private onMutations(records: MutationRecord[]): void {
++    for (const r of records) {
++      if (r.type === 'characterData') {
++        this.formatNode(r.target);
++      } else {
++        r.addedNodes.forEach((n) => this.formatTree(n));
++      }
++    }
++    for (const node of this.shown.keys()) {
++      if (!node.isConnected) this.shown.delete(node);
++    }
++  }
++
++  private formatTree(root: Node): void {
++    if (root.nodeType === Node.TEXT_NODE) {
++      this.formatNode(root);
++      return;
++    }
++    const walker = this.document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
++    for (let n = walker.nextNode(); n; n = walker.nextNode()) this.formatNode(n);
++  }
++
++  private formatNode(node: Node): void {
++    if (node.nodeType !== Node.TEXT_NODE) return;
++    const text = node as Text;
++    const parent = text.parentElement;
++    if (!parent || SKIP.has(parent.tagName) || parent.isContentEditable) return;
++    const formatted = deFigure(text.data);
++    if (formatted === null) return;
++    this.shown.set(text, { original: text.data, formatted });
++    text.data = formatted;
++  }
++}
++
++function asLocale(value: string | null | undefined): AppLocale {
++  return value === 'de' ? 'de' : 'en';
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index f972c49..4e85c85 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -1,6 +1,7 @@
+-import { Component, effect, inject, signal } from '@angular/core';
++import { Component, effect, inject, linkedSignal, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { SheetStore } from '../../core/sheet-store';
++import { LOCALES, UserLocale } from '../../core/user-locale';
+ import { BulkOpen } from '../claims/bulk-open';
+ import { BulkSettle } from '../claims/bulk-settle';
+ import { BulkReassign } from '../claims/bulk-reassign';
+@@ -32,6 +33,19 @@ import { Summary } from '../summary/summary';
+       <app-header />
+       <section aria-label="Session">
+         <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
++        <form (submit)="saveLocale($event)" aria-label="Locale">
++          <label for="user-locale">Locale</label>
++          <select id="user-locale" data-testid="user-locale" (change)="onLocaleChoice($event)">
++            @for (l of locales; track l) {
++              <option [value]="l" [selected]="l === localeChoice()">{{ l }}</option>
++            }
++          </select>
++          <button type="submit" data-testid="user-locale-save">Save locale</button>
++          <span>Locale: <strong data-testid="user-locale-current">{{ userLocale.locale() }}</strong></span>
++        </form>
++        @if (localeError()) {
++          <p role="alert" data-testid="user-locale-error">{{ localeError() }}</p>
++        }
+       </section>
+       <section aria-label="Sheet">
+         <form (submit)="loadSheet($event)">
+@@ -135,6 +149,11 @@ import { Summary } from '../summary/summary';
+ export class Home {
+   protected readonly session = inject(Session);
+   protected readonly sheets = inject(SheetStore);
++  protected readonly userLocale = inject(UserLocale);
++  protected readonly locales = LOCALES;
++  /** The locale chosen in the select, starting at (and following) the user's stored locale. */
++  protected readonly localeChoice = linkedSignal<string>(() => this.userLocale.locale());
++  protected readonly localeError = signal('');
+   protected readonly name = signal('');
+   /** A submit is waiting for its answer: another submit meanwhile is ignored. */
+   private busy = false;
+@@ -268,6 +287,22 @@ export class Home {
+     }
+   }
+ 
++  protected onLocaleChoice(e: Event): void {
++    this.localeChoice.set((e.target as HTMLSelectElement).value);
++    this.localeError.set('');
++  }
++
++  /** Keep the chosen locale for the signed-in user (no audit line). */
++  protected async saveLocale(e: Event): Promise<void> {
++    e.preventDefault();
++    this.localeError.set('');
++    try {
++      await this.userLocale.save(this.localeChoice());
++    } catch {
++      this.localeError.set('The locale could not be saved: choose en or de.');
++    }
++  }
++
+   protected onNameInput(e: Event): void {
+     this.name.set((e.target as HTMLInputElement).value);
+     this.signinError.set('');
+diff --git a/src/main/java/net/officefloor/hq/app/ViewerGuard.java b/src/main/java/net/officefloor/hq/app/ViewerGuard.java
+index 5c2c73e..ace880e 100644
+--- a/src/main/java/net/officefloor/hq/app/ViewerGuard.java
++++ b/src/main/java/net/officefloor/hq/app/ViewerGuard.java
+@@ -35,7 +35,7 @@ public class ViewerGuard {
+     private static final Pattern SHEET_PATH = Pattern.compile("^/api/sheets/([^/]+)(/.*)?$");
+ 
+     /** Bulk actions a viewer may press: they answer with 0 done and every item refused. */
+-    private static final Set<String> BULK = Set.of("/claims/bulk-open", "/claims/bulk-settle", "/claims/bulk-reassign", "/claims/bulk-redate", "/bulk-grade", "/bulk-retire");
++    private static final Set<String> BULK = Set.of("/claims/bulk-open", "/claims/bulk-settle", "/claims/bulk-reassign", "/claims/bulk-redate", "/bulk-grade", "/bulk-retire", "/plans/generate");
+ 
+     @Bean
+     public FilterRegistrationBean<OncePerRequestFilter> viewerGuardFilter(SheetRoleRepository roles, SheetRepository sheets) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/GeneratePlans.java b/src/main/java/net/officefloor/hq/app/claim/GeneratePlans.java
+index b7386a3..ad26d4d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/GeneratePlans.java
++++ b/src/main/java/net/officefloor/hq/app/claim/GeneratePlans.java
+@@ -11,6 +11,8 @@ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonRepository;
+ import net.officefloor.hq.app.rate.RateRepository;
+ import net.officefloor.hq.app.rollup.RollupLines;
++import net.officefloor.hq.app.setting.SheetRole;
++import net.officefloor.hq.app.setting.SheetRoleRepository;
+ import net.officefloor.hq.app.rollup.RollupSnapshot;
+ import net.officefloor.hq.app.sheet.Plan;
+ import net.officefloor.hq.app.sheet.Sheet;
+@@ -28,8 +30,12 @@ public class GeneratePlans {
+ 
+     public void generate(@Val Sheet sheet, PersonRepository people, ClaimRepository claims, PeriodRepository periods,
+             RateRepository rates, StatementRepository statements, Audit audit, HttpServletRequest http,
+-            Out<GeneratePlansResult> resultOut) {
++            SheetRoleRepository roles, Out<GeneratePlansResult> resultOut) {
+         String user = Audit.user(http);
++        if (sheet.isArchived() || SheetRole.VIEWER.equals(roles.roleOf(sheet.getId(), user))) {
++            resultOut.set(new GeneratePlansResult(0)); // like a bulk action: nothing made, nothing written
++            return;
++        }
+         RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
+         record Made(Person person, BigDecimal amount, LocalDate date, boolean late) {
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/user/HandleInvalidLocale.java b/src/main/java/net/officefloor/hq/app/user/HandleInvalidLocale.java
+new file mode 100644
+index 0000000..0a3d4d6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/user/HandleInvalidLocale.java
+@@ -0,0 +1,13 @@
++package net.officefloor.hq.app.user;
++
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++public class HandleInvalidLocale {
++
++    public void handle(@Parameter InvalidLocaleException ex, ObjectResponse<ResponseEntity<String>> response) {
++        response.send(new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/user/InvalidLocaleException.java b/src/main/java/net/officefloor/hq/app/user/InvalidLocaleException.java
+new file mode 100644
+index 0000000..0405ee8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/user/InvalidLocaleException.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.user;
++
++/** A locale choice that is refused: nothing is saved. */
++public class InvalidLocaleException extends Exception {
++
++    private static final long serialVersionUID = 1L;
++
++    public InvalidLocaleException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/user/LocaleRequest.java b/src/main/java/net/officefloor/hq/app/user/LocaleRequest.java
+new file mode 100644
+index 0000000..c701f7a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/user/LocaleRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.user;
++
++/** Body of choosing the signed-in user's locale. */
++public record LocaleRequest(String locale) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/user/LocaleResponse.java b/src/main/java/net/officefloor/hq/app/user/LocaleResponse.java
+new file mode 100644
+index 0000000..83a11d8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/user/LocaleResponse.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.user;
++
++/** The signed-in user's locale. */
++public record LocaleResponse(String locale) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/user/RespondWithLocale.java b/src/main/java/net/officefloor/hq/app/user/RespondWithLocale.java
+new file mode 100644
+index 0000000..d78b2de
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/user/RespondWithLocale.java
+@@ -0,0 +1,14 @@
++package net.officefloor.hq.app.user;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.web.ObjectResponse;
++
++/** Respond with the signed-in user's locale as stored (en when never chosen). */
++public class RespondWithLocale {
++
++    public void respond(HttpServletRequest http, UserPrefRepository repository, ObjectResponse<LocaleResponse> response) {
++        String user = Audit.user(http);
++        response.send(new LocaleResponse(user == null || user.isBlank() ? UserPref.EN : repository.localeOf(user)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/user/SaveLocale.java b/src/main/java/net/officefloor/hq/app/user/SaveLocale.java
+new file mode 100644
+index 0000000..28b422d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/user/SaveLocale.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.user;
++
++import net.officefloor.plugin.variable.Val;
++
++/** Keep the user's locale, replacing any they chose before. Not audited. */
++public class SaveLocale {
++
++    public void save(@Val UserPref choice, UserPrefRepository repository) {
++        repository.save(choice);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/user/UserPref.java b/src/main/java/net/officefloor/hq/app/user/UserPref.java
+new file mode 100644
+index 0000000..dc34377
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/user/UserPref.java
+@@ -0,0 +1,38 @@
++package net.officefloor.hq.app.user;
++
++import jakarta.persistence.Column;
++import jakarta.persistence.Entity;
++import jakarta.persistence.Id;
++import jakarta.persistence.Table;
++
++/** A user's own preferences, kept by user name across every sheet: the locale figures are shown in. */
++@Entity
++@Table(name = "user_pref")
++public class UserPref {
++
++    public static final String EN = "en";
++    public static final String DE = "de";
++
++    @Id
++    @Column(name = "user_name", nullable = false)
++    private String user;
++
++    @Column(nullable = false)
++    private String locale;
++
++    protected UserPref() {
++    }
++
++    public UserPref(String user, String locale) {
++        this.user = user;
++        this.locale = locale;
++    }
++
++    public String getLocale() {
++        return locale;
++    }
++
++    public void setLocale(String locale) {
++        this.locale = locale;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/user/UserPrefRepository.java b/src/main/java/net/officefloor/hq/app/user/UserPrefRepository.java
+new file mode 100644
+index 0000000..25d16c3
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/user/UserPrefRepository.java
+@@ -0,0 +1,11 @@
++package net.officefloor.hq.app.user;
++
++import org.springframework.data.jpa.repository.JpaRepository;
++
++public interface UserPrefRepository extends JpaRepository<UserPref, String> {
++
++    /** The user's locale, en when they never chose one. */
++    default String localeOf(String user) {
++        return findById(user).map(UserPref::getLocale).orElse(UserPref.EN);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/user/ValidateLocale.java b/src/main/java/net/officefloor/hq/app/user/ValidateLocale.java
+new file mode 100644
+index 0000000..a67cb1d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/user/ValidateLocale.java
+@@ -0,0 +1,24 @@
++package net.officefloor.hq.app.user;
++
++import jakarta.servlet.http.HttpServletRequest;
++import java.util.Locale;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Bind the locale choice and check it (a signed-in user, en or de) before anything is written. */
++public class ValidateLocale {
++
++    public void validate(@RequestBody LocaleRequest request, HttpServletRequest http, Out<UserPref> choice)
++            throws InvalidLocaleException {
++        String user = Audit.user(http);
++        if (user == null || user.isBlank()) {
++            throw new InvalidLocaleException("Sign in to choose a locale.");
++        }
++        String locale = request == null || request.locale() == null ? "" : request.locale().trim().toLowerCase(Locale.ROOT);
++        if (!UserPref.EN.equals(locale) && !UserPref.DE.equals(locale)) {
++            throw new InvalidLocaleException("The locale must be en or de.");
++        }
++        choice.set(new UserPref(user, locale));
++    }
++}
+diff --git a/src/main/resources/db/migration/V80__user_locale.sql b/src/main/resources/db/migration/V80__user_locale.sql
+new file mode 100644
+index 0000000..3d4dcdd
+--- /dev/null
++++ b/src/main/resources/db/migration/V80__user_locale.sql
+@@ -0,0 +1,6 @@
++-- Each user's locale (en or de), kept per user name across every sheet. A user with no row is en.
++-- Only how figures are shown on that user's screen depends on it; nothing is audited.
++CREATE TABLE user_pref (
++    user_name VARCHAR(255) PRIMARY KEY,
++    locale VARCHAR(8) NOT NULL
++);
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.user.InvalidLocaleException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.user.InvalidLocaleException.yml
+new file mode 100644
+index 0000000..dd1a185
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.user.InvalidLocaleException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.user.HandleInvalidLocale
+diff --git a/src/main/resources/officefloor/rest/api/users/locale.GET.yml b/src/main/resources/officefloor/rest/api/users/locale.GET.yml
+new file mode 100644
+index 0000000..7110d26
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/users/locale.GET.yml
+@@ -0,0 +1,4 @@
++# The signed-in user's locale (en unless chosen). A read: nothing is saved or audited.
++respond:
++  class: net.officefloor.hq.app.user.RespondWithLocale
++  govern: [ readonly-transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/users/locale.PUT.yml b/src/main/resources/officefloor/rest/api/users/locale.PUT.yml
+new file mode 100644
+index 0000000..e617ae2
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/users/locale.PUT.yml
+@@ -0,0 +1,11 @@
++# Choose the signed-in user's locale (en or de), kept per user across sheets. No audit line.
++validate:
++  class: net.officefloor.hq.app.user.ValidateLocale
++  next: save
++save:
++  class: net.officefloor.hq.app.user.SaveLocale
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.user.RespondWithLocale
++  govern: [ transaction ]
