@@ -1,0 +1,168 @@
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index bf8bd6b..f35715e 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -12,6 +12,7 @@ import { Rates } from '../rates/rates';
+ import { Grades } from '../grades/grades';
+ import { Settings } from '../settings/settings';
+ import { AuditViewer } from '../audit/audit-viewer';
++import { PolicyViewer } from '../policy/policy-viewer';
+ import { ActivityViewer } from '../activity/activity-viewer';
+ import { Templates } from '../templates/templates';
+ import { Notes } from '../notes/notes';
+@@ -20,7 +21,7 @@ import { TreeSearch } from '../people/tree-search';
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [People, Rates, Grades, Settings, Templates, Notes, AuditViewer, ActivityViewer, TreeSearch],
++  imports: [People, Rates, Grades, Settings, Templates, Notes, AuditViewer, PolicyViewer, ActivityViewer, TreeSearch],
+   template: `
+     @if (session.user(); as user) {
+       <section aria-label="Session">
+@@ -136,6 +137,7 @@ import { TreeSearch } from '../people/tree-search';
+         <app-notes />
+         <app-people />
+         <app-tree-search />
++        <app-policy-viewer />
+         <app-audit-viewer />
+         <app-activity-viewer />
+       }
+diff --git a/src/main/frontend/src/app/features/policy/policy-viewer.ts b/src/main/frontend/src/app/features/policy/policy-viewer.ts
+new file mode 100644
+index 0000000..bacec3e
+--- /dev/null
++++ b/src/main/frontend/src/app/features/policy/policy-viewer.ts
+@@ -0,0 +1,58 @@
++import { HttpClient } from '@angular/common/http';
++import { Component, effect, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { SheetService } from '../../core/sheet.service';
++
++// The policy viewer: the sheet's policy versions, oldest first, one line each —
++// "<version> <from-date or start> <key>=<value> <count of claims whose policy version it is>".
++@Component({
++  selector: 'app-policy-viewer',
++  template: `
++    <section aria-labelledby="policy-heading">
++      <h2 id="policy-heading">Policy versions</h2>
++      <button type="button" data-testid="policy-show" (click)="show()">Show policy versions</button>
++      @if (error(); as err) {
++        <p role="alert" data-testid="policy-error">{{ err }}</p>
++      }
++      <ol data-testid="policy-list" aria-label="Policy versions">
++        @for (line of lines(); track $index) {
++          <li data-testid="policy-line">{{ line }}</li>
++        }
++      </ol>
++    </section>
++  `,
++})
++export class PolicyViewer {
++  private readonly http = inject(HttpClient);
++  private readonly sheets = inject(SheetService);
++  private seq = 0;
++
++  protected readonly lines = signal<string[]>([]);
++  protected readonly error = signal<string | null>(null);
++
++  constructor() {
++    // A different sheet: the lines shown belong to the old one.
++    effect(() => {
++      this.sheets.current()?.id;
++      this.seq++;
++      this.lines.set([]);
++      this.error.set(null);
++    });
++  }
++
++  protected async show(): Promise<void> {
++    const seq = ++this.seq;
++    this.lines.set([]);
++    this.error.set(null);
++    const sheet = this.sheets.current();
++    if (!sheet) return;
++    try {
++      const lines = await firstValueFrom(
++        this.http.get<string[]>(`/api/sheets/${encodeURIComponent(sheet.id)}/policy-versions`),
++      );
++      if (seq === this.seq) this.lines.set(lines);
++    } catch {
++      if (seq === this.seq) this.error.set('The policy versions could not be read.');
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ListPolicyVersions.java b/src/main/java/net/officefloor/hq/app/setting/ListPolicyVersions.java
+new file mode 100644
+index 0000000..4a8312b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ListPolicyVersions.java
+@@ -0,0 +1,31 @@
++package net.officefloor.hq.app.setting;
++
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * The sheet's policy versions, oldest first, one line each: the version, its from-date (or "start" for none), the
++ * key=value it set, and how many of the sheet's claims have it as their policy version.
++ */
++public class ListPolicyVersions {
++    public void list(@PathVariable("sheetId") String sheetId, SettingsRepository repository,
++            ObjectResponse<List<String>> response) {
++        String id = sheetId == null ? "" : sheetId.trim();
++        List<SettingsRepository.PolicyVersion> versions = repository.policyVersionList(id);
++        List<LocalDate> froms = versions.stream().map(SettingsRepository.PolicyVersion::from).toList();
++        int[] counts = new int[versions.size() + 1];
++        for (LocalDate date : repository.claimDates(id)) {
++            counts[SettingsRepository.policyVersionOn(froms, date)]++;
++        }
++        List<String> lines = new ArrayList<>();
++        for (int i = 0; i < versions.size(); i++) {
++            SettingsRepository.PolicyVersion v = versions.get(i);
++            lines.add(v.version() + " " + (v.from() == null ? "start" : v.from().toString()) + " " + v.key() + "="
++                    + v.value() + " " + counts[i + 1]);
++        }
++        response.send(lines);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index ea3ac63..abc7281 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -289,6 +289,23 @@ public class SettingsRepository {
+                 (rs, n) -> rs.getObject(1, LocalDate.class), sheetId);
+     }
+ 
++    /** One policy version: its number, from-date (null: none), setting key and value. */
++    public record PolicyVersion(int version, LocalDate from, String key, String value) {
++    }
++
++    /** The sheet's policy versions, oldest first. */
++    public List<PolicyVersion> policyVersionList(String sheetId) {
++        return jdbc.query("SELECT version_no, from_date, setting_key, setting_value FROM policy_version WHERE sheet_id = ?"
++                + " ORDER BY version_no", (rs, n) -> new PolicyVersion(rs.getInt(1), rs.getObject(2, LocalDate.class),
++                        rs.getString(3), rs.getString(4)), sheetId);
++    }
++
++    /** The dates of the sheet's claims (null: none). */
++    public List<LocalDate> claimDates(String sheetId) {
++        return jdbc.query("SELECT claim_date FROM claim WHERE sheet_id = ?",
++                (rs, n) -> rs.getObject(1, LocalDate.class), sheetId);
++    }
++
+     /** The policy version in force on a date: how many versions have a from-date on or before it (or none). */
+     public static int policyVersionOn(List<LocalDate> versions, LocalDate date) {
+         int n = 0;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/policy-versions.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/policy-versions.GET.yml
+new file mode 100644
+index 0000000..2393ec4
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/policy-versions.GET.yml
+@@ -0,0 +1,4 @@
++# GET /api/sheets/{sheetId}/policy-versions — the sheet's policy versions, oldest first, with their claim counts.
++list:
++  class: net.officefloor.hq.app.setting.ListPolicyVersions
++  govern: [ readonly-transaction ]
