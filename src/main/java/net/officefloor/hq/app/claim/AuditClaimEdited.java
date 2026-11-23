@@ -14,7 +14,8 @@ public class AuditClaimEdited {
             Audit audit, HttpServletRequest http) {
         repository.flush(); // a refused write fails here, before anything is audited
         String person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
-        audit.change("CLAIM_EDITED", sheet.getId(), Audit.user(http), "person=" + person,
-                "amount=" + claim.getAmount().setScale(2).toPlainString(), "date=" + claim.getDate());
+        String fields = "person=" + person + " amount=" + claim.getAmount().setScale(2).toPlainString()
+                + " date=" + claim.getDate() + (claim.getNumber() == null ? "" : " number=" + claim.getNumber());
+        audit.change("CLAIM_EDITED", sheet.getId(), Audit.user(http), fields);
     }
 }

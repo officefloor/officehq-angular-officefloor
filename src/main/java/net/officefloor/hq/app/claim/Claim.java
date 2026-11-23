@@ -36,6 +36,10 @@ public class Claim {
     @Column(nullable = false)
     private String status;
 
+    /** Given when the claim is opened (the sheet's next number); null for a draft or a voided claim. */
+    @Column(name = "claim_number")
+    private Long number;
+
     protected Claim() {
     }
 
@@ -90,6 +94,14 @@ public class Claim {
 
     public void setStatus(ClaimStatus status) {
         this.status = status.name();
+    }
+
+    public Long getNumber() {
+        return number;
+    }
+
+    public void setNumber(Long number) {
+        this.number = number;
     }
 
     /** Whether the claim counts toward claimed, due-total and every total. */

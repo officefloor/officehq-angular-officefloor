@@ -14,6 +14,8 @@ export interface ClaimDto {
   /** The amount times the person's grade's rate, divided by 100 (two decimals), or "n/a". */
   due: string;
   status: ClaimStatus;
+  /** The claim's number on the sheet, given when it is opened; '' for a draft or a voided claim. */
+  number: string;
 }
 
 /** A claim starts DRAFT; only OPEN and SETTLED claims count toward claimed and due totals. */
