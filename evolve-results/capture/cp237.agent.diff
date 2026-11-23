@@ -1,0 +1,46 @@
+diff --git a/src/main/frontend/src/app/core/settings.service.ts b/src/main/frontend/src/app/core/settings.service.ts
+index 453eb1c..d892a4a 100644
+--- a/src/main/frontend/src/app/core/settings.service.ts
++++ b/src/main/frontend/src/app/core/settings.service.ts
+@@ -84,12 +84,13 @@ export function valueOn(history: readonly DatedValue[] | undefined, date: string
+ }
+ 
+ /** The actions whose permitted roles are set (setting perm-<action>, undated). */
+-export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
++export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
+ 
+ /** The standing rule for an action whose permission entry is blank. */
+ export const PERM_DEFAULTS: Record<string, string> = {
+   open: 'clerk and steward', settle: 'clerk and steward', void: 'clerk and steward',
+   reassign: 'steward', close: 'clerk and steward', reopen: 'steward',
++  today: 'anyone but a viewer',
+ };
+ 
+ /** A permission entry: roles (clerk, steward) separated by commas, or blank. */
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+index e28c979..1718522 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRepository.java
+@@ -136,7 +136,7 @@ public class SettingsRepository {
+     public static final List<String> ROUNDING_MODES = List.of("half-up", "half-even");
+ 
+     /** The actions whose permitted roles are set (setting perm-<action>, undated). */
+-    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
++    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
+ 
+     /** The key of an action's permitted roles. */
+     public static String permKey(String action) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateSheetToday.java
+index 2f4e36c..624e1ba 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateSheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateSheetToday.java
+@@ -20,6 +20,9 @@ public class ValidateSheetToday {
+         if (settings.isViewer(sheetId, request.user())) {
+             throw new InvalidSheetRequestException(SettingsRepository.VIEWER_REFUSED);
+         }
++        if (!settings.permits(id, "today", request.user().trim())) {
++            throw new InvalidSheetRequestException("Your role may not change the sheet's today");
++        }
+         if (settings.isArchived(sheetId)) {
+             throw new InvalidSheetRequestException(SettingsRepository.ARCHIVED_REFUSED);
+         }
