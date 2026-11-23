@@ -4,12 +4,13 @@ import { Grade, PersonDto, SheetStore } from '../../core/sheet-store';
 import { Claims } from '../claims/claims';
 import { QuickAdd } from './quick-add';
 import { BulkGrade } from './bulk-grade';
+import { ImportPeople } from './import-people';
 
 // The sheet's people: a form that adds a person, or edits one whose editor is open, and the list
 // of everyone in the order they were added.
 @Component({
   selector: 'app-people',
-  imports: [Claims, QuickAdd, BulkGrade],
+  imports: [Claims, QuickAdd, BulkGrade, ImportPeople],
   template: `
     <section aria-label="People">
       <h2>People</h2>
@@ -96,6 +97,7 @@ import { BulkGrade } from './bulk-grade';
         }
       </form>
       <app-quick-add />
+      <app-import-people />
       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
       <label>
         <input

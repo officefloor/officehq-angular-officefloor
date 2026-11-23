@@ -166,6 +166,11 @@ export interface BulkGradeResult {
   graded: number;
 }
 
+/** The answer to an import of people: how many people were added. */
+export interface ImportPeopleResult {
+  added: number;
+}
+
 /** The answer to a paste of claims: how many DRAFT claims were added. */
 export interface PasteClaimsResult {
   added: number;
@@ -844,6 +849,21 @@ export class SheetStore {
     if (mine === this.seq) this.current.set(answer.sheet);
     this.selectedPeople.set(new Set());
     return { graded: answer.graded };
+  }
+
+  /** Import people from lines of name,grade,terms,contact: every line is checked first by the person
+   *  form's rules; one bad line refuses the whole import (HTTP 400) and nothing is added. */
+  async importPeople(text: string): Promise<ImportPeopleResult> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const answer = await firstValueFrom(
+      this.http.post<{ sheet: SheetDto } & ImportPeopleResult>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/import`,
+        { text },
+      ),
+    );
+    if (mine === this.seq) this.current.set(answer.sheet);
+    return { added: answer.added };
   }
 
   /** Paste claims: lines of name,amount,date,note, each a DRAFT claim for the named person, added in
