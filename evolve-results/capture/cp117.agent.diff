@@ -1,0 +1,669 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 2dff117..fbf05d5 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -216,7 +216,7 @@ export interface SheetDto {
+   id: string;
+   /** The sheet's today (yyyy-MM-dd): every date-dependent rule and default date uses it. */
+   today: string;
+-  /** The sheet's people, in the order they were added. */
++  /** The sheet's people, in list order (by position; a new person goes to the end). */
+   people: PersonDto[];
+   /** Everyone's claimed added up, with two decimals. */
+   claimedTotal: string;
+@@ -581,6 +581,18 @@ export class SheetStore {
+     );
+   }
+ 
++  /** Swap a person with the one above (up) or below (down) in the list. Rejects (HTTP 400) when the
++   *  top person moves up or the bottom one down. */
++  async movePerson(personId: number, direction: 'up' | 'down'): Promise<void> {
++    const sheet = this.requireSheet();
++    await this.apply(
++      this.http.post<SheetDto>(
++        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/move`,
++        { direction },
++      ),
++    );
++  }
++
+   /** Retire a person from a date ('' for the sheet's today). Rejects (HTTP 400) when the date is not real. */
+   async retire(personId: number, from: string): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 7895ba6..02ecf68 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -7,7 +7,7 @@ import { BulkGrade } from './bulk-grade';
+ import { ImportPeople } from './import-people';
+ 
+ // The sheet's people: a form that adds a person, or edits one whose editor is open, and the list
+-// of everyone in the order they were added.
++// of everyone in list order (each row moves up or down).
+ @Component({
+   selector: 'app-people',
+   imports: [Claims, QuickAdd, BulkGrade, ImportPeople],
+@@ -190,6 +190,22 @@ import { ImportPeople } from './import-people';
+               >
+                 Retire
+               </button>
++              <button
++                type="button"
++                data-testid="person-move-up"
++                [attr.aria-label]="'Move ' + p.name + ' up the list'"
++                (click)="move(p, 'up')"
++              >
++                Up
++              </button>
++              <button
++                type="button"
++                data-testid="person-move-down"
++                [attr.aria-label]="'Move ' + p.name + ' down the list'"
++                (click)="move(p, 'down')"
++              >
++                Down
++              </button>
+               — overdue <span data-testid="person-overdue-count">{{ p.overdueCount }}</span>
+               totalling <span data-testid="person-overdue-total">{{ p.overdueTotal }}</span>
+               — active <span data-testid="person-active">{{ p.active }}</span>
+@@ -391,6 +407,12 @@ export class People {
+       this.sheetId();
+       untracked(() => this.reset());
+     });
++    // A change that went through (the sheet answered anew) clears the refusals left on the rows:
++    // a refused action changes nothing, so it never answers a new sheet.
++    effect(() => {
++      this.sheets.current();
++      untracked(() => this.rowErrors.set({}));
++    });
+   }
+ 
+   private setRowError(id: number, message: string): void {
+@@ -574,6 +596,21 @@ export class People {
+     this.setRowError(id, '');
+   }
+ 
++  /** Swap the person with the one above or below in the list; the server refuses the top moving up
++   *  and the bottom moving down. */
++  protected async move(p: PersonDto, direction: 'up' | 'down'): Promise<void> {
++    this.setRowError(p.id, '');
++    try {
++      await this.sheets.movePerson(p.id, direction);
++    } catch (err) {
++      const reason =
++        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
++          ? err.error
++          : '';
++      this.setRowError(p.id, reason || 'The person could not be moved.');
++    }
++  }
++
+   protected async retire(p: PersonDto): Promise<void> {
+     this.setRowError(p.id, '');
+     this.setPatronError(p.id, '');
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+index 283fd16..38e4c33 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+@@ -21,7 +21,7 @@ import net.officefloor.hq.app.statement.StatementRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Open each selected claim in list order (people in the order they were added, each person's claims
++/** Open each selected claim in list order (people in list order, by position, each person's claims
+  *  newest first), each as its own change: it takes the sheet's next number and records who opened it,
+  *  then its CLAIM_OPENED line and the ROLLUP and TOTALS lines it moved. A selected claim that cannot be
+  *  opened (not a draft, dated in a closed period, not on the sheet, the user's role may not open, or its due is above the note threshold with an empty note)
+@@ -35,7 +35,7 @@ public class BulkOpenClaims {
+             net.officefloor.hq.app.setting.SheetRoleRepository roles) {
+         String user = Audit.user(http);
+         Set<Long> ids = new HashSet<>(selected.claimIds());
+-        List<Person> persons = people.findBySheetIdOrderByIdAsc(sheet.getId());
++        List<Person> persons = people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId());
+         Map<Long, List<Claim>> byPerson = claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()).stream()
+                 .filter(c -> ids.contains(c.getId()))
+                 .collect(Collectors.groupingBy(Claim::getPersonId));
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkReassignClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkReassignClaims.java
+index b028992..4256a10 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkReassignClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkReassignClaims.java
+@@ -21,7 +21,7 @@ import net.officefloor.hq.app.statement.StatementRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Move each selected claim to the chosen person in list order (people in the order they were added,
++/** Move each selected claim to the chosen person in list order (people in list order, by position,
+  *  each person's claims newest first), each as its own change by the rules of moving one claim: only a
+  *  role the permission matrix allows moves; a SETTLED or VOID claim, a correction, a claim whose due-by
+  *  falls in a closed period or that is dated after the new person's retirement is left as it is and
+@@ -34,7 +34,7 @@ public class BulkReassignClaims {
+             SheetRoleRepository roles, ClaimNumbering numbering, Audit audit, HttpServletRequest http, Out<BulkReassignResult> resultOut) {
+         String user = Audit.user(http);
+         Set<Long> ids = new HashSet<>(selected.claimIds());
+-        List<Person> persons = people.findBySheetIdOrderByIdAsc(sheet.getId());
++        List<Person> persons = people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId());
+         Map<Long, List<Claim>> byPerson = claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()).stream()
+                 .filter(c -> ids.contains(c.getId()))
+                 .collect(Collectors.groupingBy(Claim::getPersonId));
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+index a223d0d..a43762d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+@@ -22,7 +22,7 @@ import net.officefloor.hq.app.statement.StatementRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Settle each selected claim in list order (people in the order they were added, each person's claims
++/** Settle each selected claim in list order (people in list order, by position, each person's claims
+  *  newest first), each as its own change by exactly the rules of settling one claim (see
+  *  {@link ApplyClaimAction}), by the signed-in user: it writes its CLAIM_SETTLED (or CLAIM_PENDING) line and
+  *  the ROLLUP and TOTALS lines it moved. A claim that goes PENDING counts as settled; a selected claim that
+@@ -39,7 +39,7 @@ public class BulkSettleClaims {
+             net.officefloor.hq.app.sheet.SheetRepository sheets) {
+         String user = Audit.user(http);
+         Set<Long> ids = new HashSet<>(selected.claimIds());
+-        List<Person> persons = people.findBySheetIdOrderByIdAsc(sheet.getId());
++        List<Person> persons = people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId());
+         Map<Long, List<Claim>> byPerson = claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()).stream()
+                 .filter(c -> ids.contains(c.getId()))
+                 .collect(Collectors.groupingBy(Claim::getPersonId));
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpen.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpen.java
+index 56451f4..c3bba90 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpen.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpen.java
+@@ -18,7 +18,7 @@ public class RespondWithBulkOpen {
+             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
+             PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
+             net.officefloor.hq.app.person.SheetTree tree, jakarta.servlet.http.HttpServletRequest http, ObjectResponse<BulkOpenResponse> response) {
+-        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
++        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkReassign.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkReassign.java
+index 0c2dc58..a4d3fbe 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkReassign.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkReassign.java
+@@ -18,7 +18,7 @@ public class RespondWithBulkReassign {
+             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
+             PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
+             net.officefloor.hq.app.person.SheetTree tree, jakarta.servlet.http.HttpServletRequest http, ObjectResponse<BulkReassignResponse> response) {
+-        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
++        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java
+index 2c7a85f..900e57d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java
+@@ -18,7 +18,7 @@ public class RespondWithBulkSettle {
+             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
+             PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
+             net.officefloor.hq.app.person.SheetTree tree, jakarta.servlet.http.HttpServletRequest http, ObjectResponse<BulkSettleResponse> response) {
+-        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
++        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithPasteClaims.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithPasteClaims.java
+index dba6030..4c66b3c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithPasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithPasteClaims.java
+@@ -18,7 +18,7 @@ public class RespondWithPasteClaims {
+             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
+             PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
+             net.officefloor.hq.app.person.SheetTree tree, jakarta.servlet.http.HttpServletRequest http, ObjectResponse<PasteClaimsResponse> response) {
+-        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
++        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+diff --git a/src/main/java/net/officefloor/hq/app/history/SheetHistories.java b/src/main/java/net/officefloor/hq/app/history/SheetHistories.java
+index 59033be..7da824b 100644
+--- a/src/main/java/net/officefloor/hq/app/history/SheetHistories.java
++++ b/src/main/java/net/officefloor/hq/app/history/SheetHistories.java
+@@ -53,7 +53,7 @@ public class SheetHistories {
+         SheetState state = new SheetState();
+         state.sheet = sheet;
+         state.rates = new ArrayList<>(rates.findBySheetId(id));
+-        state.people = new ArrayList<>(people.findBySheetIdOrderByIdAsc(id));
++        state.people = new ArrayList<>(people.findBySheetIdOrderByPositionAscIdAsc(id));
+         state.claims = new ArrayList<>(claims.findBySheetIdOrderByListedDescIdDesc(id));
+         state.statements = new ArrayList<>(statements.findBySheetIdOrderByIdAsc(id));
+         state.periods = new ArrayList<>(periods.findBySheetIdOrderByFromAsc(id));
+diff --git a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+index 413ba5e..e38b4dd 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+@@ -46,7 +46,7 @@ public class ClosePeriod {
+     static void fixNow(Period period, boolean soft, Sheet sheet, java.util.List<Period> all, PeriodRepository periods,
+             PersonRepository people, ClaimRepository claims, RateRepository rates, StatementRepository statements) {
+         period.reopen();
+-        SheetResponse now = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
++        SheetResponse now = SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), all);
+         BigDecimal total = now.periods().stream().filter(r -> r.name().equals(period.getName()))
+diff --git a/src/main/java/net/officefloor/hq/app/period/RespondWithGeneratePeriods.java b/src/main/java/net/officefloor/hq/app/period/RespondWithGeneratePeriods.java
+index 6c73331..cc64c30 100644
+--- a/src/main/java/net/officefloor/hq/app/period/RespondWithGeneratePeriods.java
++++ b/src/main/java/net/officefloor/hq/app/period/RespondWithGeneratePeriods.java
+@@ -21,7 +21,7 @@ public class RespondWithGeneratePeriods {
+             ClaimRepository claims, RateRepository rates, StatementRepository statements, PeriodRepository periods,
+             SheetRoleRepository roles, PatronRepository patrons, PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
+             net.officefloor.hq.app.person.SheetTree tree, HttpServletRequest http, ObjectResponse<GeneratePeriodsResponse> response) {
+-        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
++        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+diff --git a/src/main/java/net/officefloor/hq/app/person/AuditPersonMoved.java b/src/main/java/net/officefloor/hq/app/person/AuditPersonMoved.java
+new file mode 100644
+index 0000000..50b77e4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/AuditPersonMoved.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Record the move in the audit file (once the change is written). */
++public class AuditPersonMoved {
++
++    public void audit(@Val Person person, @Val MovedPosition moved, @Val Sheet sheet, PersonRepository repository,
++            Audit audit, HttpServletRequest http) {
++        repository.flush(); // a refused write fails here, before anything is audited
++        audit.change("PERSON_MOVED", sheet.getId(), Audit.user(http),
++                "name=" + person.getName(), "position=" + moved.position());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+index 6a5c439..5fb7c27 100644
+--- a/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/BuildPerson.java
+@@ -20,6 +20,7 @@ public class BuildPerson {
+         Person person = new Person(sheet.getId(), request.name(), request.grade());
+         person.setTerms(request.termDays());
+         person.setContact(request.contact());
++        person.setPosition(repository.nextPosition(sheet.getId()));
+         repository.save(person);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/BulkGradePeople.java b/src/main/java/net/officefloor/hq/app/person/BulkGradePeople.java
+index 9c40444..709b6d3 100644
+--- a/src/main/java/net/officefloor/hq/app/person/BulkGradePeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/BulkGradePeople.java
+@@ -14,7 +14,7 @@ import net.officefloor.hq.app.statement.StatementRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Give each selected person on the sheet, in list order (the order they were added), the grade from
++/** Give each selected person on the sheet, in list order (by position), the grade from
+  *  the from-date exactly as the person form would (see {@link ApplyPerson}), each as its own change:
+  *  its PERSON_EDITED line, then the ROLLUP and TOTALS lines it moved. A selected id not on the sheet is
+  *  skipped. On an archived sheet, or for a viewer, nobody is graded (0) and nothing is written. */
+@@ -32,7 +32,7 @@ public class BulkGradePeople {
+         Set<Long> ids = new HashSet<>(selected.personIds());
+         LocalDate today = sheet.getToday();
+         int graded = 0;
+-        for (Person person : people.findBySheetIdOrderByIdAsc(sheet.getId())) {
++        for (Person person : people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId())) {
+             if (!ids.contains(person.getId())) {
+                 continue;
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/person/ImportPeople.java b/src/main/java/net/officefloor/hq/app/person/ImportPeople.java
+index a11f131..3ee1044 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ImportPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/ImportPeople.java
+@@ -65,6 +65,7 @@ public class ImportPeople {
+                 Person person = new Person(sheet.getId(), request.name(), request.grade());
+                 person.setTerms(request.termDays());
+                 person.setContact(request.contact());
++                person.setPosition(people.nextPosition(sheet.getId()));
+                 people.save(person);
+                 people.flush();
+                 List<String> fields = new ArrayList<>(List.of("name=" + request.name(), "grade=" + request.grade()));
+diff --git a/src/main/java/net/officefloor/hq/app/person/MoveInput.java b/src/main/java/net/officefloor/hq/app/person/MoveInput.java
+new file mode 100644
+index 0000000..d5d0b92
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/MoveInput.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** A checked move: {@code up} true to swap with the person above, false with the one below. */
++public record MoveInput(boolean up) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/MovePerson.java b/src/main/java/net/officefloor/hq/app/person/MovePerson.java
+new file mode 100644
+index 0000000..cb80a87
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/MovePerson.java
+@@ -0,0 +1,37 @@
++package net.officefloor.hq.app.person;
++
++import java.util.List;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/** Swap the person with the one above (up) or below (down) in the sheet's list; the top person cannot
++ *  move up nor the bottom one down. Publishes their new position, counting from 1. */
++public class MovePerson {
++
++    public void move(@Val MoveInput input, @Val Sheet sheet, @Val Person person, PersonRepository repository,
++            Out<MovedPosition> movedOut) throws InvalidPersonException {
++        List<Person> list = repository.findBySheetIdOrderByPositionAscIdAsc(sheet.getId());
++        // Make the positions distinct and in list order, so a swap of two is a swap in the list.
++        for (int i = 0; i < list.size(); i++) {
++            list.get(i).setPosition(i + 1);
++        }
++        int at = -1;
++        for (int i = 0; i < list.size(); i++) {
++            if (list.get(i).getId().equals(person.getId())) {
++                at = i;
++            }
++        }
++        int to = input.up() ? at - 1 : at + 1;
++        if (at < 0 || to < 0 || to >= list.size()) {
++            throw new InvalidPersonException(input.up() ? person.getName() + " is already at the top of the list."
++                    : person.getName() + " is already at the bottom of the list.");
++        }
++        Person other = list.get(to);
++        Person moving = list.get(at);
++        moving.setPosition(to + 1);
++        other.setPosition(at + 1);
++        repository.saveAll(list);
++        movedOut.set(new MovedPosition(to + 1));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/MoveRequest.java b/src/main/java/net/officefloor/hq/app/person/MoveRequest.java
+new file mode 100644
+index 0000000..492a891
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/MoveRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** Body of a move in the list: the direction, {@code up} or {@code down}. */
++public record MoveRequest(String direction) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/MovedPosition.java b/src/main/java/net/officefloor/hq/app/person/MovedPosition.java
+new file mode 100644
+index 0000000..3e52530
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/MovedPosition.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** The position a moved person now holds in the list, counting from 1. */
++public record MovedPosition(int position) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 5ff7a1f..48bb453 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -77,9 +77,22 @@ public class Person {
+     @Column(name = "contact")
+     private String contact;
+ 
++    /** The person's place in the sheet's list (lower first); not part of an edit's version. */
++    @Column(nullable = false)
++    @org.hibernate.annotations.OptimisticLock(excluded = true)
++    private long position;
++
+     protected Person() {
+     }
+ 
++    public long getPosition() {
++        return position;
++    }
++
++    public void setPosition(long position) {
++        this.position = position;
++    }
++
+     public String getContact() {
+         return contact;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index b909a82..05b356f 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -6,8 +6,18 @@ import org.springframework.data.jpa.repository.JpaRepository;
+ 
+ public interface PersonRepository extends JpaRepository<Person, Long> {
+ 
+-    /** A sheet's people in the order they were added. */
+-    List<Person> findBySheetIdOrderByIdAsc(String sheetId);
++    /** A sheet's people in list order: by position (see {@link Person#getPosition}), then as added. */
++    List<Person> findBySheetIdOrderByPositionAscIdAsc(String sheetId);
++
++    /** The highest position on the sheet (0 when it has no one). */
++    @org.springframework.data.jpa.repository.Query(
++            "select coalesce(max(p.position), 0) from Person p where p.sheetId = :sheetId")
++    long maxPosition(@org.springframework.data.repository.query.Param("sheetId") String sheetId);
++
++    /** The position for a person new to the sheet: after everyone on it. */
++    default long nextPosition(String sheetId) {
++        return maxPosition(sheetId) + 1;
++    }
+ 
+     /** The person on the sheet with this name key (see {@link Person#nameKey}), if any. */
+     Optional<Person> findBySheetIdAndNameKey(String sheetId, String nameKey);
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithBulkGrade.java b/src/main/java/net/officefloor/hq/app/person/RespondWithBulkGrade.java
+index 275eb22..b83e58d 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RespondWithBulkGrade.java
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithBulkGrade.java
+@@ -17,7 +17,7 @@ public class RespondWithBulkGrade {
+             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
+             PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
+             net.officefloor.hq.app.person.SheetTree tree, jakarta.servlet.http.HttpServletRequest http, ObjectResponse<BulkGradeResponse> response) {
+-        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
++        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+diff --git a/src/main/java/net/officefloor/hq/app/person/RespondWithImportPeople.java b/src/main/java/net/officefloor/hq/app/person/RespondWithImportPeople.java
+index 7c99432..52f9d5f 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RespondWithImportPeople.java
++++ b/src/main/java/net/officefloor/hq/app/person/RespondWithImportPeople.java
+@@ -18,7 +18,7 @@ public class RespondWithImportPeople {
+             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
+             PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations,
+             net.officefloor.hq.app.person.SheetTree tree, jakarta.servlet.http.HttpServletRequest http, ObjectResponse<ImportPeopleResponse> response) {
+-        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
++        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+diff --git a/src/main/java/net/officefloor/hq/app/person/SheetTree.java b/src/main/java/net/officefloor/hq/app/person/SheetTree.java
+index 6df2ade..3332fb3 100644
+--- a/src/main/java/net/officefloor/hq/app/person/SheetTree.java
++++ b/src/main/java/net/officefloor/hq/app/person/SheetTree.java
+@@ -80,7 +80,7 @@ public class SheetTree {
+ 
+     /** The ids of the people on {@code sheetId} clashing with its tree, as the store holds them now. */
+     public List<Long> clashingOn(String sheetId) {
+-        return clashing(sheetId, people.findBySheetIdOrderByIdAsc(sheetId));
++        return clashing(sheetId, people.findBySheetIdOrderByPositionAscIdAsc(sheetId));
+     }
+ 
+     /** The ids of the people on {@code sheetId} whose name or an alias is used on another sheet of its
+diff --git a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+index 5458b94..285395a 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+@@ -116,6 +116,7 @@ public class TransferPerson {
+                 .filter(s -> s.getPersonId().equals(personId)).toList());
+         watches.deleteAll(watches.findByPersonIdOrderByIdAsc(personId));
+         person.transferTo(toId);
++        person.setPosition(people.nextPosition(toId));
+         people.save(person);
+         sheets.save(to);
+         transferOut.set(new Transfer(person.getName(), to, toBefore));
+diff --git a/src/main/java/net/officefloor/hq/app/person/ValidateMove.java b/src/main/java/net/officefloor/hq/app/person/ValidateMove.java
+new file mode 100644
+index 0000000..2dc5ba9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ValidateMove.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** Bind the move and check its direction is up or down before anything is loaded. */
++public class ValidateMove {
++
++    public void validate(@RequestBody MoveRequest request, Out<MoveInput> inputOut) throws InvalidPersonException {
++        String direction = request == null || request.direction() == null ? "" : request.direction().trim();
++        switch (direction) {
++            case "up" -> inputOut.set(new MoveInput(true));
++            case "down" -> inputOut.set(new MoveInput(false));
++            default -> throw new InvalidPersonException("A person moves up or down.");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java b/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java
+index 181e53c..13fd1b3 100644
+--- a/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java
++++ b/src/main/java/net/officefloor/hq/app/quickadd/FindOrAddPerson.java
+@@ -30,7 +30,9 @@ public class FindOrAddPerson {
+         }
+         if (found == null) {
+             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
+-            found = people.save(new Person(sheet.getId(), request.name(), request.grade()));
++            Person added = new Person(sheet.getId(), request.name(), request.grade());
++            added.setPosition(people.nextPosition(sheet.getId()));
++            found = people.save(added);
+             people.flush(); // a refused write fails here, before anything is audited
+             String user = Audit.user(http);
+             audit.change("PERSON_ADDED", sheet.getId(), user, "name=" + request.name(), "grade=" + request.grade());
+diff --git a/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java b/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java
+index 2367315..5ed2ae5 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java
++++ b/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java
+@@ -31,7 +31,7 @@ public class PreviewRate {
+         int count = 0;
+         BigDecimal diff = BigDecimal.ZERO;
+         if (sheet != null) {
+-            Map<Long, Person> byId = people.findBySheetIdOrderByIdAsc(id).stream()
++            Map<Long, Person> byId = people.findBySheetIdOrderByPositionAscIdAsc(id).stream()
+                     .collect(Collectors.toMap(Person::getId, Function.identity()));
+             List<Rate> sheetRates = rates.findInForce(id);
+             for (Claim claim : claims.findBySheetIdOrderByListedDescIdDesc(id)) {
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/AuditRollup.java b/src/main/java/net/officefloor/hq/app/rollup/AuditRollup.java
+index 14430be..310f096 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/AuditRollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/AuditRollup.java
+@@ -10,7 +10,7 @@ import net.officefloor.hq.app.statement.StatementRepository;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /** Follow a change, after its own lines, by one ROLLUP line per person whose claimed, due-total or
+- *  overdue-total it moved (people in the order they were added; a person new to the sheet counts as moved), then a
++ *  overdue-total it moved (people in list order, by position; a person new to the sheet counts as moved), then a
+  *  TOTALS line when the sheet's claimed-total, due-total or overdue-total moved. A change that moves no figure
+  *  adds nothing. */
+ public class AuditRollup {
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/RollupSnapshot.java b/src/main/java/net/officefloor/hq/app/rollup/RollupSnapshot.java
+index 847d645..6ef8e80 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/RollupSnapshot.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/RollupSnapshot.java
+@@ -12,7 +12,7 @@ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.hq.app.sheet.SheetResponse;
+ import net.officefloor.hq.app.statement.StatementRepository;
+ 
+-/** The sheet's figures at one moment: each person's (by id, in the order they were added) name,
++/** The sheet's figures at one moment: each person's (in list order, by position) name,
+  *  claimed, due-total and overdue-total, and the sheet's claimed-total, due-total and overdue-total, as shown. */
+ public record RollupSnapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal) {
+ 
+@@ -28,7 +28,7 @@ public record RollupSnapshot(Map<Long, Figures> people, String claimedTotal, Str
+     /** The sheet's figures as the store holds them now. */
+     public static RollupSnapshot of(Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates,
+             StatementRepository statements) {
+-        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
++        SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), List.of());
+         Map<Long, Figures> figures = new LinkedHashMap<>();
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java
+index e35b02e..4b37497 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java
+@@ -36,7 +36,7 @@ public class RespondWithConsolidated {
+                 continue;
+             }
+             String id = sheet.getId();
+-            SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(id),
++            SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(id),
+                     claims.findBySheetIdOrderByListedDescIdDesc(id), rates.findInForce(id),
+                     statements.findBySheetIdOrderByIdAsc(id), periods.findBySheetIdOrderByFromAsc(id), List.of(),
+                     patrons.findBySheetIdOrderByIdAsc(id));
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
+index 6c5fa91..e6ea93d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
+@@ -13,7 +13,7 @@ import net.officefloor.hq.app.statement.StatementRepository;
+ import net.officefloor.plugin.variable.Val;
+ import net.officefloor.web.ObjectResponse;
+ 
+-/** Respond with the sheet as the store holds it now, its people in the order they were added and
++/** Respond with the sheet as the store holds it now, its people in list order (by position) and
+  *  each person's claims newest first, with the sheet's rates and the dues they give, each person's patrons and backing,
+  *  and the people the signed-in user watches. */
+ public class RespondWithSheet {
+@@ -21,7 +21,7 @@ public class RespondWithSheet {
+     public void respond(@Val Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates,
+             StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles, PatronRepository patrons,
+             PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations, net.officefloor.hq.app.person.SheetTree tree, HttpServletRequest http, ObjectResponse<SheetResponse> response) {
+-        response.send(SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
++        response.send(SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+diff --git a/src/main/resources/db/migration/V64__person_position.sql b/src/main/resources/db/migration/V64__person_position.sql
+new file mode 100644
+index 0000000..e94e792
+--- /dev/null
++++ b/src/main/resources/db/migration/V64__person_position.sql
+@@ -0,0 +1,4 @@
++-- A person's place in the sheet's list: people are listed by position (then id). Existing people keep
++-- the order they were added; a new person goes to the end.
++ALTER TABLE person ADD COLUMN position BIGINT NOT NULL DEFAULT 0;
++UPDATE person SET position = id;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/move.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/move.POST.yml
+new file mode 100644
+index 0000000..e62ce2b
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/move.POST.yml
+@@ -0,0 +1,24 @@
++# Move a person up or down the sheet's list (a swap with their neighbour). Validate first so a bad
++# direction is refused (400) and nothing is written; the top cannot move up nor the bottom down.
++validate:
++  class: net.officefloor.hq.app.person.ValidateMove
++  next: load
++load:
++  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
++  govern: [ transaction ]
++  next: loadPerson
++loadPerson:
++  class: net.officefloor.hq.app.person.LoadPerson
++  govern: [ transaction ]
++  next: move
++move:
++  class: net.officefloor.hq.app.person.MovePerson
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.person.AuditPersonMoved
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
++  govern: [ transaction ]
