@@ -1,0 +1,52 @@
+diff --git a/src/main/java/net/officefloor/hq/app/person/ApplyGradeMerge.java b/src/main/java/net/officefloor/hq/app/person/ApplyGradeMerge.java
+index 116aeb5..3f9b984 100644
+--- a/src/main/java/net/officefloor/hq/app/person/ApplyGradeMerge.java
++++ b/src/main/java/net/officefloor/hq/app/person/ApplyGradeMerge.java
+@@ -10,7 +10,9 @@ import net.officefloor.plugin.variable.Val;
+ /**
+  * Merge a grade into another: GRADE_MERGED, then everyone whose grade in force on the sheet's today is the merged
+  * grade is given the other from the sheet's today, in list order, exactly as the person form would (keeping their
+- * name, terms and contact), each with its PERSON_EDITED and rollup lines; then the rollup lines of the whole merge.
++ * name, terms and contact), each with its PERSON_EDITED and rollup lines, and every grade record of theirs on the
++ * merged grade becomes the other grade (retroactively, so all their claims use the other grade's rates, terms and
++ * thresholds); then the rollup lines of the whole merge.
+  */
+ public class ApplyGradeMerge {
+     public void apply(@Val GradeMergeChange change, PersonRepository repository, SheetRepository sheets, Audit audit,
+@@ -28,6 +30,8 @@ public class ApplyGradeMerge {
+             PersonChange edit = new PersonChange(change.sheetId(), change.user(), current.name(), change.into(),
+                     today, null, current.terms(), current.contact());
+             ApplyPerson.edit(edit, p.id(), current, repository, sheets, audit, rollup);
++            // retroactive: every grade record of theirs on the merged grade becomes the other grade
++            repository.regrade(p.id(), change.from(), change.into());
+             changed++;
+         }
+         // and the merge's own rollup lines: whatever moved across the whole merge
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+index fb60500..eb0bf0d 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonRepository.java
+@@ -276,6 +276,11 @@ public class PersonRepository {
+         jdbc.update("INSERT INTO person_grade (person_id, from_date, grade) VALUES (?, ?, ?)", id, from, grade);
+     }
+ 
++    /** A retroactive grade merge: every grade record of the person on {@code from} becomes {@code into}. */
++    public void regrade(long id, String from, String into) {
++        jdbc.update("UPDATE person_grade SET grade = ? WHERE person_id = ? AND grade = ?", into, id, from);
++    }
++
+     /**
+      * Change a person's name, raising its version (grades are recorded with {@link #recordGrade});
+      * the person is still at that version. False when there is no such person (at that version).
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-merges.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-merges.POST.yml
+index ec4943e..f055b0a 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-merges.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-merges.POST.yml
+@@ -1,5 +1,6 @@
+ # POST /api/sheets/{sheetId}/grade-merges — a steward merges one grade into another: everyone on the merged grade today
+-# is given the other from the sheet's today, in list order; reports how many changed.
++# is given the other from the sheet's today, in list order, and every grade record of theirs on the merged grade
++# becomes the other (retroactively); reports how many changed.
+ validate:
+   class: net.officefloor.hq.app.person.ValidateGradeMerge
+   next: apply
