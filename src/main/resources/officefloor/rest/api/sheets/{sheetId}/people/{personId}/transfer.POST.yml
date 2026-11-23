@@ -1,5 +1,6 @@
 # Transfer the person to another sheet by id (body: toSheet). Only a steward transfers; a retired
-# person, this sheet's own id, or a name, alias or contact already on the other sheet is refused (400).
+# person, this sheet's own id, or a contact already on the other sheet is refused (400). A name or
+# alias already on the other sheet merges the arriving person into that person there.
 validate:
   class: net.officefloor.hq.app.person.ValidateTransfer
   next: load

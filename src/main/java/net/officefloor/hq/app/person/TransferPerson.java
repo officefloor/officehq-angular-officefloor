@@ -5,6 +5,8 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -24,7 +26,12 @@ import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
 /** Transfer the person to another sheet by id. Only a steward transfers; a retired person, this
- *  sheet's own id, or a name, alias or contact of the person already on the other sheet is refused.
+ *  sheet's own id, or a contact of the person already on the other sheet is refused.
+ *  <p>When a name or alias of the person (compared as names are) is already someone's name or alias on
+ *  the other sheet, the person arrives and is merged into them, as a merge does: their claims are
+ *  listed after the other's (numbered on the other sheet as below, bound figures lost), their name and
+ *  aliases join the other's aliases, and they are removed. Matching more than one person, or a retired
+ *  one, is refused.
  *  <ul>
  *  <li>The person arrives with their grades (and from-dates), terms, contact and aliases; their holds
  *  are dropped.</li>
@@ -61,15 +68,27 @@ public class TransferPerson {
         List<String> names = new ArrayList<>();
         names.add(person.getName());
         person.getAliases().forEach(a -> names.add(a.getAlias()));
+        // A name or alias already on the other sheet: the arriving person merges into that person.
+        Person into = null;
         for (String name : names) {
-            if (people.nameOrAliasTaken(toId, name)) {
-                throw new InvalidPersonException(name + " is already on sheet " + toId + ".");
+            Person match = people.findBySheetIdAndNameOrAlias(toId, name).orElse(null);
+            if (match != null) {
+                if (into != null && !into.getId().equals(match.getId())) {
+                    throw new InvalidPersonException(person.getName() + " matches more than one person on sheet "
+                            + toId + ".");
+                }
+                into = match;
             }
             if (to != null && tree.takenInTree(toId, name, sheet.getId())) {
                 throw new InvalidPersonException(name + " is already on a sheet of sheet " + toId + "'s tree.");
             }
         }
-        if (person.getContact() != null && !people.findBySheetIdAndContact(toId, person.getContact()).isEmpty()) {
+        if (into != null && into.isRetired()) {
+            throw new InvalidPersonException(into.getName() + " on sheet " + toId + " is retired: "
+                    + person.getName() + " cannot be merged into them.");
+        }
+        if (into == null && person.getContact() != null
+                && !people.findBySheetIdAndContact(toId, person.getContact()).isEmpty()) {
             throw new InvalidPersonException("The contact " + person.getContact() + " is already on sheet " + toId + ".");
         }
         if (to == null) {
@@ -107,6 +126,18 @@ public class TransferPerson {
             claims.save(claim);
         }
 
+        if (into != null) {
+            // Merged into the person already there: claims listed after theirs, in the order added.
+            Long intoId = into.getId();
+            moving.sort(Comparator.comparing(Claim::getListed, Comparator.nullsFirst(Comparator.naturalOrder()))
+                    .thenComparing(Claim::getId));
+            for (Claim claim : moving) {
+                claim.setPersonId(intoId);
+                claims.save(claim);
+                claims.relist(claim.getId());
+            }
+        }
+
         // The person leaves this sheet entirely.
         patrons.deleteAll(patrons.findBySheetIdOrderByIdAsc(fromId).stream()
                 .filter(p -> p.getPersonId().equals(personId) || p.getPatronId().equals(personId)).toList());
@@ -115,11 +146,29 @@ public class TransferPerson {
         statements.deleteAll(statements.findBySheetIdOrderByIdAsc(fromId).stream()
                 .filter(s -> s.getPersonId().equals(personId)).toList());
         watches.deleteAll(watches.findByPersonIdOrderByIdAsc(personId));
+        String name = person.getName();
+        if (into != null) {
+            // The arriving person's name and aliases are joined to the other's aliases; they are removed.
+            people.delete(person);
+            people.flush();
+            Set<String> have = new HashSet<>();
+            have.add(into.getName());
+            into.getAliases().forEach(a -> have.add(a.getAlias()));
+            for (String alias : names) {
+                if (have.add(alias.trim())) {
+                    into.addAlias(alias);
+                }
+            }
+            people.save(into);
+            sheets.save(to);
+            transferOut.set(new Transfer(name, to, toBefore, into.getName()));
+            return;
+        }
         person.transferTo(toId);
         person.setPosition(people.nextPosition(toId));
         people.save(person);
         sheets.save(to);
-        transferOut.set(new Transfer(person.getName(), to, toBefore));
+        transferOut.set(new Transfer(name, to, toBefore, null));
     }
 
     /** The sheet's today on which the claim was first opened (from its status log), else its date. */
