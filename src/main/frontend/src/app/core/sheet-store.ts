@@ -382,6 +382,18 @@ export class SheetStore {
     );
   }
 
+  /** Re-settle a SETTLED claim at the figure it would show today as an open claim bound by no
+   *  statement (a steward only). Rejects (HTTP 400) when refused. */
+  async resettleClaim(claimId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/resettle`,
+        {},
+      ),
+    );
+  }
+
   /** Open the selected claims together: each that can be opened is opened and numbered in list
    *  order; each that cannot is left as it is. Clears the selection once answered. Rejects (HTTP 400)
    *  when nothing is selected. */

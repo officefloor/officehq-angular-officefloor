@@ -95,6 +95,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
                 {{ a.label }}
               </button>
             }
+            <button
+              type="button"
+              data-testid="claim-resettle"
+              [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date"
+              (click)="resettle(c)"
+            >
+              Re-settle
+            </button>
             <label [for]="'claim-reassign-to-' + c.id">Move to</label>
             <select
               [id]="'claim-reassign-to-' + c.id"
@@ -246,6 +254,19 @@ export class Claims {
           ? err.error
           : '';
       this.setRowError(c.id, reason || 'The claim could not be moved.');
+    }
+  }
+
+  protected async resettle(c: ClaimDto): Promise<void> {
+    this.setRowError(c.id, '');
+    try {
+      await this.sheets.resettleClaim(c.id);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(c.id, reason || 'The claim could not be re-settled.');
     }
   }
 
