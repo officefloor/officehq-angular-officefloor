@@ -116,6 +116,10 @@ export interface PersonDto {
   aged31to60: string;
   /** The same for claims aged 61 days or more. */
   aged61: string;
+  /** The due of their SETTLED claims that count, at their frozen figures (two decimals). */
+  settledTotal: string;
+  /** The due of their OPEN and PENDING claims that count (two decimals). */
+  openTotal: string;
   /** The late percent with two decimals: an overdue claim's due gains, for each full 30 days it is overdue, the
    *  percent in force on that boundary date of its figure (starts at 0.00). */
   latePct: string;
@@ -218,6 +222,10 @@ export interface SheetDto {
   periodNumberingFrom: string;
   /** The entry date (yyyy-MM-dd; '' when off): while set, the default date of a new claim. */
   entryDate: string;
+  /** Everyone's settled-total added up (not trimmed). */
+  settledTotal: string;
+  /** Everyone's open-total added up (not trimmed). */
+  openTotal: string;
   /** Each grade's own terms in days; '' when the grade has none and uses the sheet's terms. */
   gradeTerms: Record<string, string>;
   /** The cap with two decimals: each person's due-total is at most it ('' when none). */

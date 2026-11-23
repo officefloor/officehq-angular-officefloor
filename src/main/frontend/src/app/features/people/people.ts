@@ -19,6 +19,10 @@ import { BulkGrade } from './bulk-grade';
         Overdue: <strong data-testid="rollup-overdue-count">{{ overdueCount() }}</strong>
         totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong>
       </p>
+      <p>
+        Settled total: <strong data-testid="rollup-settled-total">{{ settledTotal() }}</strong>
+        — open total: <strong data-testid="rollup-open-total">{{ openTotal() }}</strong>
+      </p>
       <form (submit)="submit($event)" [attr.aria-label]="editingId() === null ? 'Add person' : 'Edit person'">
         <label for="person-form-name">Name</label>
         <input
@@ -103,6 +107,8 @@ import { BulkGrade } from './bulk-grade';
               </button>
               — claimed <span data-testid="person-claimed">{{ p.claimed }}</span>
               — due <span data-testid="person-due-total">{{ p.dueTotal }}</span>
+              — settled <span data-testid="person-settled-total">{{ p.settledTotal }}</span>
+              — open <span data-testid="person-open-total">{{ p.openTotal }}</span>
               — excess over cap <span data-testid="person-excess">{{ p.excess }}</span>
               @for (t of p.periodTotals; track t.period) {
                 — {{ t.period }} due
@@ -261,6 +267,8 @@ export class People {
   protected readonly holdTos = signal<Record<number, string>>({});
   protected readonly claimedTotal = computed(() => this.sheets.current()?.claimedTotal ?? '0.00');
   protected readonly dueTotal = computed(() => this.sheets.current()?.dueTotal ?? '0.00');
+  protected readonly settledTotal = computed(() => this.sheets.current()?.settledTotal ?? '0.00');
+  protected readonly openTotal = computed(() => this.sheets.current()?.openTotal ?? '0.00');
   protected readonly overdueCount = computed(() => this.sheets.current()?.overdueCount ?? 0);
   protected readonly overdueTotal = computed(() => this.sheets.current()?.overdueTotal ?? '0.00');
   protected readonly name = signal('');
