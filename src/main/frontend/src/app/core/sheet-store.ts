@@ -213,6 +213,12 @@ export interface BulkReassignResult {
   refused: number;
 }
 
+/** The answer to a bulk re-date: how many of the selected claims were re-dated and how many refused. */
+export interface BulkRedateResult {
+  redated: number;
+  refused: number;
+}
+
 export interface PersonInput {
   name: string;
   grade: Grade;
@@ -1043,6 +1049,23 @@ export class SheetStore {
     if (mine === this.seq) this.current.set(answer.sheet);
     this.selectedClaims.set(new Set());
     return { reassigned: answer.reassigned, refused: answer.refused };
+  }
+
+  /** Re-date the selected claims together: each in list order by the rules of re-dating one claim;
+   *  each that cannot be re-dated is left as it is. A blank date is the sheet's today. Clears the
+   *  selection once answered. Rejects (HTTP 400) when nothing is selected or the date is not real. */
+  async bulkRedate(claimIds: number[], date: string): Promise<BulkRedateResult> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const answer = await firstValueFrom(
+      this.http.post<{ sheet: SheetDto } & BulkRedateResult>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-redate`,
+        { claimIds, date },
+      ),
+    );
+    if (mine === this.seq) this.current.set(answer.sheet);
+    this.selectedClaims.set(new Set());
+    return { redated: answer.redated, refused: answer.refused };
   }
 
   /** Set the rate (a percent) for a grade from a from-date ('' for none) through a to-date ('' for none), replacing the grade's rate

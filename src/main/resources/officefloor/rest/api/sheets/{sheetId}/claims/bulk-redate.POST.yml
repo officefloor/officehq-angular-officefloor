@@ -1,0 +1,18 @@
+# Re-date the selected claims together (body: claimIds, date; a blank date is the sheet's today). Each
+# is re-dated in list order (people in the order they were added, newest claim first within a person)
+# by the rules of re-dating one claim; each that cannot is left as it is. Answers with the sheet and
+# how many were re-dated and refused.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateBulkRedate
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: redate
+redate:
+  class: net.officefloor.hq.app.claim.BulkRedateClaims
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.claim.RespondWithBulkRedate
+  govern: [ transaction ]
