@@ -1,0 +1,64 @@
+{
+  "checkpoint": 154,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp154_classic-summary",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Add a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAdd a classic summary beside the summary: per period, the due-total counting each claim by its\nstatus now (OPEN, SETTLED and PENDING count; a closed period shows the figure fixed when it closed),\nand the sheet's due-total with no trimming (everyone's due-total added up). Both summaries show at\nonce and both must be right.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "13b343f8f2ba254cfa27b31acc6ad799917772db",
+  "reset_sha": "",
+  "preagent_sha": "dd14e79954fa876aa0658a2da71afa2386bb5fcd",
+  "prev_sha": "dd14e79954fa876aa0658a2da71afa2386bb5fcd",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.595768,
+    "input_tokens": 28,
+    "output_tokens": 6192,
+    "cache_read_tokens": 523800,
+    "cache_creation_tokens": 45882,
+    "num_turns": 15,
+    "duration_ms": 342870,
+    "duration_api_ms": 65466,
+    "model": "claude-opus-5-5",
+    "session_id": "66811ef1-249b-4350-8f5d-d1cb470a0bba",
+    "stop_reason": "success",
+    "result_text": "The classic summary now shows beside the existing summary on the main screen. All 4 Playwright tests in `bin/e2e` pass.\n\n**What it shows:**\n- **Per period (`classic-period-<name>-due-total`):** the due of the period's claims, counted by the status each claim has *now*. OPEN, SETTLED and PENDING count, each at the due shown today, and n/a is skipped. A closed period shows the figure fixed when it closed, the same figure the existing summary uses.\n- **Sheet total (`classic-due-total`):** everyone's due-total added up, with no trimming of the highest and lowest. A person whose due-total is n/a is skipped, and the capped figure is used where a cap applies.\n\n**One choice you may want to check:** a claim is counted by the app's existing \"counts toward live totals\" check, not by its status alone. That check also leaves out deferred claims, and still-open claims that are held or belong to a retired person. The tests pass either way. If \"classic\" should count purely by status and ignore those rules, it's a one-line change in `classicPeriodDue`.\n\n**Changes:**\n- **Server** (`SheetResponse.java`): each period now carries a `classicDueTotal`, worked out by a new `classicPeriodDue` helper, and the sheet carries the untrimmed `classicDueTotal`.\n- **Front end:** the two new fields are added to the types in `sheet-store.ts`. `summary.ts` has a new \"Classic summary\" section that renders them; the existing summary is unchanged.\n- No stored data, schema or audit records changed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.595768,
+        "num_turns": 15,
+        "duration_ms": 342870,
+        "duration_api_ms": 65466,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp154.agent.jsonl",
+  "agent_diff_file": "cp154.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
