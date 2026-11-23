@@ -7,7 +7,7 @@ import { DescendantFigures, PersonFigures, Grade, PeopleService, Person, Stateme
 import { GradesService } from '../../core/grades.service';
 import { AsOf } from '../../core/as-of';
 import { StoreReads } from '../../core/reads';
-import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsClaimed, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, isReviewLate, sharePartCents, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
+import { Claim, ClaimsService, Late, claimDueCents, countsAsOf, countsClaimed, countsLive, formatCents, hasFrozenDue, isCorrection, isOpen, isOverdue, isReviewLate, isPendingLate, sharePartCents, statusAsOf, tagsOf, toCents } from '../../core/claims.service';
 import { Rate, RatesService, rateOn } from '../../core/rates.service';
 import { PersonClaims } from './person-claims';
 import { PersonPlans } from '../plans/person-plans';
@@ -517,6 +517,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
           </tbody>
         <p>Review late: <strong data-testid="summary-review-late-count">{{ reviewLateCount() }}</strong></p>
         </table>
+        <p>Pending late: <strong data-testid="summary-pending-late-count">{{ pendingLateCount() }}</strong></p>
         @if (voidReasonSummary().length) {
           <table>
             <caption>Voided by reason</caption>
@@ -2076,6 +2077,12 @@ export class People {
     const today = this.sheets.current()?.today ?? '';
     const sla = this.settings.settings()?.reviewSla ?? '';
     return this.claims().filter((c) => isReviewLate(c, today, sla)).length;
+  });
+  /** How many PENDING claims are pending-late on the sheet's today. */
+  protected readonly pendingLateCount = computed(() => {
+    const today = this.sheets.current()?.today ?? '';
+    const sla = this.settings.settings()?.pendingSla ?? '';
+    return this.claims().filter((c) => isPendingLate(c, today, sla)).length;
   });
   /** Per reason on the sheet's void reasons: how many VOID claims were voided with it. */
   protected readonly voidReasonSummary = computed(() => {

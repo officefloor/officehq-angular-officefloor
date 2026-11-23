@@ -70,6 +70,8 @@ public class SettingsRepository {
 
     /** The whole days a REVIEW claim may wait from its review day before it is review-late; blank: none (undated). */
     public static final String REVIEW_SLA = "review-sla";
+    /** The whole days a PENDING claim may wait from its pending day before it is pending-late; blank: none (undated). */
+    public static final String PENDING_SLA = "pending-sla";
 
     /** The score at or above which a person is in the MID band (whole number); blank: none (undated). */
     public static final String SCORE_MID = "score-mid";

@@ -39,6 +39,8 @@ export interface Settings {
   escalateAfter: string;
   /** The whole days a REVIEW claim may wait from its review day before it is review-late; '' for none. */
   reviewSla: string;
+  /** The whole days a PENDING claim may wait from its pending day before it is pending-late; '' for none. */
+  pendingSla?: string;
   /** The score at or above which a person is in the MID band (whole number); '' for none. */
   scoreMid: string;
   /** The score at or above which a person is in the HIGH band (whole number); '' for none. */
@@ -224,7 +226,7 @@ export class SettingsService {
   }
 
   /** Save the settings given; one left out (undefined) is not changed. */
-  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; gradeGrace?: Record<string, string>; gradeProof?: Record<string, string>; gradeClerk?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; escalateAfter?: string; reviewSla?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; maxOpen?: string; proofKinds?: string; defaultGrade?: string; graceDays?: string; pot?: string; alertThreshold?: string; rounding?: string; parent?: string; fiscalStartMonth?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
+  async save(sheetId: string, user: string, changes: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string; periodNumberingFrom?: string; entryDate?: string; gradeTerms?: Record<string, string>; gradeGrace?: Record<string, string>; gradeProof?: Record<string, string>; gradeClerk?: Record<string, string>; cap?: string; proofThreshold?: string; noteThreshold?: string; reviewThreshold?: string; escalateAfter?: string; reviewSla?: string; pendingSla?: string; scoreMid?: string; scoreHigh?: string; scoreLog?: string; maxOpen?: string; proofKinds?: string; defaultGrade?: string; graceDays?: string; pot?: string; alertThreshold?: string; rounding?: string; parent?: string; fiscalStartMonth?: string; perms?: Record<string, string>; from?: Record<string, string> }): Promise<Settings> {
     const saved = await firstValueFrom(
       this.http.put<Settings>(`${this.base(sheetId)}/settings`, { user, ...changes }),
     );

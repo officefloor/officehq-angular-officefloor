@@ -64,6 +64,8 @@ export interface Claim {
   lines?: string[];
   /** The sheet-today (yyyy-mm-dd) the claim last went to REVIEW; '' when never. */
   reviewOn?: string;
+  /** The sheet-today (yyyy-mm-dd) the claim last went to PENDING; '' when never. */
+  pendingOn?: string;
   /** The shares other people hold of the claim's due, in the order added: the holder and the percent (two decimals). */
   shares?: ClaimShare[];
   /** The user a steward assigned the claim to review; '' when none. */
@@ -94,6 +96,13 @@ export function sharePartCents(dueCents: number, share: string): number {
 export function isReviewLate(c: Claim, today: string, sla: string): boolean {
   if (c.status !== 'REVIEW' || !today || !c.reviewOn || !/^\d+$/.test(sla)) return false;
   const due = new Date(Date.parse(c.reviewOn) + Number(sla) * 86_400_000).toISOString().slice(0, 10);
+  return due < today;
+}
+
+/** Whether the claim is pending-late: PENDING, the sheet has a pending SLA, and its pending day plus the SLA days is before the sheet's today. */
+export function isPendingLate(c: Claim, today: string, sla: string): boolean {
+  if (c.status !== 'PENDING' || !today || !c.pendingOn || !/^\d+$/.test(sla)) return false;
+  const due = new Date(Date.parse(c.pendingOn) + Number(sla) * 86_400_000).toISOString().slice(0, 10);
   return due < today;
 }
 

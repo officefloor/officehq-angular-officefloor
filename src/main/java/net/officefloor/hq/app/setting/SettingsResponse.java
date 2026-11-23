@@ -18,7 +18,7 @@ public record SettingsResponse(String clerkLimit, String floor, String terms, St
         Map<String, String> gradeTerms, String cap, Map<String, List<DatedValue>> history, String proofThreshold,
         Map<String, String> perms, String graceDays, String noteThreshold, String entryDate,
         Map<String, String> gradeGrace, Map<String, String> gradeProof, String pot, String parent, String fiscalStartMonth, String alertThreshold, String rounding, String reviewThreshold, String escalateAfter, String reviewSla, String proofKinds, String defaultGrade,
-        Map<String, String> gradeClerk, String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
+        Map<String, String> gradeClerk, String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
 
     /** A dated setting's value from a from-date ("" for blank). */
     public record DatedValue(String from, String value) {
@@ -81,6 +81,7 @@ public record SettingsResponse(String clerkLimit, String floor, String terms, St
                 repository.get(sheetId, SettingsRepository.SCORE_MID).orElse(""),
                 repository.get(sheetId, SettingsRepository.SCORE_HIGH).orElse(""),
                 repository.get(sheetId, SettingsRepository.SCORE_LOG).orElse(""),
-                repository.get(sheetId, SettingsRepository.MAX_OPEN).orElse(""));
+                repository.get(sheetId, SettingsRepository.MAX_OPEN).orElse(""),
+                repository.get(sheetId, SettingsRepository.PENDING_SLA).orElse(""));
     }
 }

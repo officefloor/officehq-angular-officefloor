@@ -97,6 +97,10 @@ public class ApplySettings {
             repository.set(change.sheetId(), SettingsRepository.REVIEW_SLA, change.reviewSla());
             record(audit, change, SettingsRepository.REVIEW_SLA, change.reviewSla(), null);
         }
+        if (change.pendingSla() != null) {
+            repository.set(change.sheetId(), SettingsRepository.PENDING_SLA, change.pendingSla());
+            record(audit, change, SettingsRepository.PENDING_SLA, change.pendingSla(), null);
+        }
         if (change.scoreMid() != null) {
             repository.set(change.sheetId(), SettingsRepository.SCORE_MID, change.scoreMid());
             record(audit, change, SettingsRepository.SCORE_MID, change.scoreMid(), null);

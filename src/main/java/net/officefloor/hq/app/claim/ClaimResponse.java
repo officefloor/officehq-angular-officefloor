@@ -10,7 +10,7 @@ public record ClaimResponse(String id, String personId, String amount, String da
         String roundDate, String dueBy, List<String> log, String deferredUntil, int proofs, String splitFrom,
         String lockedBy, boolean lateEntry, String remindedOn, String ref, String tags, String voidReason, List<String> comments, String batch,
         List<String> lines, String reviewOn, boolean waived, int proofsReceipt, int proofsPhoto, boolean held,
-        List<Share> shares, String reviewAssigned) {
+        List<Share> shares, String reviewAssigned, String pendingOn) {
     /** A share as the screen receives it: the holder's id and the percent with two decimals. */
     public record Share(String personId, String share) {
     }
@@ -23,6 +23,20 @@ public record ClaimResponse(String id, String personId, String amount, String da
         if (log != null) {
             for (String line : log) {
                 var m = REVIEW_LOG.matcher(line);
+                if (m.matches()) on = m.group(1);
+            }
+        }
+        return on;
+    }
+
+    private static final java.util.regex.Pattern PENDING_LOG = java.util.regex.Pattern.compile("^PENDING by .* on (\\d{4}-\\d{2}-\\d{2}) due=.*$");
+
+    /** The sheet-today the claim last went to PENDING, from its status log ("" when never). */
+    static String pendingOn(List<String> log) {
+        String on = "";
+        if (log != null) {
+            for (String line : log) {
+                var m = PENDING_LOG.matcher(line);
                 if (m.matches()) on = m.group(1);
             }
         }
@@ -52,6 +66,6 @@ public record ClaimResponse(String id, String personId, String amount, String da
                 c.proofsOf("receipt"), c.proofsOf("photo"), c.held(),
                 c.shares() == null ? List.of() : c.shares().stream()
                         .map(h -> new Share(Long.toString(h.personId()), h.share().setScale(2).toPlainString())).toList(),
-                c.reviewAssignee() == null ? "" : c.reviewAssignee());
+                c.reviewAssignee() == null ? "" : c.reviewAssignee(), pendingOn(c.log()));
     }
 }

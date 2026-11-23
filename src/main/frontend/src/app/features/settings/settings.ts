@@ -235,6 +235,16 @@ function messageOf(e: unknown): string | null {
           (keydown.delete)="reviewSlaEdited = true; settingsError.set(null)"
           (keydown.backspace)="reviewSlaEdited = true; settingsError.set(null)"
         />
+        <label for="setting-pending-sla">Pending SLA (whole days a PENDING claim may wait from its pending day before it is pending-late; blank: none)</label>
+        <input
+          id="setting-pending-sla"
+          data-testid="setting-pending-sla"
+          inputmode="numeric"
+          [value]="pendingSla()"
+          (input)="pendingSla.set(value($event)); pendingSlaEdited = true; settingsError.set(null)"
+          (keydown.delete)="pendingSlaEdited = true; settingsError.set(null)"
+          (keydown.backspace)="pendingSlaEdited = true; settingsError.set(null)"
+        />
         <label for="setting-max-open">Maximum open claims per person (whole number of OPEN or PENDING claims; blank: none)</label>
         <input
           id="setting-max-open"
@@ -510,6 +520,10 @@ function messageOf(e: unknown): string | null {
         <strong data-testid="setting-review-sla-current">{{ service.settings()?.reviewSla ?? '' }}</strong>
       </p>
       <p>
+        Pending SLA (blank: none):
+        <strong data-testid="setting-pending-sla-current">{{ service.settings()?.pendingSla ?? '' }}</strong>
+      </p>
+      <p>
         Maximum open claims per person (blank: none):
         <strong data-testid="setting-max-open-current">{{ service.settings()?.maxOpen ?? '' }}</strong>
       </p>
@@ -675,6 +689,7 @@ export class Settings {
   protected readonly graceDays = signal('');
   protected readonly escalateAfter = signal('');
   protected readonly reviewSla = signal('');
+  protected readonly pendingSla = signal('');
   protected readonly maxOpen = signal('');
   protected readonly scoreMid = signal('');
   protected readonly scoreHigh = signal('');
@@ -706,6 +721,7 @@ export class Settings {
   protected graceDaysEdited = false;
   protected escalateAfterEdited = false;
   protected reviewSlaEdited = false;
+  protected pendingSlaEdited = false;
   protected maxOpenEdited = false;
   protected scoreMidEdited = false;
   protected scoreHighEdited = false;
@@ -770,6 +786,8 @@ export class Settings {
             this.escalateAfterEdited = false;
             this.reviewSla.set(this.service.settings()?.reviewSla ?? '');
             this.reviewSlaEdited = false;
+            this.pendingSla.set(this.service.settings()?.pendingSla ?? '');
+            this.pendingSlaEdited = false;
             this.maxOpen.set(this.service.settings()?.maxOpen ?? '');
             this.maxOpenEdited = false;
             this.scoreMid.set(this.service.settings()?.scoreMid ?? '');
@@ -865,7 +883,7 @@ export class Settings {
     }
     // Only the settings edited are saved; with none edited, all are saved as they stand.
     const all = !this.clerkLimitEdited && !this.floorEdited && !this.termsEdited && !this.latePctEdited && !this.policyDateEdited
-      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.escalateAfterEdited && !this.reviewSlaEdited && !this.maxOpenEdited && !this.scoreMidEdited && !this.scoreHighEdited && !this.scoreLogEdited && !this.proofKindsEdited && !this.defaultGradeEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
+      && !this.periodNumberingFromEdited && !this.entryDateEdited && !this.capEdited && !this.graceDaysEdited && !this.escalateAfterEdited && !this.reviewSlaEdited && !this.pendingSlaEdited && !this.maxOpenEdited && !this.scoreMidEdited && !this.scoreHighEdited && !this.scoreLogEdited && !this.proofKindsEdited && !this.defaultGradeEdited && !this.potEdited && !this.alertThresholdEdited && !this.parentEdited && !this.fiscalStartMonthEdited && !this.proofThresholdEdited && !this.noteThresholdEdited && !this.reviewThresholdEdited && !this.roundingEdited && this.gradeTermsEdited.size === 0
       && this.gradeGraceEdited.size === 0
       && this.gradeProofEdited.size === 0
       && this.gradeClerkEdited.size === 0
@@ -880,6 +898,7 @@ export class Settings {
     const graceDays = this.graceDays().trim();
     const escalateAfter = this.escalateAfter().trim();
     const reviewSla = this.reviewSla().trim();
+    const pendingSla = this.pendingSla().trim();
     const maxOpen = this.maxOpen().trim();
     const scoreMid = this.scoreMid().trim();
     const scoreHigh = this.scoreHigh().trim();
@@ -959,6 +978,7 @@ export class Settings {
       reviewThreshold: this.reviewThresholdEdited ? reviewThreshold : undefined,
       escalateAfter: this.escalateAfterEdited ? escalateAfter : undefined,
       reviewSla: this.reviewSlaEdited ? reviewSla : undefined,
+      pendingSla: this.pendingSlaEdited ? pendingSla : undefined,
       maxOpen: this.maxOpenEdited ? maxOpen : undefined,
       scoreMid: this.scoreMidEdited ? scoreMid : undefined,
       scoreHigh: this.scoreHighEdited ? scoreHigh : undefined,
@@ -1018,6 +1038,10 @@ export class Settings {
     }
     if (changes.reviewSla && (!TERMS_PATTERN.test(reviewSla) || Number(reviewSla) > 3650)) {
       this.settingsError.set('The review SLA must be a whole number of days, 0 to 3650, or blank for none.');
+      return;
+    }
+    if (changes.pendingSla && (!TERMS_PATTERN.test(pendingSla) || Number(pendingSla) > 3650)) {
+      this.settingsError.set('The pending SLA must be a whole number of days, 0 to 3650, or blank for none.');
       return;
     }
     if (changes.maxOpen && !TERMS_PATTERN.test(maxOpen)) {
@@ -1116,6 +1140,8 @@ export class Settings {
       this.escalateAfterEdited = false;
       this.reviewSla.set(saved.reviewSla);
       this.reviewSlaEdited = false;
+      this.pendingSla.set(saved.pendingSla ?? '');
+      this.pendingSlaEdited = false;
       this.maxOpen.set(saved.maxOpen ?? '');
       this.maxOpenEdited = false;
       this.scoreMid.set(saved.scoreMid ?? '');
