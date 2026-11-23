@@ -1,0 +1,64 @@
+{
+  "checkpoint": 155,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp155_review-state",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a review threshold (settings, dated like the floor; SETTING_CHANGED\nkey=review-threshold value=<amount>; blank means none). A claim whose due is above the threshold in\nforce on its date goes to REVIEW when opened instead of OPEN (CLAIM_REVIEW naming the claim, no\nnumber yet), recording who opened it. A steward's review button on it makes it OPEN (CLAIM_REVIEWED\nthen CLAIM_OPENED, with its number then); anyone else is refused. A REVIEW claim counts in no total,\ncannot be edited, settled or split, and can be voided; it is counted in the header and summary\nstatus counts as REVIEW. The bulk open button counts a claim that went to REVIEW as opened.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a review threshold (settings, dated like the floor; SETTING_CHANGED\nkey=review-threshold value=<amount>; blank means none). A claim whose due is above the threshold in\nforce on its date goes to REVIEW when opened instead of OPEN (CLAIM_REVIEW naming the claim, no\nnumber yet), recording who opened it. A steward's review button on it makes it OPEN (CLAIM_REVIEWED\nthen CLAIM_OPENED, with its number then); anyone else is refused. A REVIEW claim counts in no total,\ncannot be edited, settled or split, and can be voided; it is counted in the header and summary\nstatus counts as REVIEW. The bulk open button counts a claim that went to REVIEW as opened.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f221c5206c93f4c486d73c66407d9cd7e0cb75e7",
+  "reset_sha": "",
+  "preagent_sha": "948a35f8cb57cb6eb91421135252c53faed6d342",
+  "prev_sha": "948a35f8cb57cb6eb91421135252c53faed6d342",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.9229210000000005,
+    "input_tokens": 76,
+    "output_tokens": 18064,
+    "cache_read_tokens": 3056725,
+    "cache_creation_tokens": 118749,
+    "num_turns": 39,
+    "duration_ms": 355347,
+    "duration_api_ms": 177239,
+    "model": "claude-opus-5-5",
+    "session_id": "23a320a4-bcea-44e1-b23a-b375037d0613",
+    "stop_reason": "success",
+    "result_text": "The review threshold and the REVIEW state are in, and `bin/e2e` passes all 4 tests: the main \"review state\" test and the three longer scenario tests.\n\n**Setting**\n- `review-threshold` is a dated setting, built like the note threshold. Blank means none.\n- It needed no database migration, because the sheet already stores dated settings generically by key.\n- Saving it writes `SETTING_CHANGED \u2026 key=review-threshold value=<amount>`, with `from=<date>` added when a from-date is given.\n- The settings screen has the input, its from-date input and the current value (`setting-review-threshold`, `-from` and `-current`).\n\n**Opening a claim**\n- If the claim's due is above the threshold in force on its date, it goes to REVIEW instead of OPEN.\n- It gets no number yet, but who opened it is recorded.\n- The audit gets `CLAIM_REVIEW \u2026 person= amount= date=`. No ROLLUP or TOTALS lines follow, because no total changes.\n- A due of n/a never goes to REVIEW.\n- The bulk open button does the same and counts a claim that went to REVIEW as opened.\n\n**Review button**\n- Each claim row now has a review button (`claim-review`).\n- A steward pressing it makes the claim OPEN with its number, writing `CLAIM_REVIEWED` then `CLAIM_OPENED \u2026 number=\u2026`, followed by the usual ROLLUP and TOTALS lines.\n- Anyone who isn't a steward gets the row's error.\n\n**What a REVIEW claim can and can't do**\n- It counts in no total and is not treated as open, so it never goes overdue.\n- Editing, settling, splitting and adding lines are already refused for it, because those checks only allow particular other statuses.\n- It can be voided.\n- The header and summary now have a REVIEW status count.\n\nTwo choices of mine you may want to check:\n- **Period cap:** the review step checks the period cap the same way a normal open does, so it is refused if the person's period is already full.\n- **Opener can review:** the person who opened a claim may also review it, as long as they are a steward. I added no \"four eyes\" rule because the request didn't ask for one.\n\nThe main logic changes are in `ApplyClaimAction.java`, `AuditClaimAction.java`, `BulkOpenClaims.java` and `ClaimStatus.java`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.9229210000000005,
+        "num_turns": 39,
+        "duration_ms": 355347,
+        "duration_api_ms": 177239,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp155.agent.jsonl",
+  "agent_diff_file": "cp155.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
