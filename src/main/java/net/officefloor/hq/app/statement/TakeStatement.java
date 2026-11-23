@@ -21,13 +21,13 @@ public class TakeStatement {
         List<Claim> theirs = claims.findBySheetIdAndPersonIdOrderByIdDesc(sheet.getId(), person.getId());
         List<Rate> sheetRates = rates.findBySheetId(sheet.getId());
         String dueTotal = PersonResponse.from(person, theirs, sheetRates, sheet.getToday(), sheet.getFloor(),
-                List.of(), List.of(), sheet.getTerms(), sheet.getLatePct()).dueTotal();
+                List.of(), List.of(), sheet.getTerms(), sheet.getLatePct(), sheet.policyDateInForce()).dueTotal();
         int counting = 0;
         for (Claim claim : theirs) {
             if (claim.countsFor(person.isHeld())) {
                 counting++;
                 claim.bind(ClaimResponse.figure(claim, Rate.pctOn(sheetRates, person.gradeOn(claim.getDate()), claim.getDate()),
-                        sheet.getFloor()));
+                        sheet.getFloor(), sheet.policyDateInForce()));
             } else {
                 claim.unbind();
             }

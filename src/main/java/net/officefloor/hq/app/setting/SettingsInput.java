@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 
 /** Validated settings: whether the clerk limit is saved and its value with two decimals (null: no
  *  limit); the floor with two decimals, or null when it is kept; the terms in days, or null when
- *  they are kept; the late percent with two decimals, or null when it is kept. */
-public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigDecimal floor, Integer terms, BigDecimal latePct) {
+ *  they are kept; the late percent with two decimals, or null when it is kept; whether the policy
+ *  date is saved and its value (null: blank, the sheet's today). */
+public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigDecimal floor, Integer terms, BigDecimal latePct,
+        boolean policyDateGiven, java.time.LocalDate policyDate) {
 }

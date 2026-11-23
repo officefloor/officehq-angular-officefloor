@@ -68,11 +68,19 @@ public record PersonResponse(long id, String name, String grade, long version, S
      *  counts in) carries its late charge. */
     public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
             BigDecimal floor, List<Statement> statements, List<Period> periods, int terms, BigDecimal latePct) {
+        return from(person, claims, rates, today, floor, statements, periods, terms, latePct, today);
+    }
+
+    /** As above, with the sheet's policy date in force ({@code policyDate}): it decides how each
+     *  claim's live figures round. */
+    public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
+            BigDecimal floor, List<Statement> statements, List<Period> periods, int terms, BigDecimal latePct,
+            LocalDate policyDate) {
         List<Claim> overdue = claims.stream()
                 .filter(c -> c.countsFor(person.isHeld()) && ClaimResponse.isOverdue(c, terms, today)).toList();
         BigDecimal overdueTotal = overdue.stream()
                 .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), floor,
-                        terms, today, latePct))
+                        terms, today, latePct, policyDate))
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
         Statement last = statements.isEmpty() ? null : statements.get(statements.size() - 1);
@@ -81,8 +89,8 @@ public record PersonResponse(long id, String name, String grade, long version, S
         return new PersonResponse(person.getId(), person.getName(), person.gradeOn(today), person.getVersion(),
                 claimed.toPlainString(),
                 claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), floor,
-                        Period.nameOn(periods, c.getDate()), terms, today, latePct)).toList(),
-                dueTotal(person, claims, rates, pct, floor, terms, today, latePct), statements.size(),
+                        Period.nameOn(periods, c.getDate()), terms, today, latePct, policyDate)).toList(),
+                dueTotal(person, claims, rates, pct, floor, terms, today, latePct, policyDate), statements.size(),
                 last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString(),
                 person.isRetired() ? "yes" : "no",
                 person.isRetired() ? person.getRetiredFrom().toString() : "",
@@ -90,7 +98,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
     }
 
     private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday,
-            BigDecimal floor, int terms, LocalDate today, BigDecimal latePct) {
+            BigDecimal floor, int terms, LocalDate today, BigDecimal latePct, LocalDate policyDate) {
         List<Claim> counting = claims.stream().filter(c -> c.countsFor(person.isHeld())).toList();
         // n/a when no rate of today's grade is in force, unless a claim keeps a fixed figure or one
         // dated under another grade has a rate of that grade
@@ -103,7 +111,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
         }
         return counting.stream()
                 .map(c -> ClaimResponse.shownDue(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()), floor,
-                        terms, today, latePct))
+                        terms, today, latePct, policyDate))
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
     }

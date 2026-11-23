@@ -9,6 +9,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** Bind the settings and check them before anything is loaded or written. */
 public class ValidateSettings {
 
+    private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+
     private static final Pattern DAYS = Pattern.compile("\\d{1,5}");
 
     private static final Pattern PCT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
@@ -20,7 +22,9 @@ public class ValidateSettings {
         String rawFloor = request == null ? null : request.floor();
         String rawTerms = request == null ? null : request.terms();
         String rawLate = request == null ? null : request.latePct();
-        boolean limitGiven = rawLimit != null || (rawFloor == null && rawTerms == null && rawLate == null);
+        String rawPolicy = request == null ? null : request.policyDate();
+        boolean limitGiven = rawLimit != null
+                || (rawFloor == null && rawTerms == null && rawLate == null && rawPolicy == null);
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -68,6 +72,18 @@ public class ValidateSettings {
                         "The late percent must be a number of 0.00 or more, with up to two decimals (blank: 0.00).");
             }
         }
-        body.set(new SettingsInput(limitGiven, limit, floor, terms, latePct));
+        java.time.LocalDate policyDate = null;
+        if (rawPolicy != null && !rawPolicy.trim().isEmpty()) {
+            String text = rawPolicy.trim();
+            try {
+                if (!DATE.matcher(text).matches()) {
+                    throw new java.time.format.DateTimeParseException(text, text, 0);
+                }
+                policyDate = java.time.LocalDate.parse(text);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidSettingException("The policy date must be a date (yyyy-MM-dd), or blank for the sheet's today.");
+            }
+        }
+        body.set(new SettingsInput(limitGiven, limit, floor, terms, latePct, rawPolicy != null, policyDate));
     }
 }

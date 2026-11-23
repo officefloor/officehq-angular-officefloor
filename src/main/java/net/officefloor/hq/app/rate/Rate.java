@@ -91,6 +91,11 @@ public class Rate {
 
     /** {@code amount} times {@code pct}, divided by 100, rounded half to even to two decimals. */
     public static BigDecimal due(BigDecimal amount, BigDecimal pct) {
-        return amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_EVEN);
+        return due(amount, pct, RoundingMode.HALF_EVEN);
+    }
+
+    /** {@code amount} times {@code pct}, divided by 100, rounded by {@code mode} to two decimals. */
+    public static BigDecimal due(BigDecimal amount, BigDecimal pct, RoundingMode mode) {
+        return amount.multiply(pct).movePointLeft(2).setScale(2, mode);
     }
 }

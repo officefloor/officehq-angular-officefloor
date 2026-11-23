@@ -4,7 +4,8 @@ import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Val;
 
-/** Store the settings given: the sheet's clerk limit, floor, terms and/or late percent. */
+/** Store the settings given: the sheet's clerk limit, floor, terms and/or late percent and/or
+ *  policy date. */
 public class ApplySettings {
 
     public void apply(@Val SettingsInput input, @Val Sheet sheet, SheetRepository repository) {
@@ -19,6 +20,9 @@ public class ApplySettings {
         }
         if (input.latePct() != null) {
             sheet.setLatePct(input.latePct());
+        }
+        if (input.policyDateGiven()) {
+            sheet.setPolicyDate(input.policyDate());
         }
         repository.save(sheet);
     }

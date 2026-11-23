@@ -23,6 +23,7 @@ public class ApplyClaim {
         Corrections.refuseIfNotCorrecting(repository, sheet.getId(), claim.getPersonId(), input);
         claim.setAmount(input.amount());
         claim.setCorrects(input.corrects());
+        claim.setCorrectsDate(Corrections.correctedDate(repository, sheet.getId(), claim.getPersonId(), input));
         claim.setDate(input.dateOn(sheet));
         claim.setNote(input.note());
         repository.save(claim);

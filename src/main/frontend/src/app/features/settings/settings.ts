@@ -5,6 +5,7 @@ import { SheetStore } from '../../core/sheet-store';
 const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
 const DAYS = /^\d{1,5}$/;
 const PCT = /^\d{1,5}(\.\d{1,2})?$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ROLES = ['clerk', 'steward'];
 
 /** The reason a 400 gave, or `fallback`. */
@@ -17,7 +18,8 @@ function reasonOf(err: unknown, fallback: string): string {
 // The sheet's settings: the clerk limit (a clerk settles only a claim whose due is at or below it),
 // the floor (a claim's live due is at least it), the terms (a claim's due-by is its date plus them),
 // the late percent (an overdue claim's due gains it of its figure for every full 30 days overdue)
-// and the roles assigned to user names (clerk, the default for any name, or steward).
+// the policy date (a claim dated before it rounds half up, on or after it half to even; blank: the
+// sheet's today) and the roles assigned to user names (clerk, the default for any name, or steward).
 @Component({
   selector: 'app-settings',
   template: `
@@ -41,6 +43,13 @@ function reasonOf(err: unknown, fallback: string): string {
       <p>
         Late percent (per full 30 days overdue):
         <strong data-testid="setting-late-pct-current">{{ latePct() }}</strong>
+      </p>
+      <p>
+        Policy date (before it: half up; on or after: half to even):
+        <strong data-testid="setting-policy-date-current">{{ policyDate() }}</strong>
+        @if (policyDate() === '') {
+          <span>(the sheet's today)</span>
+        }
       </p>
       <form (submit)="saveSettings($event)" aria-label="Save settings">
         <label for="setting-clerk-limit">Clerk limit (blank: no limit)</label>
@@ -74,6 +83,13 @@ function reasonOf(err: unknown, fallback: string): string {
           inputmode="decimal"
           [value]="latePctField()"
           (input)="onLatePct($event)"
+        />
+        <label for="setting-policy-date">Policy date, yyyy-MM-dd (blank: the sheet's today)</label>
+        <input
+          id="setting-policy-date"
+          data-testid="setting-policy-date"
+          [value]="policyDateField()"
+          (input)="onPolicyDate($event)"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError()) {
@@ -129,6 +145,9 @@ export class Settings {
   protected readonly latePct = computed(() => this.sheets.current()?.latePct ?? '');
   protected readonly latePctField = signal('');
   private latePctTouched = false;
+  protected readonly policyDate = computed(() => this.sheets.current()?.policyDate ?? '');
+  protected readonly policyDateField = signal('');
+  private policyDateTouched = false;
   private termsTouched = false;
   protected readonly limit = signal('');
   protected readonly floorField = signal('');
@@ -153,6 +172,8 @@ export class Settings {
         this.termsField.set(this.terms());
         this.latePctField.set(this.latePct());
         this.latePctTouched = false;
+        this.policyDateField.set(this.policyDate());
+        this.policyDateTouched = false;
         this.limitTouched = false;
         this.floorTouched = false;
         this.termsTouched = false;
@@ -185,6 +206,12 @@ export class Settings {
   protected onLatePct(e: Event): void {
     this.latePctField.set((e.target as HTMLInputElement).value);
     this.latePctTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onPolicyDate(e: Event): void {
+    this.policyDateField.set((e.target as HTMLInputElement).value);
+    this.policyDateTouched = true;
     this.settingsError.set('');
   }
 
@@ -222,21 +249,32 @@ export class Settings {
         this.settingsError.set('The late percent must be a number of 0.00 or more, with up to two decimals (blank: 0.00).');
         return;
       }
+      const policyDate = this.policyDateField().trim();
+      if (this.policyDateTouched && policyDate !== '' && !DATE.test(policyDate)) {
+        this.settingsError.set("The policy date must be a date (yyyy-MM-dd), or blank for the sheet's today.");
+        return;
+      }
       // Save the settings typed into; with none, the clerk limit as shown.
-      const settings: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string } = {};
-      if (this.limitTouched || (!this.floorTouched && !this.termsTouched && !this.latePctTouched)) {
+      const settings: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string } = {};
+      if (
+        this.limitTouched ||
+        (!this.floorTouched && !this.termsTouched && !this.latePctTouched && !this.policyDateTouched)
+      ) {
         settings.clerkLimit = limit;
       }
       if (this.floorTouched) settings.floor = floor;
       if (this.termsTouched) settings.terms = terms;
       if (this.latePctTouched) settings.latePct = latePct;
+      if (this.policyDateTouched) settings.policyDate = policyDate;
       try {
         await this.sheets.saveSettings(settings);
         this.limitTouched = false;
         this.floorTouched = false;
         this.termsTouched = false;
         this.latePctTouched = false;
+        this.policyDateTouched = false;
         this.latePctField.set(this.latePct());
+        this.policyDateField.set(this.policyDate());
         this.limit.set(this.clerkLimit());
         this.floorField.set(this.floor());
         this.termsField.set(this.terms());

@@ -129,6 +129,9 @@ export interface SheetDto {
   /** The late percent with two decimals: an overdue claim's due gains it of its figure for every
    *  full 30 days it is overdue (starts at 0.00). */
   latePct: string;
+  /** The policy date (yyyy-MM-dd; '' when blank, the sheet's today then): a claim dated before it
+   *  rounds half up, one on or after it half to even. */
+  policyDate: string;
 }
 
 /** A user's role on the sheet: a steward settles any claim, a clerk only up to the clerk limit. */
@@ -346,9 +349,9 @@ export class SheetStore {
 
   /** Save the sheet's settings given: the clerk limit ('' for no limit), the floor ('' for 1.00)
    *  the terms in days ('' for 14)
-   *  and/or the late percent ('' for 0.00); a setting left out is kept. Rejects (HTTP 400) when one
+   *  and/or the late percent ('' for 0.00) and/or the policy date ('' for the sheet's today); a setting left out is kept. Rejects (HTTP 400) when one
    *  is not valid. */
-  async saveSettings(settings: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string }): Promise<void> {
+  async saveSettings(settings: { clerkLimit?: string; floor?: string; terms?: string; latePct?: string; policyDate?: string }): Promise<void> {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, settings),

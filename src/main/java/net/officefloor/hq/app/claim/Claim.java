@@ -61,6 +61,10 @@ public class Claim {
     @Column(name = "corrects")
     private Long corrects;
 
+    /** For a correction: the date of the claim it corrects (it rounds by that date); null otherwise. */
+    @Column(name = "corrects_date")
+    private LocalDate correctsDate;
+
     protected Claim() {
     }
 
@@ -100,6 +104,27 @@ public class Claim {
 
     public void setCorrects(Long corrects) {
         this.corrects = corrects;
+    }
+
+    public LocalDate getCorrectsDate() {
+        return correctsDate;
+    }
+
+    public void setCorrectsDate(LocalDate correctsDate) {
+        this.correctsDate = correctsDate;
+    }
+
+    /** The date that decides how the claim rounds: for a correction, the date of the claim it
+     *  corrects; else its own date. */
+    public LocalDate roundingDate() {
+        return correctsDate != null ? correctsDate : date;
+    }
+
+    /** How the claim's live figures round under the sheet's {@code policyDate} (in force: the
+     *  sheet's today when none is set): half up when dated before it, else half to even. */
+    public java.math.RoundingMode roundingMode(LocalDate policyDate) {
+        return policyDate != null && roundingDate().isBefore(policyDate) ? java.math.RoundingMode.HALF_UP
+                : java.math.RoundingMode.HALF_EVEN;
     }
 
     /** Whether the claim is a correction: its amount is negative (no floor, no late charge). */

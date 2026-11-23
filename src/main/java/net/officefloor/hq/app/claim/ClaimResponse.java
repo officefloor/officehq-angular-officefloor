@@ -39,7 +39,14 @@ public record ClaimResponse(long id, String amount, String date, String note, St
     /** As above, with the sheet's {@code latePct}: an overdue claim's due carries its late charge. */
     public static ClaimResponse from(Claim claim, BigDecimal pct, BigDecimal floor, String period, int terms,
             LocalDate today, BigDecimal latePct) {
-        BigDecimal due = shownDue(claim, pct, floor, terms, today, latePct);
+        return from(claim, pct, floor, period, terms, today, latePct, today);
+    }
+
+    /** As above, with the sheet's policy date in force ({@code policyDate}): it decides how the
+     *  claim's live figures round (see {@link Claim#roundingMode}). */
+    public static ClaimResponse from(Claim claim, BigDecimal pct, BigDecimal floor, String period, int terms,
+            LocalDate today, BigDecimal latePct, LocalDate policyDate) {
+        BigDecimal due = shownDue(claim, pct, floor, terms, today, latePct, policyDate);
         return new ClaimResponse(claim.getId(), claim.getAmount().setScale(2).toPlainString(),
                 claim.getDate().toString(), claim.getNote(),
                 due == null ? "n/a" : due.toPlainString(),
@@ -63,17 +70,17 @@ public record ClaimResponse(long id, String amount, String date, String note, St
     /** The due the claim shows: its {@link #figure} plus, while it is overdue, its late charge; null
      *  when it has no figure. */
     public static BigDecimal shownDue(Claim claim, BigDecimal pct, BigDecimal floor, int terms, LocalDate today,
-            BigDecimal latePct) {
-        BigDecimal figure = figure(claim, pct, floor);
-        return figure == null ? null : figure.add(lateCharge(claim, figure, terms, today, latePct));
+            BigDecimal latePct, LocalDate policyDate) {
+        BigDecimal figure = figure(claim, pct, floor, policyDate);
+        return figure == null ? null : figure.add(lateCharge(claim, figure, terms, today, latePct, policyDate));
     }
 
     /** The late charge of an overdue claim whose figure is {@code figure}: {@code latePct} of it for
      *  every full 30 days it is overdue (past its due-by, up to {@code today}), rounded like due
-     *  (half to even, two decimals); 0.00 when it is not overdue. Never bound by a statement: it
+     *  (by the claim's rounding mode under {@code policyDate}, two decimals); 0.00 when it is not overdue. Never bound by a statement: it
      *  follows the sheet's today until the claim is settled. */
     public static BigDecimal lateCharge(Claim claim, BigDecimal figure, int terms, LocalDate today,
-            BigDecimal latePct) {
+            BigDecimal latePct, LocalDate policyDate) {
         BigDecimal zero = BigDecimal.ZERO.setScale(2);
         if (figure == null || claim.isCorrection() || latePct == null || latePct.signum() == 0 || !isOverdue(claim, terms, today)) {
             return zero;
@@ -82,28 +89,29 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         if (periods <= 0) {
             return zero;
         }
-        return Rate.due(figure, latePct.multiply(BigDecimal.valueOf(periods)));
+        return Rate.due(figure, latePct.multiply(BigDecimal.valueOf(periods)), claim.roundingMode(policyDate));
     }
 
     /** The claim's due figure: the due fixed when it was settled, else the figure a statement bound
-     *  it to, else its live due; null when it has none. */
-    public static BigDecimal figure(Claim claim, BigDecimal pct, BigDecimal floor) {
+     *  it to, else its live due (rounded by the claim's rounding mode under {@code policyDate});
+     *  null when it has none. */
+    public static BigDecimal figure(Claim claim, BigDecimal pct, BigDecimal floor, LocalDate policyDate) {
         if (claim.getSettledDue() != null) {
             return claim.getSettledDue().setScale(2);
         }
         if (claim.isStated()) {
             return claim.getStatedDue() == null ? null : claim.getStatedDue().setScale(2);
         }
-        return liveDue(claim.getAmount(), pct, claim.isCorrection() ? null : floor);
+        return liveDue(claim.getAmount(), pct, claim.isCorrection() ? null : floor, claim.roundingMode(policyDate));
     }
 
-    /** The live due of {@code amount}: its amount at {@code pct} rounded half to even, raised to
+    /** The live due of {@code amount}: its amount at {@code pct} rounded by {@code mode}, raised to
      *  the {@code floor} when below it; null when there is no rate. */
-    public static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, BigDecimal floor) {
+    public static BigDecimal liveDue(BigDecimal amount, BigDecimal pct, BigDecimal floor, java.math.RoundingMode mode) {
         if (pct == null) {
             return null;
         }
-        BigDecimal due = Rate.due(amount, pct);
+        BigDecimal due = Rate.due(amount, pct, mode);
         return floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due;
     }
 }

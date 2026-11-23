@@ -46,9 +46,9 @@ public class ApplyClaimAction {
                         .map(p -> Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), p.gradeOn(claim.getDate())), p.gradeOn(claim.getDate()),
                                 claim.getDate()))
                         .map(pct -> ClaimResponse.shownDue(claim, pct, sheet.getFloor(), sheet.getTerms(),
-                                sheet.getToday(), sheet.getLatePct()))
+                                sheet.getToday(), sheet.getLatePct(), sheet.policyDateInForce()))
                         .orElseGet(() -> claim.isStated() ? ClaimResponse.shownDue(claim, null, sheet.getFloor(),
-                                sheet.getTerms(), sheet.getToday(), sheet.getLatePct()) : null);
+                                sheet.getTerms(), sheet.getToday(), sheet.getLatePct(), sheet.policyDateInForce()) : null);
         if (action == ClaimAction.SETTLE && sheet.getClerkLimit() != null && due != null
                 && due.compareTo(sheet.getClerkLimit()) > 0
                 && !SheetRole.STEWARD.equals(roles.roleOf(sheet.getId(), user))) {
