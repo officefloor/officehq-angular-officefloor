@@ -149,6 +149,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <th scope="col">Fiscal year</th>
             <th scope="col">Cap</th>
             <th scope="col">Locked</th>
+            <th scope="col">Claims</th>
             <th scope="col">Actions</th>
           </tr>
         </thead>
@@ -165,6 +166,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               <td data-testid="period-fy">{{ fy(p.from) }}</td>
               <td data-testid="period-cap">{{ p.cap ?? '' }}</td>
               <td data-testid="period-locked">{{ p.locked ? 'yes' : 'no' }}</td>
+              <td data-testid="period-claims-count">{{ claimCounts().get(p.name) ?? 0 }}</td>
               <td>
                 @if (!p.closed) {
                   <button
@@ -227,6 +229,8 @@ export class Periods {
 
   /** Each period's due-total (two decimals), by name: the sum of the people's figures for it. */
   readonly dueTotals = input<ReadonlyMap<string, string>>(new Map());
+  /** Each period's claim count, by name: its claims, VOID and DELETED left out. */
+  readonly claimCounts = input<ReadonlyMap<string, number>>(new Map());
 
   protected readonly name = signal('');
   protected readonly from = signal('');

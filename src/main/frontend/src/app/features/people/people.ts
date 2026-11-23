@@ -70,7 +70,7 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
         }
       </p>
     </header>
-    <app-periods [dueTotals]="periodDue()" />
+    <app-periods [dueTotals]="periodDue()" [claimCounts]="periodClaimCounts()" />
     <app-pools [people]="people()" />
     <app-crews [people]="people()" [due]="due()" />
     <section aria-labelledby="people-heading">
@@ -2020,6 +2020,17 @@ export class People {
     const out = new Map<string, Map<string, string>>();
     for (const [name, byPerson] of this.personPeriodCents()) {
       out.set(name, new Map([...byPerson].map(([id, cents]) => [id, formatCents(cents)])));
+    }
+    return out;
+  });
+  /** Each period's claim count, by name: the claims whose due-by (else date) falls in it, VOID and DELETED left out. */
+  protected readonly periodClaimCounts = computed(() => {
+    const periods = this.periods.periods();
+    const out = new Map<string, number>(periods.map((p) => [p.name, 0]));
+    for (const c of this.claims()) {
+      if (c.status === 'VOID' || c.status === 'DELETED') continue;
+      const period = periodOf(periods, c.dueBy || c.date);
+      if (period) out.set(period.name, (out.get(period.name) ?? 0) + 1);
     }
     return out;
   });
