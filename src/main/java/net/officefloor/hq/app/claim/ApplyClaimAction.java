@@ -17,7 +17,7 @@ import net.officefloor.hq.app.Audit;
 
 /** Change the claim's status, refusing a change its current status does not allow. Opening gives the
  *  claim the sheet's next number; voiding keeps it (a number is never reused). Settling fixes the claim's due at what its
- *  person's grade's rate in force on the claim's date gives (left unfixed when none is). Opening
+ *  person's grade's rate in force on the claim's date gives, at least the sheet's floor (left unfixed when none is). Opening
  *  records who opened the claim; that user cannot settle it (four eyes). Voiding keeps who opened it. A claim dated
  *  inside a closed period cannot change status. A clerk (any user not assigned steward) settles only a
  *  claim whose due is at or below the sheet's clerk limit (no limit: any; a due of n/a is within any). */
@@ -44,7 +44,7 @@ public class ApplyClaimAction {
                 : people.findByIdAndSheetId(claim.getPersonId(), sheet.getId())
                         .map(p -> Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), p.getGrade()), p.getGrade(),
                                 claim.getDate()))
-                        .map(pct -> Rate.due(claim.getAmount(), pct)).orElse(null);
+                        .map(pct -> ClaimResponse.liveDue(claim.getAmount(), pct, sheet.getFloor())).orElse(null);
         if (action == ClaimAction.SETTLE && sheet.getClerkLimit() != null && due != null
                 && due.compareTo(sheet.getClerkLimit()) > 0
                 && !SheetRole.STEWARD.equals(roles.roleOf(sheet.getId(), user))) {

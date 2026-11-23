@@ -26,35 +26,36 @@ public record PersonResponse(long id, String name, String grade, long version, S
     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
      *  {@code statements} are the person's statements in the order they were taken. */
     public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
-            List<Statement> statements) {
-        return from(person, claims, rates, today, statements, List.of());
+            BigDecimal floor, List<Statement> statements) {
+        return from(person, claims, rates, today, floor, statements, List.of());
     }
 
     /** As above, each claim showing the name of the {@code periods} one containing its date. */
     public static PersonResponse from(Person person, List<Claim> claims, List<Rate> rates, LocalDate today,
-            List<Statement> statements, List<Period> periods) {
+            BigDecimal floor, List<Statement> statements, List<Period> periods) {
         Statement last = statements.isEmpty() ? null : statements.get(statements.size() - 1);
         BigDecimal claimed = claimed(person, claims);
         BigDecimal pct = Rate.pctOn(rates, person.getGrade(), today);
         return new PersonResponse(person.getId(), person.getName(), person.getGrade(), person.getVersion(),
                 claimed.toPlainString(),
-                claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.getGrade(), c.getDate()),
+                claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.getGrade(), c.getDate()), floor,
                         Period.nameOn(periods, c.getDate()))).toList(),
-                dueTotal(person, claims, rates, pct), statements.size(),
+                dueTotal(person, claims, rates, pct, floor), statements.size(),
                 last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString(),
                 person.isRetired() ? "yes" : "no",
                 person.isRetired() ? person.getRetiredFrom().toString() : "",
                 person.isHeld() ? "yes" : "no");
     }
 
-    private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday) {
+    private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday,
+            BigDecimal floor) {
         List<Claim> counting = claims.stream().filter(c -> c.countsFor(person.isHeld())).toList();
         if (pctToday == null && counting.stream()
                 .noneMatch(c -> c.getSettledDue() != null || (c.isStated() && c.getStatedDue() != null))) {
             return "n/a";
         }
         return counting.stream()
-                .map(c -> ClaimResponse.figure(c, Rate.pctOn(rates, person.getGrade(), c.getDate())))
+                .map(c -> ClaimResponse.figure(c, Rate.pctOn(rates, person.getGrade(), c.getDate()), floor))
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
     }

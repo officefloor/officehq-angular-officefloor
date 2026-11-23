@@ -2,6 +2,7 @@ package net.officefloor.hq.app.setting;
 
 import java.math.BigDecimal;
 
-/** Validated settings: the clerk limit with two decimals (null: no limit). */
-public record SettingsInput(BigDecimal clerkLimit) {
+/** Validated settings: whether the clerk limit is saved and its value with two decimals (null: no
+ *  limit); the floor with two decimals, or null when it is kept. */
+public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigDecimal floor) {
 }

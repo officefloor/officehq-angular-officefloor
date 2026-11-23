@@ -1,10 +1,15 @@
-# Save the sheet's settings (the clerk limit). Validate first so a bad value is refused (400) and
-# nothing is written.
+# Save the sheet's settings (the clerk limit and/or the floor). Validate first so a bad value is
+# refused (400) and nothing is written. A floor change moves live dues, so the figures it moved
+# follow its SETTING_CHANGED line.
 validate:
   class: net.officefloor.hq.app.setting.ValidateSettings
   next: load
 load:
   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: rollupBefore
+rollupBefore:
+  class: net.officefloor.hq.app.rollup.SnapshotRollup
   govern: [ transaction ]
   next: apply
 apply:
@@ -13,6 +18,10 @@ apply:
   next: audit
 audit:
   class: net.officefloor.hq.app.setting.AuditSettingChanged
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.AuditRollup
   govern: [ transaction ]
   next: respond
 respond:

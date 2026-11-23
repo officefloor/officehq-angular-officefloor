@@ -12,7 +12,8 @@ function reasonOf(err: unknown, fallback: string): string {
   return reason || fallback;
 }
 
-// The sheet's settings: the clerk limit (a clerk settles only a claim whose due is at or below it)
+// The sheet's settings: the clerk limit (a clerk settles only a claim whose due is at or below it),
+// the floor (a claim's live due is at least it)
 // and the roles assigned to user names (clerk, the default for any name, or steward).
 @Component({
   selector: 'app-settings',
@@ -26,6 +27,10 @@ function reasonOf(err: unknown, fallback: string): string {
           <span>(no limit)</span>
         }
       </p>
+      <p>
+        Floor (least live due):
+        <strong data-testid="setting-floor-current">{{ floor() }}</strong>
+      </p>
       <form (submit)="saveSettings($event)" aria-label="Save settings">
         <label for="setting-clerk-limit">Clerk limit (blank: no limit)</label>
         <input
@@ -34,6 +39,14 @@ function reasonOf(err: unknown, fallback: string): string {
           inputmode="decimal"
           [value]="limit()"
           (input)="onLimit($event)"
+        />
+        <label for="setting-floor">Floor (blank: 1.00)</label>
+        <input
+          id="setting-floor"
+          data-testid="setting-floor"
+          inputmode="decimal"
+          [value]="floorField()"
+          (input)="onFloor($event)"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError()) {
@@ -83,7 +96,12 @@ export class Settings {
   protected readonly roleNames = ROLES;
   protected readonly clerkLimit = computed(() => this.sheets.current()?.clerkLimit ?? '');
   protected readonly roles = computed(() => this.sheets.current()?.roles ?? []);
+  protected readonly floor = computed(() => this.sheets.current()?.floor ?? '');
   protected readonly limit = signal('');
+  protected readonly floorField = signal('');
+  /** Which settings were typed into since the last save: only those are saved. */
+  private limitTouched = false;
+  private floorTouched = false;
   protected readonly settingsError = signal('');
   protected readonly user = signal('');
   protected readonly role = signal('');
@@ -98,6 +116,9 @@ export class Settings {
       this.sheetId();
       untracked(() => {
         this.limit.set(this.clerkLimit());
+        this.floorField.set(this.floor());
+        this.limitTouched = false;
+        this.floorTouched = false;
         this.settingsError.set('');
         this.user.set('');
         this.role.set('');
@@ -108,6 +129,13 @@ export class Settings {
 
   protected onLimit(e: Event): void {
     this.limit.set((e.target as HTMLInputElement).value);
+    this.limitTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onFloor(e: Event): void {
+    this.floorField.set((e.target as HTMLInputElement).value);
+    this.floorTouched = true;
     this.settingsError.set('');
   }
 
@@ -126,13 +154,25 @@ export class Settings {
     await this.once(async () => {
       this.settingsError.set('');
       const limit = this.limit().trim();
-      if (limit !== '' && !LIMIT.test(limit)) {
+      if (this.limitTouched && limit !== '' && !LIMIT.test(limit)) {
         this.settingsError.set('The clerk limit must be a number of 0.00 or more, with up to two decimals, or blank.');
         return;
       }
+      const floor = this.floorField().trim();
+      if (this.floorTouched && floor !== '' && !LIMIT.test(floor)) {
+        this.settingsError.set('The floor must be a number of 0.00 or more, with up to two decimals (blank: 1.00).');
+        return;
+      }
+      // Save the settings typed into; with none, the clerk limit as shown.
+      const settings: { clerkLimit?: string; floor?: string } = {};
+      if (this.limitTouched || !this.floorTouched) settings.clerkLimit = limit;
+      if (this.floorTouched) settings.floor = floor;
       try {
-        await this.sheets.saveSettings(limit);
+        await this.sheets.saveSettings(settings);
+        this.limitTouched = false;
+        this.floorTouched = false;
         this.limit.set(this.clerkLimit());
+        this.floorField.set(this.floor());
       } catch (err) {
         this.settingsError.set(reasonOf(err, 'The settings could not be saved.'));
       }

@@ -4,11 +4,16 @@ import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Val;
 
-/** Store the sheet's clerk limit. */
+/** Store the settings given: the sheet's clerk limit and/or floor. */
 public class ApplySettings {
 
     public void apply(@Val SettingsInput input, @Val Sheet sheet, SheetRepository repository) {
-        sheet.setClerkLimit(input.clerkLimit());
+        if (input.clerkLimitGiven()) {
+            sheet.setClerkLimit(input.clerkLimit());
+        }
+        if (input.floor() != null) {
+            sheet.setFloor(input.floor());
+        }
         repository.save(sheet);
     }
 }

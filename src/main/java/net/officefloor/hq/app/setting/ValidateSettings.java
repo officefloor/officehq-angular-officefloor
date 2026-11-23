@@ -2,23 +2,42 @@ package net.officefloor.hq.app.setting;
 
 import java.math.BigDecimal;
 import java.util.regex.Pattern;
+import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /** Bind the settings and check them before anything is loaded or written. */
 public class ValidateSettings {
 
-    private static final Pattern LIMIT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
+    private static final Pattern MONEY = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
 
     public void validate(@RequestBody SettingsRequest request, Out<SettingsInput> body) throws InvalidSettingException {
-        String limit = request == null || request.clerkLimit() == null ? "" : request.clerkLimit().trim();
-        if (limit.isEmpty()) {
-            body.set(new SettingsInput(null));
-            return;
+        String rawLimit = request == null ? null : request.clerkLimit();
+        String rawFloor = request == null ? null : request.floor();
+        boolean limitGiven = rawLimit != null || rawFloor == null;
+        BigDecimal limit = null;
+        if (limitGiven) {
+            String text = rawLimit == null ? "" : rawLimit.trim();
+            if (!text.isEmpty()) {
+                if (!MONEY.matcher(text).matches()) {
+                    throw new InvalidSettingException(
+                            "The clerk limit must be a number of 0.00 or more, with up to two decimals, or blank.");
+                }
+                limit = new BigDecimal(text).setScale(2);
+            }
         }
-        if (!LIMIT.matcher(limit).matches()) {
-            throw new InvalidSettingException("The clerk limit must be a number of 0.00 or more, with up to two decimals, or blank.");
+        BigDecimal floor = null;
+        if (rawFloor != null) {
+            String text = rawFloor.trim();
+            if (text.isEmpty()) {
+                floor = Sheet.DEFAULT_FLOOR;
+            } else if (MONEY.matcher(text).matches()) {
+                floor = new BigDecimal(text).setScale(2);
+            } else {
+                throw new InvalidSettingException(
+                        "The floor must be a number of 0.00 or more, with up to two decimals (blank: 1.00).");
+            }
         }
-        body.set(new SettingsInput(new BigDecimal(limit).setScale(2)));
+        body.set(new SettingsInput(limitGiven, limit, floor));
     }
 }

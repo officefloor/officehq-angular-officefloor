@@ -93,6 +93,8 @@ export interface SheetDto {
   /** The clerk limit with two decimals: a clerk settles only a claim whose due is at or below it;
    *  '' when there is no limit. */
   clerkLimit: string;
+  /** The floor with two decimals: a claim's live due is at least it (starts at 1.00). */
+  floor: string;
   /** The roles assigned on the sheet, by user name; a name not listed is a clerk. */
   roles: RoleDto[];
 }
@@ -286,12 +288,13 @@ export class SheetStore {
     );
   }
 
-  /** Save the sheet's clerk limit ('' for no limit). Rejects (HTTP 400) when it is not a number
-   *  of 0.00 or more with up to two decimals. */
-  async saveSettings(clerkLimit: string): Promise<void> {
+  /** Save the sheet's settings given: the clerk limit ('' for no limit) and/or the floor ('' for
+   *  1.00); a setting left out is kept. Rejects (HTTP 400) when one is not a number of 0.00 or more
+   *  with up to two decimals. */
+  async saveSettings(settings: { clerkLimit?: string; floor?: string }): Promise<void> {
     const sheet = this.requireSheet();
     await this.apply(
-      this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { clerkLimit }),
+      this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, settings),
     );
   }
 

@@ -23,10 +23,11 @@ import net.officefloor.hq.app.statement.Statement;
  *  skipping those that are n/a), rateRows (every rate set, by grade then from-date) and periods
  *  (the sheet's periods by from-date, each with its due-total: the due figures of the claims that
  *  count (a held person's OPEN claims do not) whose date falls in it, skipping those that are n/a),
- *  clerkLimit (two decimals; "" when there is no limit) and roles (the roles assigned, by user name). */
+ *  clerkLimit (two decimals; "" when there is no limit) roles (the roles assigned, by user name) and
+ *  floor (two decimals: the least a claim's live due may be). */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
-        String clerkLimit, List<RoleRow> roles) {
+        String clerkLimit, List<RoleRow> roles, String floor) {
 
     /** A role assigned on the sheet: the user name and the role (clerk or steward). */
     public record RoleRow(String user, String role) {
@@ -56,7 +57,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 .collect(Collectors.groupingBy(Statement::getPersonId));
         LocalDate today = sheet.getToday();
         List<PersonResponse> shown = people.stream()
-                .map(p -> PersonResponse.from(p, byPerson.getOrDefault(p.getId(), List.of()), rates, today,
+                .map(p -> PersonResponse.from(p, byPerson.getOrDefault(p.getId(), List.of()), rates, today, sheet.getFloor(),
                         statementsOf.getOrDefault(p.getId(), List.of()), periods))
                 .toList();
         BigDecimal dueTotal = shown.stream().map(PersonResponse::dueTotal).filter(d -> !"n/a".equals(d))
@@ -93,6 +94,6 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 shown.stream().map(p -> new BigDecimal(p.claimed())).reduce(BigDecimal.ZERO, BigDecimal::add)
                         .setScale(2).toPlainString(), rateText, dueTotal.toPlainString(), rateRows,
                 periodRows, sheet.getClerkLimit() == null ? "" : sheet.getClerkLimit().setScale(2).toPlainString(),
-                roles);
+                roles, sheet.getFloor().setScale(2).toPlainString());
     }
 }

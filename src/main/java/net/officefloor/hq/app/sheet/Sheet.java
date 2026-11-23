@@ -23,6 +23,13 @@ public class Sheet {
     @Column(name = "clerk_limit", precision = 12, scale = 2)
     private BigDecimal clerkLimit;
 
+    /** The floor: a claim's live due is at least it (two decimals; starts at 1.00). */
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal floor = DEFAULT_FLOOR;
+
+    /** The floor a sheet starts with. */
+    public static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
+
     protected Sheet() {
     }
 
@@ -50,5 +57,13 @@ public class Sheet {
 
     public void setClerkLimit(BigDecimal clerkLimit) {
         this.clerkLimit = clerkLimit;
+    }
+
+    public BigDecimal getFloor() {
+        return floor == null ? DEFAULT_FLOOR : floor;
+    }
+
+    public void setFloor(BigDecimal floor) {
+        this.floor = floor;
     }
 }
