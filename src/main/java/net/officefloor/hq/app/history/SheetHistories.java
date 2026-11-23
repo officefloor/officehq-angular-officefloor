@@ -88,7 +88,9 @@ public class SheetHistories {
         }
         state.sheet.setToday(date);
         state.sheet.setParent(sheet.getParent()); // not dated: the parent now, whatever the date
-        state.rates.addAll(ancestorRatesAsOf(sheet.getId(), date));
+        // on or after its today the sheet stands as it is now, inheriting the rates its ancestors hold now
+        state.rates.addAll(!date.isBefore(sheet.getToday()) ? rates.findAncestorRates(sheet.getId())
+                : ancestorRatesAsOf(sheet.getId(), date));
         return state;
     }
 

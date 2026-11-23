@@ -38,13 +38,15 @@ import net.officefloor.hq.app.statement.Statement;
  *  the id of the sheet the person was transferred from ("" for a person never transferred). retirements are
  *  the person's past retirements, one "from to to" line each, in the order they were unretired. tags are the
  *  person's tags sorted, comma and space separated ("" when none). snapshots are the person's snapshot
- *  lines, "<the day being left> <due-total>", one per SNAPSHOT written for them, oldest first. */
+ *  lines, "<the day being left> <due-total>", one per SNAPSHOT written for them, oldest first. statementLines
+ *  are the person's standing statements, "<statement date> <due-total>", oldest first (by date, then in
+ *  the order kept; those a merge or transfer brought over fall in among them by date). */
 public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
         String dueTotal, int statementCount, String statedTotal, String statementDate,
         String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal,
         String patrons, String backing, List<HoldRow> holds, String excess, List<PeriodTotal> periodTotals, String terms, String active,
         String aged0to30, String aged31to60, String aged61, String settledTotal, String openTotal, String contact, String aliases,
-        String origin, List<String> retirements, String tags, List<String> snapshots) {
+        String origin, List<String> retirements, String tags, List<String> snapshots, List<String> statementLines) {
 
     /** The person's due-total for one of the sheet's periods: the period's name and the due of their
      *  claims that count whose due-by falls in it, skipping n/a (two decimals; the figure fixed when the period was
@@ -57,7 +59,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
     public PersonResponse withPeriodTotals(List<PeriodTotal> totals) {
         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, patrons, backing, holds, excess,
-                totals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots);
+                totals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines);
     }
 
     /** One of the person's holds: from (yyyy-MM-dd, "" for the beginning of time) to (yyyy-MM-dd,
@@ -159,7 +161,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
         BigDecimal backingTotal = backingSum.setScale(2, java.math.RoundingMode.HALF_EVEN);
         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, names,
-                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots);
+                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines);
     }
 
     /** Shares of 100.00 among {@code n} patrons in the order they were named: each the equal split
@@ -192,7 +194,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
         }
         return new PersonResponse(id, name, grade, version, claimed, claims, cap.setScale(2).toPlainString(),
                 statementCount, statedTotal, statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal,
-                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots);
+                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines);
     }
 
     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
@@ -232,7 +234,16 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 person.getContact() == null ? "" : person.getContact(), person.aliasesShown(),
                 person.getOrigin() == null ? "" : person.getOrigin(),
                 person.getPastRetirements().stream().map(PastRetirement::line).toList(),
-                net.officefloor.hq.app.claim.ClaimTags.shown(person.getTags()), person.snapshotLines());
+                net.officefloor.hq.app.claim.ClaimTags.shown(person.getTags()), person.snapshotLines(),
+                statementLines(statements));
+    }
+
+    /** The person's statements as "<statement date> <due-total>" lines, oldest first by date (a stable
+     *  sort of the kept order, so those on one date stay in the order kept). */
+    static List<String> statementLines(List<Statement> statements) {
+        return statements.stream()
+                .sorted(java.util.Comparator.comparing(Statement::getTakenOn))
+                .map(s -> s.getTakenOn() + " " + s.getDueTotal()).toList();
     }
 
     /** The sum of the due figures (skipping n/a, two decimals) of the person's OPEN and PENDING claims

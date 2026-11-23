@@ -266,6 +266,13 @@ import { ColumnPrefs, PERSON_COLUMNS, PersonColumn } from '../../core/column-pre
                   }
                 </ul>
               }
+              @if (p.statementLines.length > 0) {
+                <ul class="statement-lines" [attr.aria-label]="'Statements of ' + p.name">
+                  @for (line of p.statementLines; track $index) {
+                    <li data-testid="person-statement-line-line">{{ line }}</li>
+                  }
+                </ul>
+              }
               @if (p.snapshots.length > 0) {
                 <ul class="snapshots" [attr.aria-label]="'Snapshots of ' + p.name">
                   @for (line of p.snapshots; track $index) {

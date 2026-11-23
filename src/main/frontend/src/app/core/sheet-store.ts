@@ -137,6 +137,8 @@ export interface PersonDto {
   /** The person's snapshot lines, "<the day being left> <due-total>", one per SNAPSHOT written for
    *  them, oldest first. */
   snapshots: string[];
+  /** The person's standing statements, "<statement date> <due-total>", oldest first. */
+  statementLines: string[];
   /** 'yes' when they have an OPEN or PENDING claim that counts dated within the 30 days up to and
    *  including the sheet's today. */
   active: 'yes' | 'no';
