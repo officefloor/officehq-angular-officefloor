@@ -5,7 +5,8 @@ import java.util.List;
 import net.officefloor.hq.app.period.Period;
 import net.officefloor.hq.app.period.PeriodRepository;
 
-/** Refuses a change to a claim dated inside a (fully) closed period; tells a late entry (dated inside a soft-closed one). */
+/** Refuses a change to a claim whose period (the one containing its due-by) is (fully) closed; tells a
+ *  late entry (a claim whose due-by falls inside a soft-closed period). */
 final class ClosedPeriods {
 
     private ClosedPeriods() {
@@ -20,13 +21,20 @@ final class ClosedPeriods {
         for (LocalDate date : dates) {
             Period closed = Period.closedOn(all, date);
             if (closed != null) {
-                throw new InvalidClaimException("A claim dated in the closed period " + closed.getName()
+                throw new InvalidClaimException("A claim due by a date in the closed period " + closed.getName()
                         + " cannot be " + what + ".");
             }
         }
     }
 
-    /** Whether {@code date} falls inside a soft-closed period of the sheet (a claim added then is a late entry). */
+    /** The due-by a claim of {@code person} dated {@code date} is fixed with when created: its date plus the
+     *  terms in force for it then. */
+    static LocalDate dueByFor(net.officefloor.hq.app.person.Person person, net.officefloor.hq.app.sheet.Sheet sheet,
+            LocalDate date) {
+        return date.plusDays(person == null ? sheet.termsFor(null, date) : person.termsOn(sheet, date));
+    }
+
+    /** Whether {@code date} (a claim's due-by) falls inside a soft-closed period of the sheet (a claim added then is a late entry). */
     static boolean isLateEntry(PeriodRepository periods, String sheetId, LocalDate date) {
         return Period.softClosedOn(periods.findBySheetIdOrderByFromAsc(sheetId), date) != null;
     }

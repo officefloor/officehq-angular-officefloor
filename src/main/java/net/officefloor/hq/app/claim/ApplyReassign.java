@@ -12,7 +12,7 @@ import net.officefloor.plugin.variable.Val;
 
 /** Move a DRAFT, OPEN or PENDING claim to another person on the sheet. Only the roles the permission matrix allows (by default stewards) move a claim;
  *  a SETTLED or VOID claim cannot move, nor a correction (it corrects a claim of its own person), nor
- *  a claim dated in a closed period or after its new person's retirement. The claim keeps its number
+ *  a claim whose due-by falls in a closed period or after its new person's retirement. The claim keeps its number
  *  and date, loses any figure a statement bound it to (live again until its new person's next
  *  statement) and is listed as its new person's newest claim. */
 public class ApplyReassign {
@@ -37,7 +37,7 @@ public class ApplyReassign {
         if (to.getId().equals(claim.getPersonId())) {
             throw new InvalidClaimException("The claim is already " + to.getName() + "'s.");
         }
-        ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "moved", claim.getDate());
+        ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "moved", ClaimResponse.dueBy(claim, sheet));
         RetiredPeople.refuseIfAfterRetirement(to, claim.getDate());
         String from = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
         claim.setPersonId(to.getId());

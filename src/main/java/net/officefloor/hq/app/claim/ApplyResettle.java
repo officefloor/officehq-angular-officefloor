@@ -16,8 +16,8 @@ import net.officefloor.plugin.variable.Val;
 
 /** Re-settle a SETTLED claim: fix it again at the figure it would show today as an open claim bound
  *  by no statement (today's rates and grades, the floor in force on its date, and its late charge as of the sheet's
- *  today, per 30-day boundary), and log a SETTLED line for it. Only a steward re-settles; any other status, or a claim dated
- *  in a closed period, is refused and nothing is written. */
+ *  today, per 30-day boundary), and log a SETTLED line for it. Only a steward re-settles; any other status, or a claim whose
+ *  due-by falls in a closed period, is refused and nothing is written. */
 public class ApplyResettle {
 
     public void apply(@Val Claim claim, @Val Sheet sheet, ClaimRepository repository, PersonRepository people,
@@ -31,7 +31,7 @@ public class ApplyResettle {
         if (status != ClaimStatus.SETTLED) {
             throw new InvalidClaimException("A " + status + " claim cannot be re-settled.");
         }
-        ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "re-settled", claim.getDate());
+        ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "re-settled", ClaimResponse.dueBy(claim, sheet));
         Person person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).orElse(null);
         BigDecimal pct = null;
         if (person != null) {

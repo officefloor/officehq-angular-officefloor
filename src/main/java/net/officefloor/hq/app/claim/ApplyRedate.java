@@ -2,10 +2,7 @@ package net.officefloor.hq.app.claim;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDate;
-import java.util.List;
-import java.util.Objects;
 import net.officefloor.hq.app.Audit;
-import net.officefloor.hq.app.period.Period;
 import net.officefloor.hq.app.period.PeriodRepository;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonRepository;
@@ -15,11 +12,10 @@ import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
-/** Re-date an OPEN or PENDING claim; only a steward may. A new date after its person's retirement, a
- *  claim dated in a closed period or a new date inside one is refused, changing nothing. The due-by
- *  stays as it was fixed and a statement's binding stays; the claim's period follows the new date.
- *  While period numbering is on and the period changes, the claim takes the next number of its new
- *  period's sequence (its old number is never used again). */
+/** Re-date an OPEN or PENDING claim; only a steward may. A new date after its person's retirement, or a
+ *  claim whose due-by falls in a closed period, is refused, changing nothing. The due-by stays as it
+ *  was fixed and a statement's binding stays; so the claim's period (the one containing its due-by)
+ *  and its number stay too. */
 public class ApplyRedate {
 
     public void apply(@Val Redating redating, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
@@ -34,22 +30,10 @@ public class ApplyRedate {
         }
         LocalDate old = claim.getDate();
         LocalDate date = redating.date();
-        ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "re-dated", old);
-        Period closed = Period.closedOn(periods.findBySheetIdOrderByFromAsc(sheet.getId()), date);
-        if (closed != null) {
-            throw new InvalidClaimException("A claim cannot be re-dated into the closed period " + closed.getName() + ".");
-        }
+        ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "re-dated", ClaimResponse.dueBy(claim, sheet));
         Person person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).orElse(null);
         if (person != null) {
             RetiredPeople.refuseIfAfterRetirement(person, date);
-        }
-        if (sheet.periodNumberingOn()) {
-            List<Period> all = periods.findBySheetIdOrderByFromAsc(sheet.getId());
-            Period before = all.stream().filter(p -> p.contains(old)).findFirst().orElse(null);
-            Period after = all.stream().filter(p -> p.contains(date)).findFirst().orElse(null);
-            if (!Objects.equals(before == null ? null : before.getId(), after == null ? null : after.getId())) {
-                claim.setNumber(numbering.next(sheet, date));
-            }
         }
         claim.setDate(date);
         repository.save(claim);

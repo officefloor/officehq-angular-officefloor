@@ -8,8 +8,8 @@ import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.plugin.variable.Val;
 
 /** Change a draft claim's amount, date and note; a blank date takes the sheet's today. Only a DRAFT can be
- *  edited (to change an open claim, void it and add a new one). A claim dated, or to be dated, inside a
- *  closed period, or after its person's retirement date, or one another user's open editor locks, is
+ *  edited (to change an open claim, void it and add a new one). A claim whose due-by (as fixed at creation,
+ *  which an edit leaves as it is) falls inside a closed period, a new date after its person's retirement date, or one another user's open editor locks, is
  *  refused. A saved edit releases the editor's lock on the claim. */
 public class ApplyClaim {
 
@@ -18,7 +18,7 @@ public class ApplyClaim {
         if (claim.getStatus() != ClaimStatus.DRAFT) {
             throw new InvalidClaimException("Only a draft claim can be edited; void it and add a new one.");
         }
-        ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "edited", claim.getDate(), input.dateOn(sheet));
+        ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "edited", ClaimResponse.dueBy(claim, sheet));
         if (claim.isLockedByOther(Audit.user(http))) {
             throw new InvalidClaimException("The claim is being edited by " + claim.getLockedBy() + ".");
         }

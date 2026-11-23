@@ -20,7 +20,7 @@ export interface ClaimDto {
   openedBy: string;
   /** 'yes' while the person's last statement binds the claim to the figure it showed then. */
   stated: 'yes' | 'no';
-  /** The name of the sheet's period whose dates contain the claim's date; '' when none does. */
+  /** The name of the sheet's period whose dates contain the claim's due-by; '' when none does. */
   period: string;
   /** Fixed when the claim was created: its date plus the first of the person's own terms, their
    *  grade's terms and the sheet's terms, as in force on that date (yyyy-MM-dd). */
@@ -42,7 +42,7 @@ export interface ClaimDto {
   splitFrom: string;
   /** The user whose open editor locks the claim for everyone else; '' when not locked. */
   lockedBy: string;
-  /** 'yes' when the claim was added while its period was soft-closed; else 'no'. */
+  /** 'yes' when the claim was added while the period of its due-by was soft-closed; else 'no'. */
   lateEntry: 'yes' | 'no';
 }
 

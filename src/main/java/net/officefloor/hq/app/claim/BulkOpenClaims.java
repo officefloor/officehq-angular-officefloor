@@ -51,7 +51,7 @@ public class BulkOpenClaims {
         }
         for (Claim claim : ordered) {
             try {
-                ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "opened", claim.getDate());
+                ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "opened", ClaimResponse.dueBy(claim, sheet));
             } catch (InvalidClaimException e) {
                 continue;
             }
@@ -64,7 +64,7 @@ public class BulkOpenClaims {
                 continue;
             }
             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
-            claim.setNumber(numbering.next(sheet, claim.getDate()));
+            claim.setNumber(numbering.next(sheet, ClaimResponse.dueBy(claim, sheet)));
             claim.setOpenedBy(user);
             claim.setStatus(ClaimAction.OPEN.to());
             ClaimLog.record(claim, sheet, people, rates, user);

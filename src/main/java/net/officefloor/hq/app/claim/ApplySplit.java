@@ -16,7 +16,8 @@ import net.officefloor.plugin.variable.Val;
  *  and loses any figure a statement bound it to; a new OPEN claim of the split-off amount, with the
  *  same person, date and note, takes the sheet's next number, is opened by the user and has its
  *  due-by fixed now from the terms in force on its date; it records the original's number as the
- *  one it was split from. A claim not OPEN, deferred, or dated in a closed period is refused, and so
+ *  one it was split from; it is a late entry when its due-by falls in a soft-closed period. A claim not
+ *  OPEN, deferred, or whose due-by falls in a closed period is refused (judged by the original alone), and so
  *  is a user whose role may not open a claim; nothing is written then. */
 public class ApplySplit {
 
@@ -32,7 +33,7 @@ public class ApplySplit {
             throw new InvalidClaimException("A claim deferred until " + claim.getDeferredUntil()
                     + " cannot be split.");
         }
-        ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "split", claim.getDate());
+        ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "split", ClaimResponse.dueBy(claim, sheet));
         String role = roles.roleOf(sheet.getId(), user);
         if (!sheet.allows("open", role)) {
             throw new InvalidClaimException("A " + role + " may not open a claim on this sheet, so cannot split one.");
@@ -48,8 +49,9 @@ public class ApplySplit {
 
         LocalDate date = claim.getDate();
         Claim split = new Claim(sheet.getId(), claim.getPersonId(), amount.value(), date, claim.getNote(), null);
-        split.setDueBy(date.plusDays(person == null ? sheet.termsFor(null, date) : person.termsOn(sheet, date)));
-        split.setNumber(numbering.next(sheet, date));
+        split.setDueBy(ClosedPeriods.dueByFor(person, sheet, date));
+        split.setLateEntry(ClosedPeriods.isLateEntry(periods, sheet.getId(), split.getDueBy()));
+        split.setNumber(numbering.next(sheet, split.getDueBy()));
         split.setOpenedBy(user);
         split.setStatus(ClaimStatus.OPEN);
         split.setSplitFrom(claim.getNumber());

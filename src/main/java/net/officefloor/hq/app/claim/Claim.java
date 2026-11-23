@@ -84,7 +84,7 @@ public class Claim {
     @Column(name = "deferred_until")
     private LocalDate deferredUntil;
 
-    /** True when the claim was added while the period containing its date was soft-closed. */
+    /** True when the claim was added while the period containing its due-by was soft-closed. */
     @Column(name = "late_entry", nullable = false)
     private boolean lateEntry;
 

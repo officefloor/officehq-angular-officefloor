@@ -11,7 +11,7 @@ import net.officefloor.hq.app.sheet.Sheet;
  *  sheet, or "" when it has none; openedBy is the user who opened it, or "" when none; stated is
  *  "yes" while the person's last statement binds the claim to the figure it showed then (shown and
  *  totalled instead of the live figure), else "no"; period is the name of the sheet's period whose
- *  dates contain the claim's date, or "" when none does; dueBy is the due-by fixed when the claim
+ *  dates contain the claim's due-by, or "" when none does; dueBy is the due-by fixed when the claim
  *  was created: its date plus the first of the person's own terms, their grade's terms and the
  *  sheet's terms, in force on that date (yyyy-MM-dd); overdue is "yes" when the claim is OPEN or PENDING and its due-by is before the sheet's
  *  today, else "no"; corrects is, for a correction, the number of the claim it corrects, else "";
@@ -27,7 +27,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         int proofs, String splitFrom, String lockedBy, String lateEntry) {
 
     /** {@code pct} is the rate for the claim's person's grade on the claim's date, or null when none;
-     *  {@code period} is the name of the period containing the claim's date ("" when none). The
+     *  {@code period} is the name of the period containing the claim's due-by ("" when none). The
      *  floor, late percent and terms are those of the {@code sheet} in force on the claim's date; it
      *  is overdue against the sheet's today, and rounds under the sheet's policy date in force. */
     public static ClaimResponse from(Claim claim, BigDecimal pct, Sheet sheet, String period) {

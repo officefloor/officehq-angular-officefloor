@@ -33,7 +33,7 @@ public class PasteClaims {
                             "Line " + line.line() + ": " + line.name() + " is not on this sheet."));
             try {
                 LocalDate date = line.input().dateOn(sheet);
-                ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "added", date);
+                ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "added", ClosedPeriods.dueByFor(person, sheet, date));
                 RetiredPeople.refuseIfAfterRetirement(person, date);
                 Corrections.refuseIfNotCorrecting(claims, sheet.getId(), person.getId(), line.input());
             } catch (InvalidClaimException e) {
@@ -49,8 +49,8 @@ public class PasteClaims {
             LocalDate date = input.dateOn(sheet);
             Claim claim = new Claim(sheet.getId(), person.getId(), input.amount(), date, input.note(),
                     input.corrects());
-            claim.setDueBy(date.plusDays(person.termsOn(sheet, date)));
-            claim.setLateEntry(ClosedPeriods.isLateEntry(periods, sheet.getId(), date));
+            claim.setDueBy(ClosedPeriods.dueByFor(person, sheet, date));
+            claim.setLateEntry(ClosedPeriods.isLateEntry(periods, sheet.getId(), claim.getDueBy()));
             claim.setCorrectsDate(Corrections.correctedDate(claims, sheet.getId(), person.getId(), input));
             ClaimLog.record(claim, sheet, person, rates, user);
             claims.save(claim);
@@ -60,7 +60,8 @@ public class PasteClaims {
             ClaimInput input = pasted.lines().get(i).input();
             audit.change("CLAIM_ADDED", sheet.getId(), user, "person=" + persons.get(i).getName(),
                     "amount=" + input.amount().setScale(2).toPlainString(), "date=" + input.dateOn(sheet));
-            if (ClosedPeriods.isLateEntry(periods, sheet.getId(), input.dateOn(sheet))) {
+            if (ClosedPeriods.isLateEntry(periods, sheet.getId(),
+                    ClosedPeriods.dueByFor(persons.get(i), sheet, input.dateOn(sheet)))) {
                 audit.change("LATE_ENTRY", sheet.getId(), user, "person=" + persons.get(i).getName(),
                         "amount=" + input.amount().setScale(2).toPlainString(), "date=" + input.dateOn(sheet));
             }

@@ -22,7 +22,7 @@ import net.officefloor.hq.app.statement.Statement;
  *  skipping those that are n/a, leaving out the single highest and lowest when three or more remain), rateRows (every rate set, by grade then from-date) and periods
  *  (the sheet's periods by from-date, each with its due-total: the due figures of the claims that
  *  count by the status each had at the end of the period's last day, per its status log (a person's OPEN claims dated
- *  within their hold, unbound, and deferred claims do not) whose date falls in it, each at its due shown now, skipping n/a),
+ *  within their hold, unbound, and deferred claims do not) whose due-by falls in it, each at its due shown now, skipping n/a),
  *  clerkLimit (two decimals; "" when there is no limit; like the floor, terms, late percent, grade
  *  terms and cap, the value in force on the sheet's today) roles (the roles assigned, by user name) and
  *  floor (two decimals: the least a claim's live due may be), terms (days: a claim's due-by is its

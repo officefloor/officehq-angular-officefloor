@@ -15,7 +15,7 @@ public class AuditClaimAdded {
         repository.flush(); // a refused write fails here, before anything is audited
         audit.change("CLAIM_ADDED", sheet.getId(), Audit.user(http), "person=" + person.getName(),
                 "amount=" + input.amount().setScale(2).toPlainString(), "date=" + input.dateOn(sheet));
-        if (ClosedPeriods.isLateEntry(periods, sheet.getId(), input.dateOn(sheet))) {
+        if (ClosedPeriods.isLateEntry(periods, sheet.getId(), ClosedPeriods.dueByFor(person, sheet, input.dateOn(sheet)))) {
             // added while its period was soft-closed: named as the claim is
             audit.change("LATE_ENTRY", sheet.getId(), Audit.user(http), "person=" + person.getName(),
                     "amount=" + input.amount().setScale(2).toPlainString(), "date=" + input.dateOn(sheet));

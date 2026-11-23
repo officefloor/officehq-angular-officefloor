@@ -19,7 +19,7 @@ import net.officefloor.hq.app.Audit;
  *  claim the sheet's next number; voiding keeps it (a number is never reused). Settling fixes the claim's due as it shows: the figure a statement bound it to, else what its
  *  person's grade's rate in force on the claim's date gives, at least the sheet's floor (left unfixed when none is),
  *  plus its late charge while it is overdue (frozen in). Opening
- *  records who opened the claim; that user cannot settle it (four eyes). Voiding keeps who opened it. A claim dated
+ *  records who opened the claim; that user cannot settle it (four eyes). Voiding keeps who opened it. A claim whose due-by falls
  *  inside a closed period cannot change status. A clerk (any user not assigned steward) settles only a
  *  claim whose due is at or below the sheet's clerk limit in force on its today (no limit: any; a due of n/a is within any);
  *  a claim above it goes PENDING instead. A steward other than its opener approves a PENDING claim (SETTLED,
@@ -72,7 +72,7 @@ public class ApplyClaimAction {
             case APPROVE -> "approved";
             case REJECT -> "rejected";
             case VOID -> "voided";
-        }, claim.getDate());
+        }, ClaimResponse.dueBy(claim, sheet));
         ClaimStatus status = claim.getStatus();
         if (!action.allowedFrom(status)) {
             throw new InvalidClaimException("A " + status + " claim cannot be "
@@ -135,7 +135,7 @@ public class ApplyClaimAction {
                 && due.compareTo(sheet.getClerkLimit()) > 0 && !steward;
         switch (action) {
             case OPEN -> {
-                claim.setNumber(numbering.next(sheet, claim.getDate()));
+                claim.setNumber(numbering.next(sheet, ClaimResponse.dueBy(claim, sheet)));
                 claim.setOpenedBy(user);
             }
             case VOID -> {

@@ -38,7 +38,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
         String aged0to30, String aged31to60, String aged61) {
 
     /** The person's due-total for one of the sheet's periods: the period's name and the due of their
-     *  claims that count dated in it, skipping n/a (two decimals; the figure fixed when the period was
+     *  claims that count whose due-by falls in it, skipping n/a (two decimals; the figure fixed when the period was
      *  closed, once closed). */
     public record PeriodTotal(String period, String dueTotal) {
     }
@@ -173,7 +173,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
         return new PersonResponse(person.getId(), person.getName(), person.gradeOn(today), person.getVersion(),
                 claimed.toPlainString(),
                 claims.stream().map(c -> ClaimResponse.from(c, Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()),
-                        sheet, Period.nameOn(periods, c.getDate()))).toList(),
+                        sheet, Period.nameOn(periods, ClaimResponse.dueBy(c, sheet)))).toList(),
                 dueTotal(person, claims, rates, pct, sheet), statements.size(),
                 last == null ? "" : last.getDueTotal(), last == null ? "" : last.getTakenOn().toString(),
                 person.isRetired() ? "yes" : "no",
