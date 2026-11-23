@@ -33,7 +33,7 @@ public class PreviewRate {
         if (sheet != null) {
             Map<Long, Person> byId = people.findBySheetIdOrderByIdAsc(id).stream()
                     .collect(Collectors.toMap(Person::getId, Function.identity()));
-            List<Rate> sheetRates = rates.findBySheetId(id);
+            List<Rate> sheetRates = rates.findInForce(id);
             for (Claim claim : claims.findBySheetIdOrderByListedDescIdDesc(id)) {
                 ClaimStatus status = claim.getStatus();
                 if ((status != ClaimStatus.OPEN && status != ClaimStatus.PENDING) || claim.isBound()) {

@@ -28,11 +28,13 @@ public class SheetHistories {
     private final PersonWatchRepository watches;
     private final DelegationRepository delegations;
     private final SheetHistoryRepository history;
+    private final net.officefloor.hq.app.sheet.SheetRepository sheets;
 
     public SheetHistories(PersonRepository people, ClaimRepository claims, RateRepository rates,
             StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
             PatronRepository patrons, PersonWatchRepository watches, DelegationRepository delegations,
-            SheetHistoryRepository history) {
+            SheetHistoryRepository history, net.officefloor.hq.app.sheet.SheetRepository sheets) {
+        this.sheets = sheets;
         this.people = people;
         this.claims = claims;
         this.rates = rates;
@@ -85,6 +87,39 @@ public class SheetHistories {
                     });
         }
         state.sheet.setToday(date);
+        state.sheet.setParent(sheet.getParent()); // not dated: the parent now, whatever the date
+        state.rates.addAll(ancestorRatesAsOf(sheet.getId(), date));
         return state;
+    }
+
+    /** The rates the sheet inherits (see {@link RateRepository#findAncestorRates}) as each sheet up the
+     *  chain held them at the end of {@code date}. The chain is the one named now: a parent is not dated. */
+    public java.util.List<net.officefloor.hq.app.rate.Rate> ancestorRatesAsOf(String sheetId, LocalDate date) {
+        java.util.List<net.officefloor.hq.app.rate.Rate> found = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        seen.add(sheetId);
+        String id = sheetId;
+        for (int level = 1; level <= RateRepository.ANCESTOR_LEVELS; level++) {
+            id = rates.findParentOf(id);
+            if (id == null || !seen.add(id)) {
+                break;
+            }
+            Sheet ancestor = sheets.findById(id).orElse(null);
+            if (ancestor == null) {
+                break;
+            }
+            java.util.List<net.officefloor.hq.app.rate.Rate> held;
+            if (!date.isBefore(ancestor.getToday())) {
+                held = rates.findBySheetId(id);
+            } else {
+                held = history.findFirstBySheetIdAndHeldOnLessThanEqualOrderByIdDesc(id, date)
+                        .map(h -> SheetState.restore(h.getState()).rates)
+                        .orElse(java.util.List.of());
+            }
+            for (net.officefloor.hq.app.rate.Rate r : held) {
+                found.add(r.inherited(level));
+            }
+        }
+        return found;
     }
 }

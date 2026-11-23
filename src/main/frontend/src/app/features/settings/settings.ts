@@ -174,6 +174,13 @@ function reasonOf(err: unknown, fallback: string): string {
           <span>(none)</span>
         }
       </p>
+      <p>
+        Parent sheet (its rates stand in where this sheet has none):
+        <strong data-testid="setting-parent-current">{{ parent() }}</strong>
+        @if (parent() === '') {
+          <span>(none)</span>
+        }
+      </p>
       @for (g of grades; track g) {
         <p>
           Grace days for grade {{ g }} (a claim is overdue only once its due-by plus them has passed):
@@ -406,6 +413,14 @@ function reasonOf(err: unknown, fallback: string): string {
           (input)="onPot($event)"
           (focus)="potTouched = true"
         />
+        <label for="setting-parent">Parent sheet id (blank: none)</label>
+        <input
+          id="setting-parent"
+          data-testid="setting-parent"
+          [value]="parentField()"
+          (input)="onParent($event)"
+          (focus)="parentTouched = true"
+        />
         @for (a of permActions; track a) {
           <label [for]="'setting-perm-' + a">Roles that may {{ a }}, comma separated (blank: {{ permDefault[a] }})</label>
           <input
@@ -518,6 +533,9 @@ export class Settings {
   protected readonly pot = computed(() => this.sheets.current()?.pot ?? '');
   protected readonly potField = signal('');
   protected potTouched = false;
+  protected readonly parent = computed(() => this.sheets.current()?.parent ?? '');
+  protected readonly parentField = signal('');
+  protected parentTouched = false;
   protected readonly permActions = PERM_ACTIONS;
   protected readonly permDefault = PERM_DEFAULT;
   protected readonly perms = computed(() => {
@@ -579,6 +597,8 @@ export class Settings {
         this.graceDaysTouched = false;
         this.potField.set(this.pot());
         this.potTouched = false;
+        this.parentField.set(this.parent());
+        this.parentTouched = false;
         this.fromField.set({ ...NO_FROM });
         this.permField.set(this.perms());
         this.permTouched = new Set();
@@ -680,6 +700,12 @@ export class Settings {
   protected onPot(e: Event): void {
     this.potField.set((e.target as HTMLInputElement).value);
     this.potTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onParent(e: Event): void {
+    this.parentField.set((e.target as HTMLInputElement).value);
+    this.parentTouched = true;
     this.settingsError.set('');
   }
 
@@ -818,7 +844,7 @@ export class Settings {
           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
           !this.proofThresholdTouched && !this.noteThresholdTouched && this.permTouched.size === 0 &&
           !this.graceDaysTouched && !this.entryDateTouched && this.gradeGraceTouched.size === 0 &&
-          this.gradeProofTouched.size === 0 && !this.potTouched)
+          this.gradeProofTouched.size === 0 && !this.potTouched && !this.parentTouched)
       ) {
         settings.clerkLimit = limit;
       }
@@ -832,6 +858,7 @@ export class Settings {
       if (this.periodNumberingFromTouched) settings.periodNumberingFrom = periodNumberingFrom;
       if (this.graceDaysTouched) settings.graceDays = graceDays;
       if (this.potTouched) settings.pot = pot;
+      if (this.parentTouched) settings.parent = this.parentField().trim();
       if (this.entryDateTouched) settings.entryDate = entryDate;
       for (const g of this.gradeTermsTouched) {
         settings[`terms${g}`] = this.gradeTermsField()[g].trim();
@@ -908,6 +935,8 @@ export class Settings {
         this.graceDaysField.set(this.graceDays());
         this.potTouched = false;
         this.potField.set(this.pot());
+        this.parentTouched = false;
+        this.parentField.set(this.parent());
       } catch (err) {
         this.settingsError.set(reasonOf(err, 'The settings could not be saved.'));
       }

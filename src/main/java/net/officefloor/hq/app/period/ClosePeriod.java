@@ -47,7 +47,7 @@ public class ClosePeriod {
             PersonRepository people, ClaimRepository claims, RateRepository rates, StatementRepository statements) {
         period.reopen();
         SheetResponse now = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
-                claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
+                claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), all);
         BigDecimal total = now.periods().stream().filter(r -> r.name().equals(period.getName()))
                 .map(r -> new BigDecimal(r.dueTotal())).findFirst().orElse(BigDecimal.ZERO.setScale(2));

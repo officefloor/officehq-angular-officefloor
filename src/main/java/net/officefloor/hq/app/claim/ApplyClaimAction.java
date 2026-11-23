@@ -88,7 +88,7 @@ public class ApplyClaimAction {
         Person person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).orElse(null);
         String grade = person == null ? null : person.gradeOn(claim.getDate());
         BigDecimal pct = person == null ? null
-                : Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), grade), grade, claim.getDate());
+                : Rate.pctOn(rates.findInForce(sheet.getId()), grade, claim.getDate());
         if (pct == null) {
             return claim.isBound() ? ClaimResponse.shownDue(claim, null, sheet, grade) : null;
         }

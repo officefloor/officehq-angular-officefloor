@@ -70,6 +70,10 @@ public class AuditSettingChanged {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=pot",
                     "value=" + (input.pot() == null ? "" : input.pot().toPlainString()));
         }
+        if (input.parentGiven()) {
+            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=parent",
+                    "value=" + (input.parent() == null ? "" : input.parent()));
+        }
     }
 
     private static void dated(Audit audit, Sheet sheet, String user, SettingsInput input, String key, String value) {

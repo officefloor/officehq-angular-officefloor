@@ -293,6 +293,8 @@ export interface SheetDto {
   pools: PoolDto[];
   /** The pot, two decimals ('' when none): split among a balanced pool's members by share. Not dated. */
   pot: string;
+  /** The parent sheet's id ('' when none): its rates stand in where this sheet has none. Not dated. */
+  parent: string;
 }
 
 /** A pool: its name, total share (two decimals; a retired member's share counts as 0.00), balanced
@@ -372,6 +374,7 @@ export interface SettingsChange {
   cap?: string;
   graceDays?: string;
   pot?: string;
+  parent?: string;
   graceA?: string;
   graceB?: string;
   graceC?: string;

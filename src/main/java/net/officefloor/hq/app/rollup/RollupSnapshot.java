@@ -29,7 +29,7 @@ public record RollupSnapshot(Map<Long, Figures> people, String claimedTotal, Str
     public static RollupSnapshot of(Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates,
             StatementRepository statements) {
         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
-                claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
+                claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), List.of());
         Map<Long, Figures> figures = new LinkedHashMap<>();
         for (PersonResponse p : shown.people()) {

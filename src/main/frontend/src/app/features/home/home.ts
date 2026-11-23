@@ -46,6 +46,7 @@ import { Summary } from '../summary/summary';
           <p>Sheet: <strong data-testid="sheet-current-id">{{ sheet.id }}</strong></p>
           <p>Today: <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
           <p>Archived: <strong data-testid="sheet-archived">{{ sheet.archived }}</strong></p>
+          <p>Parent sheet: <strong data-testid="sheet-parent">{{ sheet.parent }}</strong></p>
           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
           <form (submit)="saveToday($event)" aria-label="Sheet today">
             <label for="sheet-today-input">Change today</label>

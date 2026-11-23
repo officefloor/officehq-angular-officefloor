@@ -37,7 +37,7 @@ public class ApplyResettle {
         String grade = null;
         if (person != null) {
             grade = person.gradeOn(claim.getDate());
-            pct = Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), grade), grade, claim.getDate());
+            pct = Rate.pctOn(rates.findInForce(sheet.getId()), grade, claim.getDate());
         }
         BigDecimal fresh = openDue(claim, pct, sheet, grade);
         BigDecimal old = claim.getSettledDue();

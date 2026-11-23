@@ -31,6 +31,7 @@ public class TakeStatement {
 
     public void take(@Val Sheet sheet, @Val Person person, @Val StatementAsOf asOf, ClaimRepository claims,
             RateRepository rates, StatementRepository statements, SheetHistoryRepository history,
+            net.officefloor.hq.app.history.SheetHistories histories,
             Out<Statement> statementOut) throws StatementRefusedException {
         LocalDate today = sheet.getToday();
         LocalDate date = asOf.date() == null ? today : asOf.date();
@@ -43,7 +44,7 @@ public class TakeStatement {
         Sheet basisSheet = sheet;
         Person basisPerson = person;
         List<Claim> basisClaims = theirs;
-        List<Rate> basisRates = rates.findBySheetId(sheet.getId());
+        List<Rate> basisRates = rates.findInForce(sheet.getId());
         if (date.isBefore(today)) {
             SheetHistory held = history.findFirstBySheetIdAndHeldOnLessThanEqualOrderByIdDesc(sheet.getId(), date)
                     .orElseThrow(() -> new StatementRefusedException(
@@ -56,7 +57,8 @@ public class TakeStatement {
             basisSheet = state.sheet;
             basisSheet.setToday(date); // the as-of date stands in for the sheet's today
             basisClaims = state.claimsOf(person.getId());
-            basisRates = state.rates;
+            basisRates = new java.util.ArrayList<>(state.rates);
+            basisRates.addAll(histories.ancestorRatesAsOf(sheet.getId(), date));
         }
 
         String dueTotal = PersonResponse.from(basisPerson, basisClaims, basisRates, basisSheet, List.of(), List.of())

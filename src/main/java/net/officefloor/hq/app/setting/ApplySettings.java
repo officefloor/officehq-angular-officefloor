@@ -12,7 +12,11 @@ import net.officefloor.plugin.variable.Val;
  *  period numbering are not dated. */
 public class ApplySettings {
 
-    public void apply(@Val SettingsInput input, @Val Sheet sheet, SheetRepository repository) {
+    public void apply(@Val SettingsInput input, @Val Sheet sheet, SheetRepository repository)
+            throws InvalidSettingException {
+        if (input.parentGiven() && input.parent() != null) {
+            checkParent(sheet.getId(), input.parent(), repository); // refused before anything is changed
+        }
         if (input.clerkLimitGiven()) {
             record(sheet, input, Sheet.CLERK_LIMIT, money(input.clerkLimit()));
         }
@@ -56,7 +60,30 @@ public class ApplySettings {
         if (input.potGiven()) {
             sheet.setPot(input.pot());
         }
+        if (input.parentGiven()) {
+            sheet.setParent(input.parent());
+        }
         repository.save(sheet);
+    }
+
+    /** A sheet's parent must be another sheet already loaded, and not one that has this sheet as an ancestor. */
+    private static void checkParent(String sheetId, String parent, SheetRepository repository)
+            throws InvalidSettingException {
+        if (parent.equals(sheetId)) {
+            throw new InvalidSettingException("A sheet cannot be its own parent.");
+        }
+        if (!repository.existsById(parent)) {
+            throw new InvalidSettingException("The parent must be a sheet that has been loaded: " + parent + ".");
+        }
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        String id = parent;
+        while (id != null && seen.add(id)) {
+            if (id.equals(sheetId)) {
+                throw new InvalidSettingException(
+                        "Sheet " + parent + " has this sheet as an ancestor, so it cannot be its parent.");
+            }
+            id = repository.findById(id).map(Sheet::getParent).orElse(null);
+        }
     }
 
     private static void record(Sheet sheet, SettingsInput input, String key, String value) {

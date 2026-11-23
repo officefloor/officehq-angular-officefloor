@@ -342,6 +342,19 @@ public class Sheet {
         this.pot = pot;
     }
 
+    /** The parent sheet's id (null: none): its rates stand in where this sheet has none. Not dated. */
+    @Column(name = "parent")
+    private String parent;
+
+    /** The parent sheet's id, or null when none. */
+    public String getParent() {
+        return parent;
+    }
+
+    public void setParent(String parent) {
+        this.parent = parent;
+    }
+
     /** The late percent a sheet starts with. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
 

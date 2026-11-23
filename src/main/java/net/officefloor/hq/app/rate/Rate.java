@@ -37,6 +37,9 @@ public class Rate {
     @Column(nullable = false, precision = 7, scale = 2)
     private BigDecimal pct;
 
+    /** How many sheets up the rate comes from: 0 this sheet's own, 1 its parent's, and so on. Never stored. */
+    private transient int level;
+
     protected Rate() {
     }
 
@@ -79,6 +82,19 @@ public class Rate {
         this.pct = pct;
     }
 
+    /** Whether this rate is inherited from a sheet further up rather than the sheet's own. */
+    public boolean isInherited() {
+        return level > 0;
+    }
+
+    /** A detached copy of this rate standing in from {@code level} sheets up; never saved. */
+    public Rate inherited(int level) {
+        Rate copy = new Rate(sheetId, grade, from, pct);
+        copy.to = to;
+        copy.level = level;
+        return copy;
+    }
+
     /** Whether this rate could apply on {@code date}: it has no from-date or it is on or before it. */
     private boolean appliesOn(LocalDate date) {
         return from == null || !from.isAfter(date);
@@ -88,9 +104,25 @@ public class Rate {
      *  on or before it (no from-date counts as the earliest), or null when none applies or
      *  that rate's to-date is before {@code date}. */
     public static BigDecimal pctOn(Collection<Rate> rates, String grade, LocalDate date) {
+        // this sheet's own rates first; where none is in force, the parent's, then the parent's parent's ...
+        java.util.SortedSet<Integer> levels = new java.util.TreeSet<>();
+        for (Rate r : rates) {
+            levels.add(r.level);
+        }
+        for (int level : levels) {
+            BigDecimal pct = pctOn(rates, grade, date, level);
+            if (pct != null) {
+                return pct;
+            }
+        }
+        return null;
+    }
+
+    /** As {@link #pctOn(Collection, String, LocalDate)}, among the rates from {@code level} sheets up only. */
+    private static BigDecimal pctOn(Collection<Rate> rates, String grade, LocalDate date, int level) {
         Rate best = null;
         for (Rate r : rates) {
-            if (!Objects.equals(r.grade, grade) || !r.appliesOn(date)) {
+            if (r.level != level || !Objects.equals(r.grade, grade) || !r.appliesOn(date)) {
                 continue;
             }
             if (best == null || (best.from == null && r.from != null)
