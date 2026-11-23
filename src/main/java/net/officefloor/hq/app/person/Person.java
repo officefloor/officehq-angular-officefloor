@@ -54,6 +54,11 @@ public class Person {
     @Column(name = "retired_from")
     private LocalDate retiredFrom;
 
+    /** The person's past retirements, each from its retirement date to the day they were unretired. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "person_past_retirement", joinColumns = @JoinColumn(name = "person_id"))
+    private List<PastRetirement> pastRetirements = new ArrayList<>();
+
     /** The retired single on-hold flag; kept for the column, never read (see {@link #holds}). */
     @Column(nullable = false)
     private boolean held;
@@ -207,9 +212,32 @@ public class Person {
         return retiredFrom != null;
     }
 
-    /** Whether a claim on {@code date} is after the person's retirement date (and so refused). */
+    /** Whether a claim on {@code date} is after the person's retirement date, or after the from and
+     *  before the to of one of their past retirements (and so refused). */
     public boolean retiredBefore(LocalDate date) {
-        return retiredFrom != null && date.isAfter(retiredFrom);
+        return (retiredFrom != null && date.isAfter(retiredFrom))
+                || pastRetirements.stream().anyMatch(r -> r.excludes(date));
+    }
+
+    /** The retirement in force on {@code date} as a claim would be refused by it (see {@link #retiredBefore}):
+     *  "from &lt;from&gt;" for the current one, "from &lt;from&gt; to &lt;to&gt;" for a past one. */
+    public String retirementCovering(LocalDate date) {
+        if (retiredFrom != null && date.isAfter(retiredFrom)) {
+            return "from " + retiredFrom;
+        }
+        return pastRetirements.stream().filter(r -> r.excludes(date)).findFirst()
+                .map(r -> "from " + r.getFrom() + " to " + r.getTo()).orElse("");
+    }
+
+    /** Unretire the person on {@code on}: the retirement is kept as a past one, from its date to {@code on}. */
+    public void unretire(LocalDate on) {
+        pastRetirements.add(new PastRetirement(retiredFrom, on));
+        retiredFrom = null;
+    }
+
+    /** The person's past retirements, in the order they ended. */
+    public List<PastRetirement> getPastRetirements() {
+        return List.copyOf(pastRetirements);
     }
 
     /** Whether the person's retirement date is reached on {@code today} (today on or after it): their

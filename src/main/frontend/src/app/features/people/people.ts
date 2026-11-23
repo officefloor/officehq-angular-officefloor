@@ -197,6 +197,21 @@ import { ImportPeople } from './import-people';
               </button>
               <button
                 type="button"
+                data-testid="person-unretire"
+                [attr.aria-label]="'Unretire ' + p.name"
+                (click)="unretire(p)"
+              >
+                Unretire
+              </button>
+              @if (p.retirements.length > 0) {
+                <ul class="past-retirements" [attr.aria-label]="'Past retirements of ' + p.name">
+                  @for (line of p.retirements; track $index) {
+                    <li data-testid="person-retirement-line">{{ line }}</li>
+                  }
+                </ul>
+              }
+              <button
+                type="button"
                 data-testid="person-move-up"
                 [attr.aria-label]="'Move ' + p.name + ' up the list'"
                 (click)="move(p, 'up')"
@@ -657,6 +672,20 @@ export class People {
           ? err.error
           : '';
       this.setRowError(p.id, reason || 'The person could not be retired.');
+    }
+  }
+
+  protected async unretire(p: PersonDto): Promise<void> {
+    this.setRowError(p.id, '');
+    this.setPatronError(p.id, '');
+    try {
+      await this.sheets.unretire(p.id);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(p.id, reason || 'The person could not be unretired.');
     }
   }
 

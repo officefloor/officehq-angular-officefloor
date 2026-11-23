@@ -126,6 +126,8 @@ export interface PersonDto {
   aliases: string;
   /** The id of the sheet the person was transferred from ('' for a person never transferred). */
   origin: string;
+  /** The person's past retirements, one "<from> to <the day unretired>" line each. */
+  retirements: string[];
   /** 'yes' when they have an OPEN or PENDING claim that counts dated within the 30 days up to and
    *  including the sheet's today. */
   active: 'yes' | 'no';
@@ -613,6 +615,18 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/retire`,
         { from },
+      ),
+    );
+  }
+
+  /** Unretire a retired person on the sheet's today, keeping the retirement as a past one. Rejects
+   *  (HTTP 400) when the person is not retired. */
+  async unretire(personId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/unretire`,
+        {},
       ),
     );
   }
