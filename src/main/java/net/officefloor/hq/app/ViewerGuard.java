@@ -35,7 +35,7 @@ public class ViewerGuard {
     private static final Pattern SHEET_PATH = Pattern.compile("^/api/sheets/([^/]+)(/.*)?$");
 
     /** Bulk actions a viewer may press: they answer with 0 done and every item refused. */
-    private static final Set<String> BULK = Set.of("/claims/bulk-open", "/claims/bulk-settle", "/claims/bulk-reassign", "/bulk-grade");
+    private static final Set<String> BULK = Set.of("/claims/bulk-open", "/claims/bulk-settle", "/claims/bulk-reassign", "/bulk-grade", "/bulk-retire");
 
     @Bean
     public FilterRegistrationBean<OncePerRequestFilter> viewerGuardFilter(SheetRoleRepository roles, SheetRepository sheets) {

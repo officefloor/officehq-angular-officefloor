@@ -4,13 +4,14 @@ import { Grade, PersonDto, SheetStore } from '../../core/sheet-store';
 import { Claims } from '../claims/claims';
 import { QuickAdd } from './quick-add';
 import { BulkGrade } from './bulk-grade';
+import { BulkRetire } from './bulk-retire';
 import { ImportPeople } from './import-people';
 
 // The sheet's people: a form that adds a person, or edits one whose editor is open, and the list
 // of everyone in list order (each row moves up or down).
 @Component({
   selector: 'app-people',
-  imports: [Claims, QuickAdd, BulkGrade, ImportPeople],
+  imports: [Claims, QuickAdd, BulkGrade, BulkRetire, ImportPeople],
   template: `
     <section aria-label="People">
       <h2>People</h2>
@@ -110,6 +111,7 @@ import { ImportPeople } from './import-people';
         Show retired
       </label>
       <app-bulk-grade />
+      <app-bulk-retire />
       @if (people().length === 0) {
         <p data-testid="people-empty">No people yet.</p>
       } @else {

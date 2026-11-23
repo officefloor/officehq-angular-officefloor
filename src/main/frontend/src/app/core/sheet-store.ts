@@ -169,6 +169,11 @@ export interface BulkGradeResult {
   graded: number;
 }
 
+/** The answer to a bulk retire: how many of the selected people were retired. */
+export interface BulkRetireResult {
+  retired: number;
+}
+
 /** The answer to an import of people: how many people were added. */
 export interface ImportPeopleResult {
   added: number;
@@ -875,6 +880,23 @@ export class SheetStore {
     if (mine === this.seq) this.current.set(answer.sheet);
     this.selectedPeople.set(new Set());
     return { graded: answer.graded };
+  }
+
+  /** Retire the selected people together from a date ('' for the sheet's today), each in list order
+   *  as the row's retire would. Clears the selection once answered. Rejects (HTTP 400) when nothing is
+   *  selected or the date is not acceptable. */
+  async bulkRetire(personIds: number[], from: string): Promise<BulkRetireResult> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const answer = await firstValueFrom(
+      this.http.post<{ sheet: SheetDto } & BulkRetireResult>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/bulk-retire`,
+        { personIds, from },
+      ),
+    );
+    if (mine === this.seq) this.current.set(answer.sheet);
+    this.selectedPeople.set(new Set());
+    return { retired: answer.retired };
   }
 
   /** Import people from lines of name,grade,terms,contact: every line is checked first by the person
