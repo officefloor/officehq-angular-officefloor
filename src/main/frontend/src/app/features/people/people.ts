@@ -56,6 +56,7 @@ import { QuickAdd } from './quick-add';
         }
       </form>
       <app-quick-add />
+      <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
       <label>
         <input
           type="checkbox"
@@ -253,6 +254,23 @@ export class People {
     }
   }
 
+  /** Downloads everyone on the sheet (retired included, in list order) as a CSV file. */
+  protected exportCsv(): void {
+    const all = this.sheets.current()?.people ?? [];
+    const lines = [['name', 'grade', 'retired-from', 'due-total']].concat(
+      all.map((p) => [p.name, p.grade, p.retiredFrom, p.dueTotal]),
+    );
+    const csv = lines.map((row) => row.map(csvField).join(',') + '\n').join('');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'people-' + (this.sheetId() || 'sheet') + '.csv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   protected onShowRetired(e: Event): void {
     this.showRetired.set((e.target as HTMLInputElement).checked);
   }
@@ -410,4 +428,9 @@ export class People {
       );
     }
   }
+}
+
+/** A CSV field: wrapped in double quotes, inner quotes doubled, when it holds a comma, quote or line break. */
+function csvField(value: string): string {
+  return /[",\r\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
 }
