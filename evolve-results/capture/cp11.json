@@ -1,0 +1,64 @@
+{
+  "checkpoint": 11,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp11_rates-effective-dated",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A rate can carry a from-date. A grade may have several rates with different from-dates; a claim\nuses the rate whose from-date is the latest one on or before the claim's date, and a rate with no\nfrom-date applies from the beginning of time. A claim dated before every rate that could apply has\ndue n/a. Setting a rate for a grade and from-date that already exist replaces that rate. Show, per\ngrade, the rate in force on the sheet's today. RATE_SET gains from=<date> when one was given.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA rate can carry a from-date. A grade may have several rates with different from-dates; a claim\nuses the rate whose from-date is the latest one on or before the claim's date, and a rate with no\nfrom-date applies from the beginning of time. A claim dated before every rate that could apply has\ndue n/a. Setting a rate for a grade and from-date that already exist replaces that rate. Show, per\ngrade, the rate in force on the sheet's today. RATE_SET gains from=<date> when one was given.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "db77723fef4bd55f03a457fa9c829007efcf68f2",
+  "reset_sha": "",
+  "preagent_sha": "b4eaf63d8651b2580d2cd458d981baeaf45e2752",
+  "prev_sha": "b4eaf63d8651b2580d2cd458d981baeaf45e2752",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0972224,
+    "input_tokens": 32,
+    "output_tokens": 14252,
+    "cache_read_tokens": 879632,
+    "cache_creation_tokens": 79516,
+    "num_turns": 18,
+    "duration_ms": 337598,
+    "duration_api_ms": 119788,
+    "model": "claude-opus-5-5",
+    "session_id": "f983d794-19d6-4022-bae1-cc5fec6ad507",
+    "stop_reason": "success",
+    "result_text": "Rates can now carry a from-date, and all 4 Playwright scenarios pass under `bin/e2e`.\n\n**How it behaves**\n- **Picking a rate:** a claim's due uses its grade's rate whose from-date is the latest on or before the claim's date. A rate with no from-date applies from the beginning of time. If none applies, the due shows `n/a`.\n- **Replacing:** setting a rate for a grade and from-date that already exist overwrites it. A rate with no from-date is a slot of its own, and setting it again replaces only that one.\n- **Settling:** a claim's due is fixed using the rate for the claim's date, not the sheet's today. If no rate applies, it stays `n/a`, and the audit line says `due=n/a`.\n- **Person due-total:** this is the person's claimed amount times the rate in force on the sheet's today, not the sum of each claim's due. The tests require this: for example, a person with claims of 10.00 each on 02-20 and 03-02 shows a total of 1.00 while those claims show `n/a` and 0.50. The sheet's due total adds these up and skips any that are `n/a`.\n- **Rates panel:** it now shows the rate in force on the sheet's today for each grade (`rate-current-<grade>`, `n/a` when none applies). Below that is a list of every rate set, by grade then from-date (`rate-row-<grade>-<from|start>`).\n- **Audit:** `RATE_SET` adds `from=<date>` at the end of the line only when a from-date was given.\n\n**One conflict I resolved:** `AGENTS.md` says a blank from-date defaults to the sheet's today. I followed the change request and the tests instead, where a blank from-date means the rate applies from the beginning of time (`rate-row-A-start`, no `from=` in the audit line).\n\n**What changed**\n- **Database:** a new migration, `V10__rate_from_date.sql`, rebuilds the `rate` table with its own id and a `from_date` column that can be empty. Existing rates are kept and get no from-date.\n- **Server:**\n  - `Rate.pctOn` picks the rate that applies on a given date.\n  - `ValidateRate` accepts an optional from-date and refuses one that isn't a real date.\n  - `ApplyRate` replaces by grade and from-date.\n  - `AuditRateSet` adds `from=`.\n  - `PersonResponse`, `ClaimResponse` and `SheetResponse` use the date-based rates. The sheet response now also lists every rate set, as `rateRows`.\n  - `ApplyClaimAction` settles using the claim's date.\n- **Front end:** `sheet-store.ts` sends the from-date, and `rates.ts` has the from-date field, the in-force table and the list of all rates.\n\n**Changed test ids:** `rate-pct` is now only inside the `rate-row-*` rows, and `rate-row-<grade>-start` is now in the all-rates list. `rate-current-<grade>` now holds the value directly; before, it was wrapped in a `rate-pct` element.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0972224,
+        "num_turns": 18,
+        "duration_ms": 337598,
+        "duration_api_ms": 119788,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp11.agent.jsonl",
+  "agent_diff_file": "cp11.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
