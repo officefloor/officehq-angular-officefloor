@@ -1,0 +1,543 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 8003e53..c5139e3 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -195,6 +195,8 @@ export interface SheetDto {
+   /** Grace days: on a today change, an open period whose to-date plus these days is before the new
+    *  today is closed ('' when off). */
+   graceDays: string;
++  /** The ids of the people the signed-in user watches. */
++  watched: number[];
+ }
+ 
+ /** Settings to save; a setting left out is kept. termsA/termsB/termsC: a grade's own terms in days
+@@ -363,6 +365,17 @@ export class SheetStore {
+     );
+   }
+ 
++  /** Start the signed-in user watching the person, or stop when they already watch. */
++  async toggleWatch(personId: number): Promise<void> {
++    const sheet = this.requireSheet();
++    await this.apply(
++      this.http.post<SheetDto>(
++        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/watch`,
++        {},
++      ),
++    );
++  }
++
+   /** Name another person on the sheet as a person's patron. Rejects (HTTP 400) for the person
+    *  themselves or a patron already named. */
+   async addPatron(personId: number, patronId: number): Promise<void> {
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 25ca045..9fd9a31 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -158,6 +158,16 @@ import { QuickAdd } from './quick-add';
+               >
+                 Hold
+               </button>
++              — watched <span data-testid="person-watched">{{ isWatched(p) ? 'yes' : 'no' }}</span>
++              <button
++                type="button"
++                data-testid="person-watch"
++                [attr.aria-pressed]="isWatched(p)"
++                [attr.aria-label]="(isWatched(p) ? 'Stop watching ' : 'Watch ') + p.name"
++                (click)="toggleWatch(p)"
++              >
++                {{ isWatched(p) ? 'Unwatch' : 'Watch' }}
++              </button>
+               — patrons <span data-testid="person-patrons">{{ p.patrons }}</span>
+               backing <span data-testid="person-backing">{{ p.backing }}</span>
+               <label [for]="'person-patron-select-' + p.id">Add patron</label>
+@@ -381,6 +391,25 @@ export class People {
+     }
+   }
+ 
++  /** Whether the signed-in user watches the person. */
++  protected isWatched(p: PersonDto): boolean {
++    return this.sheets.current()?.watched?.includes(p.id) ?? false;
++  }
++
++  protected async toggleWatch(p: PersonDto): Promise<void> {
++    this.setRowError(p.id, '');
++    this.setPatronError(p.id, '');
++    try {
++      await this.sheets.toggleWatch(p.id);
++    } catch (err) {
++      const reason =
++        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
++          ? err.error
++          : '';
++      this.setRowError(p.id, reason || 'The watch could not be changed.');
++    }
++  }
++
+   protected async takeStatement(p: PersonDto): Promise<void> {
+     this.setRowError(p.id, '');
+     this.setPatronError(p.id, '');
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
+index 53af3f3..6c656a8 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
+@@ -5,6 +5,8 @@ import java.util.List;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonWatchRepository;
++import net.officefloor.hq.app.person.Watchers;
+ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.plugin.variable.Val;
+ import jakarta.servlet.http.HttpServletRequest;
+@@ -16,9 +18,25 @@ public class AuditClaimAction {
+ 
+     public void audit(@Val ClaimAction action, @Val Claim claim, @Val ClaimNumber number, @Val ClaimReason reason,
+             @Val Sheet sheet,
+-            ClaimRepository repository, PersonRepository people, Audit audit, HttpServletRequest http) {
++            ClaimRepository repository, PersonRepository people, PersonWatchRepository watches, Audit audit,
++            HttpServletRequest http) {
+         repository.flush(); // a refused write fails here, before anything is audited
+         record(action, claim, number, reason, sheet, people, audit, Audit.user(http));
++        notifyWatchers(action, claim, number, sheet, people, watches, audit, Audit.user(http));
++    }
++
++    /** When the change settled the claim (a settle that did not leave it PENDING, or an approve), write
++     *  a NOTIFY line for each user watching its person, by {@code user}. */
++    static void notifyWatchers(ClaimAction action, Claim claim, ClaimNumber number, Sheet sheet,
++            PersonRepository people, PersonWatchRepository watches, Audit audit, String user) {
++        boolean settled = claim.getStatus() == ClaimStatus.SETTLED
++                && (action == ClaimAction.SETTLE || action == ClaimAction.APPROVE);
++        if (!settled) {
++            return;
++        }
++        String person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
++        Watchers.notify(claim.getPersonId(), person, number.value(),
++                sheet, watches, audit, user);
+     }
+ 
+     /** Write the claim's status-change line, by {@code user}. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AuditClaimResettled.java b/src/main/java/net/officefloor/hq/app/claim/AuditClaimResettled.java
+index 1fa17df..d78b766 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AuditClaimResettled.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AuditClaimResettled.java
+@@ -6,6 +6,8 @@ import java.util.List;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonWatchRepository;
++import net.officefloor.hq.app.person.Watchers;
+ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.plugin.variable.Val;
+ 
+@@ -14,7 +16,7 @@ import net.officefloor.plugin.variable.Val;
+ public class AuditClaimResettled {
+ 
+     public void audit(@Val Claim claim, @Val Resettlement resettled, @Val Sheet sheet, ClaimRepository repository,
+-            PersonRepository people, Audit audit, HttpServletRequest http) {
++            PersonRepository people, PersonWatchRepository watches, Audit audit, HttpServletRequest http) {
+         repository.flush(); // a refused write fails here, before anything is audited
+         String person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
+         List<String> fields = new ArrayList<>(List.of("person=" + person,
+@@ -25,5 +27,7 @@ public class AuditClaimResettled {
+         fields.add("old=" + resettled.oldDue());
+         fields.add("new=" + resettled.newDue());
+         audit.change("CLAIM_RESETTLED", sheet.getId(), Audit.user(http), fields.toArray(String[]::new));
++        Watchers.notify(claim.getPersonId(), person, claim.getNumber(),
++                sheet, watches, audit, Audit.user(http));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+index 1be2270..44cfafb 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+@@ -11,6 +11,7 @@ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.period.PeriodRepository;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonWatchRepository;
+ import net.officefloor.hq.app.rate.RateRepository;
+ import net.officefloor.hq.app.rollup.RollupLines;
+ import net.officefloor.hq.app.rollup.RollupSnapshot;
+@@ -30,7 +31,7 @@ public class BulkSettleClaims {
+     public void settle(@Val BulkSettleRequest selected, @Val Sheet sheet, ClaimRepository claims,
+             PersonRepository people, RateRepository rates, StatementRepository statements, PeriodRepository periods,
+             SheetRoleRepository roles, Audit audit, HttpServletRequest http, Out<BulkSettleResult> resultOut,
+-            ClaimNumbering numbering) {
++            ClaimNumbering numbering, PersonWatchRepository watches) {
+         String user = Audit.user(http);
+         Set<Long> ids = new HashSet<>(selected.claimIds());
+         List<Person> persons = people.findBySheetIdOrderByIdAsc(sheet.getId());
+@@ -54,6 +55,7 @@ public class BulkSettleClaims {
+             claims.flush();
+             AuditClaimAction.record(ClaimAction.SETTLE, claim, number, new ClaimReason(""), sheet, people, audit,
+                     user);
++            AuditClaimAction.notifyWatchers(ClaimAction.SETTLE, claim, number, sheet, people, watches, audit, user);
+             RollupLines.record(before, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit, user);
+             settled++;
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpen.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpen.java
+index 1b3dcfe..8410155 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpen.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkOpen.java
+@@ -16,13 +16,15 @@ public class RespondWithBulkOpen {
+ 
+     public void respond(@Val BulkOpenResult result, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
+             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
+-            PatronRepository patrons, ObjectResponse<BulkOpenResponse> response) {
++            PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches,
++            jakarta.servlet.http.HttpServletRequest http, ObjectResponse<BulkOpenResponse> response) {
+         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
+-                patrons.findBySheetIdOrderByIdAsc(sheet.getId()));
++                patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
++                .withWatchesOf(net.officefloor.hq.app.Audit.user(http), watches);
+         response.send(new BulkOpenResponse(shown, result.opened(), result.refused()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java
+index 21df77c..ce4bfad 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithBulkSettle.java
+@@ -16,13 +16,15 @@ public class RespondWithBulkSettle {
+ 
+     public void respond(@Val BulkSettleResult result, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
+             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
+-            PatronRepository patrons, ObjectResponse<BulkSettleResponse> response) {
++            PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches,
++            jakarta.servlet.http.HttpServletRequest http, ObjectResponse<BulkSettleResponse> response) {
+         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
+-                patrons.findBySheetIdOrderByIdAsc(sheet.getId()));
++                patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
++                .withWatchesOf(net.officefloor.hq.app.Audit.user(http), watches);
+         response.send(new BulkSettleResponse(shown, result.settled(), result.refused()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/RespondWithPasteClaims.java b/src/main/java/net/officefloor/hq/app/claim/RespondWithPasteClaims.java
+index 4f68704..c791cf5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/RespondWithPasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/RespondWithPasteClaims.java
+@@ -16,13 +16,15 @@ public class RespondWithPasteClaims {
+ 
+     public void respond(@Val PasteClaimsResult result, @Val Sheet sheet, PersonRepository people, ClaimRepository claims,
+             RateRepository rates, StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles,
+-            PatronRepository patrons, ObjectResponse<PasteClaimsResponse> response) {
++            PatronRepository patrons, net.officefloor.hq.app.person.PersonWatchRepository watches,
++            jakarta.servlet.http.HttpServletRequest http, ObjectResponse<PasteClaimsResponse> response) {
+         SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
+-                patrons.findBySheetIdOrderByIdAsc(sheet.getId()));
++                patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
++                .withWatchesOf(net.officefloor.hq.app.Audit.user(http), watches);
+         response.send(new PasteClaimsResponse(shown, result.added()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/AuditPersonWatch.java b/src/main/java/net/officefloor/hq/app/person/AuditPersonWatch.java
+new file mode 100644
+index 0000000..db7e4ac
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/AuditPersonWatch.java
+@@ -0,0 +1,17 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Val;
++
++/** Record PERSON_WATCHED or PERSON_UNWATCHED in the audit file, once written. */
++public class AuditPersonWatch {
++
++    public void audit(@Val Person person, @Val WatchChange change, @Val Sheet sheet, PersonWatchRepository watches,
++            Audit audit, HttpServletRequest http) {
++        watches.flush(); // a refused write fails here, before anything is audited
++        audit.change(change.watching() ? "PERSON_WATCHED" : "PERSON_UNWATCHED", sheet.getId(), Audit.user(http),
++                "name=" + person.getName());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonWatch.java b/src/main/java/net/officefloor/hq/app/person/PersonWatch.java
+new file mode 100644
+index 0000000..d0f6840
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/PersonWatch.java
+@@ -0,0 +1,53 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.persistence.Column;
++import jakarta.persistence.Entity;
++import jakarta.persistence.GeneratedValue;
++import jakarta.persistence.GenerationType;
++import jakarta.persistence.Id;
++import jakarta.persistence.Table;
++
++/** A user watching a person on a sheet. Kept apart from the person so watching does not raise the
++ *  person's version; the id orders watchers by when they started watching. */
++@Entity
++@Table(name = "person_watch")
++public class PersonWatch {
++
++    @Id
++    @GeneratedValue(strategy = GenerationType.IDENTITY)
++    private Long id;
++
++    @Column(name = "sheet_id", nullable = false)
++    private String sheetId;
++
++    @Column(name = "person_id", nullable = false)
++    private Long personId;
++
++    @Column(name = "user_name", nullable = false)
++    private String user;
++
++    protected PersonWatch() {
++    }
++
++    public PersonWatch(String sheetId, Long personId, String user) {
++        this.sheetId = sheetId;
++        this.personId = personId;
++        this.user = user;
++    }
++
++    public Long getId() {
++        return id;
++    }
++
++    public String getSheetId() {
++        return sheetId;
++    }
++
++    public Long getPersonId() {
++        return personId;
++    }
++
++    public String getUser() {
++        return user;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonWatchRepository.java b/src/main/java/net/officefloor/hq/app/person/PersonWatchRepository.java
+new file mode 100644
+index 0000000..0aa3d95
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/PersonWatchRepository.java
+@@ -0,0 +1,16 @@
++package net.officefloor.hq.app.person;
++
++import java.util.List;
++import java.util.Optional;
++import org.springframework.data.jpa.repository.JpaRepository;
++
++public interface PersonWatchRepository extends JpaRepository<PersonWatch, Long> {
++
++    /** The person's watchers, in the order they started watching. */
++    List<PersonWatch> findByPersonIdOrderByIdAsc(Long personId);
++
++    /** The watches a user holds on a sheet. */
++    List<PersonWatch> findBySheetIdAndUser(String sheetId, String user);
++
++    Optional<PersonWatch> findByPersonIdAndUser(Long personId, String user);
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/ToggleWatch.java b/src/main/java/net/officefloor/hq/app/person/ToggleWatch.java
+new file mode 100644
+index 0000000..b8c3c3a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/ToggleWatch.java
+@@ -0,0 +1,27 @@
++package net.officefloor.hq.app.person;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/** Start the signed-in user watching the person, or stop them when they already watch. */
++public class ToggleWatch {
++
++    public void toggle(@Val Person person, @Val Sheet sheet, PersonWatchRepository watches, HttpServletRequest http,
++            Out<WatchChange> changeOut) throws InvalidPersonException {
++        String user = Audit.user(http);
++        if (user.isEmpty()) {
++            throw new InvalidPersonException("Sign in to watch a person.");
++        }
++        var existing = watches.findByPersonIdAndUser(person.getId(), user);
++        if (existing.isPresent()) {
++            watches.delete(existing.get());
++            changeOut.set(new WatchChange(false));
++        } else {
++            watches.save(new PersonWatch(sheet.getId(), person.getId(), user));
++            changeOut.set(new WatchChange(true));
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/WatchChange.java b/src/main/java/net/officefloor/hq/app/person/WatchChange.java
+new file mode 100644
+index 0000000..297bcc4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/WatchChange.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** The outcome of toggling a watch: whether the signed-in user now watches the person. */
++public record WatchChange(boolean watching) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/Watchers.java b/src/main/java/net/officefloor/hq/app/person/Watchers.java
+new file mode 100644
+index 0000000..2da4ac0
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/Watchers.java
+@@ -0,0 +1,20 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.Sheet;
++
++/** Tell a person's watchers of a change to one of their claims. */
++public final class Watchers {
++
++    private Watchers() {
++    }
++
++    /** Write one NOTIFY line per user watching the person, in the order they started watching. */
++    public static void notify(Long personId, String personName, String number, Sheet sheet,
++            PersonWatchRepository watches, Audit audit, String user) {
++        for (PersonWatch w : watches.findByPersonIdOrderByIdAsc(personId)) {
++            audit.change("NOTIFY", sheet.getId(), user, "user=" + w.getUser(), "person=" + personName,
++                    "number=" + (number == null ? "" : number));
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
+index 4e93e91..b90bfef 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
+@@ -1,9 +1,12 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.claim.ClaimRepository;
+ import net.officefloor.hq.app.period.PeriodRepository;
+ import net.officefloor.hq.app.person.PatronRepository;
+ import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonWatchRepository;
+ import net.officefloor.hq.app.rate.RateRepository;
+ import net.officefloor.hq.app.setting.SheetRoleRepository;
+ import net.officefloor.hq.app.statement.StatementRepository;
+@@ -11,17 +14,19 @@ import net.officefloor.plugin.variable.Val;
+ import net.officefloor.web.ObjectResponse;
+ 
+ /** Respond with the sheet as the store holds it now, its people in the order they were added and
+- *  each person's claims newest first, with the sheet's rates and the dues they give, and each person's patrons and backing. */
++ *  each person's claims newest first, with the sheet's rates and the dues they give, each person's patrons and backing,
++ *  and the people the signed-in user watches. */
+ public class RespondWithSheet {
+ 
+     public void respond(@Val Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates,
+             StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles, PatronRepository patrons,
+-            ObjectResponse<SheetResponse> response) {
++            PersonWatchRepository watches, HttpServletRequest http, ObjectResponse<SheetResponse> response) {
+         response.send(SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+                 roles.findBySheetIdOrderByUserAsc(sheet.getId()).stream()
+                         .map(r -> new SheetResponse.RoleRow(r.getUser(), r.getRole())).toList(),
+-                patrons.findBySheetIdOrderByIdAsc(sheet.getId())));
++                patrons.findBySheetIdOrderByIdAsc(sheet.getId()))
++                .withWatchesOf(Audit.user(http), watches));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 8fa9eff..34c5f13 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -32,13 +32,26 @@ import net.officefloor.hq.app.statement.Statement;
+  *  when it has none and uses the sheet's terms), cap (two decimals, "" when none: each person's due-total
+  *  is at most it, and every sum of due-totals uses the capped figure), proofThreshold (two decimals, "" when none,
+  *  the value in force on the sheet's today), perms (the permission matrix: each action's roles, comma
+- *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off). Each person shows their
++ *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), watched (the ids of the people the signed-in user watches). Each person shows their
+  *  patrons and backing (see {@link PersonResponse#withPatrons}). */
+ public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
+         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
+         String clerkLimit, List<RoleRow> roles, String floor, int terms, int overdueCount, String overdueTotal, String latePct,
+         String policyDate, String periodNumberingFrom, Map<String, String> gradeTerms,
+-        String cap, String proofThreshold, Map<String, String> perms, String graceDays) {
++        String cap, String proofThreshold, Map<String, String> perms, String graceDays, List<Long> watched) {
++
++    /** The sheet with the ids of the people the signed-in user watches. */
++    public SheetResponse withWatched(List<Long> ids) {
++        return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
++                floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
++                proofThreshold, perms, graceDays, ids);
++    }
++
++    /** The sheet with the ids of the people {@code user} watches on it. */
++    public SheetResponse withWatchesOf(String user, net.officefloor.hq.app.person.PersonWatchRepository watches) {
++        return withWatched(watches.findBySheetIdAndUser(id, user).stream()
++                .map(net.officefloor.hq.app.person.PersonWatch::getPersonId).sorted().toList());
++    }
+ 
+     /** A role assigned on the sheet: the user name and the role (clerk or steward). */
+     public record RoleRow(String user, String role) {
+@@ -126,7 +139,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 sheet.getPeriodNumberingFrom() == null ? "" : sheet.getPeriodNumberingFrom().toString(),
+                 gradeTerms(sheet), sheet.getCap() == null ? "" : sheet.getCap().setScale(2).toPlainString(),
+                 sheet.getProofThreshold() == null ? "" : sheet.getProofThreshold().toPlainString(),
+-                permsOf(sheet), sheet.getGraceDays() == null ? "" : String.valueOf(sheet.getGraceDays()));
++                permsOf(sheet), sheet.getGraceDays() == null ? "" : String.valueOf(sheet.getGraceDays()), List.of());
+     }
+ 
+     /** The permission matrix: each action's entry, its roles comma separated ("" when blank). */
+diff --git a/src/main/resources/db/migration/V39__person_watch.sql b/src/main/resources/db/migration/V39__person_watch.sql
+new file mode 100644
+index 0000000..413ec7b
+--- /dev/null
++++ b/src/main/resources/db/migration/V39__person_watch.sql
+@@ -0,0 +1,11 @@
++-- A user watching a person: one row per user and person, in the order they started watching. A
++-- watcher is told (a NOTIFY audit line) when the person's claim is settled, approved or re-settled.
++-- Stopping removes the row; watching again starts a new one.
++CREATE TABLE person_watch (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet(id),
++    person_id BIGINT NOT NULL REFERENCES person(id),
++    user_name VARCHAR(200) NOT NULL,
++    CONSTRAINT person_watch_unique UNIQUE (person_id, user_name)
++);
++CREATE INDEX person_watch_sheet ON person_watch(sheet_id);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/watch.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/watch.POST.yml
+new file mode 100644
+index 0000000..d049885
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/watch.POST.yml
+@@ -0,0 +1,21 @@
++# Toggle whether the signed-in user watches the person: start watching (PERSON_WATCHED) or stop
++# (PERSON_UNWATCHED). A watcher is told of the person's claims being settled, approved or re-settled.
++load:
++  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
++  govern: [ transaction ]
++  next: loadPerson
++loadPerson:
++  class: net.officefloor.hq.app.person.LoadPerson
++  govern: [ transaction ]
++  next: toggle
++toggle:
++  class: net.officefloor.hq.app.person.ToggleWatch
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.person.AuditPersonWatch
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
++  govern: [ transaction ]
