@@ -86,6 +86,12 @@ public class Person {
     @Column(name = "terms")
     private Integer terms;
 
+    /** The person's dated terms, each in force from its from-date until the next takes over (before the
+     *  earliest, {@link #terms} applies); a dated entry with no terms means none (the grade's or sheet's). */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "person_terms", joinColumns = @JoinColumn(name = "person_id"))
+    private List<PersonTerms> datedTerms = new ArrayList<>();
+
     /** The person's contact, trimmed and lower-cased; null when none. No two people on a sheet share one. */
     @Column(name = "contact")
     private String contact;
@@ -152,10 +158,29 @@ public class Person {
         this.terms = terms;
     }
 
-    /** The terms in days for a claim of this person dated {@code date}: their own terms, else those of
-     *  the grade in force on that date, else the sheet's, each as in force on {@code date}. */
+    /** The person's own terms in force on {@code date} (null: none): those of the dated terms with the
+     *  latest from-date on or before it, else the terms from the beginning of time. */
+    public Integer ownTermsOn(LocalDate date) {
+        PersonTerms best = null;
+        for (PersonTerms t : datedTerms) {
+            if (!t.getFrom().isAfter(date) && (best == null || t.getFrom().isAfter(best.getFrom()))) {
+                best = t;
+            }
+        }
+        return best != null ? best.getTerms() : terms;
+    }
+
+    /** Record {@code terms} (null: none) from {@code from}, replacing those recorded for that same from-date. */
+    public void recordTerms(Integer terms, LocalDate from) {
+        datedTerms.removeIf(t -> t.getFrom().equals(from));
+        datedTerms.add(new PersonTerms(from, terms));
+    }
+
+    /** The terms in days for a claim of this person dated {@code date}: their own terms in force on that
+     *  date, else those of the grade in force on that date, else the sheet's, each as in force on {@code date}. */
     public int termsOn(net.officefloor.hq.app.sheet.Sheet sheet, LocalDate date) {
-        return terms != null ? terms : sheet.termsFor(gradeOn(date), date);
+        Integer own = ownTermsOn(date);
+        return own != null ? own : sheet.termsFor(gradeOn(date), date);
     }
 
     public Person(String sheetId, String name, String grade) {
@@ -345,6 +370,7 @@ public class Person {
         holds.forEach(h -> copy.holds.add(new PersonHold(h.getFrom(), h.getTo())));
         aliases.forEach(a -> copy.aliases.add(new PersonAlias(sheetId, a.getAlias())));
         copy.terms = terms;
+        datedTerms.forEach(t -> copy.datedTerms.add(new PersonTerms(t.getFrom(), t.getTerms())));
         copy.contact = contact;
         copy.tags = tags;
         copy.position = position;

@@ -45,10 +45,19 @@ public class ApplyPerson {
         person.setContact(request.contact());
         person.setTags(request.tags());
         sheet.useTags(request.tags());
-        // terms differing from those the row showed are recorded (for the audit, see AuditPersonEdited)
-        termsChange.set(new TermsChange(!java.util.Objects.equals(person.getTerms(), request.termDays()),
-                request.termDays()));
-        person.setTerms(request.termDays());
+        // terms with a from-date are recorded from it, keeping the dated terms already recorded; terms
+        // with no from-date differing from those the row showed are recorded from the beginning of time
+        boolean termsRecorded;
+        if (request.termsFromDate() != null) {
+            person.recordTerms(request.termDays(), request.termsFromDate());
+            termsRecorded = true;
+        } else {
+            termsRecorded = !java.util.Objects.equals(person.ownTermsOn(sheet.getToday()), request.termDays());
+            if (termsRecorded) {
+                person.setTerms(request.termDays());
+            }
+        }
+        termsChange.set(new TermsChange(termsRecorded, person.ownTermsOn(sheet.getToday())));
         person.setName(request.name());
         // the form's grade from its from-date (blank: the sheet's today), keeping the grades already
         // recorded; leaving the grade as the row showed it with the from-date blank records nothing

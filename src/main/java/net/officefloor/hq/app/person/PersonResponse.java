@@ -226,7 +226,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 person.isHeld() ? "yes" : "no", overdue.size(), overdueTotal.toPlainString(), "", "0.00",
                 person.getHolds().stream().map(h -> new HoldRow(h.getFrom() == null ? "" : h.getFrom().toString(),
                         h.getTo() == null ? "" : h.getTo().toString())).toList(), "0.00", List.of(),
-                person.getTerms() == null ? "" : person.getTerms().toString(),
+                person.ownTermsOn(today) == null ? "" : person.ownTermsOn(today).toString(),
                 isActive(person, claims, today) ? "yes" : "no",
                 aged(person, claims, rates, sheet, 0, 30), aged(person, claims, rates, sheet, 31, 60),
                 aged(person, claims, rates, sheet, 61, Long.MAX_VALUE),

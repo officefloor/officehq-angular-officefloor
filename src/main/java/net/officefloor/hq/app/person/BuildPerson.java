@@ -18,7 +18,11 @@ public class BuildPerson {
             throw new InvalidPersonException(ApplyPerson.CONTACT_IN_USE);
         }
         Person person = new Person(sheet.getId(), request.name(), request.grade());
-        person.setTerms(request.termDays());
+        if (request.termsFromDate() != null) {
+            person.recordTerms(request.termDays(), request.termsFromDate());
+        } else {
+            person.setTerms(request.termDays());
+        }
         person.setContact(request.contact());
         person.setTags(request.tags());
         sheet.useTags(request.tags());

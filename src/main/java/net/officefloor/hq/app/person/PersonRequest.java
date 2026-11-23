@@ -10,11 +10,13 @@ import java.time.LocalDate;
  *  {@code contact} is the person's contact (trimmed and lower-cased by {@link PersonChecks}; null: none).
  *  {@code tags} are the person's tags (normalised by {@link PersonChecks}, see
  *  {@link net.officefloor.hq.app.claim.ClaimTags#normalise}; null: none).
+ *  {@code termsFrom} is the terms' from-date (yyyy-MM-dd; blank: the terms apply from the beginning of
+ *  time); {@code termsFromDate} the checked one (null when blank), set by {@link PersonChecks}.
  *  {@code from} is the checked from-date (null when blank), set by {@link PersonChecks}. */
 public record PersonRequest(String name, String grade, Long version, String gradeFrom, LocalDate from,
-        String terms, Integer termDays, String contact, String tags) {
+        String terms, Integer termDays, String contact, String tags, String termsFrom, LocalDate termsFromDate) {
 
     public PersonRequest(String name, String grade, Long version) {
-        this(name, grade, version, null, null, null, null, null, null);
+        this(name, grade, version, null, null, null, null, null, null, null, null);
     }
 }

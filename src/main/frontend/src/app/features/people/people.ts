@@ -83,6 +83,14 @@ import { ColumnPrefs, PERSON_COLUMNS, PersonColumn } from '../../core/column-pre
           [value]="terms()"
           (input)="onTerms($event)"
         />
+        <label for="person-form-terms-from">Terms from (blank: always)</label>
+        <input
+          id="person-form-terms-from"
+          type="date"
+          data-testid="person-form-terms-from"
+          [value]="termsFrom()"
+          (input)="onTermsFrom($event)"
+        />
         <label for="person-form-contact">Contact (blank: none)</label>
         <input
           id="person-form-contact"
@@ -505,6 +513,8 @@ export class People {
   protected readonly gradeFrom = signal('');
   /** The person's own terms in days ('' for none). */
   protected readonly terms = signal('');
+  /** The from-date of the form's terms (yyyy-MM-dd; '' for from the beginning of time). */
+  protected readonly termsFrom = signal('');
   /** The person's contact ('' for none). */
   protected readonly contact = signal('');
   /** The person's tags, comma separated ('' for none). */
@@ -946,6 +956,11 @@ export class People {
     this.error.set('');
   }
 
+  protected onTermsFrom(e: Event): void {
+    this.termsFrom.set((e.target as HTMLInputElement).value);
+    this.error.set('');
+  }
+
   protected onTags(e: Event): void {
     this.tags.set((e.target as HTMLInputElement).value);
     this.error.set('');
@@ -960,6 +975,7 @@ export class People {
     this.contact.set(p.contact ?? '');
     this.tags.set(p.tags ?? '');
     this.gradeFrom.set('');
+    this.termsFrom.set('');
     this.terms.set(p.terms ?? '');
     this.editingId.set(p.id);
     this.name.set(p.name);
@@ -993,6 +1009,7 @@ export class People {
     this.name.set('');
     this.grade.set('A');
     this.gradeFrom.set('');
+    this.termsFrom.set('');
     this.terms.set('');
     this.contact.set('');
     this.tags.set('');
@@ -1013,7 +1030,7 @@ export class People {
   private async save(): Promise<void> {
     this.error.set('');
     const person = { name: this.name().trim(), grade: this.grade(), gradeFrom: this.gradeFrom(),
-      terms: this.terms().trim(), contact: this.contact().trim(), tags: this.tags() };
+      terms: this.terms().trim(), termsFrom: this.termsFrom(), contact: this.contact().trim(), tags: this.tags() };
     if (person.name.trim() === '') {
       this.error.set('Type a name for the person.');
       return;

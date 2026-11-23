@@ -122,7 +122,7 @@ export interface PersonDto {
   excess: string;
   /** The person's due-total for each of the sheet's periods, by from-date (fixed once closed). */
   periodTotals: PersonPeriodTotalDto[];
-  /** The person's own terms in days ('' when none): they take over from their grade's and the sheet's. */
+  /** The person's own terms in days in force on the sheet's today ('' when none): they take over from their grade's and the sheet's. */
   terms: string;
   /** The person's contact, trimmed and lower-cased ('' when none). */
   contact: string;
@@ -236,6 +236,9 @@ export interface PersonInput {
   gradeFrom?: string;
   /** The person's own terms in days ('' for none). */
   terms?: string;
+  /** The terms' from-date (yyyy-MM-dd; '' for from the beginning of time); terms recorded from it
+   *  keep those already recorded. */
+  termsFrom?: string;
   /** The person's contact ('' for none); one another person on the sheet has is refused. */
   contact?: string;
   /** The person's tags, comma separated ('' for none): trimmed, lower-cased, repeats dropped. */

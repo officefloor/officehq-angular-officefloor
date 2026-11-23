@@ -39,8 +39,17 @@ public final class PersonChecks {
             }
             termDays = Integer.valueOf(terms);
         }
+        String termsFrom = request.termsFrom() == null ? "" : request.termsFrom().trim();
+        LocalDate termsFromDate = null;
+        if (!termsFrom.isEmpty()) {
+            try {
+                termsFromDate = LocalDate.parse(termsFrom);
+            } catch (DateTimeParseException e) {
+                throw new InvalidPersonException("The terms' from-date must be a date (yyyy-MM-dd).");
+            }
+        }
         return new PersonRequest(name, grade, request.version(), gradeFrom, from, terms, termDays,
                 Person.contactKey(request.contact()),
-                net.officefloor.hq.app.claim.ClaimTags.normalise(request.tags()));
+                net.officefloor.hq.app.claim.ClaimTags.normalise(request.tags()), termsFrom, termsFromDate);
     }
 }

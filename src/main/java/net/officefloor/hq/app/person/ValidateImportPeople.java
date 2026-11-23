@@ -29,7 +29,7 @@ public class ValidateImportPeople {
             PersonRequest person;
             try {
                 person = PersonChecks.check(new PersonRequest(fields[0], fields.length > 1 ? fields[1] : "", null,
-                        "", null, fields.length > 2 ? fields[2] : "", null, fields.length > 3 ? fields[3] : null, null));
+                        "", null, fields.length > 2 ? fields[2] : "", null, fields.length > 3 ? fields[3] : null, null, null, null));
             } catch (InvalidPersonException e) {
                 throw new InvalidPersonException("Line " + number + ": " + e.getMessage());
             }
