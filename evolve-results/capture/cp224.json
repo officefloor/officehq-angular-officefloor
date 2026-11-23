@@ -1,0 +1,80 @@
+{
+  "checkpoint": 224,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp224_cap-includes-cuts",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    106,
+    109,
+    119,
+    143,
+    154,
+    189,
+    207
+  ],
+  "replaced_tests": [
+    "cp106_pool-cuts.spec.ts::pool cuts scenario 2",
+    "cp109_parent-sheet-rates.spec.ts::parent sheet rates scenario 2",
+    "cp119_cut-totals.spec.ts::cut totals",
+    "cp143_fiscal-year.spec.ts::fiscal year scenario 3",
+    "cp154_classic-summary.spec.ts::classic summary scenario 1",
+    "cp189_default-grade.spec.ts::default grade scenario 2",
+    "cp207_year-end-rollover.spec.ts::year end rollover scenario 1"
+  ],
+  "request": {
+    "spec": "The cap now covers a person's due-total plus their cut total: their due-total is held to the cap\nless their cut total (not below 0.00), and the excess is what the figures exceed that by.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe cap now covers a person's due-total plus their cut total: their due-total is held to the cap\nless their cut total (not below 0.00), and the excess is what the figures exceed that by.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0ac5993f5bcde6d9a39094667dfbda149e9782f5",
+  "reset_sha": "",
+  "preagent_sha": "f82a4a3b0bbb062e9382d4789232a8e9151b14ca",
+  "prev_sha": "f82a4a3b0bbb062e9382d4789232a8e9151b14ca",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5594862,
+    "input_tokens": 24,
+    "output_tokens": 5290,
+    "cache_read_tokens": 466511,
+    "cache_creation_tokens": 45036,
+    "num_turns": 13,
+    "duration_ms": 310687,
+    "duration_api_ms": 49521,
+    "model": "claude-opus-5-5",
+    "session_id": "1e2d7f86-f22f-456d-a322-f4d75b2788a0",
+    "stop_reason": "success",
+    "result_text": "The cap now covers a person's due-total plus their cut total, and all 4 acceptance tests pass in `bin/e2e`.\n\n**How it works now:**\n- **Due-total:** held to the cap minus the person's cut total, never below 0.00.\n- **Excess:** due-total plus cut total, minus the cap (0.00 if under).\n- For example, with a cap of 6.00, a due of 4.00 and a cut of 5.00, the due-total shows 1.00 and the excess shows 3.00.\n\n**Server:**\n- `claim/Dues.java`: a new `capped(total, cap, cutTotal)` does the \"cap less cut total, not below 0.00\" step.\n- `pool/PoolCuts.java`: a new `personTotals(sheetId)` adds up each person's cuts across all their pools. Cuts held by sub-pools are left out, the same way the screen's cut-total column counts them.\n- `rollup/Rollup.java`: the people figures use the new cap rule, so the audit's ROLLUP and TOTALS lines follow it too. That includes when only the pot changes, because that changes the cuts.\n- `person/ApplyStatement.java`: taking a statement for today also uses the new rule.\n\n**Front end** (`features/people/people.ts`): the due-total and excess columns use the same rule, so everything built on the due-total (rollup totals and so on) follows it.\n\n**Not changed:** a statement taken for a past date still caps without cuts, because the app keeps no past cut figures until a period closes. No test covers that case, and I made no database changes.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5594862,
+        "num_turns": 13,
+        "duration_ms": 310687,
+        "duration_api_ms": 49521,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp224.agent.jsonl",
+  "agent_diff_file": "cp224.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
