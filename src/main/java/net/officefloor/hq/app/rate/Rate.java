@@ -13,7 +13,7 @@ import java.util.Collection;
 import java.util.Objects;
 
 /** A sheet's rate for a grade: a percent with two decimals, in force from its from-date (null: from
- *  the beginning of time) until the grade's next rate takes over. */
+ *  the beginning of time) until the grade's next rate takes over or through its to-date (null: open-ended). */
 @Entity
 @Table(name = "rate")
 public class Rate {
@@ -30,6 +30,9 @@ public class Rate {
 
     @Column(name = "from_date")
     private LocalDate from;
+
+    @Column(name = "to_date")
+    private LocalDate to;
 
     @Column(nullable = false, precision = 7, scale = 2)
     private BigDecimal pct;
@@ -60,6 +63,14 @@ public class Rate {
         return from;
     }
 
+    public LocalDate getTo() {
+        return to;
+    }
+
+    public void setTo(LocalDate to) {
+        this.to = to;
+    }
+
     public BigDecimal getPct() {
         return pct;
     }
@@ -74,7 +85,8 @@ public class Rate {
     }
 
     /** The percent of the grade's rate in force on {@code date}: the one whose from-date is the latest
-     *  on or before it (no from-date counts as the earliest), or null when none applies. */
+     *  on or before it (no from-date counts as the earliest), or null when none applies or
+     *  that rate's to-date is before {@code date}. */
     public static BigDecimal pctOn(Collection<Rate> rates, String grade, LocalDate date) {
         Rate best = null;
         for (Rate r : rates) {
@@ -86,7 +98,11 @@ public class Rate {
                 best = r;
             }
         }
-        return best == null ? null : best.pct;
+        // a rate applies through its to-date: past it, the grade has no rate until a later one starts
+        if (best == null || (best.to != null && best.to.isBefore(date))) {
+            return null;
+        }
+        return best.pct;
     }
 
     /** {@code amount} times {@code pct}, divided by 100, rounded half to even to two decimals. */

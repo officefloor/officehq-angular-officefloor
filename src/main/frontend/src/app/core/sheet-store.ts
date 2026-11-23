@@ -202,6 +202,8 @@ export interface RateRowDto {
   from: string;
   /** A percent with two decimals. */
   pct: string;
+  /** The last date it applies through (yyyy-MM-dd; '' open-ended). */
+  to: string;
 }
 
 // The active sheet. A sheet is chosen by id and re-read from the server each time it is loaded;
@@ -386,12 +388,12 @@ export class SheetStore {
     return { opened: answer.opened, refused: answer.refused };
   }
 
-  /** Set the rate (a percent) for a grade from a from-date ('' for none), replacing the grade's rate
+  /** Set the rate (a percent) for a grade from a from-date ('' for none) through a to-date ('' for none), replacing the grade's rate
    *  with that from-date. Rejects (HTTP 400) when the percent or the date is not acceptable. */
-  async setRate(grade: Grade, pct: string, from: string): Promise<void> {
+  async setRate(grade: Grade, pct: string, from: string, to = ''): Promise<void> {
     const sheet = this.requireSheet();
     await this.apply(
-      this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/rates`, { grade, pct, from }),
+      this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/rates`, { grade, pct, from, to }),
     );
   }
 

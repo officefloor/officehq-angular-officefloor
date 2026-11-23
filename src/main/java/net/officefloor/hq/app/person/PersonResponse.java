@@ -121,11 +121,12 @@ public record PersonResponse(long id, String name, String grade, long version, S
             BigDecimal floor, int terms, LocalDate today, BigDecimal latePct, LocalDate policyDate) {
         List<Claim> counting = claims.stream().filter(c -> c.countsFor(person)).toList();
         // n/a when no rate of today's grade is in force, unless a claim keeps a fixed figure or one
-        // dated under another grade has a rate of that grade
+        // dated under another grade has a rate of that grade, or one dated by today had a rate on its
+        // date (a rate since ended by its to-date)
         String gradeToday = person.gradeOn(today);
         if (pctToday == null && counting.stream()
                 .noneMatch(c -> c.getSettledDue() != null || (c.isBound() && c.getStatedDue() != null)
-                        || (!gradeToday.equals(person.gradeOn(c.getDate()))
+                        || ((!gradeToday.equals(person.gradeOn(c.getDate())) || !c.getDate().isAfter(today))
                                 && Rate.pctOn(rates, person.gradeOn(c.getDate()), c.getDate()) != null))) {
             return "n/a";
         }

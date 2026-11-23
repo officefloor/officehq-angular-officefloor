@@ -36,6 +36,18 @@ public class ValidateRate {
                 throw new InvalidRateException("The from-date must be a real date (yyyy-mm-dd).");
             }
         }
-        body.set(new RateInput(grade, new BigDecimal(pct).setScale(2), from));
+        String toText = request.to() == null ? "" : request.to().trim();
+        LocalDate to = null;
+        if (!toText.isEmpty()) {
+            try {
+                to = LocalDate.parse(toText, ISO);
+            } catch (DateTimeParseException e) {
+                throw new InvalidRateException("The to-date must be a real date (yyyy-mm-dd).");
+            }
+            if (from != null && to.isBefore(from)) {
+                throw new InvalidRateException("The to-date must not be before the from-date.");
+            }
+        }
+        body.set(new RateInput(grade, new BigDecimal(pct).setScale(2), from, to));
     }
 }

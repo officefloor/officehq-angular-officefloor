@@ -6,7 +6,7 @@ const PCT = /^\d{1,5}(\.\d{1,2})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // The sheet's rates: the percent in force on the sheet's today for each grade, every rate set (each
-// from its from-date), and a form that sets one.
+// from its from-date through its to-date), and a form that sets one.
 @Component({
   selector: 'app-rates',
   template: `
@@ -29,13 +29,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
       <table>
         <caption>All rates</caption>
         <thead>
-          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">Rate (%)</th></tr>
+          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Rate (%)</th></tr>
         </thead>
         <tbody>
           @for (r of rateRows(); track r.grade + '-' + r.from) {
             <tr [attr.data-testid]="'rate-row-' + r.grade + '-' + (r.from || 'start')">
               <th scope="row">{{ r.grade }}</th>
               <td data-testid="rate-from">{{ r.from || 'start' }}</td>
+              <td data-testid="rate-to">{{ r.to }}</td>
               <td data-testid="rate-pct">{{ r.pct }}</td>
             </tr>
           }
@@ -64,6 +65,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
           [value]="from()"
           (input)="onFrom($event)"
         />
+        <label for="rate-form-to">To (blank: open-ended)</label>
+        <input
+          id="rate-form-to"
+          type="date"
+          data-testid="rate-form-to"
+          [value]="to()"
+          (input)="onTo($event)"
+        />
         <button type="submit" data-testid="rate-form-submit">Set rate</button>
         @if (error()) {
           <p role="alert" data-testid="rate-form-error">{{ error() }}</p>
@@ -83,6 +92,7 @@ export class Rates {
   /** A submit is waiting for its answer: another submit meanwhile is ignored. */
   private busy = false;
   protected readonly from = signal('');
+  protected readonly to = signal('');
   protected readonly error = signal('');
   private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
 
@@ -94,6 +104,7 @@ export class Rates {
         this.grade.set('A');
         this.pct.set('');
         this.from.set('');
+        this.to.set('');
         this.error.set('');
       });
     });
@@ -111,6 +122,11 @@ export class Rates {
 
   protected onFrom(e: Event): void {
     this.from.set((e.target as HTMLInputElement).value);
+    this.error.set('');
+  }
+
+  protected onTo(e: Event): void {
+    this.to.set((e.target as HTMLInputElement).value);
     this.error.set('');
   }
 
@@ -137,10 +153,20 @@ export class Rates {
       this.error.set('The from-date must be a real date (yyyy-mm-dd).');
       return;
     }
+    const to = this.to().trim();
+    if (to !== '' && !DATE.test(to)) {
+      this.error.set('The to-date must be a real date (yyyy-mm-dd).');
+      return;
+    }
+    if (from !== '' && to !== '' && to < from) {
+      this.error.set('The to-date must not be before the from-date.');
+      return;
+    }
     try {
-      await this.sheets.setRate(this.grade(), pct, from);
+      await this.sheets.setRate(this.grade(), pct, from, to);
       this.pct.set('');
       this.from.set('');
+      this.to.set('');
     } catch (err) {
       const reason =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'

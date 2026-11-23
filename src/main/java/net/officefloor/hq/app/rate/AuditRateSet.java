@@ -17,6 +17,9 @@ public class AuditRateSet {
         if (input.from() != null) {
             fields.add("from=" + input.from());
         }
+        if (input.to() != null) {
+            fields.add("to=" + input.to());
+        }
         audit.change("RATE_SET", sheet.getId(), Audit.user(http), fields.toArray(String[]::new));
     }
 }

@@ -10,6 +10,7 @@ public class ApplyRate {
         Rate rate = repository.findRate(sheet.getId(), input.grade(), input.from())
                 .orElseGet(() -> new Rate(sheet.getId(), input.grade(), input.from(), input.pct()));
         rate.setPct(input.pct());
+        rate.setTo(input.to());
         repository.save(rate);
     }
 }

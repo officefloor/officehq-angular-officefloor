@@ -50,8 +50,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public record PeriodRow(String name, String from, String to, String dueTotal, String closed) {
     }
 
-    /** One of the sheet's rates: its grade, from-date ("" when none) and percent with two decimals. */
-    public record RateRow(String grade, String from, String pct) {
+    /** One of the sheet's rates: its grade, from-date ("" when none) and percent with two decimals and to-date ("" when none). */
+    public record RateRow(String grade, String from, String pct, String to) {
     }
 
     /** As {@link #from(Sheet, List, List, List, List, List, List, List)} with no patrons. */
@@ -92,7 +92,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 .sorted(Comparator.comparing(Rate::getGrade)
                         .thenComparing(Rate::getFrom, Comparator.nullsFirst(Comparator.naturalOrder())))
                 .map(r -> new RateRow(r.getGrade(), r.getFrom() == null ? "" : r.getFrom().toString(),
-                        r.getPct().setScale(2).toPlainString()))
+                        r.getPct().setScale(2).toPlainString(), r.getTo() == null ? "" : r.getTo().toString()))
                 .toList();
         Map<String, BigDecimal> periodDue = new HashMap<>();
         for (PersonResponse p : shown) {
