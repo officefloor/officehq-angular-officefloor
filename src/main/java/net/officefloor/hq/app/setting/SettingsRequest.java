@@ -16,7 +16,8 @@ package net.officefloor.hq.app.setting;
  *  graceA/graceB/graceC: a grade's grace days, a whole number of days, 0 or more, blank for none;
  *  dated by graceAFrom ... graceCFrom like the rest.
  *  proofThresholdA/B/C: a grade's own proof threshold, up to two decimals, blank for none (the
- *  sheet's); dated by proofThresholdAFrom ... proofThresholdCFrom like the rest. */
+ *  sheet's); dated by proofThresholdAFrom ... proofThresholdCFrom like the rest.
+ *  pot: up to two decimals, blank for none. Not dated. */
 public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
         String periodNumberingFrom, String termsA, String termsB, String termsC, String cap,
         String clerkLimitFrom, String floorFrom, String termsFrom, String latePctFrom, String termsAFrom,
@@ -25,7 +26,7 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
         String permReopen, String graceDays, String noteThreshold, String noteThresholdFrom,
         String entryDate, String graceA, String graceB, String graceC, String graceAFrom, String graceBFrom,
         String graceCFrom, String proofThresholdA, String proofThresholdB, String proofThresholdC,
-        String proofThresholdAFrom, String proofThresholdBFrom, String proofThresholdCFrom) {
+        String proofThresholdAFrom, String proofThresholdBFrom, String proofThresholdCFrom, String pot) {
 
     /** The permission matrix entries given, by action (an entry left out is absent). */
     public java.util.Map<String, String> perms() {

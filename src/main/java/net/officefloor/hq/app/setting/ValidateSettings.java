@@ -29,6 +29,7 @@ public class ValidateSettings {
         String rawGrace = request == null ? null : request.graceDays();
         String rawNote = request == null ? null : request.noteThreshold();
         String rawEntry = request == null ? null : request.entryDate();
+        String rawPot = request == null ? null : request.pot();
         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
         if (request != null) {
             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
@@ -52,7 +53,7 @@ public class ValidateSettings {
                 || (rawFloor == null && rawTerms == null && rawLate == null && rawPolicy == null && rawNumbering == null
                         && rawGradeTerms.isEmpty() && rawCap == null && rawProof == null && rawPerms.isEmpty()
                         && rawGrace == null && rawNote == null && rawEntry == null && rawGradeGrace.isEmpty()
-                        && rawGradeProof.isEmpty());
+                        && rawGradeProof.isEmpty() && rawPot == null);
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -205,6 +206,17 @@ public class ValidateSettings {
                 noteThreshold = new BigDecimal(text).setScale(2);
             }
         }
+        BigDecimal pot = null;
+        if (rawPot != null) {
+            String text = rawPot.trim();
+            if (!text.isEmpty()) {
+                if (!MONEY.matcher(text).matches()) {
+                    throw new InvalidSettingException(
+                            "The pot must be a number of 0.00 or more, with up to two decimals, or blank for none.");
+                }
+                pot = new BigDecimal(text).setScale(2);
+            }
+        }
         Integer graceDays = null;
         if (rawGrace != null) {
             String text = rawGrace.trim();
@@ -260,7 +272,7 @@ public class ValidateSettings {
                 rawNumbering != null, numberingFrom, gradeTerms,
                 rawCap != null, cap, from, rawProof != null, proofThreshold, perms,
                 rawGrace != null, graceDays, rawNote != null, noteThreshold,
-                rawEntry != null, entryDate, gradeGrace, gradeProof));
+                rawEntry != null, entryDate, gradeGrace, gradeProof, rawPot != null, pot));
     }
 
     /** Put {@code key}'s from-date into {@code from} when one is given (blank: none, the sheet's today). */

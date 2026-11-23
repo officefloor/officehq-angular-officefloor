@@ -306,6 +306,19 @@ public class Sheet {
         this.graceDays = graceDays;
     }
 
+    /** The pot: split among a balanced pool's members by share as their cuts (null: none). Not dated. */
+    @Column(name = "pot")
+    private BigDecimal pot;
+
+    /** The pot set, or null when none. */
+    public BigDecimal getPot() {
+        return pot;
+    }
+
+    public void setPot(BigDecimal pot) {
+        this.pot = pot;
+    }
+
     /** The late percent a sheet starts with. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
 

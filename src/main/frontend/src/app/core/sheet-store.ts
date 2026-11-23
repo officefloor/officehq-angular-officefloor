@@ -291,6 +291,8 @@ export interface SheetDto {
   templates: TemplateDto[];
   /** The sheet's pools, in the order they were added. */
   pools: PoolDto[];
+  /** The pot, two decimals ('' when none): split among a balanced pool's members by share. Not dated. */
+  pot: string;
 }
 
 /** A pool: its name, total share (two decimals; a retired member's share counts as 0.00), balanced
@@ -308,6 +310,8 @@ export interface PoolMemberDto {
   name: string;
   share: string;
   retired: 'yes' | 'no';
+  /** Their cut of the sheet's pot, two decimals; '' when the pool is not balanced or there is no pot. */
+  cut: string;
 }
 
 /** A claim template: a name, an amount (two decimals) and a note. */
@@ -367,6 +371,7 @@ export interface SettingsChange {
   termsC?: string;
   cap?: string;
   graceDays?: string;
+  pot?: string;
   graceA?: string;
   graceB?: string;
   graceC?: string;

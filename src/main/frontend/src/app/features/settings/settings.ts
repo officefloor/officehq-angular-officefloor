@@ -167,6 +167,13 @@ function reasonOf(err: unknown, fallback: string): string {
           <span>(off)</span>
         }
       </p>
+      <p>
+        Pot (split among a balanced pool's members by share):
+        <strong data-testid="setting-pot-current">{{ pot() }}</strong>
+        @if (pot() === '') {
+          <span>(none)</span>
+        }
+      </p>
       @for (g of grades; track g) {
         <p>
           Grace days for grade {{ g }} (a claim is overdue only once its due-by plus them has passed):
@@ -390,6 +397,15 @@ function reasonOf(err: unknown, fallback: string): string {
           (input)="onGraceDays($event)"
           (focus)="graceDaysTouched = true"
         />
+        <label for="setting-pot">Pot (blank: none)</label>
+        <input
+          id="setting-pot"
+          data-testid="setting-pot"
+          inputmode="decimal"
+          [value]="potField()"
+          (input)="onPot($event)"
+          (focus)="potTouched = true"
+        />
         @for (a of permActions; track a) {
           <label [for]="'setting-perm-' + a">Roles that may {{ a }}, comma separated (blank: {{ permDefault[a] }})</label>
           <input
@@ -499,6 +515,9 @@ export class Settings {
   protected readonly graceDays = computed(() => this.sheets.current()?.graceDays ?? '');
   protected readonly graceDaysField = signal('');
   protected graceDaysTouched = false;
+  protected readonly pot = computed(() => this.sheets.current()?.pot ?? '');
+  protected readonly potField = signal('');
+  protected potTouched = false;
   protected readonly permActions = PERM_ACTIONS;
   protected readonly permDefault = PERM_DEFAULT;
   protected readonly perms = computed(() => {
@@ -558,6 +577,8 @@ export class Settings {
         this.noteThresholdTouched = false;
         this.graceDaysField.set(this.graceDays());
         this.graceDaysTouched = false;
+        this.potField.set(this.pot());
+        this.potTouched = false;
         this.fromField.set({ ...NO_FROM });
         this.permField.set(this.perms());
         this.permTouched = new Set();
@@ -653,6 +674,12 @@ export class Settings {
   protected onGraceDays(e: Event): void {
     this.graceDaysField.set((e.target as HTMLInputElement).value);
     this.graceDaysTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onPot(e: Event): void {
+    this.potField.set((e.target as HTMLInputElement).value);
+    this.potTouched = true;
     this.settingsError.set('');
   }
 
@@ -771,6 +798,11 @@ export class Settings {
         this.settingsError.set('The grace days must be a whole number of days, 0 or more, or blank for off.');
         return;
       }
+      const pot = this.potField().trim();
+      if (this.potTouched && pot !== '' && !LIMIT.test(pot)) {
+        this.settingsError.set('The pot must be a number of 0.00 or more, with up to two decimals, or blank for none.');
+        return;
+      }
       for (const a of this.permTouched) {
         const roles = this.permField()[a].trim();
         if (roles !== '' && !roles.split(',').every((r) => ROLES.includes(r.trim().toLowerCase()))) {
@@ -786,7 +818,7 @@ export class Settings {
           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
           !this.proofThresholdTouched && !this.noteThresholdTouched && this.permTouched.size === 0 &&
           !this.graceDaysTouched && !this.entryDateTouched && this.gradeGraceTouched.size === 0 &&
-          this.gradeProofTouched.size === 0)
+          this.gradeProofTouched.size === 0 && !this.potTouched)
       ) {
         settings.clerkLimit = limit;
       }
@@ -799,6 +831,7 @@ export class Settings {
       if (this.policyDateTouched) settings.policyDate = policyDate;
       if (this.periodNumberingFromTouched) settings.periodNumberingFrom = periodNumberingFrom;
       if (this.graceDaysTouched) settings.graceDays = graceDays;
+      if (this.potTouched) settings.pot = pot;
       if (this.entryDateTouched) settings.entryDate = entryDate;
       for (const g of this.gradeTermsTouched) {
         settings[`terms${g}`] = this.gradeTermsField()[g].trim();
@@ -873,6 +906,8 @@ export class Settings {
         this.permField.set(this.perms());
         this.graceDaysTouched = false;
         this.graceDaysField.set(this.graceDays());
+        this.potTouched = false;
+        this.potField.set(this.pot());
       } catch (err) {
         this.settingsError.set(reasonOf(err, 'The settings could not be saved.'));
       }

@@ -12,7 +12,8 @@ import java.math.BigDecimal;
  *  perms: each permission matrix entry saved, by action in matrix order, its roles comma separated
  *  ("": blank, the standing rule); whether the grace days are saved and their value (null: off); whether the note threshold is saved and its value with two decimals (null: none);
  *  gradeGrace: each grade whose grace days are saved, with its days (empty: none), in grade order;
- *  gradeProof: each grade whose own proof threshold is saved, with its value (empty: none), in grade order. */
+ *  gradeProof: each grade whose own proof threshold is saved, with its value (empty: none), in grade order;
+ *  whether the pot is saved and its value with two decimals (null: none). */
 public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigDecimal floor, Integer terms, BigDecimal latePct,
         boolean policyDateGiven, java.time.LocalDate policyDate,
         boolean periodNumberingFromGiven, java.time.LocalDate periodNumberingFrom,
@@ -23,7 +24,8 @@ public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigD
         boolean noteThresholdGiven, BigDecimal noteThreshold,
         boolean entryDateGiven, java.time.LocalDate entryDate,
         java.util.SortedMap<String, java.util.Optional<Integer>> gradeGrace,
-        java.util.SortedMap<String, java.util.Optional<BigDecimal>> gradeProof) {
+        java.util.SortedMap<String, java.util.Optional<BigDecimal>> gradeProof,
+        boolean potGiven, BigDecimal pot) {
 
     /** The from-date given for {@code key}, or null when none was (the sheet's today). */
     public java.time.LocalDate fromOf(String key) {

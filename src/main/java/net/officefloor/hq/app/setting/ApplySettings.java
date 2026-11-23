@@ -53,6 +53,9 @@ public class ApplySettings {
                 days.map(String::valueOf).orElse(null)));
         input.gradeProof().forEach((grade, value) -> record(sheet, input, Sheet.gradeProofKey(grade),
                 value.map(ApplySettings::money).orElse(null)));
+        if (input.potGiven()) {
+            sheet.setPot(input.pot());
+        }
         repository.save(sheet);
     }
 

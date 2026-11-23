@@ -33,7 +33,7 @@ import net.officefloor.hq.app.statement.Statement;
  *  when it has none and uses the sheet's terms), cap (two decimals, "" when none: each person's due-total
  *  is at most it, and every sum of due-totals uses the capped figure), proofThreshold (two decimals, "" when none,
  *  the value in force on the sheet's today), perms (the permission matrix: each action's roles, comma
- *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals simply added up, not trimmed), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags), gradeProof (each grade's own proof threshold in force on the sheet's today, two decimals, "" when none), voidReasons (the sheet's list of void reasons, sorted, each with the count of VOID claims voided with it), lastBatch (the number of the sheet's last bulk-settle batch, "" when none), templates (the sheet's claim templates, sorted by name), pools (the sheet's pools in the order added, each with its total share and balanced, see {@link PoolRow}), monthTotals (for every calendar month, yyyy-MM, any claim on the sheet is dated in, earliest first: the due of the claims dated in it that count, skipping n/a, two decimals). Each person shows their
+ *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals simply added up, not trimmed), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags), gradeProof (each grade's own proof threshold in force on the sheet's today, two decimals, "" when none), voidReasons (the sheet's list of void reasons, sorted, each with the count of VOID claims voided with it), lastBatch (the number of the sheet's last bulk-settle batch, "" when none), templates (the sheet's claim templates, sorted by name), pools (the sheet's pools in the order added, each with its total share and balanced, see {@link PoolRow}), pot (two decimals, "" when none), monthTotals (for every calendar month, yyyy-MM, any claim on the sheet is dated in, earliest first: the due of the claims dated in it that count, skipping n/a, two decimals). Each person shows their
  *  patrons and backing (see {@link PersonResponse#withPatrons}). */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
@@ -43,20 +43,20 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<DelegationRow> delegations, String archived, String noteThreshold, String entryDate, String settledTotal, String openTotal,
         List<String> holidays, Map<String, String> gradeGrace, Map<String, String> tagTotals,
         List<VoidReasonRow> voidReasons, Map<String, String> gradeProof, Map<String, String> monthTotals,
-        String lastBatch, List<TemplateRow> templates, List<PoolRow> pools) {
+        String lastBatch, List<TemplateRow> templates, List<PoolRow> pools, String pot) {
 
     /** The sheet with the ids of the people the signed-in user watches. */
     public SheetResponse withWatched(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools);
+                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot);
     }
 
     /** The sheet with its delegations, in the order they were made. */
     public SheetResponse withDelegations(List<DelegationRow> rows) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools);
+                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot);
     }
 
     /** The sheet with the people {@code user} watches and the sheet's delegations. */
@@ -194,11 +194,12 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 monthTotals(claims, shown, today), sheet.getLastBatch() == null ? "" : sheet.getLastBatch().toString(),
                 sheet.getTemplates().stream().map(t -> new TemplateRow(t.getName(),
                         t.getAmount().setScale(2).toPlainString(), t.getNote())).toList(),
-                pools(sheet, people));
+                pools(sheet, people), sheet.getPot() == null ? "" : sheet.getPot().setScale(2).toPlainString());
     }
 
-    /** A member of a pool: the person's id and name, their share (two decimals) and whether they are retired. */
-    public record PoolMemberRow(long personId, String name, String share, String retired) {
+    /** A member of a pool: the person's id and name, their share (two decimals), whether they are retired
+     *  and their cut of the sheet's pot (two decimals; "" when the pool is not balanced or there is no pot). */
+    public record PoolMemberRow(long personId, String name, String share, String retired, String cut) {
     }
 
     /** One of the sheet's pools: its name, total share (two decimals; a retired member's share counts as
@@ -211,24 +212,59 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     /** The sheet's pools in the order they were added, each with its members among {@code people}. */
     static List<PoolRow> pools(Sheet sheet, List<Person> people) {
         Map<Long, Person> byId = people.stream().collect(Collectors.toMap(Person::getId, p -> p, (a, b) -> a));
+        BigDecimal pot = sheet.getPot();
         return sheet.getPools().stream().map(pool -> {
-            List<PoolMemberRow> members = new java.util.ArrayList<>();
+            List<PoolMember> shown = new java.util.ArrayList<>();
+            List<Person> persons = new java.util.ArrayList<>();
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             for (PoolMember m : sheet.poolMembers(pool.getName())) {
                 Person person = byId.get(m.getPersonId());
                 if (person == null) {
                     continue;
                 }
-                members.add(new PoolMemberRow(person.getId(), person.getName(),
-                        m.getShare().setScale(2).toPlainString(), person.isRetired() ? "yes" : "no"));
+                shown.add(m);
+                persons.add(person);
                 if (!person.isRetired()) {
                     total = total.add(m.getShare());
                 }
             }
             total = total.setScale(2);
-            return new PoolRow(pool.getName(), total.toPlainString(),
-                    total.compareTo(FULL_SHARE) == 0 ? "yes" : "no", members);
+            boolean balanced = total.compareTo(FULL_SHARE) == 0;
+            List<BigDecimal> cuts = balanced && pot != null ? cuts(pot, shown, persons) : null;
+            List<PoolMemberRow> members = new java.util.ArrayList<>();
+            for (int i = 0; i < shown.size(); i++) {
+                Person person = persons.get(i);
+                members.add(new PoolMemberRow(person.getId(), person.getName(),
+                        shown.get(i).getShare().setScale(2).toPlainString(), person.isRetired() ? "yes" : "no",
+                        cuts == null ? "" : cuts.get(i).toPlainString()));
+            }
+            return new PoolRow(pool.getName(), total.toPlainString(), balanced ? "yes" : "no", members);
         }).toList();
+    }
+
+    /** Each member's cut of {@code pot}, in the order of {@code members}: the pot times their share over
+     *  100, rounded half to even to two decimals (a retired member 0.00); the remainder (the pot minus the
+     *  cuts added up) goes to the member, not retired, with the largest share, the earliest added on a tie. */
+    private static List<BigDecimal> cuts(BigDecimal pot, List<PoolMember> members, List<Person> persons) {
+        List<BigDecimal> cuts = new java.util.ArrayList<>();
+        BigDecimal sum = BigDecimal.ZERO.setScale(2);
+        int largest = -1;
+        for (int i = 0; i < members.size(); i++) {
+            BigDecimal cut = BigDecimal.ZERO.setScale(2);
+            if (!persons.get(i).isRetired()) {
+                BigDecimal share = members.get(i).getShare();
+                cut = pot.multiply(share).divide(FULL_SHARE, 2, java.math.RoundingMode.HALF_EVEN);
+                if (largest < 0 || share.compareTo(members.get(largest).getShare()) > 0) {
+                    largest = i;
+                }
+            }
+            cuts.add(cut);
+            sum = sum.add(cut);
+        }
+        if (largest >= 0) {
+            cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)).setScale(2));
+        }
+        return cuts;
     }
 
     /** A claim template on the sheet: its name, amount (two decimals) and note. */
