@@ -11,7 +11,7 @@ import net.officefloor.plugin.variable.Val;
 
 /** Change the claim's status, refusing a change its current status does not allow. Opening gives the
  *  claim the sheet's next number; voiding clears it. Settling fixes the claim's due at what its
- *  person's grade's rate gives now (left unfixed when that grade has no rate). */
+ *  person's grade's rate in force on the claim's date gives (left unfixed when none is). */
 public class ApplyClaimAction {
 
     public void apply(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
@@ -26,8 +26,9 @@ public class ApplyClaimAction {
             case OPEN -> claim.setNumber(sheets.nextClaimNumber(sheet.getId()));
             case VOID -> claim.setNumber(null);
             case SETTLE -> claim.setSettledDue(people.findByIdAndSheetId(claim.getPersonId(), sheet.getId())
-                    .flatMap(p -> rates.findById(new Rate.Key(sheet.getId(), p.getGrade())))
-                    .map(r -> Rate.due(claim.getAmount(), r.getPct())).orElse(null));
+                    .map(p -> Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), p.getGrade()), p.getGrade(),
+                            claim.getDate()))
+                    .map(pct -> Rate.due(claim.getAmount(), pct)).orElse(null));
         }
         claim.setStatus(action.to());
         repository.save(claim);

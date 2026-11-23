@@ -56,10 +56,21 @@ export interface SheetDto {
   people: PersonDto[];
   /** Everyone's claimed added up, with two decimals. */
   claimedTotal: string;
-  /** Each grade's rate, a percent with two decimals; a grade with no rate is absent. */
+  /** Each grade's rate in force on the sheet's today, a percent with two decimals; a grade with
+   *  none in force is absent. */
   rates: Partial<Record<Grade, string>>;
   /** Everyone's due-total added up, skipping n/a, with two decimals. */
   dueTotal: string;
+  /** Every rate set, by grade then from-date. */
+  rateRows: RateRowDto[];
+}
+
+/** A rate of a grade, in force from its from-date (yyyy-MM-dd; '' from the beginning of time). */
+export interface RateRowDto {
+  grade: Grade;
+  from: string;
+  /** A percent with two decimals. */
+  pct: string;
 }
 
 // The active sheet. A sheet is chosen by id and re-read from the server each time it is loaded;
@@ -143,11 +154,12 @@ export class SheetStore {
     );
   }
 
-  /** Set the rate (a percent) for a grade. Rejects (HTTP 400) when the percent is not acceptable. */
-  async setRate(grade: Grade, pct: string): Promise<void> {
+  /** Set the rate (a percent) for a grade from a from-date ('' for none), replacing the grade's rate
+   *  with that from-date. Rejects (HTTP 400) when the percent or the date is not acceptable. */
+  async setRate(grade: Grade, pct: string, from: string): Promise<void> {
     const sheet = this.requireSheet();
     await this.apply(
-      this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/rates`, { grade, pct }),
+      this.http.put<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/rates`, { grade, pct, from }),
     );
   }
 

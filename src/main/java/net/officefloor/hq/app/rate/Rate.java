@@ -2,27 +2,34 @@ package net.officefloor.hq.app.rate;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
-import jakarta.persistence.IdClass;
 import jakarta.persistence.Table;
-import java.io.Serializable;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.util.Collection;
 import java.util.Objects;
 
-/** A sheet's rate for a grade: a percent with two decimals. */
+/** A sheet's rate for a grade: a percent with two decimals, in force from its from-date (null: from
+ *  the beginning of time) until the grade's next rate takes over. */
 @Entity
 @Table(name = "rate")
-@IdClass(Rate.Key.class)
 public class Rate {
 
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
     @Column(name = "sheet_id", nullable = false)
     private String sheetId;
 
-    @Id
     @Column(nullable = false)
     private String grade;
+
+    @Column(name = "from_date")
+    private LocalDate from;
 
     @Column(nullable = false, precision = 7, scale = 2)
     private BigDecimal pct;
@@ -30,10 +37,15 @@ public class Rate {
     protected Rate() {
     }
 
-    public Rate(String sheetId, String grade, BigDecimal pct) {
+    public Rate(String sheetId, String grade, LocalDate from, BigDecimal pct) {
         this.sheetId = sheetId;
         this.grade = grade;
+        this.from = from;
         this.pct = pct;
+    }
+
+    public Long getId() {
+        return id;
     }
 
     public String getSheetId() {
@@ -44,6 +56,10 @@ public class Rate {
         return grade;
     }
 
+    public LocalDate getFrom() {
+        return from;
+    }
+
     public BigDecimal getPct() {
         return pct;
     }
@@ -52,31 +68,29 @@ public class Rate {
         this.pct = pct;
     }
 
+    /** Whether this rate could apply on {@code date}: it has no from-date or it is on or before it. */
+    private boolean appliesOn(LocalDate date) {
+        return from == null || !from.isAfter(date);
+    }
+
+    /** The percent of the grade's rate in force on {@code date}: the one whose from-date is the latest
+     *  on or before it (no from-date counts as the earliest), or null when none applies. */
+    public static BigDecimal pctOn(Collection<Rate> rates, String grade, LocalDate date) {
+        Rate best = null;
+        for (Rate r : rates) {
+            if (!Objects.equals(r.grade, grade) || !r.appliesOn(date)) {
+                continue;
+            }
+            if (best == null || (best.from == null && r.from != null)
+                    || (best.from != null && r.from != null && r.from.isAfter(best.from))) {
+                best = r;
+            }
+        }
+        return best == null ? null : best.pct;
+    }
+
     /** {@code amount} times {@code pct}, divided by 100, rounded half up (away from zero) to two decimals. */
     public static BigDecimal due(BigDecimal amount, BigDecimal pct) {
         return amount.multiply(pct).movePointLeft(2).setScale(2, RoundingMode.HALF_UP);
-    }
-
-    public static class Key implements Serializable {
-        private String sheetId;
-        private String grade;
-
-        public Key() {
-        }
-
-        public Key(String sheetId, String grade) {
-            this.sheetId = sheetId;
-            this.grade = grade;
-        }
-
-        @Override
-        public boolean equals(Object o) {
-            return o instanceof Key k && Objects.equals(sheetId, k.sheetId) && Objects.equals(grade, k.grade);
-        }
-
-        @Override
-        public int hashCode() {
-            return Objects.hash(sheetId, grade);
-        }
     }
 }

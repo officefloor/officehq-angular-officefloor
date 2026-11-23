@@ -1,6 +1,10 @@
 package net.officefloor.hq.app.rate;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.Set;
 import java.util.regex.Pattern;
 import net.officefloor.plugin.variable.Out;
@@ -10,6 +14,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class ValidateRate {
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
+    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
+            .withResolverStyle(ResolverStyle.STRICT);
     private static final Pattern PCT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
 
     public void validate(@RequestBody RateRequest request, Out<RateInput> body) throws InvalidRateException {
@@ -21,6 +27,15 @@ public class ValidateRate {
         if (!PCT.matcher(pct).matches()) {
             throw new InvalidRateException("The rate must be a percent of 0.00 or more, with up to two decimals.");
         }
-        body.set(new RateInput(grade, new BigDecimal(pct).setScale(2)));
+        String fromText = request.from() == null ? "" : request.from().trim();
+        LocalDate from = null;
+        if (!fromText.isEmpty()) {
+            try {
+                from = LocalDate.parse(fromText, ISO);
+            } catch (DateTimeParseException e) {
+                throw new InvalidRateException("The from-date must be a real date (yyyy-mm-dd).");
+            }
+        }
+        body.set(new RateInput(grade, new BigDecimal(pct).setScale(2), from));
     }
 }

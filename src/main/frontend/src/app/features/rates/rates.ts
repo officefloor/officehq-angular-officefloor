@@ -3,24 +3,40 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Grade, SheetStore } from '../../core/sheet-store';
 
 const PCT = /^\d{1,5}(\.\d{1,2})?$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-// The sheet's rates: a percent for each grade, and a form that sets one.
+// The sheet's rates: the percent in force on the sheet's today for each grade, every rate set (each
+// from its from-date), and a form that sets one.
 @Component({
   selector: 'app-rates',
   template: `
     <section aria-label="Rates">
       <h2>Rates</h2>
       <table>
+        <caption>In force on {{ today() }}</caption>
         <thead>
           <tr><th scope="col">Grade</th><th scope="col">Rate (%)</th></tr>
         </thead>
         <tbody>
           @for (g of grades; track g) {
-            <tr [attr.data-testid]="rates()[g] === undefined ? null : 'rate-row-' + g + '-start'">
+            <tr>
               <th scope="row">{{ g }}</th>
-              <td [attr.data-testid]="'rate-current-' + g">
-                <span [attr.data-testid]="rates()[g] === undefined ? null : 'rate-pct'">{{ rates()[g] ?? 'n/a' }}</span>
-              </td>
+              <td [attr.data-testid]="'rate-current-' + g">{{ rates()[g] ?? 'n/a' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <table>
+        <caption>All rates</caption>
+        <thead>
+          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">Rate (%)</th></tr>
+        </thead>
+        <tbody>
+          @for (r of rateRows(); track r.grade + '-' + r.from) {
+            <tr [attr.data-testid]="'rate-row-' + r.grade + '-' + (r.from || 'start')">
+              <th scope="row">{{ r.grade }}</th>
+              <td data-testid="rate-from">{{ r.from || 'start' }}</td>
+              <td data-testid="rate-pct">{{ r.pct }}</td>
             </tr>
           }
         </tbody>
@@ -40,6 +56,14 @@ const PCT = /^\d{1,5}(\.\d{1,2})?$/;
           [value]="pct()"
           (input)="onPct($event)"
         />
+        <label for="rate-form-from">From (blank: from the start)</label>
+        <input
+          id="rate-form-from"
+          type="date"
+          data-testid="rate-form-from"
+          [value]="from()"
+          (input)="onFrom($event)"
+        />
         <button type="submit" data-testid="rate-form-submit">Set rate</button>
         @if (error()) {
           <p role="alert" data-testid="rate-form-error">{{ error() }}</p>
@@ -53,7 +77,10 @@ export class Rates {
   protected readonly grades: Grade[] = ['A', 'B', 'C'];
   protected readonly rates = computed(() => this.sheets.current()?.rates ?? {});
   protected readonly grade = signal<Grade>('A');
+  protected readonly rateRows = computed(() => this.sheets.current()?.rateRows ?? []);
+  protected readonly today = this.sheets.today;
   protected readonly pct = signal('');
+  protected readonly from = signal('');
   protected readonly error = signal('');
   private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
 
@@ -64,6 +91,7 @@ export class Rates {
       untracked(() => {
         this.grade.set('A');
         this.pct.set('');
+        this.from.set('');
         this.error.set('');
       });
     });
@@ -79,6 +107,11 @@ export class Rates {
     this.error.set('');
   }
 
+  protected onFrom(e: Event): void {
+    this.from.set((e.target as HTMLInputElement).value);
+    this.error.set('');
+  }
+
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
     this.error.set('');
@@ -87,9 +120,15 @@ export class Rates {
       this.error.set('The rate must be a percent of 0.00 or more, with up to two decimals.');
       return;
     }
+    const from = this.from().trim();
+    if (from !== '' && !DATE.test(from)) {
+      this.error.set('The from-date must be a real date (yyyy-mm-dd).');
+      return;
+    }
     try {
-      await this.sheets.setRate(this.grade(), pct);
+      await this.sheets.setRate(this.grade(), pct, from);
       this.pct.set('');
+      this.from.set('');
     } catch (err) {
       const reason =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
