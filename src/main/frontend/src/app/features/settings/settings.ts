@@ -7,6 +7,8 @@ const DAYS = /^\d{1,5}$/;
 const PCT = /^\d{1,5}(\.\d{1,2})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ROLES = ['clerk', 'steward'];
+/** The roles a user name can be assigned: a viewer sees everything and changes nothing. */
+const ASSIGNABLE_ROLES = ['clerk', 'steward', 'viewer'];
 const GRADES = ['A', 'B', 'C'] as const;
 type GradeKey = (typeof GRADES)[number];
 /** The settings that carry a figure: each is saved from a from-date (blank: the sheet's today). */
@@ -303,7 +305,7 @@ function reasonOf(err: unknown, fallback: string): string {
       <form (submit)="saveRole($event)" aria-label="Assign role">
         <label for="role-form-user">User</label>
         <input id="role-form-user" data-testid="role-form-user" [value]="user()" (input)="onUser($event)" />
-        <label for="role-form-role">Role (clerk or steward)</label>
+        <label for="role-form-role">Role (clerk, steward or viewer)</label>
         <input
           id="role-form-role"
           data-testid="role-form-role"
@@ -326,7 +328,7 @@ function reasonOf(err: unknown, fallback: string): string {
 })
 export class Settings {
   private readonly sheets = inject(SheetStore);
-  protected readonly roleNames = ROLES;
+  protected readonly roleNames = ASSIGNABLE_ROLES;
   protected readonly clerkLimit = computed(() => this.sheets.current()?.clerkLimit ?? '');
   protected readonly roles = computed(() => this.sheets.current()?.roles ?? []);
   protected readonly floor = computed(() => this.sheets.current()?.floor ?? '');
@@ -640,8 +642,8 @@ export class Settings {
         this.roleError.set('Give the user name a role is for.');
         return;
       }
-      if (!ROLES.includes(role)) {
-        this.roleError.set('The role must be clerk or steward.');
+      if (!ASSIGNABLE_ROLES.includes(role)) {
+        this.roleError.set('The role must be clerk, steward or viewer.');
         return;
       }
       try {

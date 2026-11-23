@@ -224,8 +224,9 @@ export interface SettingsChange {
   cap?: string;
 }
 
-/** A user's role on the sheet: a steward settles any claim, a clerk only up to the clerk limit. */
-export type Role = 'clerk' | 'steward';
+/** A user's role on the sheet: a steward settles any claim, a clerk only up to the clerk limit, a
+ *  viewer sees everything and changes nothing. */
+export type Role = 'clerk' | 'steward' | 'viewer';
 
 export interface RoleDto {
   user: string;
@@ -561,7 +562,7 @@ export class SheetStore {
   }
 
   /** Assign a role to a user name. Rejects (HTTP 400) when the name is blank or the role is not
-   *  clerk or steward. */
+   *  clerk, steward or viewer. */
   async setRole(user: string, role: string): Promise<void> {
     const sheet = this.requireSheet();
     await this.apply(

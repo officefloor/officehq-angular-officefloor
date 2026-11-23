@@ -13,8 +13,8 @@ public class ValidateRole {
             throw new InvalidSettingException("Give the user name a role is for.");
         }
         String role = request.role() == null ? "" : request.role().trim().toLowerCase(Locale.ROOT);
-        if (!SheetRole.CLERK.equals(role) && !SheetRole.STEWARD.equals(role)) {
-            throw new InvalidSettingException("The role must be clerk or steward.");
+        if (!SheetRole.CLERK.equals(role) && !SheetRole.STEWARD.equals(role) && !SheetRole.VIEWER.equals(role)) {
+            throw new InvalidSettingException("The role must be clerk, steward or viewer.");
         }
         body.set(new RoleInput(user, role));
     }

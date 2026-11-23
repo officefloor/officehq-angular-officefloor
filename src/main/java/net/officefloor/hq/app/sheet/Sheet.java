@@ -73,6 +73,9 @@ public class Sheet {
 
     /** Whether {@code role} may take {@code action}. */
     public boolean allows(String action, String role) {
+        if (net.officefloor.hq.app.setting.SheetRole.VIEWER.equals(role)) {
+            return false; // a viewer changes nothing
+        }
         return permittedRoles(action).contains(role);
     }
 
