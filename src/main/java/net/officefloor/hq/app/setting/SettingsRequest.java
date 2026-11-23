@@ -18,6 +18,7 @@ package net.officefloor.hq.app.setting;
  *  proofThresholdA/B/C: a grade's own proof threshold, up to two decimals, blank for none (the
  *  sheet's); dated by proofThresholdAFrom ... proofThresholdCFrom like the rest.
  *  pot: up to two decimals, blank for none. Not dated.
+ *  alertThreshold: up to two decimals, blank for off. Not dated.
  *  fiscalStartMonth: a whole month, 1 to 12; anything else (blank too) is refused. Not dated.
  *  parent: the id of a sheet already loaded, blank for none; its rates stand in where this sheet has none. Not dated. */
 public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
@@ -28,7 +29,8 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
         String permReopen, String graceDays, String noteThreshold, String noteThresholdFrom,
         String entryDate, String graceA, String graceB, String graceC, String graceAFrom, String graceBFrom,
         String graceCFrom, String proofThresholdA, String proofThresholdB, String proofThresholdC,
-        String proofThresholdAFrom, String proofThresholdBFrom, String proofThresholdCFrom, String pot, String parent, String fiscalStartMonth) {
+        String proofThresholdAFrom, String proofThresholdBFrom, String proofThresholdCFrom, String pot, String parent, String fiscalStartMonth,
+        String alertThreshold) {
 
     /** The permission matrix entries given, by action (an entry left out is absent). */
     public java.util.Map<String, String> perms() {

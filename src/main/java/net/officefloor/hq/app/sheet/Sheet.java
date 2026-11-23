@@ -464,6 +464,19 @@ public class Sheet {
         this.pot = pot;
     }
 
+    /** The alert threshold (null: off): a person whose due-total crosses above it is alerted. Not dated. */
+    @Column(name = "alert_threshold")
+    private BigDecimal alertThreshold;
+
+    /** The alert threshold set, or null when off. */
+    public BigDecimal getAlertThreshold() {
+        return alertThreshold;
+    }
+
+    public void setAlertThreshold(BigDecimal alertThreshold) {
+        this.alertThreshold = alertThreshold;
+    }
+
     /** The parent sheet's id (null: none): its rates stand in where this sheet has none. Not dated. */
     @Column(name = "parent")
     private String parent;
@@ -707,6 +720,7 @@ public class Sheet {
         copy.entryDate = entryDate;
         copy.graceDays = graceDays;
         copy.pot = pot;
+        copy.alertThreshold = alertThreshold;
         copy.fiscalStartMonth = fiscalStartMonth;
         copy.parent = parent;
         copy.lastBatch = lastBatch;

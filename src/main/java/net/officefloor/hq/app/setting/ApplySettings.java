@@ -60,6 +60,9 @@ public class ApplySettings {
         if (input.potGiven()) {
             sheet.setPot(input.pot());
         }
+        if (input.alertThresholdGiven()) {
+            sheet.setAlertThreshold(input.alertThreshold());
+        }
         if (input.fiscalStartMonth() != null) {
             sheet.setFiscalStartMonth(input.fiscalStartMonth());
         }

@@ -175,6 +175,13 @@ function reasonOf(err: unknown, fallback: string): string {
         }
       </p>
       <p>
+        Alert threshold:
+        <strong data-testid="setting-alert-threshold-current">{{ alertThreshold() }}</strong>
+        @if (alertThreshold() === '') {
+          <span>(off)</span>
+        }
+      </p>
+      <p>
         Fiscal year start month (1 to 12):
         <strong data-testid="setting-fiscal-start-month-current">{{ fiscalStartMonth() }}</strong>
       </p>
@@ -417,6 +424,15 @@ function reasonOf(err: unknown, fallback: string): string {
           (input)="onPot($event)"
           (focus)="potTouched = true"
         />
+        <label for="setting-alert-threshold">Alert threshold (blank: off)</label>
+        <input
+          id="setting-alert-threshold"
+          data-testid="setting-alert-threshold"
+          inputmode="decimal"
+          [value]="alertThresholdField()"
+          (input)="onAlertThreshold($event)"
+          (focus)="alertThresholdTouched = true"
+        />
         <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12)</label>
         <input
           id="setting-fiscal-start-month"
@@ -546,6 +562,9 @@ export class Settings {
   protected readonly pot = computed(() => this.sheets.current()?.pot ?? '');
   protected readonly potField = signal('');
   protected potTouched = false;
+  protected readonly alertThreshold = computed(() => this.sheets.current()?.alertThreshold ?? '');
+  protected readonly alertThresholdField = signal('');
+  protected alertThresholdTouched = false;
   protected readonly fiscalStartMonth = computed(() => this.sheets.current()?.fiscalStartMonth ?? '1');
   protected readonly fiscalStartMonthField = signal('');
   protected fiscalStartMonthTouched = false;
@@ -613,6 +632,8 @@ export class Settings {
         this.graceDaysTouched = false;
         this.potField.set(this.pot());
         this.potTouched = false;
+        this.alertThresholdField.set(this.alertThreshold());
+        this.alertThresholdTouched = false;
         this.fiscalStartMonthField.set(this.fiscalStartMonth());
         this.fiscalStartMonthTouched = false;
         this.parentField.set(this.parent());
@@ -712,6 +733,12 @@ export class Settings {
   protected onGraceDays(e: Event): void {
     this.graceDaysField.set((e.target as HTMLInputElement).value);
     this.graceDaysTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onAlertThreshold(e: Event): void {
+    this.alertThresholdField.set((e.target as HTMLInputElement).value);
+    this.alertThresholdTouched = true;
     this.settingsError.set('');
   }
 
@@ -848,6 +875,11 @@ export class Settings {
         this.settingsError.set('The grace days must be a whole number of days, 0 or more, or blank for off.');
         return;
       }
+      const alertThreshold = this.alertThresholdField().trim();
+      if (this.alertThresholdTouched && alertThreshold !== '' && !LIMIT.test(alertThreshold)) {
+        this.settingsError.set('The alert threshold must be a number of 0.00 or more, with up to two decimals, or blank for off.');
+        return;
+      }
       const pot = this.potField().trim();
       if (this.potTouched && pot !== '' && !LIMIT.test(pot)) {
         this.settingsError.set('The pot must be a number of 0.00 or more, with up to two decimals, or blank for none.');
@@ -876,7 +908,7 @@ export class Settings {
           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
           !this.proofThresholdTouched && !this.noteThresholdTouched && this.permTouched.size === 0 &&
           !this.graceDaysTouched && !this.entryDateTouched && this.gradeGraceTouched.size === 0 &&
-          this.gradeProofTouched.size === 0 && !this.potTouched && !this.parentTouched &&
+          this.gradeProofTouched.size === 0 && !this.potTouched && !this.alertThresholdTouched && !this.parentTouched &&
           !this.fiscalStartMonthTouched)
       ) {
         settings.clerkLimit = limit;
@@ -891,6 +923,7 @@ export class Settings {
       if (this.periodNumberingFromTouched) settings.periodNumberingFrom = periodNumberingFrom;
       if (this.graceDaysTouched) settings.graceDays = graceDays;
       if (this.potTouched) settings.pot = pot;
+      if (this.alertThresholdTouched) settings.alertThreshold = alertThreshold;
       if (this.parentTouched) settings.parent = this.parentField().trim();
       if (this.fiscalStartMonthTouched) settings.fiscalStartMonth = fiscalStartMonth;
       if (this.entryDateTouched) settings.entryDate = entryDate;
@@ -969,6 +1002,8 @@ export class Settings {
         this.graceDaysField.set(this.graceDays());
         this.potTouched = false;
         this.potField.set(this.pot());
+        this.alertThresholdTouched = false;
+        this.alertThresholdField.set(this.alertThreshold());
         this.fiscalStartMonthTouched = false;
         this.fiscalStartMonthField.set(this.fiscalStartMonth());
         this.parentTouched = false;

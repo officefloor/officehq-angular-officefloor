@@ -15,7 +15,8 @@ import java.math.BigDecimal;
  *  gradeProof: each grade whose own proof threshold is saved, with its value (empty: none), in grade order;
  *  whether the pot is saved and its value with two decimals (null: none);
  *  whether the parent sheet is saved and its id, trimmed (null: none);
- *  the fiscal year start month, 1 to 12 (null: not saved). */
+ *  the fiscal year start month, 1 to 12 (null: not saved);
+ *  whether the alert threshold is saved and its value with two decimals (null: off). */
 public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigDecimal floor, Integer terms, BigDecimal latePct,
         boolean policyDateGiven, java.time.LocalDate policyDate,
         boolean periodNumberingFromGiven, java.time.LocalDate periodNumberingFrom,
@@ -27,7 +28,8 @@ public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigD
         boolean entryDateGiven, java.time.LocalDate entryDate,
         java.util.SortedMap<String, java.util.Optional<Integer>> gradeGrace,
         java.util.SortedMap<String, java.util.Optional<BigDecimal>> gradeProof,
-        boolean potGiven, BigDecimal pot, boolean parentGiven, String parent, Integer fiscalStartMonth) {
+        boolean potGiven, BigDecimal pot, boolean parentGiven, String parent, Integer fiscalStartMonth,
+        boolean alertThresholdGiven, BigDecimal alertThreshold) {
 
     /** The from-date given for {@code key}, or null when none was (the sheet's today). */
     public java.time.LocalDate fromOf(String key) {

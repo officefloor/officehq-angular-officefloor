@@ -70,6 +70,10 @@ public class AuditSettingChanged {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=pot",
                     "value=" + (input.pot() == null ? "" : input.pot().toPlainString()));
         }
+        if (input.alertThresholdGiven()) {
+            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=alert-threshold",
+                    "value=" + (input.alertThreshold() == null ? "" : input.alertThreshold().toPlainString()));
+        }
         if (input.fiscalStartMonth() != null) {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=fiscal-start-month",
                     "value=" + input.fiscalStartMonth());

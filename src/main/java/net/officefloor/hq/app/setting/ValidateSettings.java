@@ -32,6 +32,7 @@ public class ValidateSettings {
         String rawPot = request == null ? null : request.pot();
         String rawParent = request == null ? null : request.parent();
         String rawFiscal = request == null ? null : request.fiscalStartMonth();
+        String rawAlert = request == null ? null : request.alertThreshold();
         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
         if (request != null) {
             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
@@ -55,7 +56,8 @@ public class ValidateSettings {
                 || (rawFloor == null && rawTerms == null && rawLate == null && rawPolicy == null && rawNumbering == null
                         && rawGradeTerms.isEmpty() && rawCap == null && rawProof == null && rawPerms.isEmpty()
                         && rawGrace == null && rawNote == null && rawEntry == null && rawGradeGrace.isEmpty()
-                        && rawGradeProof.isEmpty() && rawPot == null && rawParent == null && rawFiscal == null);
+                        && rawGradeProof.isEmpty() && rawPot == null && rawParent == null && rawFiscal == null
+                        && rawAlert == null);
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -219,6 +221,17 @@ public class ValidateSettings {
                 pot = new BigDecimal(text).setScale(2);
             }
         }
+        BigDecimal alertThreshold = null;
+        if (rawAlert != null) {
+            String text = rawAlert.trim();
+            if (!text.isEmpty()) {
+                if (!MONEY.matcher(text).matches()) {
+                    throw new InvalidSettingException(
+                            "The alert threshold must be a number of 0.00 or more, with up to two decimals, or blank for off.");
+                }
+                alertThreshold = new BigDecimal(text).setScale(2);
+            }
+        }
         Integer fiscalStartMonth = null;
         if (rawFiscal != null) {
             String text = rawFiscal.trim();
@@ -283,7 +296,8 @@ public class ValidateSettings {
                 rawCap != null, cap, from, rawProof != null, proofThreshold, perms,
                 rawGrace != null, graceDays, rawNote != null, noteThreshold,
                 rawEntry != null, entryDate, gradeGrace, gradeProof, rawPot != null, pot,
-                rawParent != null, rawParent == null || rawParent.trim().isEmpty() ? null : rawParent.trim(), fiscalStartMonth));
+                rawParent != null, rawParent == null || rawParent.trim().isEmpty() ? null : rawParent.trim(), fiscalStartMonth,
+                rawAlert != null, alertThreshold));
     }
 
     /** Put {@code key}'s from-date into {@code from} when one is given (blank: none, the sheet's today). */
