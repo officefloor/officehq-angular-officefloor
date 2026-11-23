@@ -1,0 +1,64 @@
+{
+  "checkpoint": 222,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp222_dashboard-over-tree",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The steward's dashboard counts are now over the sheet and all its descendants.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe steward's dashboard counts are now over the sheet and all its descendants.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "cb09a6e0c4682295ac94edd1c4946527be9e526f",
+  "reset_sha": "",
+  "preagent_sha": "fefe7e58ddaf1f298c9ee4f11ba66e725cdd82ec",
+  "prev_sha": "fefe7e58ddaf1f298c9ee4f11ba66e725cdd82ec",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7586756,
+    "input_tokens": 42,
+    "output_tokens": 8035,
+    "cache_read_tokens": 947598,
+    "cache_creation_tokens": 51036,
+    "num_turns": 21,
+    "duration_ms": 777612,
+    "duration_api_ms": 79854,
+    "model": "claude-opus-5-5",
+    "session_id": "73b15d8f-fa2f-417f-94a1-70402b590076",
+    "stop_reason": "success",
+    "result_text": "The steward's dashboard counts (pending, review and overdue) now cover the sheet and every sheet below it, not just the sheet itself. The final full `bin/e2e` run passed all 4 tests.\n\nOn the first run, the main test failed at an early setup step: setting `parent` on the child sheet timed out. That's before the dashboard is checked, and the app log had no errors. That test then passed 3 times in a row on its own, and the whole suite passed on the rerun, so I believe it was a one-off timing flake. I can't rule out that it happens now and then.\n\n**Server** (`rollup/`):\n- `Rollup.java`: the per-sheet figures now include a count of overdue claims. It is counted the same way as the screen's own overdue count.\n- `ListDescendantFigures` / `DescendantFiguresResponse`: the existing descendant-figures endpoint now also returns `overdueCount` (for the sheets below) and `ownOverdueCount` (for the sheet itself). These are added as new fields at the end of the response.\n\n**Front end**:\n- `people.ts`: `dashboard` now adds the descendants' PENDING and REVIEW counts and their overdue count to the sheet's own. When the screen shows the sheet as of a past date, the sheet's own counts also come from the store as they stood on that date, the same way the consolidated figures work.\n- `people.service.ts`: the two new fields are added to the `DescendantFigures` type.\n- A sheet with no children shows the same counts as before.\n\nNo stored data, schema or audit records changed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7586756,
+        "num_turns": 21,
+        "duration_ms": 777612,
+        "duration_api_ms": 79854,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp222.agent.jsonl",
+  "agent_diff_file": "cp222.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

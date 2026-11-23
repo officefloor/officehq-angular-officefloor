@@ -1,0 +1,172 @@
+diff --git a/src/main/frontend/src/app/core/people.service.ts b/src/main/frontend/src/app/core/people.service.ts
+index df05225..beede2a 100644
+--- a/src/main/frontend/src/app/core/people.service.ts
++++ b/src/main/frontend/src/app/core/people.service.ts
+@@ -159,6 +159,10 @@ export interface DescendantFigures {
+   persons: PersonFigures[];
+   /** The sheet's own people, with their name, aliases and figures. */
+   ownPersons: PersonFigures[];
++  /** How many claims that count are overdue, over the descendants. */
++  overdueCount: number;
++  /** The sheet's own count of overdue claims that count. */
++  ownOverdueCount: number;
+ }
+ 
+ /** One person's figures, as their sheet shows them; dueTotal null when n/a. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 4e3c158..0ead60b 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1703,16 +1703,26 @@ export class People {
+     return !!today && this.settings.delegations().some((d) => d.user === user && d.from <= today && today <= d.to);
+   });
+   /**
+-   * The steward's dashboard over the sheet: how many claims are PENDING, how many are in REVIEW, and how many of the
+-   * claims that count are overdue; null (the cells empty) for a user who is not a steward.
++   * The steward's dashboard over the sheet and all its descendants: how many claims are PENDING, how many are in
++   * REVIEW, and how many of the claims that count are overdue; null (the cells empty) for a user who is not a steward.
++   * A sheet with no children (or before its descendants' figures are read) counts its own.
+    */
+   protected readonly dashboard = computed(() => {
+     if (!this.isSteward()) return null;
++    const below = this.descendantFigures();
++    // While the sheet is shown as of a date, its own counts come from the store as it stood then, like the rest of the tree.
++    if (this.asOf.date() !== null && below !== null) {
++      return {
++        pending: (below.ownStatusCounts?.['PENDING'] ?? 0) + (below.statusCounts?.['PENDING'] ?? 0),
++        review: (below.ownStatusCounts?.['REVIEW'] ?? 0) + (below.statusCounts?.['REVIEW'] ?? 0),
++        overdue: (below.ownOverdueCount ?? 0) + (below.overdueCount ?? 0),
++      };
++    }
+     const claims = this.claims();
+     return {
+-      pending: claims.filter((c) => c.status === 'PENDING').length,
+-      review: claims.filter((c) => c.status === 'REVIEW').length,
+-      overdue: this.overdueTotals().count,
++      pending: claims.filter((c) => c.status === 'PENDING').length + (below?.statusCounts?.['PENDING'] ?? 0),
++      review: claims.filter((c) => c.status === 'REVIEW').length + (below?.statusCounts?.['REVIEW'] ?? 0),
++      overdue: this.overdueTotals().count + (below?.overdueCount ?? 0),
+     };
+   });
+   /** The figures of the sheets below this one, added up, as the store last gave them (null: none read yet). */
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/DescendantFiguresResponse.java b/src/main/java/net/officefloor/hq/app/rollup/DescendantFiguresResponse.java
+index 9a490bd..2ad61f8 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/DescendantFiguresResponse.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/DescendantFiguresResponse.java
+@@ -9,12 +9,14 @@ package net.officefloor.hq.app.rollup;
+  * per status the number of claims in it; the {@code own} ones are the sheet's own. {@code persons} lists every person
+  * of the descendants (and {@code ownPersons} the sheet's own) with their name, aliases and figures, so the consolidated
+  * figures can be trimmed once over the whole tree and people matching by name or alias counted once.
++ * {@code overdueCount} is how many claims that count are overdue over the descendants ({@code ownOverdueCount} the
++ * sheet's own).
+  */
+ public record DescendantFiguresResponse(int sheets, int people, String dueTotal, String overdueTotal, int ownPeople,
+         String ownDueTotal, String ownOverdueTotal, java.util.Map<String, String> gradeDueTotals,
+         java.util.Map<String, Integer> statusCounts, java.util.Map<String, String> ownGradeDueTotals,
+         java.util.Map<String, Integer> ownStatusCounts, java.util.List<PersonFigures> persons,
+-        java.util.List<PersonFigures> ownPersons) {
++        java.util.List<PersonFigures> ownPersons, int overdueCount, int ownOverdueCount) {
+ 
+     /** One person's figures: {@code dueTotal} null when n/a. */
+     public record PersonFigures(String name, java.util.List<String> aliases, String dueTotal, String overdueTotal) {
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/ListDescendantFigures.java b/src/main/java/net/officefloor/hq/app/rollup/ListDescendantFigures.java
+index a9b3f6e..4ec822a 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/ListDescendantFigures.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/ListDescendantFigures.java
+@@ -32,6 +32,7 @@ public class ListDescendantFigures {
+         BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+         Map<String, BigDecimal> gradeDue = new TreeMap<>();
+         Map<String, Integer> statusCounts = new TreeMap<>();
++        int overdueCount = 0;
+         java.util.List<DescendantFiguresResponse.PersonFigures> persons = new java.util.ArrayList<>();
+         while (!queue.isEmpty()) {
+             String id = queue.poll();
+@@ -47,6 +48,7 @@ public class ListDescendantFigures {
+             Rollup.Breakdown parts = breakdown(id, date, rollup, asOf);
+             parts.gradeDue().forEach((g, d) -> gradeDue.merge(g, d, BigDecimal::add));
+             parts.statusCounts().forEach((st, n) -> statusCounts.merge(st, n, Integer::sum));
++            overdueCount += parts.overdueCount();
+             queue.addAll(settings.children(id));
+         }
+         Rollup.Snapshot own = snapshot(root, date, rollup, asOf);
+@@ -55,7 +57,8 @@ public class ListDescendantFigures {
+                 overdue.setScale(2).toPlainString(), own.people().size(), own.dueTotal().setScale(2).toPlainString(),
+                 own.overdueTotal().setScale(2).toPlainString(), format(gradeDue), statusCounts,
+                 format(ownBreakdown.gradeDue()), ownBreakdown.statusCounts(), persons,
+-                own.people().values().stream().map(DescendantFiguresResponse.PersonFigures::from).toList()));
++                own.people().values().stream().map(DescendantFiguresResponse.PersonFigures::from).toList(),
++                overdueCount, ownBreakdown.overdueCount()));
+     }
+ 
+     private static Rollup.Breakdown breakdown(String id, LocalDate date, Rollup rollup, AsOfSheets asOf) {
+@@ -63,7 +66,7 @@ public class ListDescendantFigures {
+             return rollup.breakdown(id);
+         }
+         Rollup.Breakdown past = asOf.read(id, date, () -> rollup.breakdown(id));
+-        return past == null ? new Rollup.Breakdown(Map.of(), Map.of()) : past;
++        return past == null ? new Rollup.Breakdown(Map.of(), Map.of(), 0) : past;
+     }
+ 
+     private static Map<String, String> format(Map<String, BigDecimal> figures) {
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index 34c1109..4e1b506 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -36,7 +36,8 @@ public class Rollup {
+      * One person's figures; {@code due} (held to the sheet's cap) null is n/a; {@code overdue} is the
+      * due of their counted claims that are overdue (a claim without a figure adds nothing).
+      */
+-    public record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue, List<String> aliases) {
++    public record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue, List<String> aliases,
++            int overdueCount) {
+     }
+ 
+     /** The sheet's figures at one moment, people in the order they were added. */
+@@ -102,6 +103,7 @@ public class Rollup {
+             var leftOut = p.leftOutLive(today);
+             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
+             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
++            int overdueCount = 0;
+             boolean retiredNow = p.retiredOn(today);
+             for (Claim c : theirs) {
+                 if (c.corrects() == null && Dues.countsClaimed(c, date -> retiredNow)) {
+@@ -109,6 +111,7 @@ public class Rollup {
+                 }
+                 if (Dues.countsLive(c, leftOut)) {
+                     if (Dues.overdue(c, late)) {
++                        overdueCount++;
+                         BigDecimal d = Dues.due(c, rateOn(book.rates(c.id()), p.gradeOn(c.date()), c.date()), floor, late);
+                         if (d != null) {
+                             overdue = overdue.add(d);
+@@ -124,7 +127,7 @@ public class Rollup {
+                 due = (due == null ? BigDecimal.ZERO.setScale(2) : due).add(part);
+             }
+             out.put(p.id(), new Figures(p.name(), claimed.setScale(2), Dues.capped(due, cap), overdue.setScale(2),
+-                    p.aliases() == null ? List.of() : List.copyOf(p.aliases())));
++                    p.aliases() == null ? List.of() : List.copyOf(p.aliases()), overdueCount));
+         }
+         return new Snapshot(out);
+     }
+@@ -164,9 +167,10 @@ public class Rollup {
+ 
+     /**
+      * The sheet's figures per grade and per status: for each grade (in force on the sheet's today) the due-totals of
+-     * the people on it added up (retired people and n/a left out), and for each status how many claims have it.
++     * the people on it added up (retired people and n/a left out), for each status how many claims have it, and how
++     * many of the claims that count are overdue (everyone's added up).
+      */
+-    public record Breakdown(Map<String, BigDecimal> gradeDue, Map<String, Integer> statusCounts) {
++    public record Breakdown(Map<String, BigDecimal> gradeDue, Map<String, Integer> statusCounts, int overdueCount) {
+     }
+ 
+     /** The sheet's {@link Breakdown} as the store holds it now. */
+@@ -186,7 +190,8 @@ public class Rollup {
+         for (Claim c : claims.list(sheetId)) {
+             statusCounts.merge(c.status().name(), 1, Integer::sum);
+         }
+-        return new Breakdown(gradeDue, statusCounts);
++        int overdueCount = figures.people().values().stream().mapToInt(Figures::overdueCount).sum();
++        return new Breakdown(gradeDue, statusCounts, overdueCount);
+     }
+ 
+     /** A rate preview: how many open claims would show a different due, and the sum of (new due minus current due). */
