@@ -1,0 +1,214 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 238814b..fcd2494 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -427,6 +427,15 @@ export interface RateRowDto {
+   to: string;
+ }
+ 
++/** A sheet's consolidated figures over itself and all its descendants. */
++export interface ConsolidatedDto {
++  peopleCount: number;
++  /** Two decimals. */
++  dueTotal: string;
++  /** Two decimals. */
++  overdueTotal: string;
++}
++
+ // The active sheet. A sheet is chosen by id and re-read from the server each time it is loaded;
+ // a sheet never loaded before starts empty.
+ @Injectable({ providedIn: 'root' })
+@@ -887,6 +896,12 @@ export class SheetStore {
+     );
+   }
+ 
++  /** A sheet's consolidated figures over itself and all its descendants (the sheets naming it as
++   *  their parent, and theirs): people, due-total and overdue-total, each sheet's as it shows them, added up. */
++  async consolidated(id: string): Promise<ConsolidatedDto> {
++    return firstValueFrom(this.http.get<ConsolidatedDto>(`/api/sheets/${encodeURIComponent(id)}/consolidated`));
++  }
++
+   /** The active sheet's audit lines as the audit file holds them, newest first; with a name, only the
+    *  lines about that person (name=… or person=…). Saves nothing. */
+   async auditLines(name: string): Promise<string[]> {
+diff --git a/src/main/frontend/src/app/features/consolidated/consolidated.ts b/src/main/frontend/src/app/features/consolidated/consolidated.ts
+new file mode 100644
+index 0000000..f0839ce
+--- /dev/null
++++ b/src/main/frontend/src/app/features/consolidated/consolidated.ts
+@@ -0,0 +1,42 @@
++import { Component, effect, inject, signal } from '@angular/core';
++import { ConsolidatedDto, SheetStore } from '../../core/sheet-store';
++
++// The active sheet's consolidated figures over itself and all its descendants (a sheet with no
++// children shows its own figures). Re-read from the server each time the sheet is shown afresh.
++@Component({
++  selector: 'app-consolidated',
++  template: `
++    <section aria-label="Consolidated figures">
++      <h2>Consolidated (this sheet and its descendants)</h2>
++      <ul>
++        <li>People: <strong data-testid="consolidated-people-count">{{ figures()?.peopleCount ?? '' }}</strong></li>
++        <li>Due total: <strong data-testid="consolidated-due-total">{{ figures()?.dueTotal ?? '' }}</strong></li>
++        <li>Overdue total: <strong data-testid="consolidated-overdue-total">{{ figures()?.overdueTotal ?? '' }}</strong></li>
++      </ul>
++    </section>
++  `,
++})
++export class Consolidated {
++  private readonly sheets = inject(SheetStore);
++  protected readonly figures = signal<ConsolidatedDto | null>(null);
++  private seq = 0;
++
++  constructor() {
++    effect(() => {
++      const sheet = this.sheets.current();
++      if (!sheet) return;
++      void this.fetch(sheet.id);
++    });
++  }
++
++  private async fetch(id: string): Promise<void> {
++    const mine = ++this.seq;
++    this.figures.set(null);
++    try {
++      const got = await this.sheets.consolidated(id);
++      if (mine === this.seq) this.figures.set(got);
++    } catch {
++      // left blank: the figures are read again when the sheet next changes
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 7128bf6..4702a0d 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -12,6 +12,7 @@ import { Templates } from '../templates/templates';
+ import { Pools } from '../pools/pools';
+ import { AuditViewer } from '../audit/audit-viewer';
+ import { Header } from '../header/header';
++import { Consolidated } from '../consolidated/consolidated';
+ import { People } from '../people/people';
+ import { Periods } from '../periods/periods';
+ import { Rates } from '../rates/rates';
+@@ -21,7 +22,7 @@ import { Summary } from '../summary/summary';
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [AuditViewer, BulkOpen, BulkSettle, BulkReassign, PasteClaims, Delegations, Holidays, VoidReasons, Templates, Pools, Header, People, Periods, Rates, Settings, Summary],
++  imports: [AuditViewer, Consolidated, BulkOpen, BulkSettle, BulkReassign, PasteClaims, Delegations, Holidays, VoidReasons, Templates, Pools, Header, People, Periods, Rates, Settings, Summary],
+   template: `
+     @if (session.user(); as user) {
+       <app-header />
+@@ -47,6 +48,7 @@ import { Summary } from '../summary/summary';
+           <p>Today: <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
+           <p>Archived: <strong data-testid="sheet-archived">{{ sheet.archived }}</strong></p>
+           <p>Parent sheet: <strong data-testid="sheet-parent">{{ sheet.parent }}</strong></p>
++          <app-consolidated />
+           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
+           <form (submit)="saveToday($event)" aria-label="Sheet today">
+             <label for="sheet-today-input">Change today</label>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ConsolidatedResponse.java b/src/main/java/net/officefloor/hq/app/sheet/ConsolidatedResponse.java
+new file mode 100644
+index 0000000..add34e2
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ConsolidatedResponse.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.sheet;
++
++/** A sheet's consolidated figures over itself and all its descendants: peopleCount (everyone on
++ *  them, retired included), dueTotal and overdueTotal (each sheet's figure as that sheet shows it,
++ *  added up, two decimals). */
++public record ConsolidatedResponse(int peopleCount, String dueTotal, String overdueTotal) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java
+new file mode 100644
+index 0000000..e35b02e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java
+@@ -0,0 +1,59 @@
++package net.officefloor.hq.app.sheet;
++
++import java.math.BigDecimal;
++import java.math.RoundingMode;
++import java.util.ArrayDeque;
++import java.util.Deque;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Set;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.PatronRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.statement.StatementRepository;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Respond with the sheet's consolidated figures: the sheet and every sheet descending from it (a
++ *  sheet's children are the sheets naming it as their parent), each taken as the store holds it now
++ *  and as that sheet shows it. A sheet never loaded has nothing on it. Reads only. */
++public class RespondWithConsolidated {
++
++    public void respond(@PathVariable("sheetId") String sheetId, SheetRepository sheets, PersonRepository people,
++            ClaimRepository claims, RateRepository rates, StatementRepository statements, PeriodRepository periods,
++            PatronRepository patrons, ObjectResponse<ConsolidatedResponse> response) {
++        int count = 0;
++        BigDecimal due = BigDecimal.ZERO;
++        BigDecimal overdue = BigDecimal.ZERO;
++        Set<String> seen = new HashSet<>();
++        Deque<Sheet> todo = new ArrayDeque<>();
++        sheets.findById(sheetId.trim()).ifPresent(todo::add);
++        while (!todo.isEmpty()) {
++            Sheet sheet = todo.poll();
++            if (!seen.add(sheet.getId())) {
++                continue;
++            }
++            String id = sheet.getId();
++            SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(id),
++                    claims.findBySheetIdOrderByListedDescIdDesc(id), rates.findInForce(id),
++                    statements.findBySheetIdOrderByIdAsc(id), periods.findBySheetIdOrderByFromAsc(id), List.of(),
++                    patrons.findBySheetIdOrderByIdAsc(id));
++            count += shown.people().size();
++            due = due.add(amount(shown.dueTotal()));
++            overdue = overdue.add(amount(shown.overdueTotal()));
++            todo.addAll(sheets.findByParentOrderByIdAsc(id));
++        }
++        response.send(new ConsolidatedResponse(count, due.setScale(2, RoundingMode.HALF_UP).toPlainString(),
++                overdue.setScale(2, RoundingMode.HALF_UP).toPlainString()));
++    }
++
++    private static BigDecimal amount(String shown) {
++        try {
++            return shown == null || shown.isBlank() ? BigDecimal.ZERO : new BigDecimal(shown.trim());
++        } catch (NumberFormatException e) {
++            return BigDecimal.ZERO; // a figure shown as n/a adds nothing
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 82e253e..b5fd672 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -7,6 +7,9 @@ import org.springframework.data.repository.query.Param;
+ 
+ public interface SheetRepository extends JpaRepository<Sheet, String> {
+ 
++    /** The sheets naming {@code parent} as their parent: its children. */
++    java.util.List<Sheet> findByParentOrderByIdAsc(String parent);
++
+     /** Increment the sheet's last claim number. The row stays locked until the transaction ends, so
+      *  concurrent openings on the sheet take their numbers one after the other. */
+     @Modifying
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/consolidated.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/consolidated.GET.yml
+new file mode 100644
+index 0000000..b66441c
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/consolidated.GET.yml
+@@ -0,0 +1,6 @@
++# The sheet's consolidated figures over itself and all its descendants (the sheets naming it as their
++# parent, and theirs, and so on): the number of people, the due-total and the overdue-total, each
++# sheet's figure as that sheet shows it, added up. A read: nothing is saved and nothing is audited.
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithConsolidated
++  govern: [ readonly-transaction ]
