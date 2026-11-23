@@ -33,7 +33,7 @@ import net.officefloor.hq.app.statement.Statement;
  *  when it has none and uses the sheet's terms), cap (two decimals, "" when none: each person's due-total
  *  is at most it, and every sum of due-totals uses the capped figure), proofThreshold (two decimals, "" when none,
  *  the value in force on the sheet's today), perms (the permission matrix: each action's roles, comma
- *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals simply added up, not trimmed), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags), gradeProof (each grade's own proof threshold in force on the sheet's today, two decimals, "" when none), voidReasons (the sheet's list of void reasons, sorted, each with the count of VOID claims voided with it), lastBatch (the number of the sheet's last bulk-settle batch, "" when none), templates (the sheet's claim templates, sorted by name), monthTotals (for every calendar month, yyyy-MM, any claim on the sheet is dated in, earliest first: the due of the claims dated in it that count, skipping n/a, two decimals). Each person shows their
+ *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals simply added up, not trimmed), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags), gradeProof (each grade's own proof threshold in force on the sheet's today, two decimals, "" when none), voidReasons (the sheet's list of void reasons, sorted, each with the count of VOID claims voided with it), lastBatch (the number of the sheet's last bulk-settle batch, "" when none), templates (the sheet's claim templates, sorted by name), pools (the sheet's pools in the order added, each with its total share and balanced, see {@link PoolRow}), monthTotals (for every calendar month, yyyy-MM, any claim on the sheet is dated in, earliest first: the due of the claims dated in it that count, skipping n/a, two decimals). Each person shows their
  *  patrons and backing (see {@link PersonResponse#withPatrons}). */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
@@ -43,20 +43,20 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<DelegationRow> delegations, String archived, String noteThreshold, String entryDate, String settledTotal, String openTotal,
         List<String> holidays, Map<String, String> gradeGrace, Map<String, String> tagTotals,
         List<VoidReasonRow> voidReasons, Map<String, String> gradeProof, Map<String, String> monthTotals,
-        String lastBatch, List<TemplateRow> templates) {
+        String lastBatch, List<TemplateRow> templates, List<PoolRow> pools) {
 
     /** The sheet with the ids of the people the signed-in user watches. */
     public SheetResponse withWatched(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates);
+                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools);
     }
 
     /** The sheet with its delegations, in the order they were made. */
     public SheetResponse withDelegations(List<DelegationRow> rows) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates);
+                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools);
     }
 
     /** The sheet with the people {@code user} watches and the sheet's delegations. */
@@ -193,7 +193,42 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 tagTotals(sheet, claims, shown), voidReasons(sheet, claims), gradeProof(sheet),
                 monthTotals(claims, shown, today), sheet.getLastBatch() == null ? "" : sheet.getLastBatch().toString(),
                 sheet.getTemplates().stream().map(t -> new TemplateRow(t.getName(),
-                        t.getAmount().setScale(2).toPlainString(), t.getNote())).toList());
+                        t.getAmount().setScale(2).toPlainString(), t.getNote())).toList(),
+                pools(sheet, people));
+    }
+
+    /** A member of a pool: the person's id and name, their share (two decimals) and whether they are retired. */
+    public record PoolMemberRow(long personId, String name, String share, String retired) {
+    }
+
+    /** One of the sheet's pools: its name, total share (two decimals; a retired member's share counts as
+     *  0.00), balanced (yes when the total is exactly 100.00, else no) and its members in the order added. */
+    public record PoolRow(String name, String totalShare, String balanced, List<PoolMemberRow> members) {
+    }
+
+    private static final BigDecimal FULL_SHARE = new BigDecimal("100.00");
+
+    /** The sheet's pools in the order they were added, each with its members among {@code people}. */
+    static List<PoolRow> pools(Sheet sheet, List<Person> people) {
+        Map<Long, Person> byId = people.stream().collect(Collectors.toMap(Person::getId, p -> p, (a, b) -> a));
+        return sheet.getPools().stream().map(pool -> {
+            List<PoolMemberRow> members = new java.util.ArrayList<>();
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            for (PoolMember m : sheet.poolMembers(pool.getName())) {
+                Person person = byId.get(m.getPersonId());
+                if (person == null) {
+                    continue;
+                }
+                members.add(new PoolMemberRow(person.getId(), person.getName(),
+                        m.getShare().setScale(2).toPlainString(), person.isRetired() ? "yes" : "no"));
+                if (!person.isRetired()) {
+                    total = total.add(m.getShare());
+                }
+            }
+            total = total.setScale(2);
+            return new PoolRow(pool.getName(), total.toPlainString(),
+                    total.compareTo(FULL_SHARE) == 0 ? "yes" : "no", members);
+        }).toList();
     }
 
     /** A claim template on the sheet: its name, amount (two decimals) and note. */

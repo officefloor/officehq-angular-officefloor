@@ -1,0 +1,196 @@
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { PersonDto, PoolDto, SheetStore } from '../../core/sheet-store';
+
+const SHARE = /^\d{1,3}(\.\d{1,2})?$/;
+
+/** The reason a 400 gave, or `fallback`. */
+function reasonOf(err: unknown, fallback: string): string {
+  const reason =
+    err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string' ? err.error : '';
+  return reason || fallback;
+}
+
+// One pool's row: its total share and balanced, its members each with their share, and a form that
+// adds a person to it with a share.
+@Component({
+  selector: 'app-pool-row',
+  template: `
+    <h3 data-testid="pool-name">{{ pool().name }}</h3>
+    <p>
+      Total share: <span data-testid="pool-total-share">{{ pool().totalShare }}</span>
+      · Balanced: <span data-testid="pool-balanced">{{ pool().balanced }}</span>
+    </p>
+    <ul [attr.aria-label]="'Members of ' + pool().name">
+      @for (m of pool().members; track m.personId) {
+        <li [attr.data-testid]="'pool-member-' + pool().name + '-' + m.personId">
+          <span data-testid="pool-member-name">{{ m.name }}</span>:
+          <span data-testid="pool-share">{{ m.share }}</span>
+          @if (m.retired === 'yes') {
+            <span> (retired: counts as 0.00)</span>
+          }
+        </li>
+      } @empty {
+        <li>No members.</li>
+      }
+    </ul>
+    <form (submit)="add($event)" [attr.aria-label]="'Add member to ' + pool().name">
+      <label [for]="ids.select">Person</label>
+      <select [id]="ids.select" data-testid="pool-member-select" [value]="personId()" (change)="onPerson($event)">
+        <option value="">Choose a person</option>
+        @for (p of people(); track p.id) {
+          <option [value]="'' + p.id" [selected]="'' + p.id === personId()">{{ p.name }}</option>
+        }
+      </select>
+      <label [for]="ids.share">Share %</label>
+      <input
+        [id]="ids.share"
+        data-testid="pool-member-share"
+        inputmode="decimal"
+        [value]="share()"
+        (input)="onShare($event)"
+      />
+      <button type="submit" data-testid="pool-member-add">Add member</button>
+      @if (error()) {
+        <p role="alert" data-testid="pool-error">{{ error() }}</p>
+      }
+    </form>
+  `,
+})
+export class PoolRow {
+  private readonly sheets = inject(SheetStore);
+  readonly pool = input.required<PoolDto>();
+  readonly people = input.required<PersonDto[]>();
+  protected readonly personId = signal('');
+  protected readonly share = signal('');
+  protected readonly error = signal('');
+  private static next = 0;
+  protected readonly ids = (() => {
+    const n = ++PoolRow.next;
+    return { select: `pool-member-select-${n}`, share: `pool-member-share-${n}` };
+  })();
+  private busy = false;
+
+  protected onPerson(e: Event): void {
+    this.personId.set((e.target as HTMLSelectElement).value);
+    this.error.set('');
+  }
+
+  protected onShare(e: Event): void {
+    this.share.set((e.target as HTMLInputElement).value);
+    this.error.set('');
+  }
+
+  protected async add(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      this.error.set('');
+      const pool = this.pool();
+      const id = Number(this.personId());
+      const share = this.share().trim();
+      if (!this.personId() || !Number.isFinite(id)) {
+        this.error.set('Choose the person to add to the pool.');
+        return;
+      }
+      if (pool.members.some((m) => m.personId === id)) {
+        this.error.set('That person is already in this pool.');
+        return;
+      }
+      if (!SHARE.test(share)) {
+        this.error.set('The share must be a percent with up to two decimals.');
+        return;
+      }
+      const value = Number(share);
+      if (!(value > 0) || value > 100) {
+        this.error.set('The share must be more than 0.00 and at most 100.00.');
+        return;
+      }
+      try {
+        await this.sheets.addPoolMember(pool.name, id, share);
+        this.personId.set('');
+        this.share.set('');
+      } catch (err) {
+        this.error.set(reasonOf(err, 'The member could not be added to the pool.'));
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+}
+
+// The sheet's pools, each in its own row, and a form that adds a pool.
+@Component({
+  selector: 'app-pools',
+  imports: [PoolRow],
+  template: `
+    <section aria-label="Pools">
+      <h2>Pools</h2>
+      @for (p of pools(); track p.name) {
+        <app-pool-row [attr.data-testid]="'pool-row-' + p.name" [pool]="p" [people]="people()" />
+      } @empty {
+        <p>No pools.</p>
+      }
+      <form (submit)="add($event)" aria-label="Add pool">
+        <label for="pool-form-name">Pool name</label>
+        <input id="pool-form-name" data-testid="pool-form-name" [value]="name()" (input)="onName($event)" />
+        <button type="submit" data-testid="pool-form-submit">Add pool</button>
+        @if (error()) {
+          <p role="alert" data-testid="pool-form-error">{{ error() }}</p>
+        }
+      </form>
+    </section>
+  `,
+})
+export class Pools {
+  private readonly sheets = inject(SheetStore);
+  protected readonly pools = computed(() => this.sheets.current()?.pools ?? []);
+  protected readonly people = computed(() => this.sheets.current()?.people ?? []);
+  protected readonly name = signal('');
+  protected readonly error = signal('');
+  private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
+  private busy = false;
+
+  constructor() {
+    // A different sheet empties the form.
+    effect(() => {
+      this.sheetId();
+      untracked(() => {
+        this.name.set('');
+        this.error.set('');
+      });
+    });
+  }
+
+  protected onName(e: Event): void {
+    this.name.set((e.target as HTMLInputElement).value);
+    this.error.set('');
+  }
+
+  protected async add(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      this.error.set('');
+      const name = this.name().trim();
+      if (!name) {
+        this.error.set('Give the pool a name.');
+        return;
+      }
+      if (this.pools().some((p) => p.name === name)) {
+        this.error.set(`There is already a pool named "${name}".`);
+        return;
+      }
+      try {
+        await this.sheets.addPool(name);
+        this.name.set('');
+      } catch (err) {
+        this.error.set(reasonOf(err, 'The pool could not be added.'));
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+}

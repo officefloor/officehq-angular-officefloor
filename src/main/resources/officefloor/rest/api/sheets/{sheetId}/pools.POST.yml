@@ -1,0 +1,20 @@
+# Add a pool to the sheet. Validate first so a blank name is refused (400) and nothing is written;
+# a name the sheet already has is refused too.
+validate:
+  class: net.officefloor.hq.app.pool.ValidatePool
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.pool.ApplyPool
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.pool.AuditPoolAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

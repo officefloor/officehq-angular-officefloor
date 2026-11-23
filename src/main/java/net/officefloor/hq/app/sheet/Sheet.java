@@ -54,6 +54,60 @@ public class Sheet {
     @CollectionTable(name = "sheet_claim_template", joinColumns = @JoinColumn(name = "sheet_id"))
     private List<ClaimTemplate> templates = new ArrayList<>();
 
+    /** The sheet's pools. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "sheet_pool", joinColumns = @JoinColumn(name = "sheet_id"))
+    private List<Pool> pools = new ArrayList<>();
+
+    /** The members of the sheet's pools. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "sheet_pool_member", joinColumns = @JoinColumn(name = "sheet_id"))
+    private List<PoolMember> poolMembers = new ArrayList<>();
+
+    /** The sheet's pools, in the order they were added. */
+    public List<Pool> getPools() {
+        return pools == null ? List.of()
+                : pools.stream().sorted(java.util.Comparator.comparingInt(Pool::getSeq)).toList();
+    }
+
+    /** Add a pool named {@code name}; false when the sheet already has one of that name. */
+    public boolean addPool(String name) {
+        if (pools == null) {
+            pools = new ArrayList<>();
+        }
+        if (pools.stream().anyMatch(p -> p.getName().equals(name))) {
+            return false;
+        }
+        pools.add(new Pool(name, pools.stream().mapToInt(Pool::getSeq).max().orElse(0) + 1));
+        return true;
+    }
+
+    /** Whether the sheet has a pool named {@code name}. */
+    public boolean hasPool(String name) {
+        return pools != null && pools.stream().anyMatch(p -> p.getName().equals(name));
+    }
+
+    /** The members of the pool named {@code pool}, in the order they were added. */
+    public List<PoolMember> poolMembers(String pool) {
+        return poolMembers == null ? List.of()
+                : poolMembers.stream().filter(m -> m.getPool().equals(pool))
+                        .sorted(java.util.Comparator.comparingInt(PoolMember::getSeq)).toList();
+    }
+
+    /** Add the person of {@code personId} to the pool named {@code pool} with {@code share}; false when
+     *  they are already in it. */
+    public boolean addPoolMember(String pool, Long personId, BigDecimal share) {
+        if (poolMembers == null) {
+            poolMembers = new ArrayList<>();
+        }
+        if (poolMembers.stream().anyMatch(m -> m.getPool().equals(pool) && m.getPersonId().equals(personId))) {
+            return false;
+        }
+        poolMembers.add(new PoolMember(pool, personId, share,
+                poolMembers.stream().mapToInt(PoolMember::getSeq).max().orElse(0) + 1));
+        return true;
+    }
+
     /** The sheet's claim templates, sorted by name. */
     public List<ClaimTemplate> getTemplates() {
         return templates == null ? List.of()

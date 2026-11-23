@@ -1,0 +1,20 @@
+# Add a person to one of the sheet's pools with a share. Validate first so a bad share is refused (400)
+# and nothing is written; a person already in the pool is refused too.
+validate:
+  class: net.officefloor.hq.app.pool.ValidatePoolMember
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.pool.ApplyPoolMember
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.pool.AuditPoolMemberAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

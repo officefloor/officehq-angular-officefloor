@@ -289,6 +289,25 @@ export interface SheetDto {
   voidReasons: VoidReasonDto[];
   /** The sheet's claim templates, sorted by name. */
   templates: TemplateDto[];
+  /** The sheet's pools, in the order they were added. */
+  pools: PoolDto[];
+}
+
+/** A pool: its name, total share (two decimals; a retired member's share counts as 0.00), balanced
+ *  ('yes' when the total is exactly 100.00) and its members in the order they were added. */
+export interface PoolDto {
+  name: string;
+  totalShare: string;
+  balanced: 'yes' | 'no';
+  members: PoolMemberDto[];
+}
+
+/** A member of a pool: the person's id and name, their share (two decimals) and whether they are retired. */
+export interface PoolMemberDto {
+  personId: number;
+  name: string;
+  share: string;
+  retired: 'yes' | 'no';
 }
 
 /** A claim template: a name, an amount (two decimals) and a note. */
@@ -982,6 +1001,21 @@ export class SheetStore {
         `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/template-claims`,
         { template },
       ),
+    );
+  }
+
+  /** Add a pool to the sheet. Rejects (HTTP 400) when the name is blank or the sheet already has it. */
+  async addPool(name: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/pools`, { name }));
+  }
+
+  /** Add a person to a pool with a share percent. Rejects (HTTP 400) when the person is already in the
+   *  pool or the share is not more than 0.00 and at most 100.00 with up to two decimals. */
+  async addPoolMember(pool: string, personId: number, share: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`, { pool, personId, share }),
     );
   }
 
