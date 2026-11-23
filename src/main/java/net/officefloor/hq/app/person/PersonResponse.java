@@ -27,11 +27,12 @@ import net.officefloor.hq.app.statement.Statement;
  *  space separated) and backing those patrons' due-totals added up, skipping n/a (see
  *  {@link #withPatrons}). excess is how far the sum of their due figures is above the sheet's
  *  cap in force on its today (0.00 when not, see {@link #withCap}). terms are the person's own terms in days ("" when none). periodTotals are their due-totals for each of the
- *  sheet's periods (see {@link #withPeriodTotals}). */
+ *  sheet's periods (see {@link #withPeriodTotals}). active is yes when they have an OPEN or PENDING
+ *  claim that counts dated within the 30 days up to and including the sheet's today, else no. */
 public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
         String dueTotal, int statementCount, String statedTotal, String statementDate,
         String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal,
-        String patrons, String backing, List<HoldRow> holds, String excess, List<PeriodTotal> periodTotals, String terms) {
+        String patrons, String backing, List<HoldRow> holds, String excess, List<PeriodTotal> periodTotals, String terms, String active) {
 
     /** The person's due-total for one of the sheet's periods: the period's name and the due of their
      *  claims that count dated in it, skipping n/a (two decimals; the figure fixed when the period was
@@ -43,7 +44,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
     public PersonResponse withPeriodTotals(List<PeriodTotal> totals) {
         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, patrons, backing, holds, excess,
-                totals, terms);
+                totals, terms, active);
     }
 
     /** One of the person's holds: from (yyyy-MM-dd, "" for the beginning of time) to (yyyy-MM-dd,
@@ -116,7 +117,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 .map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, names,
-                backingTotal.toPlainString(), holds, excess, periodTotals, terms);
+                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active);
     }
 
     /** The person with their due-total held to the sheet's {@code cap} (null: no cap): above it, the
@@ -132,7 +133,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
         }
         return new PersonResponse(id, name, grade, version, claimed, claims, cap.setScale(2).toPlainString(),
                 statementCount, statedTotal, statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal,
-                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms);
+                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active);
     }
 
     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
@@ -163,7 +164,19 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 person.isHeld() ? "yes" : "no", overdue.size(), overdueTotal.toPlainString(), "", "0.00",
                 person.getHolds().stream().map(h -> new HoldRow(h.getFrom() == null ? "" : h.getFrom().toString(),
                         h.getTo() == null ? "" : h.getTo().toString())).toList(), "0.00", List.of(),
-                person.getTerms() == null ? "" : person.getTerms().toString());
+                person.getTerms() == null ? "" : person.getTerms().toString(),
+                isActive(person, claims, today) ? "yes" : "no");
+    }
+
+    /** Whether the person is active: they have an OPEN or PENDING claim that counts, dated within the
+     *  30 days up to and including the sheet's {@code today}. */
+    public static boolean isActive(Person person, List<Claim> claims, LocalDate today) {
+        if (today == null) {
+            return false;
+        }
+        LocalDate from = today.minusDays(29);
+        return claims.stream().anyMatch(c -> c.getStatus().isOpen() && c.countsFor(person, today)
+                && !c.getDate().isBefore(from) && !c.getDate().isAfter(today));
     }
 
     private static String dueTotal(Person person, List<Claim> claims, List<Rate> rates, BigDecimal pctToday,

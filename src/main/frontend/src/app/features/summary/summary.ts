@@ -30,7 +30,8 @@ function text(c: number): string {
 }
 
 // A summary of the loaded sheet, derived from the same figures the lists show: per grade, the
-// people on it today (retired people excluded) and their due-totals added up (skipping n/a); per
+// people on it today (retired people excluded), their due-totals added up (skipping n/a) and how
+// many of them are active; per
 // period, its due-total; per status, how many claims have it.
 @Component({
   selector: 'app-summary',
@@ -44,6 +45,7 @@ function text(c: number): string {
             <th scope="col">Grade</th>
             <th scope="col">People</th>
             <th scope="col">Due-total</th>
+            <th scope="col">Active</th>
           </tr>
         </thead>
         <tbody>
@@ -52,6 +54,7 @@ function text(c: number): string {
               <th scope="row">{{ g.grade }}</th>
               <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
               <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ g.dueTotal }}</td>
+              <td [attr.data-testid]="'summary-grade-' + g.grade + '-active'">{{ g.active }}</td>
             </tr>
           }
         </tbody>
@@ -104,7 +107,7 @@ export class Summary {
       const total = on
         .filter((p) => p.dueTotal !== 'n/a')
         .reduce((sum, p) => sum + cents(p.dueTotal), 0);
-      return { grade, count: on.length, dueTotal: text(total) };
+      return { grade, count: on.length, dueTotal: text(total), active: on.filter((p) => p.active === 'yes').length };
     });
   });
 

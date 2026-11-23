@@ -100,6 +100,9 @@ export interface PersonDto {
   periodTotals: PersonPeriodTotalDto[];
   /** The person's own terms in days ('' when none): they take over from their grade's and the sheet's. */
   terms: string;
+  /** 'yes' when they have an OPEN or PENDING claim that counts dated within the 30 days up to and
+   *  including the sheet's today. */
+  active: 'yes' | 'no';
   /** The late percent with two decimals: an overdue claim's due gains, for each full 30 days it is overdue, the
    *  percent in force on that boundary date of its figure (starts at 0.00). */
   latePct: string;

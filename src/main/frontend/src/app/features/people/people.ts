@@ -131,6 +131,7 @@ import { QuickAdd } from './quick-add';
               </button>
               — overdue <span data-testid="person-overdue-count">{{ p.overdueCount }}</span>
               totalling <span data-testid="person-overdue-total">{{ p.overdueTotal }}</span>
+              — active <span data-testid="person-active">{{ p.active }}</span>
               — on hold <span data-testid="person-hold">{{ p.hold }}</span>
               @if (p.holds.length > 0) {
                 <ul [attr.aria-label]="'Holds of ' + p.name">
