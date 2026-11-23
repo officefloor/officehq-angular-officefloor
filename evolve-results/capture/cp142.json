@@ -1,0 +1,64 @@
+{
+  "checkpoint": 142,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp142_plan-preview",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each plan its next dates: the first five plan dates after the sheet's today and on or\nbefore the end, comma and space separated.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each plan its next dates: the first five plan dates after the sheet's today and on or\nbefore the end, comma and space separated.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c66a4e11d814370764ca5cd5634e8d0bf4053e85",
+  "reset_sha": "",
+  "preagent_sha": "54377347740465bf6bf77ef5ac09043345cbe8c0",
+  "prev_sha": "54377347740465bf6bf77ef5ac09043345cbe8c0",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.380158,
+    "input_tokens": 20,
+    "output_tokens": 3225,
+    "cache_read_tokens": 285730,
+    "cache_creation_tokens": 32304,
+    "num_turns": 10,
+    "duration_ms": 217383,
+    "duration_api_ms": 33343,
+    "model": "claude-opus-5-5",
+    "session_id": "6e14b88d-75bb-4ed3-8ded-6253eccb86c8",
+    "stop_reason": "success",
+    "result_text": "Each plan row now shows its next dates, and all 4 tests in the spec pass when run with `bin/e2e`.\n\n**What it shows:** up to five plan dates that fall strictly after the sheet's today and on or before the plan's end, joined with \", \". If there are none, the field is empty. It updates when today changes.\n\n**Changes (no stored data or migration needed):**\n- **`Plan.java`** \u2014 new `nextDates(today, count)` method. It reuses the existing date logic that generating claims uses, so \"every N days\" and monthly plans work the same way. A monthly day past the month's length falls on the month's last day (day 31 gives 2026-04-30).\n- **`SheetResponse.java`** \u2014 each plan in the sheet response now carries `nextDates`: the first five dates after today.\n- **`sheet-store.ts`** \u2014 `PlanDto` gains `nextDates: string[]`.\n- **`person-plans.ts`** \u2014 each plan row shows `\u2014 next <dates>` in a `data-testid=\"plan-next-dates\"` span.\n\nTwo behaviours you might not expect:\n- A date equal to today isn't listed, because the request says \"after\" today.\n- Holidays don't move the listed dates. One test adds a 2026-04-03 holiday and still expects 2026-04-03 in the list, which matches how generating claims treats plan dates.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.380158,
+        "num_turns": 10,
+        "duration_ms": 217383,
+        "duration_api_ms": 33343,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp142.agent.jsonl",
+  "agent_diff_file": "cp142.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

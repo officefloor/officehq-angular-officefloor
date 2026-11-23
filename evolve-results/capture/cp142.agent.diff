@@ -1,0 +1,68 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 5a724fe..35a0e6a 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -340,6 +340,8 @@ export interface PlanDto {
+   end: string;
+   generated: number;
+   day: number | null;
++  /** The first five plan dates after the sheet's today, on or before the end, earliest first. */
++  nextDates: string[];
+ }
+ 
+ /** The plan form's values as typed ('' start: the sheet's today; a day of the month instead of every
+diff --git a/src/main/frontend/src/app/features/plans/person-plans.ts b/src/main/frontend/src/app/features/plans/person-plans.ts
+index e52e6a8..cae63fb 100644
+--- a/src/main/frontend/src/app/features/plans/person-plans.ts
++++ b/src/main/frontend/src/app/features/plans/person-plans.ts
+@@ -20,6 +20,7 @@ import { PersonDto, SheetStore } from '../../core/sheet-store';
+               }
+               to <span data-testid="plan-end">{{ pl.end }}</span>
+               — made <span data-testid="plan-generated">{{ pl.generated }}</span>
++              — next <span data-testid="plan-next-dates">{{ pl.nextDates.join(', ') }}</span>
+             </li>
+           }
+         </ul>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Plan.java b/src/main/java/net/officefloor/hq/app/sheet/Plan.java
+index 846e0a1..1aecfcb 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Plan.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Plan.java
+@@ -108,6 +108,11 @@ public class Plan {
+         return dates;
+     }
+ 
++    /** The plan's first {@code count} dates after {@code today} (and on or before its end), earliest first. */
++    public List<LocalDate> nextDates(LocalDate today, int count) {
++        return datesUpTo(end).stream().filter(d -> d.isAfter(today)).limit(count).toList();
++    }
++
+     private List<String> madeDates() {
+         return made == null || made.isEmpty() ? List.of() : Arrays.asList(made.split(","));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 75b0b59..ec609d9 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -48,9 +48,10 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+ 
+     /** A person's plan: its id (its place in the order plans were added), the person's id, amount (two
+      *  decimals), start, every (days; 0 for a monthly plan), end, how many claims it has made so far and
+-     *  the day of the month a monthly plan runs on (null for a plan every N days). */
++     *  the day of the month a monthly plan runs on (null for a plan every N days), and its next dates: the
++     *  first five plan dates after the sheet's today, on or before its end. */
+     public record PlanRow(int id, long personId, String amount, String start, int every, String end, int generated,
+-            Integer day) {
++            Integer day, List<String> nextDates) {
+     }
+ 
+     /** The sheet with the ids of the people the signed-in user watches. */
+@@ -214,7 +215,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 sheet.getParent() == null ? "" : sheet.getParent(), List.of(),
+                 sheet.getPlans().stream().map(pl -> new PlanRow(pl.getSeq(), pl.getPersonId(),
+                         pl.getAmount().setScale(2).toPlainString(), pl.getStart().toString(), pl.getEvery(),
+-                        pl.getEnd().toString(), pl.madeCount(), pl.getDay())).toList());
++                        pl.getEnd().toString(), pl.madeCount(), pl.getDay(),
++                        pl.nextDates(sheet.getToday(), 5).stream().map(LocalDate::toString).toList())).toList());
+     }
+ 
+     /** A member of a pool: the person's id and name (for a pool as the member: 0 and the pool's name, with
