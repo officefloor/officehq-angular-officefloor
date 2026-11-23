@@ -16,7 +16,7 @@ export interface ClaimDto {
   status: ClaimStatus;
   /** The claim's number on the sheet, given when it is opened; '' for a draft or a voided claim. */
   number: string;
-  /** The user who opened the claim; '' for a draft or a voided claim. */
+  /** The user who opened the claim; '' for one never opened (a voided claim keeps its opener). */
   openedBy: string;
 }
 
@@ -37,6 +37,8 @@ export interface PersonDto {
   id: number;
   name: string;
   grade: Grade;
+  /** Raised by one each time the person is edited; an edit sends the version its form loaded. */
+  version: number;
   /** The sum of the amounts of the person's OPEN and SETTLED claims, with two decimals. */
   claimed: string;
   /** The person's claims, newest first. */
@@ -48,6 +50,11 @@ export interface PersonDto {
 export interface PersonInput {
   name: string;
   grade: Grade;
+}
+
+/** An edit of a person: the new values and the version of the person the editor loaded. */
+export interface PersonEdit extends PersonInput {
+  version: number;
 }
 
 export interface SheetDto {
@@ -112,8 +119,9 @@ export class SheetStore {
     );
   }
 
-  /** Change a person on the active sheet. Rejects when refused (empty name, unknown person). */
-  async editPerson(id: number, person: PersonInput): Promise<void> {
+  /** Change a person on the active sheet. Rejects when refused (empty name, unknown person), and
+   *  with HTTP 409 when someone else saved the person since the editor loaded `person.version`. */
+  async editPerson(id: number, person: PersonEdit): Promise<void> {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.put<SheetDto>(

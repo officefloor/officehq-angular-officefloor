@@ -14,7 +14,7 @@ import net.officefloor.hq.app.Audit;
 /** Change the claim's status, refusing a change its current status does not allow. Opening gives the
  *  claim the sheet's next number; voiding clears it. Settling fixes the claim's due at what its
  *  person's grade's rate in force on the claim's date gives (left unfixed when none is). Opening
- *  records who opened the claim; that user cannot settle it (four eyes). Voiding clears it. */
+ *  records who opened the claim; that user cannot settle it (four eyes). Voiding keeps who opened it. */
 public class ApplyClaimAction {
 
     public void apply(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
@@ -34,10 +34,7 @@ public class ApplyClaimAction {
                 claim.setNumber(sheets.nextClaimNumber(sheet.getId()));
                 claim.setOpenedBy(user);
             }
-            case VOID -> {
-                claim.setNumber(null);
-                claim.setOpenedBy(null);
-            }
+            case VOID -> claim.setNumber(null); // who opened it is kept
             case SETTLE -> claim.setSettledDue(people.findByIdAndSheetId(claim.getPersonId(), sheet.getId())
                     .map(p -> Rate.pctOn(rates.findBySheetIdAndGrade(sheet.getId(), p.getGrade()), p.getGrade(),
                             claim.getDate()))

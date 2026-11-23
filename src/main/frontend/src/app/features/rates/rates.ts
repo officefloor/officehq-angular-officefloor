@@ -80,6 +80,8 @@ export class Rates {
   protected readonly rateRows = computed(() => this.sheets.current()?.rateRows ?? []);
   protected readonly today = this.sheets.today;
   protected readonly pct = signal('');
+  /** A submit is waiting for its answer: another submit meanwhile is ignored. */
+  private busy = false;
   protected readonly from = signal('');
   protected readonly error = signal('');
   private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
@@ -114,6 +116,16 @@ export class Rates {
 
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      await this.save();
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async save(): Promise<void> {
     this.error.set('');
     const pct = this.pct().trim();
     if (!PCT.test(pct)) {

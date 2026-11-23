@@ -68,6 +68,8 @@ export class Home {
   protected readonly session = inject(Session);
   protected readonly sheets = inject(SheetStore);
   protected readonly name = signal('');
+  /** A submit is waiting for its answer: another submit meanwhile is ignored. */
+  private busy = false;
   protected readonly signinError = signal('');
   protected readonly sheetId = signal('');
   protected readonly sheetError = signal('');
@@ -85,6 +87,16 @@ export class Home {
 
   protected async saveToday(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      await this.storeToday();
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async storeToday(): Promise<void> {
     this.sheetError.set('');
     const today = this.todayInput().trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) {

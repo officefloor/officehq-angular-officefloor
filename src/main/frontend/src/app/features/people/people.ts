@@ -78,6 +78,10 @@ export class People {
   protected readonly grade = signal<Grade>('A');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal('');
+  /** The version of the person the open editor loaded. */
+  private readonly version = signal(0);
+  /** A submit is waiting for its answer: another submit meanwhile is ignored. */
+  private busy = false;
   private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
 
   constructor() {
@@ -102,7 +106,25 @@ export class People {
     this.editingId.set(p.id);
     this.name.set(p.name);
     this.grade.set(p.grade);
+    this.version.set(p.version);
     this.error.set('');
+  }
+
+  /** After an edit conflict: re-read the sheet and fill the open editor with the person as stored. */
+  private async showCurrent(id: number | null): Promise<void> {
+    const sheet = this.sheets.current();
+    if (sheet === null || id === null) return;
+    try {
+      await this.sheets.load(sheet.id);
+    } catch {
+      return;
+    }
+    const p = this.people().find((x) => x.id === id);
+    if (p && this.editingId() === id) {
+      this.name.set(p.name);
+      this.grade.set(p.grade);
+      this.version.set(p.version);
+    }
   }
 
   protected reset(): void {
@@ -114,6 +136,16 @@ export class People {
 
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      await this.save();
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async save(): Promise<void> {
     this.error.set('');
     const person = { name: this.name().trim(), grade: this.grade() };
     if (person.name.trim() === '') {
@@ -125,10 +157,19 @@ export class People {
       if (id === null) {
         await this.sheets.addPerson(person);
       } else {
-        await this.sheets.editPerson(id, person);
+        await this.sheets.editPerson(id, { ...person, version: this.version() });
       }
       this.reset();
     } catch (err) {
+      if (err instanceof HttpErrorResponse && err.status === 409) {
+        await this.showCurrent(id);
+        this.error.set(
+          typeof err.error === 'string' && err.error
+            ? err.error
+            : 'Someone else saved this person since you opened it.',
+        );
+        return;
+      }
       // A refusal (400) carries its reason, e.g. a name already in use on the sheet.
       const reason =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'

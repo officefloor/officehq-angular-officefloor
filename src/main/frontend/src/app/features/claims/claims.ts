@@ -86,6 +86,8 @@ export class Claims {
   private readonly sheets = inject(SheetStore);
   readonly person = input.required<PersonDto>();
   protected readonly amount = signal('');
+  /** A submit is waiting for its answer: another submit meanwhile is ignored. */
+  private busy = false;
   protected readonly date = signal('');
   protected readonly note = signal('');
   protected readonly editingId = signal<number | null>(null);
@@ -151,6 +153,16 @@ export class Claims {
 
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      await this.save();
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async save(): Promise<void> {
     this.error.set('');
     const claim = { amount: this.amount().trim(), date: this.date().trim(), note: this.note().trim() };
     if (!AMOUNT.test(claim.amount)) {
