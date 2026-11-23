@@ -101,11 +101,11 @@ public class Sheet {
         if (poolMembers == null) {
             return;
         }
-        List<PoolMember> moving = poolMembers.stream().filter(m -> m.getPersonId().equals(fromId)).toList();
+        List<PoolMember> moving = poolMembers.stream().filter(m -> java.util.Objects.equals(m.getPersonId(), fromId)).toList();
         for (PoolMember from : moving) {
             poolMembers.remove(from);
             PoolMember existing = poolMembers.stream()
-                    .filter(m -> m.getPool().equals(from.getPool()) && m.getPersonId().equals(intoId))
+                    .filter(m -> m.getPool().equals(from.getPool()) && java.util.Objects.equals(m.getPersonId(), intoId))
                     .findFirst().orElse(null);
             if (existing != null) {
                 poolMembers.remove(existing);
@@ -117,20 +117,85 @@ public class Sheet {
         }
     }
 
-    /** Add the person of {@code personId} to the pool named {@code pool} with {@code share}; false when
-     *  they are already in it. */
     /** Drop every pool membership of the person. */
     public void removePoolMembers(Long personId) {
         if (poolMembers != null) {
-            poolMembers.removeIf(m -> m.getPersonId().equals(personId));
+            poolMembers.removeIf(m -> java.util.Objects.equals(m.getPersonId(), personId));
         }
     }
+
+    /** The name of the pool the pool named {@code pool} is a member of, or null when none. */
+    public String parentPool(String pool) {
+        return poolMembers == null ? null
+                : poolMembers.stream().filter(m -> pool.equals(m.getMemberPool())).map(PoolMember::getPool)
+                        .findFirst().orElse(null);
+    }
+
+    /** How many pools deep the chain below the pool named {@code pool} goes, counting itself (1: no pool
+     *  members). */
+    public int poolHeight(String pool) {
+        return poolHeight(pool, new java.util.HashSet<>());
+    }
+
+    private int poolHeight(String pool, java.util.Set<String> seen) {
+        if (!seen.add(pool)) {
+            return 0;
+        }
+        int below = 0;
+        for (PoolMember m : poolMembers(pool)) {
+            if (m.getMemberPool() != null) {
+                below = Math.max(below, poolHeight(m.getMemberPool(), seen));
+            }
+        }
+        seen.remove(pool);
+        return below + 1;
+    }
+
+    /** How many pools deep the pool named {@code pool} sits, counting itself (1: a member of none). */
+    public int poolDepth(String pool) {
+        int depth = 1;
+        java.util.Set<String> seen = new java.util.HashSet<>(List.of(pool));
+        for (String up = parentPool(pool); up != null && seen.add(up); up = parentPool(up)) {
+            depth++;
+        }
+        return depth;
+    }
+
+    /** Whether the pool named {@code pool} is, or contains through any chain, the pool named {@code other}. */
+    public boolean poolContains(String pool, String other) {
+        java.util.Deque<String> todo = new java.util.ArrayDeque<>(List.of(pool));
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        while (!todo.isEmpty()) {
+            String next = todo.pop();
+            if (next.equals(other)) {
+                return true;
+            }
+            if (seen.add(next)) {
+                poolMembers(next).stream().map(PoolMember::getMemberPool).filter(java.util.Objects::nonNull)
+                        .forEach(todo::push);
+            }
+        }
+        return false;
+    }
+
+    /** Add the pool named {@code member} to the pool named {@code pool} with {@code share}. The caller
+     *  checks it is not already a member of a pool, does not make a cycle and keeps chains three deep. */
+    public void addPoolPoolMember(String pool, String member, BigDecimal share) {
+        if (poolMembers == null) {
+            poolMembers = new ArrayList<>();
+        }
+        poolMembers.add(PoolMember.ofPool(pool, member, share,
+                poolMembers.stream().mapToInt(PoolMember::getSeq).max().orElse(0) + 1));
+    }
+
+    /** Add the person of {@code personId} to the pool named {@code pool} with {@code share}; false when
+     *  they are already in it. */
 
     public boolean addPoolMember(String pool, Long personId, BigDecimal share) {
         if (poolMembers == null) {
             poolMembers = new ArrayList<>();
         }
-        if (poolMembers.stream().anyMatch(m -> m.getPool().equals(pool) && m.getPersonId().equals(personId))) {
+        if (poolMembers.stream().anyMatch(m -> m.getPool().equals(pool) && personId.equals(m.getPersonId()))) {
             return false;
         }
         poolMembers.add(new PoolMember(pool, personId, share,

@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { PersonDto, PoolDto, SheetStore } from '../../core/sheet-store';
+import { PersonDto, PoolDto, PoolMemberDto, SheetStore } from '../../core/sheet-store';
 
 const SHARE = /^\d{1,3}(\.\d{1,2})?$/;
 
@@ -12,7 +12,7 @@ function reasonOf(err: unknown, fallback: string): string {
 }
 
 // One pool's row: its total share and balanced, its members each with their share, and a form that
-// adds a person to it with a share.
+// adds a person, or another pool (pool:<name>), to it with a share.
 @Component({
   selector: 'app-pool-row',
   template: `
@@ -22,8 +22,8 @@ function reasonOf(err: unknown, fallback: string): string {
       · Balanced: <span data-testid="pool-balanced">{{ pool().balanced }}</span>
     </p>
     <ul [attr.aria-label]="'Members of ' + pool().name">
-      @for (m of pool().members; track m.personId) {
-        <li [attr.data-testid]="'pool-member-' + pool().name + '-' + m.personId">
+      @for (m of pool().members; track memberKey(m)) {
+        <li [attr.data-testid]="'pool-member-' + pool().name + '-' + memberKey(m)">
           <span data-testid="pool-member-name">{{ m.name }}</span>:
           <span data-testid="pool-share">{{ m.share }}</span>
           · Cut: <span data-testid="pool-cut">{{ m.cut }}</span>
@@ -36,11 +36,14 @@ function reasonOf(err: unknown, fallback: string): string {
       }
     </ul>
     <form (submit)="add($event)" [attr.aria-label]="'Add member to ' + pool().name">
-      <label [for]="ids.select">Person</label>
+      <label [for]="ids.select">Person or pool</label>
       <select [id]="ids.select" data-testid="pool-member-select" [value]="personId()" (change)="onPerson($event)">
-        <option value="">Choose a person</option>
+        <option value="">Choose a person or pool</option>
         @for (p of people(); track p.id) {
           <option [value]="'' + p.id" [selected]="'' + p.id === personId()">{{ p.name }}</option>
+        }
+        @for (name of poolNames(); track name) {
+          <option [value]="'pool:' + name" [selected]="'pool:' + name === personId()">pool:{{ name }}</option>
         }
       </select>
       <label [for]="ids.share">Share %</label>
@@ -62,6 +65,8 @@ export class PoolRow {
   private readonly sheets = inject(SheetStore);
   readonly pool = input.required<PoolDto>();
   readonly people = input.required<PersonDto[]>();
+  readonly pools = input.required<PoolDto[]>();
+  protected readonly poolNames = computed(() => this.pools().map((p) => p.name));
   protected readonly personId = signal('');
   protected readonly share = signal('');
   protected readonly error = signal('');
@@ -71,6 +76,11 @@ export class PoolRow {
     return { select: `pool-member-select-${n}`, share: `pool-member-share-${n}` };
   })();
   private busy = false;
+
+  /** A member's key in its data-testid: 'pool-<name>' for a pool, else the person's id. */
+  protected memberKey(m: PoolMemberDto): string {
+    return m.memberPool ? 'pool-' + m.memberPool : '' + m.personId;
+  }
 
   protected onPerson(e: Event): void {
     this.personId.set((e.target as HTMLSelectElement).value);
@@ -89,13 +99,19 @@ export class PoolRow {
     try {
       this.error.set('');
       const pool = this.pool();
-      const id = Number(this.personId());
+      const chosen = this.personId();
+      const memberPool = chosen.startsWith('pool:') ? chosen.slice('pool:'.length) : '';
+      const id = Number(chosen);
       const share = this.share().trim();
-      if (!this.personId() || !Number.isFinite(id)) {
-        this.error.set('Choose the person to add to the pool.');
+      if (!chosen || (!memberPool && !Number.isFinite(id))) {
+        this.error.set('Choose the person or pool to add to the pool.');
         return;
       }
-      if (pool.members.some((m) => m.personId === id)) {
+      if (memberPool === pool.name) {
+        this.error.set(`Pool "${pool.name}" cannot contain itself.`);
+        return;
+      }
+      if (!memberPool && pool.members.some((m) => !m.memberPool && m.personId === id)) {
         this.error.set('That person is already in this pool.');
         return;
       }
@@ -109,7 +125,11 @@ export class PoolRow {
         return;
       }
       try {
-        await this.sheets.addPoolMember(pool.name, id, share);
+        if (memberPool) {
+          await this.sheets.addPoolPoolMember(pool.name, memberPool, share);
+        } else {
+          await this.sheets.addPoolMember(pool.name, id, share);
+        }
         this.personId.set('');
         this.share.set('');
       } catch (err) {
@@ -129,7 +149,7 @@ export class PoolRow {
     <section aria-label="Pools">
       <h2>Pools</h2>
       @for (p of pools(); track p.name) {
-        <app-pool-row [attr.data-testid]="'pool-row-' + p.name" [pool]="p" [people]="people()" />
+        <app-pool-row [attr.data-testid]="'pool-row-' + p.name" [pool]="p" [people]="people()" [pools]="pools()" />
       } @empty {
         <p>No pools.</p>
       }

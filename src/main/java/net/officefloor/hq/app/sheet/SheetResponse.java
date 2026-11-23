@@ -207,9 +207,12 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sheet.getParent() == null ? "" : sheet.getParent(), List.of());
     }
 
-    /** A member of a pool: the person's id and name, their share (two decimals), whether they are retired
-     *  and their cut of the sheet's pot (two decimals; "" when the pool is not balanced or there is no pot). */
-    public record PoolMemberRow(long personId, String name, String share, String retired, String cut) {
+    /** A member of a pool: the person's id and name (for a pool as the member: 0 and the pool's name, with
+     *  memberPool its name; "" for a person), their share (two decimals), whether they are retired (a
+     *  pool: no) and their cut of the pool's pot (two decimals; "" when the pool is not balanced or has
+     *  no pot). */
+    public record PoolMemberRow(long personId, String name, String share, String retired, String cut,
+            String memberPool) {
     }
 
     /** One of the sheet's pools: its name, total share (two decimals; a retired member's share counts as
@@ -219,49 +222,96 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
 
     private static final BigDecimal FULL_SHARE = new BigDecimal("100.00");
 
-    /** The sheet's pools in the order they were added, each with its members among {@code people}. */
+    /** A pool worked out: its members shown, whether each is retired, total, balanced and cuts (null: none). */
+    private record PoolWork(List<PoolMember> shown, List<String> names, List<Boolean> retired, BigDecimal total,
+            boolean balanced, List<BigDecimal> cuts) {
+    }
+
+    /** The sheet's pools in the order they were added, each with its members among {@code people}. A pool
+     *  that is a member of none splits the sheet's pot; a pool that is a member of another splits its cut
+     *  there (none when that pool has no cuts). */
     static List<PoolRow> pools(Sheet sheet, List<Person> people) {
         Map<Long, Person> byId = people.stream().collect(Collectors.toMap(Person::getId, p -> p, (a, b) -> a));
-        BigDecimal pot = sheet.getPot();
+        Map<String, PoolWork> done = new java.util.HashMap<>();
         return sheet.getPools().stream().map(pool -> {
-            List<PoolMember> shown = new java.util.ArrayList<>();
-            List<Person> persons = new java.util.ArrayList<>();
-            BigDecimal total = BigDecimal.ZERO.setScale(2);
-            for (PoolMember m : sheet.poolMembers(pool.getName())) {
+            PoolWork work = work(sheet, pool.getName(), byId, done, new java.util.HashSet<>());
+            List<PoolMemberRow> members = new java.util.ArrayList<>();
+            for (int i = 0; i < work.shown().size(); i++) {
+                PoolMember m = work.shown().get(i);
+                members.add(new PoolMemberRow(m.getPersonId() == null ? 0L : m.getPersonId(), work.names().get(i),
+                        m.getShare().setScale(2).toPlainString(), work.retired().get(i) ? "yes" : "no",
+                        work.cuts() == null ? "" : work.cuts().get(i).toPlainString(),
+                        m.getMemberPool() == null ? "" : m.getMemberPool()));
+            }
+            return new PoolRow(pool.getName(), work.total().toPlainString(), work.balanced() ? "yes" : "no", members);
+        }).toList();
+    }
+
+    /** Work out the pool named {@code name}, its pot from the pool above it (worked out first). */
+    private static PoolWork work(Sheet sheet, String name, Map<Long, Person> byId, Map<String, PoolWork> done,
+            java.util.Set<String> visiting) {
+        PoolWork known = done.get(name);
+        if (known != null) {
+            return known;
+        }
+        visiting.add(name);
+        BigDecimal pot = sheet.getPot();
+        String above = sheet.parentPool(name);
+        if (above != null) {
+            pot = null;
+            if (!visiting.contains(above)) {
+                PoolWork up = work(sheet, above, byId, done, visiting);
+                if (up.cuts() != null) {
+                    for (int i = 0; i < up.shown().size(); i++) {
+                        if (name.equals(up.shown().get(i).getMemberPool())) {
+                            pot = up.cuts().get(i);
+                        }
+                    }
+                }
+            }
+        }
+        List<PoolMember> shown = new java.util.ArrayList<>();
+        List<String> names = new java.util.ArrayList<>();
+        List<Boolean> retired = new java.util.ArrayList<>();
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        for (PoolMember m : sheet.poolMembers(name)) {
+            boolean gone;
+            if (m.getMemberPool() != null) {
+                names.add(m.getMemberPool());
+                gone = false;
+            } else {
                 Person person = byId.get(m.getPersonId());
                 if (person == null) {
                     continue;
                 }
-                shown.add(m);
-                persons.add(person);
-                if (!person.isRetired()) {
-                    total = total.add(m.getShare());
-                }
+                names.add(person.getName());
+                gone = person.isRetired();
             }
-            total = total.setScale(2);
-            boolean balanced = total.compareTo(FULL_SHARE) == 0;
-            List<BigDecimal> cuts = balanced && pot != null ? cuts(pot, shown, persons) : null;
-            List<PoolMemberRow> members = new java.util.ArrayList<>();
-            for (int i = 0; i < shown.size(); i++) {
-                Person person = persons.get(i);
-                members.add(new PoolMemberRow(person.getId(), person.getName(),
-                        shown.get(i).getShare().setScale(2).toPlainString(), person.isRetired() ? "yes" : "no",
-                        cuts == null ? "" : cuts.get(i).toPlainString()));
+            shown.add(m);
+            retired.add(gone);
+            if (!gone) {
+                total = total.add(m.getShare());
             }
-            return new PoolRow(pool.getName(), total.toPlainString(), balanced ? "yes" : "no", members);
-        }).toList();
+        }
+        total = total.setScale(2);
+        boolean balanced = total.compareTo(FULL_SHARE) == 0;
+        List<BigDecimal> cuts = balanced && pot != null ? cuts(pot, shown, retired) : null;
+        PoolWork work = new PoolWork(shown, names, retired, total, balanced, cuts);
+        done.put(name, work);
+        visiting.remove(name);
+        return work;
     }
 
     /** Each member's cut of {@code pot}, in the order of {@code members}: the pot times their share over
      *  100, rounded half to even to two decimals (a retired member 0.00); the remainder (the pot minus the
      *  cuts added up) goes to the member, not retired, with the largest share, the earliest added on a tie. */
-    private static List<BigDecimal> cuts(BigDecimal pot, List<PoolMember> members, List<Person> persons) {
+    private static List<BigDecimal> cuts(BigDecimal pot, List<PoolMember> members, List<Boolean> retired) {
         List<BigDecimal> cuts = new java.util.ArrayList<>();
         BigDecimal sum = BigDecimal.ZERO.setScale(2);
         int largest = -1;
         for (int i = 0; i < members.size(); i++) {
             BigDecimal cut = BigDecimal.ZERO.setScale(2);
-            if (!persons.get(i).isRetired()) {
+            if (!retired.get(i)) {
                 BigDecimal share = members.get(i).getShare();
                 cut = pot.multiply(share).divide(FULL_SHARE, 2, java.math.RoundingMode.HALF_EVEN);
                 if (largest < 0 || share.compareTo(members.get(largest).getShare()) > 0) {

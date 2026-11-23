@@ -314,13 +314,17 @@ export interface PoolDto {
   members: PoolMemberDto[];
 }
 
-/** A member of a pool: the person's id and name, their share (two decimals) and whether they are retired. */
+/** A member of a pool: the person's id and name, their share (two decimals) and whether they are retired.
+ *  A pool as the member has personId 0, its name as name and memberPool. */
 export interface PoolMemberDto {
   personId: number;
+  /** The member pool's name; '' when the member is a person. */
+  memberPool: string;
   name: string;
   share: string;
   retired: 'yes' | 'no';
-  /** Their cut of the sheet's pot, two decimals; '' when the pool is not balanced or there is no pot. */
+  /** Their cut of the pool's pot (the sheet's pot, or for a pool that is a member of another its cut
+   *  there), two decimals; '' when the pool is not balanced or has no pot. */
   cut: string;
 }
 
@@ -1086,6 +1090,20 @@ export class SheetStore {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`, { pool, personId, share }),
+    );
+  }
+
+  /** Add another pool to a pool with a share percent. Rejects (HTTP 400) when that pool is already a
+   *  member of a pool, would contain itself, would make a chain of pools more than three deep, or the
+   *  share is not acceptable. */
+  async addPoolPoolMember(pool: string, memberPool: string, share: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/pool-members`, {
+        pool,
+        memberPool,
+        share,
+      }),
     );
   }
 
