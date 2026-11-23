@@ -38,7 +38,7 @@ public class Rollup {
      * due of their counted claims that are overdue (a claim without a figure adds nothing).
      */
     public record Figures(String name, BigDecimal claimed, BigDecimal due, BigDecimal overdue, List<String> aliases,
-            int overdueCount) {
+            int overdueCount, BigDecimal settled, BigDecimal open, BigDecimal cut) {
     }
 
     /** The sheet's figures at one moment, people in the order they were added. */
@@ -53,6 +53,21 @@ public class Rollup {
 
         public BigDecimal overdueTotal() {
             return trimmedSum(people.values().stream().map(Figures::overdue).toList());
+        }
+
+        /** Everyone's settled-total added up, trimmed. */
+        public BigDecimal settledTotal() {
+            return trimmedSum(people.values().stream().map(Figures::settled).toList());
+        }
+
+        /** Everyone's open-total added up, trimmed. */
+        public BigDecimal openTotal() {
+            return trimmedSum(people.values().stream().map(Figures::open).toList());
+        }
+
+        /** Everyone's cut total added up (0.00 for a person with no cut), trimmed. */
+        public BigDecimal cutTotal() {
+            return trimmedSum(people.values().stream().map(Figures::cut).toList());
         }
 
         /** The figures added up, leaving out the single highest and single lowest when there are three or more. */
@@ -93,10 +108,14 @@ public class Rollup {
         var floor = settings.floor(sheetId);
         Dues.Late late = settings.late(sheetId, today);
         BigDecimal cap = settings.cap(sheetId).orElse(null);
-        Map<Long, BigDecimal> cutTotals = cap == null ? Map.of() : poolCuts.personTotals(sheetId);
+        Map<Long, BigDecimal> cutTotals = poolCuts.personTotals(sheetId);
         Map<Long, Figures> out = new LinkedHashMap<>();
         List<Person> sheetPeople = people.list(sheetId);
         Map<Long, BigDecimal> parts = shareParts(sheetPeople, sheetClaims, today, book, floor, late);
+        Map<Long, BigDecimal> settledParts = shareParts(sheetPeople, sheetClaims, today, book, floor, late,
+                c -> c.status() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED);
+        Map<Long, BigDecimal> openParts = shareParts(sheetPeople, sheetClaims, today, book, floor, late,
+                c -> c.status().isOpen());
         for (Person p : sheetPeople) {
             List<Claim> theirs = new ArrayList<>();
             for (Claim c : sheetClaims) {
@@ -107,6 +126,8 @@ public class Rollup {
             var leftOut = p.leftOutLive(today);
             BigDecimal claimed = BigDecimal.ZERO.setScale(2);
             BigDecimal overdue = BigDecimal.ZERO.setScale(2);
+            BigDecimal settled = BigDecimal.ZERO.setScale(2);
+            BigDecimal open = BigDecimal.ZERO.setScale(2);
             int overdueCount = 0;
             boolean retiredNow = p.retiredOn(today);
             for (Claim c : theirs) {
@@ -114,6 +135,16 @@ public class Rollup {
                     claimed = claimed.add(c.amount()); // a correction is left out of claimed; a hold is not
                 }
                 if (Dues.countsLive(c, leftOut)) {
+                    if (c.status() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED || c.status().isOpen()) {
+                        BigDecimal d = Dues.due(c, rateOn(book.rates(c.id()), p.gradeOn(c.date()), c.date()), floor, late);
+                        if (d != null) {
+                            if (c.status() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED) {
+                                settled = settled.add(d);
+                            } else {
+                                open = open.add(d);
+                            }
+                        }
+                    }
                     if (Dues.overdue(c, late)) {
                         overdueCount++;
                         BigDecimal d = Dues.due(c, rateOn(book.rates(c.id()), p.gradeOn(c.date()), c.date()), floor, late);
@@ -131,7 +162,10 @@ public class Rollup {
                 due = (due == null ? BigDecimal.ZERO.setScale(2) : due).add(part);
             }
             out.put(p.id(), new Figures(p.name(), claimed.setScale(2), Dues.capped(due, cap, cutTotals.getOrDefault(p.id(), BigDecimal.ZERO)), overdue.setScale(2),
-                    p.aliases() == null ? List.of() : List.copyOf(p.aliases()), overdueCount));
+                    p.aliases() == null ? List.of() : List.copyOf(p.aliases()), overdueCount,
+                    settled.add(settledParts.getOrDefault(p.id(), BigDecimal.ZERO)).setScale(2),
+                    open.add(openParts.getOrDefault(p.id(), BigDecimal.ZERO)).setScale(2),
+                    cutTotals.getOrDefault(p.id(), BigDecimal.ZERO).setScale(2)));
         }
         return new Snapshot(out);
     }
@@ -145,6 +179,13 @@ public class Rollup {
      */
     public static Map<Long, BigDecimal> shareParts(List<Person> sheetPeople, List<Claim> sheetClaims, LocalDate today,
             RateRepository.RateBook book, java.util.function.Function<LocalDate, BigDecimal> floor, Dues.Late late) {
+        return shareParts(sheetPeople, sheetClaims, today, book, floor, late, c -> true);
+    }
+
+    /** As {@link #shareParts(List, List, LocalDate, RateRepository.RateBook, java.util.function.Function, Dues.Late)}, over only the claims {@code which} picks. */
+    public static Map<Long, BigDecimal> shareParts(List<Person> sheetPeople, List<Claim> sheetClaims, LocalDate today,
+            RateRepository.RateBook book, java.util.function.Function<LocalDate, BigDecimal> floor, Dues.Late late,
+            java.util.function.Predicate<Claim> which) {
         Map<Long, Person> byId = new LinkedHashMap<>();
         for (Person p : sheetPeople) {
             byId.put(p.id(), p);
@@ -152,7 +193,7 @@ public class Rollup {
         Map<Long, BigDecimal> parts = new LinkedHashMap<>();
         for (Claim c : sheetClaims) {
             Person owner = byId.get(c.personId());
-            if (owner == null || c.shares() == null || c.shares().isEmpty() || !Dues.countsLive(c, owner.leftOutLive(today))) {
+            if (owner == null || !which.test(c) || c.shares() == null || c.shares().isEmpty() || !Dues.countsLive(c, owner.leftOutLive(today))) {
                 continue;
             }
             BigDecimal d = Dues.due(c, rateOn(book.rates(c.id()), owner.gradeOn(c.date()), c.date()), floor, late);

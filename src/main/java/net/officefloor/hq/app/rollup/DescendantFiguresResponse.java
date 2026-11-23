@@ -18,11 +18,14 @@ public record DescendantFiguresResponse(int sheets, int people, String dueTotal,
         java.util.Map<String, Integer> ownStatusCounts, java.util.List<PersonFigures> persons,
         java.util.List<PersonFigures> ownPersons, int overdueCount, int ownOverdueCount) {
 
-    /** One person's figures: {@code dueTotal} null when n/a. */
-    public record PersonFigures(String name, java.util.List<String> aliases, String dueTotal, String overdueTotal) {
+    /** One person's figures: {@code dueTotal} null when n/a; their settled-total, open-total and cut total (0.00 when none). */
+    public record PersonFigures(String name, java.util.List<String> aliases, String dueTotal, String overdueTotal,
+            String settledTotal, String openTotal, String cutTotal) {
         static PersonFigures from(Rollup.Figures f) {
             return new PersonFigures(f.name(), f.aliases(),
-                    f.due() == null ? null : f.due().setScale(2).toPlainString(), f.overdue().setScale(2).toPlainString());
+                    f.due() == null ? null : f.due().setScale(2).toPlainString(), f.overdue().setScale(2).toPlainString(),
+                    f.settled().setScale(2).toPlainString(), f.open().setScale(2).toPlainString(),
+                    f.cut().setScale(2).toPlainString());
         }
     }
 }

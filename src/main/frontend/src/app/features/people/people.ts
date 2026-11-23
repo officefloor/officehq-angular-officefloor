@@ -61,6 +61,9 @@ type SortKey = 'added' | 'name' | 'grade' | 'due-total';
         Consolidated — People: <strong data-testid="consolidated-people-count">{{ consolidated().people }}</strong>
         · Due-total: <strong data-testid="consolidated-due-total">{{ consolidated().dueTotal }}</strong>
         · Overdue-total: <strong data-testid="consolidated-overdue-total">{{ consolidated().overdueTotal }}</strong>
+        · Settled-total: <strong data-testid="consolidated-settled-total">{{ consolidated().settledTotal }}</strong>
+        · Open-total: <strong data-testid="consolidated-open-total">{{ consolidated().openTotal }}</strong>
+        · Cut total: <strong data-testid="consolidated-cut-total">{{ consolidated().cutTotal }}</strong>
         @for (g of consolidated().grades; track g.grade) {
           · Grade {{ g.grade }} due-total:
           <strong [attr.data-testid]="'consolidated-grade-' + g.grade + '-due-total'">{{ g.due }}</strong>
@@ -1718,12 +1721,10 @@ export class People {
     }
     return totals;
   });
-  /** The sheet's cut total, in cents: everyone's cut total added up. */
+  /** The sheet's cut total, in cents: everyone's cut total (0.00 for none) added up, trimmed (see {@link trimmedSum}). */
   protected readonly cutTotal = computed(() => {
-    const ids = new Set(this.people().map((p) => p.id));
-    let total = 0;
-    for (const [id, cents] of this.cutTotals()) if (ids.has(id)) total += cents;
-    return total;
+    const cuts = this.cutTotals();
+    return trimmedSum(this.people().map((p) => cuts.get(p.id) ?? 0));
   });
   /** The sheet's open due by age, in whole cents: everyone's age buckets added up (not trimmed). */
   protected readonly agedTotals = computed(() => {
@@ -1735,15 +1736,13 @@ export class People {
     }
     return totals;
   });
-  /** The sheet's settled-total and open-total: everyone's figure added up (not trimmed). */
+  /** The sheet's settled-total and open-total: everyone's figure added up, trimmed (see {@link trimmedSum}). */
   protected readonly settledOpenTotals = computed(() => {
-    let settled = 0;
-    let open = 0;
-    for (const f of this.settledOpen().values()) {
-      settled += f.settled;
-      open += f.open;
-    }
-    return { settled: formatCents(settled), open: formatCents(open) };
+    const figures = [...this.settledOpen().values()];
+    return {
+      settled: formatCents(trimmedSum(figures.map((f) => f.settled))),
+      open: formatCents(trimmedSum(figures.map((f) => f.open))),
+    };
   });
   /**
    * The signed-in user's person: the one whose name or alias is the user's name (as names are compared:
@@ -1834,7 +1833,8 @@ export class People {
   private readonly reads = inject(StoreReads);
   /**
    * The consolidated figures over this sheet and all its descendants: the people (people whose names or
-   * aliases match, as names are compared, counted once), and the due-total and overdue-total trimmed once over
+   * aliases match, as names are compared, counted once), and the due-total, overdue-total, settled-total, open-total
+   * and cut total trimmed once over
    * every person of the tree. A sheet with no children shows its own.
    */
   protected readonly consolidated = computed(() => {
@@ -1842,16 +1842,21 @@ export class People {
     // While the sheet is shown as of a date, every sheet of the tree (its own too) is read by the store as it stood then.
     const live = this.asOf.date() !== null && below !== null;
     // Every person of the tree: the sheet's own (as it stands now, or as of the date) and the descendants'.
-    let persons: { names: string[]; due: number | null; overdue: number }[];
+    let persons: TreePerson[];
     if (live) {
       persons = (below.ownPersons ?? []).map(toTreePerson);
     } else {
       const due = this.dueCentsByPerson();
       const overdue = this.overdue();
+      const settledOpen = this.settledOpen();
+      const cuts = this.cutTotals();
       persons = this.people().map((p) => ({
         names: [p.name, ...(p.aliases ?? [])],
         due: due.get(p.id) ?? null,
         overdue: overdue.get(p.id)?.cents ?? 0,
+        settled: settledOpen.get(p.id)?.settled ?? 0,
+        open: settledOpen.get(p.id)?.open ?? 0,
+        cut: cuts.get(p.id) ?? 0,
       }));
     }
     persons = persons.concat((below?.persons ?? []).map(toTreePerson));
@@ -1872,6 +1877,9 @@ export class People {
       // trimmed once over every person of the tree
       dueTotal: formatCents(trimmedSum(persons.flatMap((p) => (p.due === null ? [] : [p.due])))),
       overdueTotal: formatCents(trimmedSum(persons.map((p) => p.overdue))),
+      settledTotal: formatCents(trimmedSum(persons.map((p) => p.settled))),
+      openTotal: formatCents(trimmedSum(persons.map((p) => p.open))),
+      cutTotal: formatCents(trimmedSum(persons.map((p) => p.cut))),
     };
   });
   protected readonly formatCents = formatCents;
@@ -3602,11 +3610,24 @@ function roundHalfEven(n: bigint, d: bigint): bigint {
 }
 
 /** A person of the tree from the store's figures: their name and aliases, due (null: n/a) and overdue in cents. */
-function toTreePerson(p: PersonFigures): { names: string[]; due: number | null; overdue: number } {
+/** One person of the tree, as the consolidated figures use them: their names and figures in cents (due null: n/a). */
+interface TreePerson {
+  names: string[];
+  due: number | null;
+  overdue: number;
+  settled: number;
+  open: number;
+  cut: number;
+}
+
+function toTreePerson(p: PersonFigures): TreePerson {
   return {
     names: [p.name, ...(p.aliases ?? [])],
     due: p.dueTotal === null || p.dueTotal === undefined ? null : toCents(p.dueTotal),
     overdue: toCents(p.overdueTotal ?? '0.00'),
+    settled: toCents(p.settledTotal ?? '0.00'),
+    open: toCents(p.openTotal ?? '0.00'),
+    cut: toCents(p.cutTotal ?? '0.00'),
   };
 }
 

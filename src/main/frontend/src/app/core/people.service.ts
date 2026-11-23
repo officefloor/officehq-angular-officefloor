@@ -173,6 +173,10 @@ export interface PersonFigures {
   aliases: string[];
   dueTotal: string | null;
   overdueTotal: string;
+  /** Their settled-total, open-total and cut total (0.00 when none). */
+  settledTotal?: string;
+  openTotal?: string;
+  cutTotal?: string;
 }
 
 /** The people on a sheet, read from and written to the store. */
