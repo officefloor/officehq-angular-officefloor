@@ -42,6 +42,8 @@ export interface ClaimDto {
   splitFrom: string;
   /** The user whose open editor locks the claim for everyone else; '' when not locked. */
   lockedBy: string;
+  /** 'yes' when the claim was added while its period was soft-closed; else 'no'. */
+  lateEntry: 'yes' | 'no';
 }
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
@@ -279,8 +281,9 @@ export interface PeriodDto {
   to: string;
   /** Once closed, the due-total fixed when it was closed. */
   dueTotal: string;
-  /** 'yes' once the period was closed: no claim dated in it can then be changed. */
-  closed: 'yes' | 'no';
+  /** 'yes' once the period was closed: no claim dated in it can then be changed; 'soft' once it was
+   *  soft-closed: its figures are fixed but claims dated in it can still be changed. */
+  closed: 'yes' | 'no' | 'soft';
 }
 
 export interface PeriodInput {
@@ -655,6 +658,18 @@ export class SheetStore {
     await this.apply(
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/close`,
+        {},
+      ),
+    );
+  }
+
+  /** Soft-close a period of the active sheet, fixing its figures while claims dated in it can still
+   *  be changed. Rejects when it is already closed or soft-closed. */
+  async softClosePeriod(name: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/soft-close`,
         {},
       ),
     );

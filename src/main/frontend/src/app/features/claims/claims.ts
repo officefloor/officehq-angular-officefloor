@@ -78,6 +78,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             @if (c.deferredUntil) {until }<span data-testid="claim-deferred-until">{{ c.deferredUntil }}</span>
             — proofs <span data-testid="claim-proofs">{{ c.proofs }}</span>
             @if (c.splitFrom) {— split from No. }<span data-testid="claim-split-from">{{ c.splitFrom }}</span>
+            — late entry <span data-testid="claim-late-entry">{{ c.lateEntry }}</span>
             <ol aria-label="Status log">
               @for (line of c.log; track $index) {
                 <li data-testid="claim-log-line">{{ line }}</li>

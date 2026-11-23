@@ -24,7 +24,7 @@ import net.officefloor.hq.app.sheet.Sheet;
 public record ClaimResponse(long id, String amount, String date, String note, String due,
         String status, String number, String openedBy, String stated, String period, String dueBy,
         String overdue, String corrects, java.util.List<String> log, String deferred, String deferredUntil,
-        int proofs, String splitFrom, String lockedBy) {
+        int proofs, String splitFrom, String lockedBy, String lateEntry) {
 
     /** {@code pct} is the rate for the claim's person's grade on the claim's date, or null when none;
      *  {@code period} is the name of the period containing the claim's date ("" when none). The
@@ -43,7 +43,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
                 claim.isDeferredOn(sheet.getToday()) ? "yes" : "no",
                 claim.getDeferredUntil() != null ? claim.getDeferredUntil().toString() : "",
                 claim.getProofs(), claim.getSplitFrom() == null ? "" : claim.getSplitFrom(),
-                claim.getLockedBy() == null ? "" : claim.getLockedBy());
+                claim.getLockedBy() == null ? "" : claim.getLockedBy(), claim.isLateEntry() ? "yes" : "no");
     }
 
     /** The claim's due-by: the one fixed when it was created (or, for a claim without one, its date

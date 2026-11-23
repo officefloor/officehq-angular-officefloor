@@ -1,0 +1,17 @@
+# Soft-close a period: fix its due-total and each person's figure for it at what they are now, while
+# claims dated in it can still be changed. A period already closed or soft-closed is refused (400).
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: softClose
+softClose:
+  class: net.officefloor.hq.app.period.SoftClosePeriod
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.period.AuditPeriodSoftClosed
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

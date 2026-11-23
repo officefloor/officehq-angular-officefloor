@@ -11,7 +11,7 @@ import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
-/** Close the named period, fixing its due-total at what it is now; a period already closed is
+/** Close the named period, fixing its due-total at what it is now (afresh for a soft-closed one); a period already closed is
  *  refused, as is a user whose role the permission matrix does not allow to close. */
 public class ClosePeriod {
 
@@ -27,7 +27,7 @@ public class ClosePeriod {
         if (!sheet.allows("close", role)) {
             throw new InvalidPeriodException("A " + role + " may not close a period on this sheet.");
         }
-        if (period.isClosed()) {
+        if (period.isHardClosed()) {
             throw new InvalidPeriodException("The period " + period.getName() + " is already closed.");
         }
         closeNow(period, sheet, all, periods, people, claims, rates, statements);
@@ -38,6 +38,14 @@ public class ClosePeriod {
      *  person's due-total for it at what they are now, and save it. */
     static void closeNow(Period period, Sheet sheet, java.util.List<Period> all, PeriodRepository periods,
             PersonRepository people, ClaimRepository claims, RateRepository rates, StatementRepository statements) {
+        fixNow(period, false, sheet, all, periods, people, claims, rates, statements);
+    }
+
+    /** As {@link #closeNow}, but soft-closing ({@code soft}) or closing the period. Its figures are
+     *  worked out live (as if open) so a soft-closed period being closed fixes them afresh. */
+    static void fixNow(Period period, boolean soft, Sheet sheet, java.util.List<Period> all, PeriodRepository periods,
+            PersonRepository people, ClaimRepository claims, RateRepository rates, StatementRepository statements) {
+        period.reopen();
         SheetResponse now = SheetResponse.from(sheet, people.findBySheetIdOrderByIdAsc(sheet.getId()),
                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findBySheetId(sheet.getId()),
                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), all);
@@ -47,7 +55,11 @@ public class ClosePeriod {
         now.people().forEach(p -> personTotals.put(p.id(), p.periodTotals().stream()
                 .filter(t -> t.period().equals(period.getName())).map(t -> new BigDecimal(t.dueTotal()))
                 .findFirst().orElse(BigDecimal.ZERO.setScale(2))));
-        period.close(total, personTotals);
+        if (soft) {
+            period.softClose(total, personTotals);
+        } else {
+            period.close(total, personTotals);
+        }
         periods.save(period);
     }
 }

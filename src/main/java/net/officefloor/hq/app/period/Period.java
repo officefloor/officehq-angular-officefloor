@@ -34,6 +34,10 @@ public class Period {
     @Column(nullable = false)
     private boolean closed;
 
+    /** True while the period is soft-closed (closed is then true too): figures fixed, claims still changeable. */
+    @Column(name = "soft_closed", nullable = false)
+    private boolean softClosed;
+
     @Column(name = "closed_total")
     private BigDecimal closedTotal;
 
@@ -79,6 +83,22 @@ public class Period {
         return closed;
     }
 
+    /** Whether the period is soft-closed: its figures fixed, but claims dated in it still changeable. */
+    public boolean isSoftClosed() {
+        return closed && softClosed;
+    }
+
+    /** Whether the period is fully closed (not soft): no claim dated in it can be changed. */
+    public boolean isHardClosed() {
+        return closed && !softClosed;
+    }
+
+    /** Soft-close the period, fixing its due-total and each person's figure as a close does. */
+    public void softClose(BigDecimal total, java.util.Map<Long, BigDecimal> personTotals) {
+        close(total, personTotals);
+        this.softClosed = true;
+    }
+
     /** The due-total fixed when the period was closed; null while open. */
     public BigDecimal getClosedTotal() {
         return closedTotal;
@@ -93,6 +113,7 @@ public class Period {
      *  {@code personTotals} (by person id). */
     public void close(BigDecimal total, java.util.Map<Long, BigDecimal> personTotals) {
         this.closed = true;
+        this.softClosed = false;
         this.closedTotal = total;
         this.closedPersonTotals.clear();
         this.closedPersonTotals.putAll(personTotals);
@@ -106,13 +127,19 @@ public class Period {
     /** Reopen the period: its due-total is live again. */
     public void reopen() {
         this.closed = false;
+        this.softClosed = false;
         this.closedTotal = null;
         this.closedPersonTotals.clear();
     }
 
-    /** The closed period containing {@code date}, or null when none does. */
+    /** The (fully, not soft) closed period containing {@code date}, or null when none does. */
     public static Period closedOn(Collection<Period> periods, LocalDate date) {
-        return periods.stream().filter(p -> p.closed && p.contains(date)).findFirst().orElse(null);
+        return periods.stream().filter(p -> p.isHardClosed() && p.contains(date)).findFirst().orElse(null);
+    }
+
+    /** The soft-closed period containing {@code date}, or null when none does. */
+    public static Period softClosedOn(Collection<Period> periods, LocalDate date) {
+        return periods.stream().filter(p -> p.isSoftClosed() && p.contains(date)).findFirst().orElse(null);
     }
 
     /** Whether {@code date} falls in this period (both ends included). */

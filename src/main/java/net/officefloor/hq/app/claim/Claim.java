@@ -84,6 +84,18 @@ public class Claim {
     @Column(name = "deferred_until")
     private LocalDate deferredUntil;
 
+    /** True when the claim was added while the period containing its date was soft-closed. */
+    @Column(name = "late_entry", nullable = false)
+    private boolean lateEntry;
+
+    public boolean isLateEntry() {
+        return lateEntry;
+    }
+
+    public void setLateEntry(boolean lateEntry) {
+        this.lateEntry = lateEntry;
+    }
+
     /** For a claim split off another: the number of the claim it was split from; null otherwise. */
     @Column(name = "split_from")
     private String splitFrom;

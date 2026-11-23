@@ -5,7 +5,7 @@ import java.util.List;
 import net.officefloor.hq.app.period.Period;
 import net.officefloor.hq.app.period.PeriodRepository;
 
-/** Refuses a change to a claim dated inside a closed period. */
+/** Refuses a change to a claim dated inside a (fully) closed period; tells a late entry (dated inside a soft-closed one). */
 final class ClosedPeriods {
 
     private ClosedPeriods() {
@@ -24,5 +24,10 @@ final class ClosedPeriods {
                         + " cannot be " + what + ".");
             }
         }
+    }
+
+    /** Whether {@code date} falls inside a soft-closed period of the sheet (a claim added then is a late entry). */
+    static boolean isLateEntry(PeriodRepository periods, String sheetId, LocalDate date) {
+        return Period.softClosedOn(periods.findBySheetIdOrderByFromAsc(sheetId), date) != null;
     }
 }

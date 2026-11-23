@@ -5,7 +5,7 @@ import { SheetStore } from '../../core/sheet-store';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // The sheet's periods, each with the due-total of the counting claims dated in it (fixed once it is
-// closed), whether it is closed, a button that closes it and one that reopens it (stewards only), and a form that adds one.
+// closed), whether it is closed, a button that closes it, one that soft-closes it (figures fixed, claims still changeable) and one that reopens it (stewards only), and a form that adds one.
 @Component({
   selector: 'app-periods',
   template: `
@@ -32,7 +32,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               <td data-testid="period-due-total">{{ p.dueTotal }}</td>
               <td data-testid="period-closed">{{ p.closed }}</td>
               <td>
-                @if (p.closed === 'no') {
+                @if (p.closed !== 'yes') {
                   <button
                     type="button"
                     data-testid="period-close"
@@ -42,6 +42,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
                     Close
                   </button>
                 }
+                <button
+                  type="button"
+                  data-testid="period-soft-close"
+                  [attr.aria-label]="'Soft-close period ' + p.name"
+                  (click)="softClose(p.name)"
+                >
+                  Soft-close
+                </button>
                 <button
                   type="button"
                   data-testid="period-reopen"
@@ -227,6 +235,17 @@ export class Periods {
       const reason =
         err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(name, reason || 'The period could not be closed.');
+    }
+  }
+
+  protected async softClose(name: string): Promise<void> {
+    this.setRowError(name, '');
+    try {
+      await this.sheets.softClosePeriod(name);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(name, reason || 'The period could not be soft-closed.');
     }
   }
 

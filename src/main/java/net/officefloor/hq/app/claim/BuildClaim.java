@@ -20,6 +20,7 @@ public class BuildClaim {
                 input.corrects());
         LocalDate date = input.dateOn(sheet);
         claim.setDueBy(date.plusDays(person.termsOn(sheet, date)));
+        claim.setLateEntry(ClosedPeriods.isLateEntry(periods, sheet.getId(), date));
         claim.setCorrectsDate(Corrections.correctedDate(repository, sheet.getId(), person.getId(), input));
         ClaimLog.record(claim, sheet, person, rates, net.officefloor.hq.app.Audit.user(http));
         repository.save(claim);

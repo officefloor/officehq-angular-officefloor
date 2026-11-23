@@ -50,6 +50,7 @@ public class PasteClaims {
             Claim claim = new Claim(sheet.getId(), person.getId(), input.amount(), date, input.note(),
                     input.corrects());
             claim.setDueBy(date.plusDays(person.termsOn(sheet, date)));
+            claim.setLateEntry(ClosedPeriods.isLateEntry(periods, sheet.getId(), date));
             claim.setCorrectsDate(Corrections.correctedDate(claims, sheet.getId(), person.getId(), input));
             ClaimLog.record(claim, sheet, person, rates, user);
             claims.save(claim);
@@ -59,6 +60,10 @@ public class PasteClaims {
             ClaimInput input = pasted.lines().get(i).input();
             audit.change("CLAIM_ADDED", sheet.getId(), user, "person=" + persons.get(i).getName(),
                     "amount=" + input.amount().setScale(2).toPlainString(), "date=" + input.dateOn(sheet));
+            if (ClosedPeriods.isLateEntry(periods, sheet.getId(), input.dateOn(sheet))) {
+                audit.change("LATE_ENTRY", sheet.getId(), user, "person=" + persons.get(i).getName(),
+                        "amount=" + input.amount().setScale(2).toPlainString(), "date=" + input.dateOn(sheet));
+            }
         }
         RollupLines.record(before, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit, user);
         resultOut.set(new PasteClaimsResult(persons.size()));

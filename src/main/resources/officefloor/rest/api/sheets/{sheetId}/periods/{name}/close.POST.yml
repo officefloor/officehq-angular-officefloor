@@ -1,4 +1,5 @@
-# Close a period: fix its due-total at what it is now. A period already closed is refused (400).
+# Close a period: fix its due-total at what it is now (afresh for a soft-closed one). A period already
+# closed (not soft) is refused (400).
 load:
   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
   govern: [ transaction ]
