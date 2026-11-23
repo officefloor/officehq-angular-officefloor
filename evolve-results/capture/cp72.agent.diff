@@ -1,0 +1,126 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index ce0c57b..0759b27 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -350,8 +350,10 @@ public class Claim {
+ 
+     /** Whether the claim counts toward live totals for its {@code person} on the sheet's {@code today}:
+      *  a deferred claim counts in none; an OPEN or PENDING claim dated within one of their holds counts
+-     *  in none, unless a statement binds it. */
++     *  in none, unless a statement binds it; so does every OPEN or PENDING claim, unless a statement binds it,
++     *  once the person's retirement date is reached on {@code today}. */
+     public boolean countsFor(net.officefloor.hq.app.person.Person person, LocalDate today) {
+-        return !isDeferredOn(today) && getStatus().countsFor(person.heldOn(getDate()) && !isBound());
++        return !isDeferredOn(today)
++                && getStatus().countsFor((person.heldOn(getDate()) || person.retiredOn(today)) && !isBound());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 5a8e781..94c6a3f 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -163,6 +163,12 @@ public class Person {
+         return retiredFrom != null && date.isAfter(retiredFrom);
+     }
+ 
++    /** Whether the person's retirement date is reached on {@code today} (today on or after it): their
++     *  OPEN and PENDING claims, unless a statement binds them, then count in no live total. */
++    public boolean retiredOn(LocalDate today) {
++        return retiredFrom != null && today != null && !today.isBefore(retiredFrom);
++    }
++
+     /** Whether the person has any hold. */
+     public boolean isHeld() {
+         return !holds.isEmpty();
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 82cabad..14192a5 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -56,16 +56,22 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         }
+     }
+ 
+-    /** Whether the shown {@code claim} of this person counts toward live totals: its status counts,
+-     *  and when OPEN or PENDING and dated within a hold, a statement binds it. */
+-    public boolean counts(ClaimResponse claim) {
++    /** Whether this person's retirement date is reached on {@code today} (today on or after it). */
++    public boolean retiredOn(LocalDate today) {
++        return !retiredFrom.isEmpty() && today != null && !today.isBefore(LocalDate.parse(retiredFrom));
++    }
++
++    /** Whether the shown {@code claim} of this person counts toward live totals on the sheet's
++     *  {@code today}: its status counts, and when OPEN or PENDING and dated within a hold, or once the
++     *  person's retirement date is reached, a statement binds it. */
++    public boolean counts(ClaimResponse claim, LocalDate today) {
+         net.officefloor.hq.app.claim.ClaimStatus status = net.officefloor.hq.app.claim.ClaimStatus.valueOf(claim.status());
+         boolean bound = "yes".equals(claim.stated()) && status != net.officefloor.hq.app.claim.ClaimStatus.PENDING;
+         LocalDate date = LocalDate.parse(claim.date());
+         if ("yes".equals(claim.deferred())) {
+             return false;
+         }
+-        return status.countsFor(!bound && holds.stream().anyMatch(h -> h.covers(date)));
++        return status.countsFor(!bound && (retiredOn(today) || holds.stream().anyMatch(h -> h.covers(date))));
+     }
+ 
+     private static final java.util.regex.Pattern LOG_LINE =
+@@ -90,9 +96,9 @@ public record PersonResponse(long id, String name, String grade, long version, S
+ 
+     /** Whether the shown {@code claim} of this person counts toward a period ending {@code end}: by the
+      *  status it had at the end of that day (see {@link #statusAsOf}), a deferred claim left out, and a
+-     *  claim still open now (OPEN or PENDING), unbound and dated within a hold, left out as the live
+-     *  rules say. */
+-    public boolean countsAsOf(ClaimResponse claim, LocalDate end) {
++     *  claim still open now (OPEN or PENDING), unbound and dated within a hold or of a person whose
++     *  retirement date is reached on the sheet's {@code today}, left out as the live rules say. */
++    public boolean countsAsOf(ClaimResponse claim, LocalDate end, LocalDate today) {
+         net.officefloor.hq.app.claim.ClaimStatus status = statusAsOf(claim, end);
+         if (status == null || "yes".equals(claim.deferred())) {
+             return false;
+@@ -100,8 +106,8 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         net.officefloor.hq.app.claim.ClaimStatus now = net.officefloor.hq.app.claim.ClaimStatus.valueOf(claim.status());
+         boolean bound = "yes".equals(claim.stated()) && now != net.officefloor.hq.app.claim.ClaimStatus.PENDING;
+         LocalDate date = LocalDate.parse(claim.date());
+-        if (now.isOpen() && !bound && holds.stream().anyMatch(h -> h.covers(date))) {
+-            return false; // a hold takes a claim still open out of totals
++        if (now.isOpen() && !bound && (retiredOn(today) || holds.stream().anyMatch(h -> h.covers(date)))) {
++            return false; // a hold, or a retirement reached, takes a claim still open out of totals
+         }
+         return status.counts();
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index bd9d388..62eabe8 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -137,7 +137,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 .toList();
+         List<Period> sortedPeriods = periods.stream().sorted(Comparator.comparing(Period::getFrom)).toList();
+         shown = shown.stream().map(p -> p.withPeriodTotals(sortedPeriods.stream()
+-                .map(pd -> new PersonResponse.PeriodTotal(pd.getName(), personPeriodDue(p, pd).toPlainString()))
++                .map(pd -> new PersonResponse.PeriodTotal(pd.getName(), personPeriodDue(p, pd, sheet.getToday()).toPlainString()))
+                 .toList())).toList();
+         final List<PersonResponse> withPeriods = shown;
+         List<PeriodRow> periodRows = sortedPeriods.stream()
+@@ -185,19 +185,19 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+     /** The person's due-total for the period: fixed when it was closed (0.00 for a person added since),
+      *  else the due of their claims
+      *  that count dated in it, skipping n/a. */
+-    private static BigDecimal personPeriodDue(PersonResponse person, Period period) {
++    private static BigDecimal personPeriodDue(PersonResponse person, Period period, LocalDate today) {
+         if (period.isClosed()) {
+             return period.closedTotalOf(person.id());
+         }
+-        return livePeriodDue(person, period);
++        return livePeriodDue(person, period, today);
+     }
+ 
+     /** The due of the person's claims dated in the period that counted by the status they had at the end
+      *  of its last day (see {@link PersonResponse#countsAsOf}), each at the due shown now, skipping n/a
+      *  (two decimals). */
+-    private static BigDecimal livePeriodDue(PersonResponse person, Period period) {
++    private static BigDecimal livePeriodDue(PersonResponse person, Period period, LocalDate today) {
+         return person.claims().stream()
+-                .filter(c -> c.period().equals(period.getName()) && person.countsAsOf(c, period.getTo())
++                .filter(c -> c.period().equals(period.getName()) && person.countsAsOf(c, period.getTo(), today)
+                         && !"n/a".equals(c.due()))
+                 .map(c -> new BigDecimal(c.due())).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+     }
