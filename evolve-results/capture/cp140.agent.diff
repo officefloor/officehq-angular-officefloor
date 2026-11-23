@@ -1,0 +1,54 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index d187229..4cad2eb 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -329,8 +329,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+     /** Each member's cut of {@code pot}, in the order of {@code members}. A member with a cut is one neither
+      *  retired nor on a hold in force on the sheet's today; any other member gets 0.00. Each member with a cut
+      *  gets the pot times their share over the shares of the members with a cut added up, rounded half to
+-     *  even to two decimals; the remainder (the pot minus the cuts added up) goes to the member with a cut
+-     *  with the largest share, the earliest added on a tie, so a retired or held member's share is spread
++     *  even to two decimals; the remainder (the pot minus the cuts added up) goes to the member with
++     *  the smallest non-zero cut, the latest added on a tie (when no cut is non-zero, to the last member with
++     *  a cut), so a retired or held member's share is spread
+      *  over the members with a cut in proportion to their shares. When no member has a cut, each gets 0.00
+      *  (a pool whose every member is retired has no cuts at all: see {@link #work}). A member
+      *  whose membership dates do not include the sheet's today is left out entirely: its cut is null. */
+@@ -344,7 +345,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         }
+         List<BigDecimal> cuts = new java.util.ArrayList<>();
+         BigDecimal sum = BigDecimal.ZERO.setScale(2);
+-        int largest = -1;
++        int last = -1;
+         for (int i = 0; i < members.size(); i++) {
+             if (!inDates.get(i)) {
+                 cuts.add(null);
+@@ -354,15 +355,24 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+             if (!retired.get(i) && !held.get(i) && shares.signum() > 0) {
+                 BigDecimal share = members.get(i).getShare();
+                 cut = pot.multiply(share).divide(shares, 2, java.math.RoundingMode.HALF_EVEN);
+-                if (largest < 0 || share.compareTo(members.get(largest).getShare()) > 0) {
+-                    largest = i;
++                if (share.signum() > 0) {
++                    last = i;
+                 }
+             }
+             cuts.add(cut);
+             sum = sum.add(cut);
+         }
+-        if (largest >= 0) {
+-            cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)).setScale(2));
++        int smallest = -1;
++        for (int i = 0; i < cuts.size(); i++) {
++            BigDecimal cut = cuts.get(i);
++            if (cut != null && cut.signum() != 0
++                    && (smallest < 0 || cut.compareTo(cuts.get(smallest)) <= 0)) {
++                smallest = i;
++            }
++        }
++        int to = smallest >= 0 ? smallest : last;
++        if (to >= 0) {
++            cuts.set(to, cuts.get(to).add(pot.subtract(sum)).setScale(2));
+         }
+         return cuts;
+     }
