@@ -1,0 +1,182 @@
+diff --git a/src/main/frontend/src/app/features/policy/policy-viewer.ts b/src/main/frontend/src/app/features/policy/policy-viewer.ts
+index bacec3e..49a62de 100644
+--- a/src/main/frontend/src/app/features/policy/policy-viewer.ts
++++ b/src/main/frontend/src/app/features/policy/policy-viewer.ts
+@@ -3,6 +3,19 @@ import { Component, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { SheetService } from '../../core/sheet.service';
+ 
++interface PolicyExportLine {
++  version: number;
++  from: string;
++  key: string;
++  value: string;
++  claims: number;
++  dueTotal: string;
++}
++
++function csvField(value: string): string {
++  return /[",\r\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
++}
++
+ // The policy viewer: the sheet's policy versions, oldest first, one line each —
+ // "<version> <from-date or start> <key>=<value> <count of claims whose policy version it is>".
+ @Component({
+@@ -14,6 +27,10 @@ import { SheetService } from '../../core/sheet.service';
+       @if (error(); as err) {
+         <p role="alert" data-testid="policy-error">{{ err }}</p>
+       }
++      <button type="button" data-testid="export-policy" (click)="exportCsv()">Export policy versions (CSV)</button>
++      @if (exportError(); as err) {
++        <p role="alert" data-testid="export-policy-error">{{ err }}</p>
++      }
+       <ol data-testid="policy-list" aria-label="Policy versions">
+         @for (line of lines(); track $index) {
+           <li data-testid="policy-line">{{ line }}</li>
+@@ -29,6 +46,7 @@ export class PolicyViewer {
+ 
+   protected readonly lines = signal<string[]>([]);
+   protected readonly error = signal<string | null>(null);
++  protected readonly exportError = signal<string | null>(null);
+ 
+   constructor() {
+     // A different sheet: the lines shown belong to the old one.
+@@ -37,6 +55,7 @@ export class PolicyViewer {
+       this.seq++;
+       this.lines.set([]);
+       this.error.set(null);
++      this.exportError.set(null);
+     });
+   }
+ 
+@@ -55,4 +74,34 @@ export class PolicyViewer {
+       if (seq === this.seq) this.error.set('The policy versions could not be read.');
+     }
+   }
++
++  /** Download the policy versions as CSV: each with its claims' count and the due of those that count, added up. */
++  protected async exportCsv(): Promise<void> {
++    this.exportError.set(null);
++    const sheet = this.sheets.current();
++    if (!sheet) {
++      this.exportError.set('Load a sheet first.');
++      return;
++    }
++    try {
++      const versions = await firstValueFrom(
++        this.http.get<PolicyExportLine[]>(`/api/sheets/${encodeURIComponent(sheet.id)}/policy-export`),
++      );
++      const lines = ['version,from,key,value,claims,due-total'];
++      for (const v of versions) {
++        lines.push([String(v.version), v.from, v.key, v.value, String(v.claims), v.dueTotal].map(csvField).join(','));
++      }
++      const blob = new Blob([lines.map((l) => l + '\n').join('')], { type: 'text/csv;charset=utf-8' });
++      const url = URL.createObjectURL(blob);
++      const a = document.createElement('a');
++      a.href = url;
++      a.download = 'policy-versions.csv';
++      document.body.appendChild(a);
++      a.click();
++      a.remove();
++      setTimeout(() => URL.revokeObjectURL(url), 1000);
++    } catch {
++      this.exportError.set('The policy versions could not be exported.');
++    }
++  }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+index ad7c785..294ed4f 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/Rollup.java
+@@ -285,6 +285,32 @@ public class Rollup {
+         return new Preview(count, diff.setScale(2));
+     }
+ 
++    /** A claim's date and its due when it counts in live totals (null: it does not count, or has no due). */
++    public record ClaimDue(LocalDate date, BigDecimal due) {
++    }
++
++    /** Every claim of the sheet with its due as the screen shows it, when it counts in live totals. */
++    public List<ClaimDue> claimDues(String sheetId) {
++        LocalDate today = sheets.find(sheetId).map(Sheet::today).orElse(null);
++        RateRepository.RateBook book = rates.book(sheetId);
++        var floor = settings.floor(sheetId);
++        Dues.Late late = settings.late(sheetId, today);
++        Map<Long, Person> byId = new LinkedHashMap<>();
++        for (Person p : people.list(sheetId)) {
++            byId.put(p.id(), p);
++        }
++        List<ClaimDue> out = new ArrayList<>();
++        for (Claim c : claims.list(sheetId)) {
++            Person p = byId.get(c.personId());
++            BigDecimal due = null;
++            if (p != null && Dues.countsLive(c, p.leftOutLive(today))) {
++                due = Dues.due(c, rateOn(book.rates(c.id()), p.gradeOn(c.date()), c.date()), floor, late);
++            }
++            out.add(new ClaimDue(c.date(), due));
++        }
++        return out;
++    }
++
+     /** Write the ROLLUP and TOTALS lines for whatever moved since {@code before}. */
+     public void record(String sheetId, String user, Snapshot before) {
+         Snapshot after = snapshot(sheetId);
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ExportPolicyVersions.java b/src/main/java/net/officefloor/hq/app/setting/ExportPolicyVersions.java
+new file mode 100644
+index 0000000..540ad2c
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/setting/ExportPolicyVersions.java
+@@ -0,0 +1,43 @@
++package net.officefloor.hq.app.setting;
++
++import java.math.BigDecimal;
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.hq.app.rollup.Rollup;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * The sheet's policy versions for the CSV export, oldest first: each version with how many of the sheet's claims have
++ * it as their policy version, and the dues of those of them that count, added up.
++ */
++public class ExportPolicyVersions {
++    public void export(@PathVariable("sheetId") String sheetId, SettingsRepository repository, Rollup rollup,
++            ObjectResponse<List<PolicyExportLine>> response) {
++        String id = sheetId == null ? "" : sheetId.trim();
++        List<SettingsRepository.PolicyVersion> versions = repository.policyVersionList(id);
++        List<LocalDate> froms = versions.stream().map(SettingsRepository.PolicyVersion::from).toList();
++        int[] counts = new int[versions.size() + 1];
++        BigDecimal[] dues = new BigDecimal[versions.size() + 1];
++        java.util.Arrays.fill(dues, BigDecimal.ZERO.setScale(2));
++        for (Rollup.ClaimDue c : rollup.claimDues(id)) {
++            int v = SettingsRepository.policyVersionOn(froms, c.date());
++            counts[v]++;
++            if (c.due() != null) {
++                dues[v] = dues[v].add(c.due());
++            }
++        }
++        List<PolicyExportLine> lines = new ArrayList<>();
++        for (int i = 0; i < versions.size(); i++) {
++            SettingsRepository.PolicyVersion v = versions.get(i);
++            lines.add(new PolicyExportLine(v.version(), v.from() == null ? "" : v.from().toString(), v.key(),
++                    v.value(), counts[i + 1], dues[i + 1].setScale(2).toPlainString()));
++        }
++        response.send(lines);
++    }
++
++    /** One version's line of the export. */
++    public record PolicyExportLine(int version, String from, String key, String value, int claims, String dueTotal) {
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/policy-export.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/policy-export.GET.yml
+new file mode 100644
+index 0000000..fc19107
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/policy-export.GET.yml
+@@ -0,0 +1,4 @@
++# GET /api/sheets/{sheetId}/policy-export — the sheet's policy versions, oldest first, with their claims' count and due-total.
++export:
++  class: net.officefloor.hq.app.setting.ExportPolicyVersions
++  govern: [ readonly-transaction ]
