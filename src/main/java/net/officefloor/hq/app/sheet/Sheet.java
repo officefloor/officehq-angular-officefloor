@@ -244,15 +244,21 @@ public class Sheet {
     }
 
     /** The members of the crew named {@code crew} as a pool: its lead then its members in the order added,
-     *  at equal shares of 100.00 (split as patrons' shares are, the remainder on the lead). Not stored. */
-    public List<PoolMember> crewPoolMembers(String crew) {
+     *  at equal shares of 100.00 (split as patrons' shares are, the remainder on the first). Only those still
+     *  on the sheet ({@code present}) take a share. Not stored. */
+    public List<PoolMember> crewPoolMembers(String crew, java.util.Set<Long> present) {
         Crew c = crew(crew);
         if (c == null) {
             return List.of();
         }
         List<Long> ids = new ArrayList<>();
-        ids.add(c.getLeadId());
-        crewMembers(crew).forEach(m -> ids.add(m.getPersonId()));
+        if (c.getLeadId() != null && present.contains(c.getLeadId())) {
+            ids.add(c.getLeadId());
+        }
+        crewMembers(crew).stream().map(CrewMember::getPersonId).filter(present::contains).forEach(ids::add);
+        if (ids.isEmpty()) {
+            return List.of();
+        }
         List<BigDecimal> shares = net.officefloor.hq.app.person.PersonResponse.shares(ids.size());
         List<PoolMember> out = new ArrayList<>();
         for (int i = 0; i < ids.size(); i++) {

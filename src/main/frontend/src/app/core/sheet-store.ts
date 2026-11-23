@@ -266,6 +266,9 @@ export interface SheetDto {
   dueTotal: string;
   /** Every rate set, by grade then from-date. */
   rateRows: RateRowDto[];
+  /** The rate calendar: keyed "grade-yyyy-MM" for each grade and month of the sheet's today's year,
+   *  the rate in force on the month's first day (two decimals, '' when none). */
+  rateCalendar?: Record<string, string>;
   /** The sheet's periods, by from-date. */
   periods: PeriodDto[];
   /** The clerk limit in force on the sheet's today, with two decimals: a clerk settles only a claim

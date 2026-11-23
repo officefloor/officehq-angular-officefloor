@@ -4,6 +4,7 @@ import { Grade, SheetStore } from '../../core/sheet-store';
 
 const PCT = /^\d{1,5}(\.\d{1,2})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 // The sheet's rates: the percent in force on the sheet's today for each grade, every rate set (each
 // from its from-date through its to-date), and a form that sets one.
@@ -22,6 +23,27 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <tr>
               <th scope="row">{{ g }}</th>
               <td [attr.data-testid]="'rate-current-' + g">{{ rates()[g] ?? 'n/a' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <table>
+        <caption>Rate calendar for {{ year() }} (rate in force on the first of each month)</caption>
+        <thead>
+          <tr>
+            <th scope="col">Grade</th>
+            @for (m of months(); track m.key) {
+              <th scope="col">{{ m.label }}</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (g of grades; track g) {
+            <tr>
+              <th scope="row">{{ g }}</th>
+              @for (m of months(); track m.key) {
+                <td [attr.data-testid]="'rate-month-' + g + '-' + m.key">{{ calendar()[g + '-' + m.key] || 'n/a' }}</td>
+              }
             </tr>
           }
         </tbody>
@@ -115,6 +137,12 @@ export class Rates {
   protected readonly grade = signal<Grade>('A');
   protected readonly rateRows = computed(() => this.sheets.current()?.rateRows ?? []);
   protected readonly today = this.sheets.today;
+  protected readonly calendar = computed(() => this.sheets.current()?.rateCalendar ?? {});
+  protected readonly year = computed(() => (this.sheets.current()?.today ?? '').slice(0, 4));
+  /** The twelve months of the sheet's today's calendar year: yyyy-MM and a short label. */
+  protected readonly months = computed(() =>
+    MONTHS.map((label, i) => ({ key: `${this.year()}-${String(i + 1).padStart(2, '0')}`, label })),
+  );
   protected readonly pct = signal('');
   /** A submit is waiting for its answer: another submit meanwhile is ignored. */
   private busy = false;
