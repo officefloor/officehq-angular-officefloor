@@ -17,8 +17,9 @@ import org.springframework.stereotype.Service;
 /** The number a claim takes when it is opened. While the sheet's period numbering is on (a from-date
  *  on or before the sheet's today) it is {@code <period name>-<n>}, counting from 1 in the period the
  *  claim's date falls in, or {@code X-<n>} in a sequence of its own for a claim in no period; else
- *  the next sheet-wide number of the sheet's tree (its root and every sheet below it): one after the last
- *  number given on any sheet of the tree, which continues where it left off. Each sequence is taken
+ *  {@code <FY>-<n>}, the next sheet-wide number of the sheet's tree (its root and every sheet below it) within
+ *  the fiscal year (by the sheet's fiscal start month) of the date: one after the last number given in
+ *  that fiscal year on any sheet of the tree, counting from 1 in each fiscal year. Each sequence is taken
  *  under the sheet row's lock, so concurrent openings take their numbers one after the other. */
 @Service
 public class ClaimNumbering {
@@ -38,7 +39,8 @@ public class ClaimNumbering {
     /** Take the next number for a claim dated {@code date} on {@code sheet} (within the caller's transaction). */
     public String next(Sheet sheet, LocalDate date) {
         if (!sheet.periodNumberingOn()) {
-            return String.valueOf(nextInTree(sheet.getId()));
+            String fy = sheet.fiscalYearOf(date);
+            return fy + "-" + nextInTree(sheet.getId(), fy);
         }
         periods.lockSheet(sheet.getId());
         Period period = periods.findBySheetIdOrderByFromAsc(sheet.getId()).stream()
@@ -63,13 +65,24 @@ public class ClaimNumbering {
         return prefix + "-" + n;
     }
 
-    /** The next sheet-wide number of the sheet's tree, kept as the sheet's last claim number. The tree's
-     *  rows are locked (in id order) so concurrent openings anywhere in the tree go one after the other. */
-    private long nextInTree(String sheetId) {
+    /** The next sheet-wide number of the sheet's tree within fiscal year {@code fy}: one after the last
+     *  given in that year on any sheet of the tree, kept as the sheet's last number for the year. The
+     *  tree's rows are locked (in id order) so concurrent openings anywhere in the tree go one after the other. */
+    private long nextInTree(String sheetId, String fy) {
         Set<String> ids = wholeTree(sheetId);
         sheets.lockSheets(ids);
-        long n = sheets.maxLastClaimNumber(ids) + 1;
-        sheets.setLastClaimNumber(sheetId, n);
+        Number max = (Number) em.createNativeQuery(
+                "SELECT COALESCE(MAX(last_number), 0) FROM fiscal_claim_number WHERE fiscal_year = ?1 AND sheet_id IN (?2)")
+                .setParameter(1, fy).setParameter(2, ids).getSingleResult();
+        long n = max.longValue() + 1;
+        int updated = em.createNativeQuery(
+                "UPDATE fiscal_claim_number SET last_number = ?3 WHERE sheet_id = ?1 AND fiscal_year = ?2")
+                .setParameter(1, sheetId).setParameter(2, fy).setParameter(3, n).executeUpdate();
+        if (updated == 0) {
+            em.createNativeQuery(
+                    "INSERT INTO fiscal_claim_number (sheet_id, fiscal_year, last_number) VALUES (?1, ?2, ?3)")
+                    .setParameter(1, sheetId).setParameter(2, fy).setParameter(3, n).executeUpdate();
+        }
         return n;
     }
 

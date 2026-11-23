@@ -36,7 +36,7 @@ public class Claim {
     @Column(nullable = false)
     private String status;
 
-    /** Given when the claim is opened (the sheet's next number, or under period numbering <period>-<n> / X-<n>); null for a draft (a voided claim keeps it). */
+    /** Given when the claim is opened (the tree's next number in its fiscal year, <FY>-<n> (earlier ones a plain n), or under period numbering <period>-<n> / X-<n>); null for a draft (a voided claim keeps it). */
     @Column(name = "claim_number")
     private String number;
 
