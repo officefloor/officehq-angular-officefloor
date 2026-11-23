@@ -559,6 +559,9 @@ export class SheetStore {
   /** The as-of date of this user's screen (yyyy-MM-dd; '' when off): while set, the sheet is shown as it
    *  stood at the end of that day and every change is refused. */
   readonly asOf = signal('');
+  /** The as-of date the sheet now in {@link current} was read at ('' when read as it is now): it follows
+   *  {@link asOf} once the re-read sheet has arrived, so what is shown (and exported) is the as-of sheet. */
+  readonly shownAsOf = signal('');
   private seq = 0;
 
   /** Show the sheet as of a date ('' to show it as it is now), re-reading the active sheet. */
@@ -607,7 +610,10 @@ export class SheetStore {
         asOf ? { params: { asOf } } : {},
       ),
     );
-    if (mine === this.seq) this.current.set(sheet);
+    if (mine === this.seq) {
+      this.current.set(sheet);
+      this.shownAsOf.set(asOf);
+    }
   }
 
   /** Change the active sheet's today. Rejects (HTTP 400) when the date is not a real date. */

@@ -103,7 +103,7 @@ import { Summary } from '../summary/summary';
             <button type="submit" data-testid="asof-set">Set as of</button>
             <button type="button" data-testid="asof-clear" (click)="clearAsOf()">Clear as of</button>
           </form>
-          <p>As of: <strong data-testid="sheet-asof">{{ sheets.asOf() }}</strong></p>
+          <p>As of: <strong data-testid="sheet-asof">{{ sheets.shownAsOf() }}</strong></p>
           @if (asOfError()) {
             <p role="alert" data-testid="asof-error">{{ asOfError() }}</p>
           }
