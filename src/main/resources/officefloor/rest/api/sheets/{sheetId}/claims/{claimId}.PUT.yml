@@ -5,6 +5,10 @@ validate:
 load:
   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
   govern: [ transaction ]
+  next: rollupBefore
+rollupBefore:
+  class: net.officefloor.hq.app.rollup.SnapshotRollup
+  govern: [ transaction ]
   next: loadClaim
 loadClaim:
   class: net.officefloor.hq.app.claim.LoadClaim
@@ -16,6 +20,10 @@ apply:
   next: audit
 audit:
   class: net.officefloor.hq.app.claim.AuditClaimEdited
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.AuditRollup
   govern: [ transaction ]
   next: respond
 respond:
