@@ -38,6 +38,8 @@ export interface ClaimDto {
   deferredUntil: string;
   /** How many proofs the claim has. */
   proofs: number;
+  /** For a claim split off another, the number of that claim; else ''. */
+  splitFrom: string;
 }
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
@@ -437,6 +439,17 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/defer`,
         { until },
+      ),
+    );
+  }
+
+  /** Split an amount off an OPEN claim into a new OPEN claim. Rejects (HTTP 400) when refused. */
+  async splitClaim(claimId: number, amount: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/split`,
+        { amount },
       ),
     );
   }

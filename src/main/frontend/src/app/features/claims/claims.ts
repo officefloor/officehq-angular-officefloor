@@ -76,6 +76,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             — deferred <span data-testid="claim-deferred">{{ c.deferred }}</span>
             @if (c.deferredUntil) {until }<span data-testid="claim-deferred-until">{{ c.deferredUntil }}</span>
             — proofs <span data-testid="claim-proofs">{{ c.proofs }}</span>
+            @if (c.splitFrom) {— split from No. }<span data-testid="claim-split-from">{{ c.splitFrom }}</span>
             <ol aria-label="Status log">
               @for (line of c.log; track $index) {
                 <li data-testid="claim-log-line">{{ line }}</li>
@@ -113,6 +114,22 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               (click)="defer(c)"
             >
               Defer
+            </button>
+            <label [for]="'claim-split-amount-' + c.id">Split off amount</label>
+            <input
+              [id]="'claim-split-amount-' + c.id"
+              data-testid="claim-split-amount"
+              inputmode="decimal"
+              [value]="splitAmounts()[c.id] ?? ''"
+              (input)="onSplitAmount(c, $event)"
+            />
+            <button
+              type="button"
+              data-testid="claim-split"
+              [attr.aria-label]="'Split claim of ' + c.amount + ' on ' + c.date"
+              (click)="split(c)"
+            >
+              Split
             </button>
             <button
               type="button"
@@ -186,6 +203,8 @@ export class Claims {
   protected readonly rejectReasons = signal<Record<number, string>>({});
   /** Each claim row's typed date to defer it until, by claim id. */
   protected readonly deferDates = signal<Record<number, string>>({});
+  /** Each claim row's typed amount to split off it, by claim id. */
+  protected readonly splitAmounts = signal<Record<number, string>>({});
   /** Each claim row's chosen person to move it to, by claim id. */
   protected readonly reassignTo = signal<Record<number, number>>({});
   /** The other people on the sheet a claim of this person can be moved to. */
@@ -312,6 +331,35 @@ export class Claims {
           ? err.error
           : '';
       this.setRowError(c.id, reason || 'The claim could not be deferred.');
+    }
+  }
+
+  protected onSplitAmount(c: ClaimDto, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.splitAmounts.update((amounts) => ({ ...amounts, [c.id]: value }));
+    this.setRowError(c.id, '');
+  }
+
+  protected async split(c: ClaimDto): Promise<void> {
+    this.setRowError(c.id, '');
+    const amount = (this.splitAmounts()[c.id] ?? '').trim();
+    if (!AMOUNT.test(amount) || amount.startsWith('-')) {
+      this.setRowError(c.id, 'The amount to split off must be a number with up to two decimals.');
+      return;
+    }
+    try {
+      await this.sheets.splitClaim(c.id, amount);
+      this.splitAmounts.update((amounts) => {
+        const next = { ...amounts };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(c.id, reason || 'The claim could not be split.');
     }
   }
 

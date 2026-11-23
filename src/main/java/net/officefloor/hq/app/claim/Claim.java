@@ -84,6 +84,18 @@ public class Claim {
     @Column(name = "deferred_until")
     private LocalDate deferredUntil;
 
+    /** For a claim split off another: the number of the claim it was split from; null otherwise. */
+    @Column(name = "split_from")
+    private String splitFrom;
+
+    public String getSplitFrom() {
+        return splitFrom;
+    }
+
+    public void setSplitFrom(String splitFrom) {
+        this.splitFrom = splitFrom;
+    }
+
     /** How many proofs the claim has (raised by one at a time). */
     @Column(name = "proofs", nullable = false)
     private int proofs;
