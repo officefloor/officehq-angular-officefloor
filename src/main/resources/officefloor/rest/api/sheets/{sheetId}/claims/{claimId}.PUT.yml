@@ -1,0 +1,19 @@
+# Edit a claim's amount, date and note. Validate first so a refused edit writes nothing.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaim
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: loadClaim
+loadClaim:
+  class: net.officefloor.hq.app.claim.LoadClaim
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyClaim
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

@@ -1,0 +1,20 @@
+# Add a claim to a person. Validate first so a bad amount or date is refused (400) and nothing is
+# written.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateClaim
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: loadPerson
+loadPerson:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: build
+build:
+  class: net.officefloor.hq.app.claim.BuildClaim
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

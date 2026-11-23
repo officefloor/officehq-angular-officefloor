@@ -1,14 +1,17 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Grade, PersonDto, SheetStore } from '../../core/sheet-store';
+import { Claims } from '../claims/claims';
 
 // The sheet's people: a form that adds a person, or edits one whose editor is open, and the list
 // of everyone in the order they were added.
 @Component({
   selector: 'app-people',
+  imports: [Claims],
   template: `
     <section aria-label="People">
       <h2>People</h2>
+      <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       <form (submit)="submit($event)" [attr.aria-label]="editingId() === null ? 'Add person' : 'Edit person'">
         <label for="person-form-name">Name</label>
         <input
@@ -54,6 +57,8 @@ import { Grade, PersonDto, SheetStore } from '../../core/sheet-store';
               >
                 Edit
               </button>
+              — claimed <span data-testid="person-claimed">{{ p.claimed }}</span>
+              <app-claims [person]="p" />
             </li>
           }
         </ul>
@@ -65,6 +70,7 @@ export class People {
   private readonly sheets = inject(SheetStore);
   protected readonly grades: Grade[] = ['A', 'B', 'C'];
   protected readonly people = computed(() => this.sheets.current()?.people ?? []);
+  protected readonly claimedTotal = computed(() => this.sheets.current()?.claimedTotal ?? '0.00');
   protected readonly name = signal('');
   protected readonly grade = signal<Grade>('A');
   protected readonly editingId = signal<number | null>(null);

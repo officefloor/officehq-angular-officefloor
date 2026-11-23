@@ -4,10 +4,30 @@ import { Observable, firstValueFrom } from 'rxjs';
 
 export type Grade = 'A' | 'B' | 'C';
 
+export interface ClaimDto {
+  id: number;
+  /** The amount with two decimals, e.g. "2.50". */
+  amount: string;
+  /** yyyy-MM-dd */
+  date: string;
+  note: string;
+}
+
+export interface ClaimInput {
+  amount: string;
+  /** yyyy-MM-dd, or '' for the sheet's today. */
+  date: string;
+  note: string;
+}
+
 export interface PersonDto {
   id: number;
   name: string;
   grade: Grade;
+  /** The sum of the person's claims' amounts, with two decimals. */
+  claimed: string;
+  /** The person's claims, newest first. */
+  claims: ClaimDto[];
 }
 
 export interface PersonInput {
@@ -21,6 +41,8 @@ export interface SheetDto {
   today: string;
   /** The sheet's people, in the order they were added. */
   people: PersonDto[];
+  /** Everyone's claimed added up, with two decimals. */
+  claimedTotal: string;
 }
 
 // The active sheet. A sheet is chosen by id and re-read from the server each time it is loaded;
@@ -67,6 +89,28 @@ export class SheetStore {
       this.http.put<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(id)}`,
         person,
+      ),
+    );
+  }
+
+  /** Add a claim to a person. Rejects (HTTP 400) when the amount or date is not acceptable. */
+  async addClaim(personId: number, claim: ClaimInput): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/claims`,
+        claim,
+      ),
+    );
+  }
+
+  /** Change a claim's amount, date and note. Rejects when refused. */
+  async editClaim(claimId: number, claim: ClaimInput): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.put<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}`,
+        claim,
       ),
     );
   }
