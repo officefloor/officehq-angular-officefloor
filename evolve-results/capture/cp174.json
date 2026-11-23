@@ -1,0 +1,64 @@
+{
+  "checkpoint": 174,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp174_late-charge-waiver",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can waive a claim's late charge (a button on an OPEN or PENDING claim; CLAIM_WAIVED\nnaming the claim; anyone else, any other status, or a claim already waived is refused with an error\non the claim). A waived claim bears no late charge from then on, whatever its overdue state; show\nwaived yes/no on the claim.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can waive a claim's late charge (a button on an OPEN or PENDING claim; CLAIM_WAIVED\nnaming the claim; anyone else, any other status, or a claim already waived is refused with an error\non the claim). A waived claim bears no late charge from then on, whatever its overdue state; show\nwaived yes/no on the claim.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d77b2c14b6c1595029a63a5a58f9a4c3ac07f917",
+  "reset_sha": "",
+  "preagent_sha": "b453ca73015d5a98b72386c2ee051b9ed40a5b1a",
+  "prev_sha": "b453ca73015d5a98b72386c2ee051b9ed40a5b1a",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8223418000000002,
+    "input_tokens": 48,
+    "output_tokens": 8308,
+    "cache_read_tokens": 1088149,
+    "cache_creation_tokens": 54795,
+    "num_turns": 24,
+    "duration_ms": 369682,
+    "duration_api_ms": 81764,
+    "model": "claude-opus-5-5",
+    "session_id": "7f99e7c8-431b-4f07-926f-14dd9c2c34d7",
+    "stop_reason": "success",
+    "result_text": "Stewards can now waive a claim's late charge, and all 4 tests in `bin/e2e` pass.\n\n**How it behaves**\n- A new **Waive late charge** button (`claim-waive`) is on each claim. It works only for a steward, and only on an OPEN or PENDING claim that isn't already waived.\n- Anything else is refused: the reason shows in `claim-error`, and nothing is saved or written to the audit file.\n- A successful waive writes `CLAIM_WAIVED sheet=\u2026 by=\u2026 person=\u2026 amount=\u2026 date=\u2026 number=\u2026`, the same fields the reminder record uses.\n- Each claim now shows waived yes/no (`claim-waived`).\n- A waived claim gets no late charge from then on, even while it is overdue. Its due is still raised to the sheet's floor, and it still counts as overdue.\n\n**What changed**\n- **Stored data:** a migration, `V87__claim_waived.sql`, adds a `waived` column to claims (default false). Copied claims, such as cloned sheets and history, keep the flag.\n- **Server:**\n  - A new endpoint, `waive.POST.yml` (`POST /api/sheets/{sheetId}/claims/{claimId}/waive`), runs two new steps, `ApplyWaive` and `AuditClaimWaived`.\n  - The late-charge calculation in `ClaimResponse.lateCharge` returns 0.00 for a waived claim, and each claim's data now includes `waived`.\n- **Re-settling:** `ApplyResettle.openDue` works out its due separately, so I added the same rule there. Otherwise re-settling a waived claim would have brought its late charge back.\n- **Front end:** `sheet-store.ts` gets the new `waived` field and a `waiveClaim()` call, and `claims.ts` gets the button and the yes/no display.\n\nThe steward check uses the same role lookup as cancelling a statement, so someone who holds the steward role by delegation can also waive. It does not go through the sheet's permission settings the way moving a claim does.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8223418000000002,
+        "num_turns": 24,
+        "duration_ms": 369682,
+        "duration_api_ms": 81764,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp174.agent.jsonl",
+  "agent_diff_file": "cp174.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
