@@ -1,17 +1,21 @@
 package net.officefloor.hq.app.claim;
 
 import java.util.Locale;
+import net.officefloor.hq.app.person.PersonRepository;
+import net.officefloor.hq.app.rate.Rate;
+import net.officefloor.hq.app.rate.RateRepository;
 import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
 /** Change the claim's status, refusing a change its current status does not allow. Opening gives the
- *  claim the sheet's next number; voiding clears it. */
+ *  claim the sheet's next number; voiding clears it. Settling fixes the claim's due at what its
+ *  person's grade's rate gives now (left unfixed when that grade has no rate). */
 public class ApplyClaimAction {
 
     public void apply(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
-            SheetRepository sheets, Out<ClaimNumber> numberOut) throws InvalidClaimException {
+            SheetRepository sheets, PersonRepository people, RateRepository rates, Out<ClaimNumber> numberOut) throws InvalidClaimException {
         ClaimStatus status = claim.getStatus();
         if (!action.allowedFrom(status)) {
             throw new InvalidClaimException("A " + status + " claim cannot be "
@@ -21,7 +25,9 @@ public class ApplyClaimAction {
         switch (action) {
             case OPEN -> claim.setNumber(sheets.nextClaimNumber(sheet.getId()));
             case VOID -> claim.setNumber(null);
-            default -> { }
+            case SETTLE -> claim.setSettledDue(people.findByIdAndSheetId(claim.getPersonId(), sheet.getId())
+                    .flatMap(p -> rates.findById(new Rate.Key(sheet.getId(), p.getGrade())))
+                    .map(r -> Rate.due(claim.getAmount(), r.getPct())).orElse(null));
         }
         claim.setStatus(action.to());
         repository.save(claim);

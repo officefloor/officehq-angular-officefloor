@@ -10,7 +10,8 @@ import net.officefloor.plugin.variable.Val;
 import jakarta.servlet.http.HttpServletRequest;
 
 /** Record the claim's status change in the audit file (once the change is written), with the claim's
- *  number at the end when it has (or, voided, had) one. */
+ *  number at the end when it has (or, voided, had) one, and, when settled, the due it was fixed at
+ *  (n/a when its grade had no rate). */
 public class AuditClaimAction {
 
     public void audit(@Val ClaimAction action, @Val Claim claim, @Val ClaimNumber number, @Val Sheet sheet,
@@ -21,6 +22,9 @@ public class AuditClaimAction {
                 "amount=" + claim.getAmount().setScale(2).toPlainString(), "date=" + claim.getDate()));
         if (number.value() != null) {
             fields.add("number=" + number.value());
+        }
+        if (action == ClaimAction.SETTLE) {
+            fields.add("due=" + (claim.getSettledDue() == null ? "n/a" : claim.getSettledDue().toPlainString()));
         }
         audit.change(action.event(), sheet.getId(), Audit.user(http), fields.toArray(String[]::new));
     }
