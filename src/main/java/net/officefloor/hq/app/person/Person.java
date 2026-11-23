@@ -67,7 +67,27 @@ public class Person {
     @Column(name = "terms")
     private Integer terms;
 
+    /** The person's contact, trimmed and lower-cased; null when none. No two people on a sheet share one. */
+    @Column(name = "contact")
+    private String contact;
+
     protected Person() {
+    }
+
+    public String getContact() {
+        return contact;
+    }
+
+    public void setContact(String contact) {
+        this.contact = contactKey(contact);
+    }
+
+    /** A contact as stored: trimmed and lower-cased; null when blank. */
+    public static String contactKey(String contact) {
+        if (contact == null || contact.isBlank()) {
+            return null;
+        }
+        return contact.trim().toLowerCase(Locale.ROOT);
     }
 
     public Integer getTerms() {

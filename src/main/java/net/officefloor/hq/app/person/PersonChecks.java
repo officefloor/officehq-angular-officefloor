@@ -39,6 +39,7 @@ public final class PersonChecks {
             }
             termDays = Integer.valueOf(terms);
         }
-        return new PersonRequest(name, grade, request.version(), gradeFrom, from, terms, termDays);
+        return new PersonRequest(name, grade, request.version(), gradeFrom, from, terms, termDays,
+                Person.contactKey(request.contact()));
     }
 }

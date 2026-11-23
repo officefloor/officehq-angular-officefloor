@@ -77,6 +77,14 @@ import { BulkGrade } from './bulk-grade';
           [value]="terms()"
           (input)="onTerms($event)"
         />
+        <label for="person-form-contact">Contact (blank: none)</label>
+        <input
+          id="person-form-contact"
+          type="text"
+          data-testid="person-form-contact"
+          [value]="contact()"
+          (input)="onContact($event)"
+        />
         <button type="submit" data-testid="person-form-submit">
           {{ editingId() === null ? 'Add person' : 'Save person' }}
         </button>
@@ -115,6 +123,7 @@ import { BulkGrade } from './bulk-grade';
               <span data-testid="person-name">{{ p.name }}</span>
               — grade <span data-testid="person-grade">{{ p.grade }}</span>
               — own terms <span data-testid="person-terms">{{ p.terms }}</span>
+              — contact <span data-testid="person-contact">{{ p.contact }}</span>
               <button
                 type="button"
                 [attr.data-testid]="'person-edit-' + p.id"
@@ -301,6 +310,8 @@ export class People {
   protected readonly gradeFrom = signal('');
   /** The person's own terms in days ('' for none). */
   protected readonly terms = signal('');
+  /** The person's contact ('' for none). */
+  protected readonly contact = signal('');
   protected readonly editingId = signal<number | null>(null);
   protected readonly error = signal('');
   /** Each person row's error from its last refused action, by person id. */
@@ -554,7 +565,13 @@ export class People {
     this.error.set('');
   }
 
+  protected onContact(e: Event): void {
+    this.contact.set((e.target as HTMLInputElement).value);
+    this.error.set('');
+  }
+
   protected openEditor(p: PersonDto): void {
+    this.contact.set(p.contact ?? '');
     this.gradeFrom.set('');
     this.terms.set(p.terms ?? '');
     this.editingId.set(p.id);
@@ -578,6 +595,7 @@ export class People {
       this.name.set(p.name);
       this.grade.set(p.grade);
       this.terms.set(p.terms ?? '');
+      this.contact.set(p.contact ?? '');
       this.version.set(p.version);
     }
   }
@@ -588,6 +606,7 @@ export class People {
     this.grade.set('A');
     this.gradeFrom.set('');
     this.terms.set('');
+    this.contact.set('');
     this.error.set('');
   }
 
@@ -605,7 +624,7 @@ export class People {
   private async save(): Promise<void> {
     this.error.set('');
     const person = { name: this.name().trim(), grade: this.grade(), gradeFrom: this.gradeFrom(),
-      terms: this.terms().trim() };
+      terms: this.terms().trim(), contact: this.contact().trim() };
     if (person.name.trim() === '') {
       this.error.set('Type a name for the person.');
       return;

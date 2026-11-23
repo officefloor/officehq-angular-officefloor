@@ -12,5 +12,8 @@ public interface PersonRepository extends JpaRepository<Person, Long> {
     /** The person on the sheet with this name key (see {@link Person#nameKey}), if any. */
     Optional<Person> findBySheetIdAndNameKey(String sheetId, String nameKey);
 
+    /** The people on the sheet with this contact (see {@link Person#contactKey}). */
+    List<Person> findBySheetIdAndContact(String sheetId, String contact);
+
     Optional<Person> findByIdAndSheetId(Long id, String sheetId);
 }

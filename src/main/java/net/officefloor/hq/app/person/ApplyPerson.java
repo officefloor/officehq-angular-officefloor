@@ -11,8 +11,17 @@ public class ApplyPerson {
 
     static final String NAME_IN_USE = "That name is already in use on this sheet.";
 
+    static final String CONTACT_IN_USE = "That contact is already another person's on this sheet.";
+
+    /** Whether {@code contact} (null: none) is already the contact of a person on the sheet other than {@code self}. */
+    static boolean contactTaken(PersonRepository repository, String sheetId, String contact, Long self) {
+        return contact != null && repository.findBySheetIdAndContact(sheetId, contact).stream()
+                .anyMatch(other -> !other.getId().equals(self));
+    }
+
     public void apply(@Val PersonRequest request, @Val Person person, @Val Sheet sheet, PersonRepository repository,
-            net.officefloor.plugin.variable.Out<TermsChange> termsChange)
+            net.officefloor.plugin.variable.Out<TermsChange> termsChange,
+            net.officefloor.plugin.variable.Out<ContactChange> contactChange)
             throws InvalidPersonException, PersonConflictException {
         if (request.version() == null || request.version() != person.getVersion()) {
             throw new PersonConflictException(STALE);
@@ -23,6 +32,12 @@ public class ApplyPerson {
         if (taken) {
             throw new InvalidPersonException(NAME_IN_USE);
         }
+        if (contactTaken(repository, person.getSheetId(), request.contact(), person.getId())) {
+            throw new InvalidPersonException(CONTACT_IN_USE);
+        }
+        contactChange.set(new ContactChange(!java.util.Objects.equals(person.getContact(), request.contact()),
+                request.contact()));
+        person.setContact(request.contact());
         // terms differing from those the row showed are recorded (for the audit, see AuditPersonEdited)
         termsChange.set(new TermsChange(!java.util.Objects.equals(person.getTerms(), request.termDays()),
                 request.termDays()));

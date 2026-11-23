@@ -118,6 +118,8 @@ export interface PersonDto {
   periodTotals: PersonPeriodTotalDto[];
   /** The person's own terms in days ('' when none): they take over from their grade's and the sheet's. */
   terms: string;
+  /** The person's contact, trimmed and lower-cased ('' when none). */
+  contact: string;
   /** 'yes' when they have an OPEN or PENDING claim that counts dated within the 30 days up to and
    *  including the sheet's today. */
   active: 'yes' | 'no';
@@ -191,6 +193,8 @@ export interface PersonInput {
   gradeFrom?: string;
   /** The person's own terms in days ('' for none). */
   terms?: string;
+  /** The person's contact ('' for none); one another person on the sheet has is refused. */
+  contact?: string;
 }
 
 /** An edit of a person: the new values and the version of the person the editor loaded. */

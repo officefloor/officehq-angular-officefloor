@@ -7,11 +7,12 @@ import java.time.LocalDate;
  *  whatever it says). An edit also names the version of the person its form loaded (null on an add).
  *  {@code terms} is the person's own terms in days (blank: none); {@code termDays} the checked terms
  *  (null when blank), set by {@link PersonChecks}.
+ *  {@code contact} is the person's contact (trimmed and lower-cased by {@link PersonChecks}; null: none).
  *  {@code from} is the checked from-date (null when blank), set by {@link PersonChecks}. */
 public record PersonRequest(String name, String grade, Long version, String gradeFrom, LocalDate from,
-        String terms, Integer termDays) {
+        String terms, Integer termDays, String contact) {
 
     public PersonRequest(String name, String grade, Long version) {
-        this(name, grade, version, null, null, null, null);
+        this(name, grade, version, null, null, null, null, null);
     }
 }
