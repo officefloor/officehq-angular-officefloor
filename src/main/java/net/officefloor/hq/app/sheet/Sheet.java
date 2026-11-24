@@ -549,12 +549,18 @@ public class Sheet {
                 .filter(v -> v.getFrom() == null || (date != null && !v.getFrom().isAfter(date))).count();
     }
 
-    /** Record a new policy version, in force from {@code from} (null: always). */
-    public void addPolicyVersion(LocalDate from) {
+    /** The sheet's policy versions, oldest first (version n at index n - 1). */
+    public List<PolicyVersion> getPolicyVersions() {
+        return policyVersions == null ? List.of() : java.util.Collections.unmodifiableList(policyVersions);
+    }
+
+    /** Record a new policy version, in force from {@code from} (null: always), made by setting
+     *  {@code key} to {@code value} (null: cleared). */
+    public void addPolicyVersion(LocalDate from, String key, String value) {
         if (policyVersions == null) {
             policyVersions = new ArrayList<>();
         }
-        policyVersions.add(new PolicyVersion(from));
+        policyVersions.add(new PolicyVersion(from, key, value));
     }
 
     /** The actions the permission matrix covers, in the order they are saved and shown. */
@@ -1150,7 +1156,7 @@ public class Sheet {
         Sheet copy = new Sheet(id, today);
         settings.forEach(s -> copy.settings.add(new SheetSetting(s.getKey(), s.getFrom(), s.getValue())));
         if (policyVersions != null) {
-            policyVersions.forEach(v -> copy.policyVersions.add(new PolicyVersion(v.getFrom())));
+            policyVersions.forEach(v -> copy.policyVersions.add(new PolicyVersion(v.getFrom(), v.getKey(), v.getValue())));
         }
         copy.holidays.addAll(holidays);
         if (tags != null) {

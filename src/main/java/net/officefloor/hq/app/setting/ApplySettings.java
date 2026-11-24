@@ -136,7 +136,7 @@ public class ApplySettings {
         LocalDate in = from != null ? from : sheet.getToday();
         sheet.recordSetting(key, in, value);
         if (Sheet.POLICY_KEYS.contains(key)) {
-            sheet.addPolicyVersion(in); // every change to a policy setting is a new policy version
+            sheet.addPolicyVersion(in, key, value); // every change to a policy setting is a new policy version
         }
     }
 

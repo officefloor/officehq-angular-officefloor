@@ -421,6 +421,9 @@ export interface SheetDto {
   pendingSla: string;
   /** The number of the current policy version: how many changes to the policy settings have been made. */
   policyVersion: string;
+  /** The policy versions, oldest first, each as "<version> <from-date or start> <key>=<value> <count of
+   *  claims whose policy version it is>". */
+  policyLines: string[];
   /** The most OPEN or PENDING claims a person may have, a whole number ('' when none). Not dated. */
   maxOpen: string;
   /** The sheet's retired grades, sorted: none of them can be chosen for a person. */

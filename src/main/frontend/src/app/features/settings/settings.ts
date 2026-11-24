@@ -256,7 +256,17 @@ function reasonOf(err: unknown, fallback: string): string {
       <p>
         Policy version:
         <strong data-testid="policy-version">{{ policyVersion() }}</strong>
+        <button type="button" data-testid="policy-show" (click)="policyShown.set(true)">Show policy versions</button>
       </p>
+      @if (policyShown()) {
+        <ul aria-label="Policy versions">
+          @for (line of policyLines(); track $index) {
+            <li data-testid="policy-line">{{ line }}</li>
+          } @empty {
+            <li>(no policy versions)</li>
+          }
+        </ul>
+      }
       <p>
         Pending SLA (days):
         <strong data-testid="setting-pending-sla-current">{{ pendingSla() }}</strong>
@@ -826,6 +836,8 @@ export class Settings {
   protected readonly reviewSla = computed(() => this.sheets.current()?.reviewSla ?? '');
   protected readonly reviewSlaField = signal('');
   protected readonly policyVersion = computed(() => this.sheets.current()?.policyVersion ?? '0');
+  protected readonly policyLines = computed(() => this.sheets.current()?.policyLines ?? []);
+  protected readonly policyShown = signal(false);
   protected readonly pendingSla = computed(() => this.sheets.current()?.pendingSla ?? '');
   protected readonly pendingSlaField = signal('');
   protected pendingSlaTouched = false;

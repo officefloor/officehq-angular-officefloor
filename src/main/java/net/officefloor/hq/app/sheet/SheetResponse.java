@@ -32,7 +32,7 @@ import net.officefloor.hq.app.statement.Statement;
  *  when it has none and uses the sheet's terms), cap (two decimals, "" when none: each person's due-total
  *  is at most it, and every sum of due-totals uses the capped figure), proofThreshold (two decimals, "" when none,
  *  the value in force on the sheet's today), perms (the permission matrix: each action's roles, comma
- *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals added up, leaving out the single highest and lowest person's figure when there are three or more), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags), gradeProof (each grade's own proof threshold in force on the sheet's today, two decimals, "" when none), voidReasons (the sheet's list of void reasons, sorted, each with the count of VOID claims voided with it), lastBatch (the number of the sheet's last bulk-settle batch, "" when none), templates (the sheet's claim templates, sorted by name), pools (the sheet's pools in the order added, each with its total share and balanced, see {@link PoolRow}), pot (two decimals, "" when none), alertThreshold (two decimals, "" when off), parent (the parent sheet's id, "" when none), clashing (the ids of its people whose name or an alias another sheet of its tree uses, see {@link #withClashing}), monthTotals (for every calendar month, yyyy-MM, any claim on the sheet is dated in, earliest first: the due of the claims dated in it that count, skipping n/a, two decimals), rounding (the rounding mode in force on the sheet's today, half-up or half-even, "" when none), escalateAfter (the escalation gap in whole days, "" when off), proofKinds (the proof kinds, comma separated, "" when none), defaultGrade (the default grade, "" when blank, A), gradeClerkLimit (each grade's own clerk limit in force on the sheet's today, two decimals, "" when none), aged0to30, aged31to60 and aged61 (everyone's age buckets simply added up, not trimmed), scoreMid and scoreHigh (the score thresholds, whole numbers, "" when blank), scoreLog (the score log switch, "on" or "" when off), pendingSla (the pending SLA in whole days, "" when none), policyVersion (the number of the current policy version: how many policy versions have been made, see {@link Sheet#getPolicyVersion}). Each person shows their
+ *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals added up, leaving out the single highest and lowest person's figure when there are three or more), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags), gradeProof (each grade's own proof threshold in force on the sheet's today, two decimals, "" when none), voidReasons (the sheet's list of void reasons, sorted, each with the count of VOID claims voided with it), lastBatch (the number of the sheet's last bulk-settle batch, "" when none), templates (the sheet's claim templates, sorted by name), pools (the sheet's pools in the order added, each with its total share and balanced, see {@link PoolRow}), pot (two decimals, "" when none), alertThreshold (two decimals, "" when off), parent (the parent sheet's id, "" when none), clashing (the ids of its people whose name or an alias another sheet of its tree uses, see {@link #withClashing}), monthTotals (for every calendar month, yyyy-MM, any claim on the sheet is dated in, earliest first: the due of the claims dated in it that count, skipping n/a, two decimals), rounding (the rounding mode in force on the sheet's today, half-up or half-even, "" when none), escalateAfter (the escalation gap in whole days, "" when off), proofKinds (the proof kinds, comma separated, "" when none), defaultGrade (the default grade, "" when blank, A), gradeClerkLimit (each grade's own clerk limit in force on the sheet's today, two decimals, "" when none), aged0to30, aged31to60 and aged61 (everyone's age buckets simply added up, not trimmed), scoreMid and scoreHigh (the score thresholds, whole numbers, "" when blank), scoreLog (the score log switch, "on" or "" when off), pendingSla (the pending SLA in whole days, "" when none), policyVersion (the number of the current policy version: how many policy versions have been made, see {@link Sheet#getPolicyVersion}), policyLines (the policy versions, oldest first, see {@link #policyLines}). Each person shows their
  *  patrons and backing (see {@link PersonResponse#withPatrons}). */
 public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
@@ -48,7 +48,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         Map<String, String> rateCalendar, String reviewSla, String proofKinds, List<String> notes, String defaultGrade,
         Map<String, String> gradeClerkLimit, String aged0to30, String aged31to60, String aged61,
         String scoreMid, String scoreHigh, String scoreLog, String maxOpen,
-        List<String> retiredGrades, List<String> grades, String pendingSla, String policyVersion) {
+        List<String> retiredGrades, List<String> grades, String pendingSla, String policyVersion,
+        List<String> policyLines) {
 
     /** A person's plan: its id (its place in the order plans were added), the person's id, amount (two
      *  decimals), start, every (days; 0 for a monthly plan), end, how many claims it has made so far and
@@ -64,7 +65,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withWatched(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades, pendingSla, policyVersion);
+                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades, pendingSla, policyVersion, policyLines);
     }
 
     /** The sheet with the ids of its people whose name or an alias is used on another sheet of its tree
@@ -72,14 +73,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withClashing(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades, pendingSla, policyVersion);
+                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades, pendingSla, policyVersion, policyLines);
     }
 
     /** The sheet showing {@code shownToday} as its today (a preview keeps the sheet's real today on show). */
     public SheetResponse withToday(String shownToday) {
         return new SheetResponse(id, shownToday, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades, pendingSla, policyVersion);
+                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades, pendingSla, policyVersion, policyLines);
     }
 
     /** The sheet with the notes {@code sheet} holds that were added while its today was on or before
@@ -87,7 +88,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withNotesOf(Sheet sheet, LocalDate asOf) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notesOf(sheet, asOf), defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades, pendingSla, policyVersion);
+                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notesOf(sheet, asOf), defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades, pendingSla, policyVersion, policyLines);
     }
 
     /** The sheet's notes, newest first, as "<sheet's today when added> <user>: <text>": those added while
@@ -108,7 +109,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withDelegations(List<DelegationRow> rows) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades, pendingSla, policyVersion);
+                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades, pendingSla, policyVersion, policyLines);
     }
 
     /** The sheet with the people {@code user} watches and the sheet's delegations. */
@@ -285,7 +286,27 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sheet.getMaxOpen() == null ? "" : String.valueOf(sheet.getMaxOpen()),
                 sheet.getRetiredGrades(), sheet.getGrades(),
                 sheet.getPendingSla() == null ? "" : String.valueOf(sheet.getPendingSla()),
-                String.valueOf(sheet.getPolicyVersion()));
+                String.valueOf(sheet.getPolicyVersion()), policyLines(sheet, claims));
+    }
+
+    /** The sheet's policy versions, oldest first, each as "<version> <from-date> <key>=<value> <count>":
+     *  its number, the date it is in force from ("start" when always), the setting it changed and the
+     *  value set ("" when cleared), and how many of the sheet's claims (DELETED left out) it is the policy
+     *  version of (see {@link Sheet#policyVersionOn}). */
+    static List<String> policyLines(Sheet sheet, List<Claim> claims) {
+        Map<Integer, Long> counts = claims.stream()
+                .filter(c -> c.getStatus() != net.officefloor.hq.app.claim.ClaimStatus.DELETED)
+                .collect(Collectors.groupingBy(c -> sheet.policyVersionOn(c.getDate()), Collectors.counting()));
+        List<PolicyVersion> versions = sheet.getPolicyVersions();
+        java.util.ArrayList<String> lines = new java.util.ArrayList<>();
+        for (int i = 0; i < versions.size(); i++) {
+            PolicyVersion v = versions.get(i);
+            int number = i + 1;
+            lines.add(number + " " + (v.getFrom() == null ? "start" : v.getFrom().toString()) + " "
+                    + (v.getKey() == null ? "" : v.getKey()) + "=" + (v.getValue() == null ? "" : v.getValue())
+                    + " " + counts.getOrDefault(number, 0L));
+        }
+        return lines;
     }
 
     /** The rate calendar: for each grade (A, B, C) and each month of the sheet's today's calendar year,
