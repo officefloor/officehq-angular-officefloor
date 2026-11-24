@@ -236,6 +236,22 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
                 {{ a.label }}
               </button>
             }
+            <label [for]="'claim-due-by-new-' + c.id">Due by</label>
+            <input
+              [id]="'claim-due-by-new-' + c.id"
+              type="date"
+              data-testid="claim-due-by-new"
+              [value]="dueByDates()[c.id] ?? ''"
+              (input)="onDueByDate(c, $event)"
+            />
+            <button
+              type="button"
+              data-testid="claim-set-due-by"
+              [attr.aria-label]="'Set due-by of claim of ' + c.amount + ' on ' + c.date"
+              (click)="setDueBy(c)"
+            >
+              Set due-by
+            </button>
             <label [for]="'claim-defer-date-' + c.id">Defer until</label>
             <input
               [id]="'claim-defer-date-' + c.id"
@@ -499,6 +515,8 @@ export class Claims {
   );
   /** Each claim row's typed date to settle it as of (blank: now), by claim id. */
   protected readonly settleDates = signal<Record<number, string>>({});
+  /** Each claim row's typed new due-by, by claim id. */
+  protected readonly dueByDates = signal<Record<number, string>>({});
   /** Each claim row's typed date to defer it until, by claim id. */
   protected readonly deferDates = signal<Record<number, string>>({});
   /** Each claim's timeline as last shown: its audit lines, newest first. */
@@ -799,6 +817,35 @@ export class Claims {
           ? err.error
           : '';
       this.setRowError(c.id, reason || 'The claim could not be moved.');
+    }
+  }
+
+  protected onDueByDate(c: ClaimDto, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.dueByDates.update((dates) => ({ ...dates, [c.id]: value }));
+    this.setRowError(c.id, '');
+  }
+
+  protected async setDueBy(c: ClaimDto): Promise<void> {
+    this.setRowError(c.id, '');
+    const dueBy = (this.dueByDates()[c.id] ?? '').trim();
+    if (!dueBy) {
+      this.setRowError(c.id, "Give the claim's new due-by.");
+      return;
+    }
+    try {
+      await this.sheets.setClaimDueBy(c.id, dueBy);
+      this.dueByDates.update((dates) => {
+        const next = { ...dates };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(c.id, reason || "The claim's due-by could not be set.");
     }
   }
 

@@ -84,7 +84,7 @@ public class Claim {
     private Long listed;
 
     /** The claim's due-by: fixed when the claim is created, from the terms (the person's own, else
-     *  their grade's, else the sheet's) in force on the day it is created (the sheet's today then); it changes later only when a holiday is added on or before it (see ApplyHoliday). */
+     *  their grade's, else the sheet's) in force on the day it is created (the sheet's today then); it changes later only when a holiday is added on or before it (see ApplyHoliday), or when a steward sets it directly (see ApplyDueBy), after which it stays as set. */
     @Column(name = "due_by")
     private LocalDate dueBy;
 
@@ -209,6 +209,18 @@ public class Claim {
      *  (unless a statement binds its figure). */
     @Column(name = "held", nullable = false)
     private boolean held;
+
+    /** Whether a steward set the due-by directly: it then stays as set (a holiday does not move it). */
+    @Column(name = "due_by_set", nullable = false)
+    private boolean dueBySet;
+
+    public boolean isDueBySet() {
+        return dueBySet;
+    }
+
+    public void setDueBySet(boolean dueBySet) {
+        this.dueBySet = dueBySet;
+    }
 
     public boolean isHeld() {
         return held;
@@ -702,6 +714,7 @@ public class Claim {
         copy.escalated = escalated;
         copy.waived = waived;
         copy.held = held;
+        copy.dueBySet = dueBySet;
         copy.reviewDay = reviewDay;
         copy.pendingDay = pendingDay;
         copy.reviewAssigned = reviewAssigned;

@@ -1088,6 +1088,18 @@ export class SheetStore {
     );
   }
 
+  /** Set a DRAFT, OPEN or PENDING claim's due-by directly (steward only); it then stays as set.
+   *  Rejects (HTTP 400) when refused. */
+  async setClaimDueBy(claimId: number, dueBy: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/due-by`,
+        { dueBy },
+      ),
+    );
+  }
+
   /** Defer an OPEN claim until a date after the sheet's today. Rejects (HTTP 400) when refused. */
   async deferClaim(claimId: number, until: string): Promise<void> {
     const sheet = this.requireSheet();

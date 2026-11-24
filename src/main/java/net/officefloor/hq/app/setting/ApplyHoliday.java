@@ -12,7 +12,7 @@ import net.officefloor.plugin.variable.Val;
 
 /** Put the holiday on the sheet's list; a date already on it is refused. Every claim that is not SETTLED or
  *  VOID and whose due-by is on or after the new holiday has its due-by worked out again from its date, with
- *  the terms it was fixed with, over the holidays now on the sheet. */
+ *  the terms it was fixed with, over the holidays now on the sheet; a due-by a steward set directly stays as set. */
 public class ApplyHoliday {
 
     private record Refix(Claim claim, int terms) {
@@ -29,7 +29,7 @@ public class ApplyHoliday {
         for (Claim claim : claims.findBySheetIdOrderByIdDesc(sheet.getId())) {
             ClaimStatus status = claim.getStatus();
             LocalDate dueBy = claim.getDueBy();
-            if (dueBy == null || status == ClaimStatus.SETTLED || status == ClaimStatus.VOID || status == ClaimStatus.DELETED || dueBy.isBefore(date)) {
+            if (dueBy == null || claim.isDueBySet() || status == ClaimStatus.SETTLED || status == ClaimStatus.VOID || status == ClaimStatus.DELETED || dueBy.isBefore(date)) {
                 continue;
             }
             int terms = claim.getDueTerms() != null ? claim.getDueTerms() : businessDaysBetween(sheet, claim.getDate(), dueBy);
