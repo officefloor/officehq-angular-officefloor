@@ -15,10 +15,12 @@ import java.util.List;
  *  the sheet's today; {@code dated} lists every value recorded per key (floor, late-pct, terms,
  *  terms-<grade>, clerk-limit, cap) with its from-date, in from-date order; {@code permissions} is the
  *  permission matrix: per action (open, settle, void, reassign, close, reopen) the comma separated
- *  roles that may take it, an action not listed keeping the standing rule. */
+ *  roles that may take it, an action not listed keeping the standing rule; {@code graceDays} is the
+ *  whole number of grace days (blank when off) after a period's to-date before a today change closes it. */
 public record Settings(String clerkLimit, List<Role> roles, String floor, int terms, String latePct,
         String policyDate, String periodNumberingFrom, java.util.Map<String, Integer> gradeTerms,
-        String cap, java.util.Map<String, List<Dated>> dated, java.util.Map<String, String> permissions) {
+        String cap, java.util.Map<String, List<Dated>> dated, java.util.Map<String, String> permissions,
+        String graceDays) {
 
     /** A value recorded from a date (yyyy-mm-dd): two decimals, or days for terms; null for none. */
     public record Dated(String from, String value) {

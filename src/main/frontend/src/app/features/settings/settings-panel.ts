@@ -176,6 +176,16 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRA
           [value]="periodNumberingFrom()"
           (input)="onPeriodNumberingFrom($event)"
         />
+        <label for="setting-grace-days">Grace days (blank: off; a today change closes each open period this many days past its to-date)</label>
+        <input
+          id="setting-grace-days"
+          data-testid="setting-grace-days"
+          (focus)="focused = 'grace-days'"
+          type="text"
+          inputmode="numeric"
+          [value]="graceDays()"
+          (input)="onGraceDays($event)"
+        />
         <fieldset>
           <legend>Permissions: which roles may take each action (comma separated; blank: the standing rule)</legend>
           @for (a of permActions; track a) {
@@ -246,6 +256,13 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRA
         Period numbering from (blank: off):
         <span data-testid="setting-period-numbering-from-current">{{
           settings.pending() ? '' : (settings.periodNumberingFrom() ?? '')
+        }}</span>
+      </p>
+
+      <p>
+        Grace days (blank: off):
+        <span data-testid="setting-grace-days-current">{{
+          settings.pending() ? '' : (settings.graceDays() ?? '')
         }}</span>
       </p>
 
@@ -325,6 +342,8 @@ export class SettingsPanel {
   protected readonly policyDate = linkedSignal(() => this.settings.policyDate() ?? '');
   /** The period numbering from-date typed; shows the one set until typed into. */
   protected readonly periodNumberingFrom = linkedSignal(() => this.settings.periodNumberingFrom() ?? '');
+  /** The grace days typed; shows the ones set until typed into. */
+  protected readonly graceDays = linkedSignal(() => this.settings.graceDays() ?? '');
   /** The settings typed into since the last save; only those are saved. */
   private readonly edited = new Set<string>();
   /** The setting field last focused: saved as it stands when nothing was typed into. */
@@ -397,6 +416,12 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected onGraceDays(e: Event): void {
+    this.graceDays.set((e.target as HTMLInputElement).value);
+    this.edited.add('grace-days');
+    this.settingsError.set('');
+  }
+
   protected fromOf(key: string): string {
     return this.froms()[key] ?? '';
   }
@@ -423,7 +448,7 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct', 'policy-date', 'period-numbering-from', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const cap = this.cap().trim();
@@ -432,6 +457,7 @@ export class SettingsPanel {
     const latePct = this.latePct().trim();
     const policyDate = this.policyDate().trim();
     const periodNumberingFrom = this.periodNumberingFrom().trim();
+    const graceDays = this.graceDays().trim();
     if (keys.includes('clerk-limit') && value && !MONEY.test(value)) {
       this.settingsError.set('Enter a clerk limit of 0.00 or more, with up to two decimals, or leave it blank.');
       return;
@@ -471,6 +497,10 @@ export class SettingsPanel {
       this.settingsError.set('Enter a period numbering date as yyyy-mm-dd, or leave it blank.');
       return;
     }
+    if (keys.includes('grace-days') && graceDays && !DAYS.test(graceDays)) {
+      this.settingsError.set('Enter grace days as a whole number of days, 0 or more, or leave them blank.');
+      return;
+    }
     for (const a of PERM_ACTIONS) {
       const roles = (this.perms()[a] ?? '').split(',').map((r) => r.trim()).filter((r) => r);
       if (keys.includes('perm-' + a) && roles.some((r) => !PERM_ROLES.includes(r))) {
@@ -494,6 +524,7 @@ export class SettingsPanel {
       'late-pct': latePct,
       'policy-date': policyDate,
       'period-numbering-from': periodNumberingFrom,
+      'grace-days': graceDays,
     };
     for (const g of GRADES) values['terms-' + g] = (this.gradeTerms()[g] ?? '').trim();
     for (const a of PERM_ACTIONS) values['perm-' + a] = (this.perms()[a] ?? '').trim();

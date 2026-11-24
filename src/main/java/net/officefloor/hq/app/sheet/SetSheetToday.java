@@ -1,5 +1,6 @@
 package net.officefloor.hq.app.sheet;
 
+import net.officefloor.hq.app.period.PeriodCloser;
 import net.officefloor.hq.app.settings.Role;
 import net.officefloor.hq.app.settings.SettingsStore;
 import java.time.LocalDate;
@@ -9,10 +10,11 @@ import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** PUT /api/sheets/{sheetId}/today: change the sheet's today and return the sheet. */
+/** PUT /api/sheets/{sheetId}/today: change the sheet's today, close every open period lapsed past
+ *  its grace days, and return the sheet. */
 public class SetSheetToday {
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SheetTodayRequest request,
-            SheetStore store, Rollup rollup, SettingsStore roles, ObjectResponse<Sheet> response) throws InvalidSheetException {
+            SheetStore store, Rollup rollup, SettingsStore roles, PeriodCloser closer, ObjectResponse<Sheet> response) throws InvalidSheetException {
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
         String raw = request == null || request.date() == null ? "" : request.date().trim();
@@ -28,6 +30,7 @@ public class SetSheetToday {
         Rollup.Snapshot before = rollup.snapshot(id);
         Sheet sheet = store.setToday(id, date);
         if (sheet == null) throw new InvalidSheetException("Load the sheet first.");
+        closer.closeLapsed(id, by, date);
         rollup.audit(id, by, before);
         response.send(sheet);
     }

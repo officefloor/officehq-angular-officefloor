@@ -37,7 +37,7 @@ public class SettingsStore {
         }
         return new Settings(limit == null ? null : money(limit), roles, money(dated.floorOn(on)), dated.termsOn(on),
                 money(dated.latePctOn(on)), policyDateSet(sheetId), periodNumberingFromSet(sheetId), gradeTerms,
-                cap == null ? null : money(cap), history, permissions(sheetId));
+                cap == null ? null : money(cap), history, permissions(sheetId), graceDaysSet(sheetId));
     }
 
     /** The actions the permission matrix covers, and the roles allowed each when its entry is blank. */
@@ -155,6 +155,24 @@ public class SettingsStore {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ? AND period_numbering_from IS NOT NULL"
                 + " AND today IS NOT NULL AND today >= period_numbering_from", Integer.class, sheetId);
         return n != null && n > 0;
+    }
+
+    /** The grace days as set, blank when off. */
+    private String graceDaysSet(String sheetId) {
+        Integer days = graceDays(sheetId);
+        return days == null ? "" : days.toString();
+    }
+
+    /** The grace days; null when off. */
+    public Integer graceDays(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT grace_days FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getObject("grace_days", Integer.class), sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Set the grace days; null turns automatic closing off. */
+    public void setGraceDays(String sheetId, Integer days) {
+        jdbc.update("UPDATE sheet SET grace_days = ? WHERE id = ?", days, sheetId);
     }
 
     /** Set the period numbering from-date; null turns period numbering off. */

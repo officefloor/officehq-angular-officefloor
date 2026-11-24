@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  policy-date: yyyy-mm-dd, blank for the sheet's today, before which a claim's date rounds half up; cap: an amount with up to two decimals, blank for no cap, the most a person's due-total can be;
  *  proof-threshold: an amount with up to two decimals, blank for none, above which a claim's due needs a proof to be settled or approved;
  *  period-numbering-from: yyyy-mm-dd, blank for off, from which opened claims are numbered within their period;
+ *  grace-days: a whole number of days, blank for off, after a period's to-date before a today change closes it (not dated);
  *  perm-<action> for open, settle, void, reassign, close and reopen: a comma separated list of roles that may take it,
  *  blank for the standing rule, not dated) and return the sheet's settings.
  *  The floor, late-pct, terms, terms-<grade>, clerk-limit, cap and proof-threshold are dated: the value is recorded from
@@ -84,6 +85,15 @@ public class SetSetting {
             }
             store.setPeriodNumberingFrom(sheet, date);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (date == null ? "" : date.toString()));
+        } else if ("grace-days".equals(key)) {
+            Integer days = null;
+            if (!value.isEmpty()) {
+                if (!DAYS.matcher(value).matches())
+                    throw new InvalidSettingException("Enter grace days as a whole number of days, 0 or more, or leave them blank.");
+                days = Integer.parseInt(value);
+            }
+            store.setGraceDays(sheet, days);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (days == null ? "" : days.toString()));
         } else if ("cap".equals(key)) {
             Long cents = null;
             if (!value.isEmpty()) {

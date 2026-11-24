@@ -36,6 +36,9 @@ export interface SheetSettings {
   /** The permission matrix: per action, the comma separated roles that may take it; an action not
    *  listed keeps the standing rule. */
   permissions: Record<string, string>;
+  /** The grace days (a whole number), blank when off: a today change closes every open period
+   *  whose to-date plus these is before the new today. */
+  graceDays: string;
 }
 
 /** The actions the permission matrix covers. */
@@ -139,6 +142,8 @@ export class Settings {
   readonly policyDate = signal<string | null>(null);
   /** The period numbering from-date as set; '' when off, null until read. */
   readonly periodNumberingFrom = signal<string | null>(null);
+  /** The grace days as set; '' when off, null until read. */
+  readonly graceDays = signal<string | null>(null);
   /** What a late charge and rounding need: the sheet's today, the late percent in force on a
    *  claim's date (0.00 before any, or until read) and the policy date in force (the one set, else
    *  the sheet's today). */
@@ -153,7 +158,7 @@ export class Settings {
       policy: this.policyDate() || this.session.today(),
     };
   });
-  /** True while the settings are being read or saved. */
+  /** True while the settings are being read. */
   readonly pending = signal(false);
 
   constructor() {
@@ -174,6 +179,7 @@ export class Settings {
     this.permissions.set(s.permissions ?? {});
     this.policyDate.set(s.policyDate ?? '');
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
+    this.graceDays.set(s.graceDays ?? '');
   }
 
   private async reload(sheet: string | null): Promise<void> {
@@ -183,6 +189,7 @@ export class Settings {
     this.permissions.set(null);
     this.policyDate.set(null);
     this.periodNumberingFrom.set(null);
+    this.graceDays.set(null);
     if (!sheet) return;
     this.pending.set(true);
     try {
@@ -207,13 +214,9 @@ export class Settings {
   private async save(path: string, body: object): Promise<void> {
     const sheet = this.session.sheetId();
     if (!sheet) throw new Error('No sheet loaded.');
+    // The values in force keep showing while a save runs: a refused save leaves them as they were.
     const seq = ++this.seq;
-    this.pending.set(true);
-    try {
-      const s = await firstValueFrom(this.http.put<SheetSettings>(this.url(sheet, path), body));
-      if (seq === this.seq && this.session.sheetId() === sheet) this.apply(s);
-    } finally {
-      if (seq === this.seq) this.pending.set(false);
-    }
+    const s = await firstValueFrom(this.http.put<SheetSettings>(this.url(sheet, path), body));
+    if (seq === this.seq && this.session.sheetId() === sheet) this.apply(s);
   }
 }
