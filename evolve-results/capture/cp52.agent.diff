@@ -1,0 +1,124 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 0932826..eab07a3 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -77,6 +77,29 @@ export function counts(c: Claim, holds: ReadonlyMap<number, readonly Hold[]>, to
+   return bound(c) || !heldOn(holds.get(c.personId), c.date);
+ }
+ 
++/** The claim's status at the end of the given day (yyyy-mm-dd), as its status log records it: the
++ *  last status set on or before that day; null when the claim was added after it. A claim with no
++ *  log keeps its status now. */
++export function statusAsOf(c: Claim, end: string): ClaimStatus | null {
++  if (!c.log || c.log.length === 0) return c.status;
++  let status: ClaimStatus | null = null;
++  for (const e of c.log) if (e.on <= end) status = e.status;
++  return status;
++}
++
++/** True when the claim counts in a period ending on {@code end}: by the status it had at the end of
++ *  that day (see {@link statusAsOf}), with the live rules for deferred and held claims. */
++export function countsAsOf(
++  c: Claim,
++  end: string,
++  holds: ReadonlyMap<number, readonly Hold[]>,
++  today: string | null,
++): boolean {
++  const status = statusAsOf(c, end);
++  if (status === null) return false;
++  return counts(status === c.status ? c : { ...c, status }, holds, today);
++}
++
+ /** True when the claim is bound by its person's latest statement: stated and not PENDING (a pending
+  *  claim shows and totals its live figure). */
+ export function bound(c: Claim): boolean {
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index b68f22f..1d91882 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -1,6 +1,6 @@
+ import { Injectable, computed, inject } from '@angular/core';
+ import { Session } from '../../core/session';
+-import { Claims, counts, money, overdue } from '../claims/claims';
++import { Claims, counts, countsAsOf, money, overdue } from '../claims/claims';
+ import { People, gradeOn } from '../people/people';
+ import { Period, Periods, periodOf } from '../periods/periods';
+ import { Rates, claimDueCents } from '../rates/rates';
+@@ -65,8 +65,9 @@ export class DueTotals {
+     return out;
+   });
+ 
+-  /** Each period's live due-total per person in cents: the due figures of the person's claims that
+-   *  count (OPEN and SETTLED) whose date falls in it; a claim with no figure adds nothing. Every
++  /** Each period's live due-total per person in cents: the due figures (as shown now) of the
++   *  person's claims whose date falls in it and that counted (OPEN, PENDING or SETTLED, by their
++   *  status log) at the end of its last day; a claim with no figure adds nothing. Every
+    *  person has an entry (0 with none) for every period. */
+   readonly byPeriodPersonLive = computed(() => {
+     const periods = this.periods.list();
+@@ -81,10 +82,11 @@ export class DueTotals {
+     const held = this.people.holdsById();
+     const today = this.session.today();
+     for (const c of this.claims.list()) {
+-      if (!counts(c, held, today)) continue;
+       const period = periodOf(periods, c.date);
+       const person = people.get(c.personId);
+       if (!period || person === undefined) continue;
++      // counted by the status it had at the end of the period's last day, its figure as shown now
++      if (!countsAsOf(c, period.to, held, today)) continue;
+       const cents = claimDueCents(c, gradeOn(person, c.date), rates, floor, late);
+       const byPerson = out.get(period.name);
+       if (cents !== undefined && byPerson) byPerson.set(person.id, (byPerson.get(person.id) ?? 0) + cents);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index ab3da99..57f3381 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -23,6 +23,22 @@ public record Claim(long id, long personId, String amount, String date, String n
+                 corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs);
+     }
+ 
++    /** The claim's status at the end of the day {@code end} (ISO), as its status log records it: the
++     *  last status set on or before that day; null when the claim was added after it. A claim with
++     *  no log keeps its status now. */
++    public String statusAsOf(String end) {
++        if (log == null || log.isEmpty()) return status;
++        String at = null;
++        for (ClaimLogEntry e : log) if (e.on().compareTo(end) <= 0) at = e.status();
++        return at;
++    }
++
++    /** This claim as it stood with another status (everything else as now). */
++    public Claim withStatus(String other) {
++        return new Claim(id, personId, amount, date, note, other, number, due, openedBy, stated, statedDue,
++                corrects, roundOn, dueBy, log, deferredUntil, proofs);
++    }
++
+     /** True when the claim is OPEN and deferred until a date after {@code today}: it then counts in no
+      *  total, is not overdue, cannot be settled and is left unbound by a statement. */
+     public boolean deferredOn(java.time.LocalDate today) {
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index 47c65ea..93c75fc 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -112,7 +112,7 @@ public class Rollup {
+         return cap != null && due > cap ? cap : due;
+     }
+ 
+-    /** The due-total of the claims that count (OPEN and SETTLED, but not OPEN ones held on their date) dated from {@code from} to {@code to}
++    /** The due-total of the claims that counted at the end of {@code to} (by their status log; OPEN, PENDING and SETTLED, but not OPEN ones held on their date) dated from {@code from} to {@code to}
+      *  (yyyy-mm-dd, inclusive), in cents; a claim with no figure adds nothing. */
+     public long dueCentsBetween(String sheetId, String from, String to) {
+         long total = 0;
+@@ -136,8 +136,11 @@ public class Rollup {
+         for (Claim c : claims.list(sheetId)) {
+             Person p = grades.get(c.personId());
+             if (p == null) continue;
+-            if (!counts(c, p, today)) continue;
+             if (c.date().compareTo(from) < 0 || c.date().compareTo(to) > 0) continue;
++            // counted by the status it had at the end of the period's last day; its figure as shown now
++            String asOf = c.statusAsOf(to);
++            if (asOf == null) continue;
++            if (!counts(asOf.equals(c.status()) ? c : c.withStatus(asOf), p, today)) continue;
+             Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
+             if (cents != null) out.merge(p.id(), cents, Long::sum);
+         }
