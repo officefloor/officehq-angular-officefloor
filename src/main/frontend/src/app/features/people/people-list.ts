@@ -143,6 +143,20 @@ import { Session, errorMessage } from '../../core/session';
           }
         </tbody>
       </table>
+      <div class="bulk-open">
+        <button type="button" data-testid="bulk-open" [disabled]="bulkOpening()" (click)="bulkOpen()">
+          Open selected claims
+        </button>
+        @if (bulkResult(); as r) {
+          <p role="status">
+            Opened: <strong data-testid="bulk-opened">{{ r.opened }}</strong>
+            Refused: <strong data-testid="bulk-refused">{{ r.refused }}</strong>
+          </p>
+        }
+        @if (bulkError()) {
+          <p role="alert" data-testid="bulk-open-error">{{ bulkError() }}</p>
+        }
+      </div>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ total() }}</strong></p>
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueRollup() }}</strong></p>
       <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueRollup().count }}</strong></p>
@@ -273,6 +287,25 @@ export class PeopleList {
     }
   }
   private readonly claims = inject(Claims);
+  /** How many the last bulk open opened and refused; cleared while the next one runs. */
+  protected readonly bulkResult = signal<{ opened: number; refused: number } | null>(null);
+  protected readonly bulkError = signal('');
+  protected readonly bulkOpening = signal(false);
+
+  /** Open the selected claims together; a failure of the whole request is shown as an error. */
+  protected async bulkOpen(): Promise<void> {
+    if (this.bulkOpening()) return;
+    this.bulkResult.set(null);
+    this.bulkError.set('');
+    this.bulkOpening.set(true);
+    try {
+      this.bulkResult.set(await this.claims.bulkOpen());
+    } catch (err) {
+      this.bulkError.set(errorMessage(err, 'Could not open the claims.'));
+    } finally {
+      this.bulkOpening.set(false);
+    }
+  }
   private readonly rates = inject(Rates);
   private readonly settings = inject(Settings);
   protected readonly total = computed(() => money(this.claims.totalCents()));

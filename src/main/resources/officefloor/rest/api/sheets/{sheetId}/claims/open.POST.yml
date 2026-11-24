@@ -1,0 +1,6 @@
+# POST /api/sheets/{sheetId}/claims/open: open the selected claims together, in list order.
+open:
+  class: net.officefloor.hq.app.claim.BulkOpenClaims
+  govern: [ transaction ]
+handle:
+  class: net.officefloor.hq.app.claim.HandleInvalidClaim

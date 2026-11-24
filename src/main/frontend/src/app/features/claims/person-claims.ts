@@ -62,6 +62,15 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
     <ul class="claims" [attr.aria-label]="'Claims of ' + personName()">
       @for (c of list(); track c.id) {
         <li [attr.data-testid]="'claim-row-' + c.id">
+          <label>
+            <input
+              type="checkbox"
+              data-testid="claim-select"
+              [checked]="claims.selected().has(c.id)"
+              (change)="claims.select(c.id, checked($event))"
+            />
+            <span class="visually-hidden">Select claim of {{ c.amount }} on {{ c.date }}</span>
+          </label>
           <span data-testid="claim-amount">{{ c.amount }}</span>
           <span data-testid="claim-date">{{ c.date }}</span>
           <span data-testid="claim-due">{{ due(c) }}</span>
@@ -135,7 +144,7 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
   `,
 })
 export class PersonClaims {
-  private readonly claims = inject(Claims);
+  protected readonly claims = inject(Claims);
   readonly personId = input.required<number>();
   readonly personName = input.required<string>();
   readonly person = input.required<Person>();
@@ -186,6 +195,10 @@ export class PersonClaims {
   /** The name of the period whose dates contain the claim's date; empty when none does. */
   protected period(c: Claim): string {
     return periodOf(this.periods.list(), c.date)?.name ?? '';
+  }
+
+  protected checked(e: Event): boolean {
+    return (e.target as HTMLInputElement).checked;
   }
 
   protected value(e: Event): string {

@@ -88,6 +88,9 @@ export class Claims {
 
   readonly list = signal<Claim[]>([]);
 
+  /** The ids of the claims ticked for a bulk action; cleared on every sheet load. */
+  readonly selected = signal<ReadonlySet<number>>(new Set());
+
   /** Each person's claims, newest first. */
   readonly byPerson = computed(() => {
     const out = new Map<number, Claim[]>();
@@ -126,6 +129,7 @@ export class Claims {
   private async reload(sheet: string | null): Promise<void> {
     const seq = ++this.seq;
     this.list.set([]);
+    this.selected.set(new Set());
     if (!sheet) return;
     try {
       const claims = await firstValueFrom(this.http.get<Claim[]>(`${this.url(sheet)}/claims`));
@@ -172,6 +176,33 @@ export class Claims {
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
     }
+  }
+
+  /** Tick or untick a claim for a bulk action. */
+  select(id: number, on: boolean): void {
+    this.selected.update((s) => {
+      const next = new Set(s);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  /** Open the ticked claims together, in list order; how many were opened and refused. */
+  async bulkOpen(): Promise<{ opened: number; refused: number }> {
+    const sheet = this.requireSheet();
+    const r = await firstValueFrom(
+      this.http.post<{ opened: number; refused: number; claims: Claim[] }>(`${this.url(sheet)}/claims/open`, {
+        claimIds: [...this.selected()],
+        user: this.session.user() ?? '',
+      }),
+    );
+    if (this.session.sheetId() === sheet) {
+      const byId = new Map(r.claims.map((c) => [c.id, c]));
+      this.list.update((l) => l.map((x) => byId.get(x.id) ?? x));
+      this.selected.set(new Set());
+    }
+    return { opened: r.opened, refused: r.refused };
   }
 
   /** Replace a person's claims with those the server now holds for them. */
