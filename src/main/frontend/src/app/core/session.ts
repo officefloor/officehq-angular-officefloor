@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 /** Who is signed in and which sheet is active. Everything else in the app is kept per sheet. */
@@ -9,8 +9,13 @@ export class Session {
 
   readonly user = signal<string | null>(null);
   readonly sheetId = signal<string | null>(null);
-  /** The active sheet's today (yyyy-mm-dd): the only date the app uses, never the real clock. */
-  readonly today = signal<string | null>(null);
+  /** The active sheet's today as the store holds it (yyyy-mm-dd). */
+  readonly sheetToday = signal<string | null>(null);
+  /** The as-of date this user's screen shows the sheet as of (yyyy-mm-dd); null for the sheet as it is. */
+  readonly asOf = signal<string | null>(null);
+  /** The date every figure goes by (yyyy-mm-dd): the as-of date while one is set, else the sheet's
+   *  today — never the real clock. */
+  readonly today = computed(() => this.asOf() ?? this.sheetToday());
   /** Whether the active sheet is archived: everything stays visible and every change is refused. */
   readonly archived = signal(false);
   /** Bumped on every sheet load, so per-sheet data is re-read even when the same id is loaded. */
@@ -28,7 +33,7 @@ export class Session {
       }),
     );
     this.sheetId.set(res.id);
-    this.today.set(res.today);
+    this.sheetToday.set(res.today);
     this.archived.set(res.archived);
     this.loads.update((n) => n + 1);
   }
@@ -43,8 +48,22 @@ export class Session {
       }),
     );
     if (this.sheetId() === res.id) {
-      this.today.set(res.today);
+      this.sheetToday.set(res.today);
       this.archived.set(res.archived);
+    }
+  }
+
+  /** Show the active sheet as of a date (null: as it is now); every panel re-reads it. */
+  async setAsOf(date: string | null): Promise<void> {
+    const id = this.sheetId();
+    const was = this.asOf();
+    this.asOf.set(date);
+    if (!id) return;
+    try {
+      await this.loadSheet(id);
+    } catch (e) {
+      this.asOf.set(was);
+      throw e;
     }
   }
 

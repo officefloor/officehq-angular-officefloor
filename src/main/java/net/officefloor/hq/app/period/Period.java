@@ -7,5 +7,5 @@ package net.officefloor.hq.app.period;
  * claims can still change).
  */
 public record Period(String name, String from, String to, boolean closed, String closedTotal,
-        java.util.Map<Long, String> closedPeople, boolean soft) {
+        java.util.Map<Long, String> closedPeople, boolean soft) implements java.io.Serializable {
 }

@@ -1,7 +1,7 @@
 package net.officefloor.hq.app.settings;
 
 /** A user name's role on a sheet: clerk, steward or viewer. A viewer sees everything and changes nothing. */
-public record Role(String user, String role) {
+public record Role(String user, String role) implements java.io.Serializable {
     public static final String CLERK = "clerk";
     public static final String STEWARD = "steward";
     public static final String VIEWER = "viewer";

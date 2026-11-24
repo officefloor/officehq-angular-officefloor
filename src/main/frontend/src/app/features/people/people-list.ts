@@ -376,10 +376,11 @@ export class PeopleList {
     this.stating.set(personId);
     try {
       await this.statements.take(personId, asOfInput.value.trim());
-      asOfInput.value = '';
     } catch (err) {
       this.rowError.set({ id: personId, message: errorMessage(err, 'Could not take the statement.') });
     } finally {
+      // the date entered belongs to this attempt only: it never carries into the next one
+      asOfInput.value = '';
       this.stating.set(null);
     }
   }

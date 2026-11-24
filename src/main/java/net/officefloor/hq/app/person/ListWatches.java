@@ -9,9 +9,13 @@ import org.springframework.web.bind.annotation.RequestParam;
 public class ListWatches {
     public void list(@PathVariable("sheetId") String sheetId,
             @RequestParam(value = "user", required = false) String user, WatchStore store,
+            @RequestParam(value = "asOf", required = false) String asOf,
+            net.officefloor.hq.app.statement.SheetHistory history,
             ObjectResponse<List<Long>> response) {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String by = user == null ? "" : user.trim();
-        response.send(by.isEmpty() ? List.of() : store.watchedBy(sheet, by));
+        java.time.LocalDate on = net.officefloor.hq.app.statement.SheetHistory.asOfParam(asOf);
+        if (by.isEmpty()) response.send(List.of());
+        else response.send(on != null ? history.view(sheet, on).watchedBy(by) : store.watchedBy(sheet, by));
     }
 }

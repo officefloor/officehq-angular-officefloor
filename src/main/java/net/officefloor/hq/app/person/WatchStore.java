@@ -20,6 +20,16 @@ public class WatchStore {
                 Long.class, sheetId, user);
     }
 
+    /** Every user's watched people on the sheet: user name to person ids, in the order watched. */
+    public java.util.Map<String, List<Long>> all(String sheetId) {
+        java.util.Map<String, List<Long>> out = new java.util.TreeMap<>();
+        jdbc.query("SELECT user_name, person_id FROM person_watch WHERE sheet_id = ? ORDER BY id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out
+                        .computeIfAbsent(rs.getString("user_name"), k -> new java.util.ArrayList<>())
+                        .add(rs.getLong("person_id")), sheetId);
+        return out;
+    }
+
     /** Start watching; false when the user already watches the person. */
     public boolean watch(String sheetId, long personId, String user) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person_watch WHERE sheet_id = ? AND person_id = ?"

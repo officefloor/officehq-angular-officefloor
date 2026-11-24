@@ -10,6 +10,11 @@ import java.io.UncheckedIOException;
 import java.sql.Date;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import net.officefloor.hq.app.period.Period;
+import net.officefloor.hq.app.period.PeriodStore;
+import net.officefloor.hq.app.person.WatchStore;
+import net.officefloor.hq.app.settings.Settings;
 import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimStore;
 import net.officefloor.hq.app.person.Person;
@@ -37,7 +42,19 @@ public class SheetHistory {
     /** The sheet as it stood: its people (with their grades, holds and retirement), its claims (with
      *  their status, figures and bindings), its rates, its dated settings and its policy date. */
     public record State(List<Person> people, List<Claim> claims, List<Rate> rates, DatedSettings dated,
-            String policy) implements Serializable {
+            String policy, List<Period> periods, Settings settings, List<StatementSummary> statements,
+            Map<String, List<Long>> watches, boolean archived) implements Serializable {
+
+        /** A sheet with nothing on it: how every sheet stood before its first change. */
+        public static State empty() {
+            return new State(List.of(), List.of(), List.of(), new DatedSettings(Map.of()), null, List.of(),
+                    null, List.of(), Map.of(), false);
+        }
+
+        /** The ids of the people the user watched. */
+        public List<Long> watchedBy(String user) {
+            return watches == null ? List.of() : watches.getOrDefault(user, List.of());
+        }
 
         public Person person(long id) {
             for (Person p : people) if (p.id() == id) return p;
@@ -62,9 +79,16 @@ public class SheetHistory {
     private final ClaimStore claims;
     private final RateStore rates;
     private final SettingsStore settings;
+    private final PeriodStore periods;
+    private final StatementStore statements;
+    private final WatchStore watches;
 
     public SheetHistory(JdbcTemplate jdbc, SheetStore sheets, PersonStore people, ClaimStore claims,
-            RateStore rates, SettingsStore settings) {
+            RateStore rates, SettingsStore settings, PeriodStore periods, StatementStore statements,
+            WatchStore watches) {
+        this.periods = periods;
+        this.statements = statements;
+        this.watches = watches;
         this.jdbc = jdbc;
         this.sheets = sheets;
         this.people = people;
@@ -107,7 +131,9 @@ public class SheetHistory {
                 (rs, i) -> rs.getDate("policy_date"), sheetId);
         String setPolicy = policy.isEmpty() || policy.get(0) == null ? null : policy.get(0).toLocalDate().toString();
         State state = new State(List.copyOf(people.list(sheetId)), List.copyOf(claims.list(sheetId)),
-                List.copyOf(rates.list(sheetId)), settings.dated(sheetId), setPolicy);
+                List.copyOf(rates.list(sheetId)), settings.dated(sheetId), setPolicy,
+                List.copyOf(periods.list(sheetId)), settings.get(sheetId), List.copyOf(statements.list(sheetId)),
+                new java.util.TreeMap<>(watches.all(sheetId)), sheets.archived(sheetId));
         byte[] bytes = write(state);
         int n = jdbc.update("UPDATE sheet_as_of SET state = ? WHERE sheet_id = ? AND made_on = ?", bytes, sheetId,
                 Date.valueOf(today));
@@ -122,6 +148,34 @@ public class SheetHistory {
                 + " ORDER BY made_on DESC FETCH FIRST 1 ROW ONLY", (rs, i) -> rs.getBytes("state"), sheetId,
                 Date.valueOf(date));
         return found.isEmpty() ? null : read(found.get(0));
+    }
+
+    /** The as-of date a screen asked for (yyyy-mm-dd); null when none (or not a date): the sheet as it is now. */
+    public static LocalDate asOfParam(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return LocalDate.parse(raw.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    /**
+     * The sheet as a screen viewing it as of {@code date} shows it: as it stood at the end of the
+     * latest day on or before the date (empty when nothing had been changed by then), with every
+     * figure that goes by the sheet's today taken on {@code date} instead.
+     */
+    public State view(String sheetId, LocalDate date) {
+        State s = asOf(sheetId, date);
+        if (s == null) s = State.empty();
+        String on = date.toString();
+        List<Person> shown = s.people().stream().map(p -> new Person(p.id(), p.name(), p.gradeOn(on), p.version(),
+                p.retiredFrom(), p.held(), p.patrons(), p.grades(), p.holds(), p.terms())).toList();
+        Settings base = s.settings() != null ? s.settings()
+                : new Settings(null, List.of(), null, 0, null, "", "", null, null, null, Map.of(), "", List.of());
+        DatedSettings dated = s.dated() == null ? new DatedSettings(Map.of()) : s.dated();
+        return new State(shown, s.claims(), s.rates(), dated, s.policy(), s.periods(),
+                SettingsStore.on(base, dated, date), s.statements(), s.watches(), s.archived());
     }
 
     private static byte[] write(State state) {

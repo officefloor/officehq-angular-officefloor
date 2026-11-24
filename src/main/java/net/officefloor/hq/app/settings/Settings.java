@@ -21,13 +21,13 @@ import java.util.List;
 public record Settings(String clerkLimit, List<Role> roles, String floor, int terms, String latePct,
         String policyDate, String periodNumberingFrom, java.util.Map<String, Integer> gradeTerms,
         String cap, java.util.Map<String, List<Dated>> dated, java.util.Map<String, String> permissions,
-        String graceDays, List<Delegation> delegations) {
+        String graceDays, List<Delegation> delegations) implements java.io.Serializable {
 
     /** A delegation of the steward role to a user for an inclusive range (yyyy-mm-dd), by a steward. */
-    public record Delegation(String user, String from, String to, String by) {
+    public record Delegation(String user, String from, String to, String by) implements java.io.Serializable {
     }
 
     /** A value recorded from a date (yyyy-mm-dd): two decimals, or days for terms; null for none. */
-    public record Dated(String from, String value) {
+    public record Dated(String from, String value) implements java.io.Serializable {
     }
 }

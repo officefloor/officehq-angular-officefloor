@@ -21,6 +21,13 @@ public class SettingsStore {
                 (rs, i) -> new Role(rs.getString("user_name"), rs.getString("role")), sheetId);
         DatedSettings dated = dated(sheetId);
         LocalDate today = today(sheetId);
+        Settings base = new Settings(null, roles, null, 0, null, policyDateSet(sheetId), periodNumberingFromSet(sheetId),
+                null, null, null, permissions(sheetId), graceDaysSet(sheetId), delegations(sheetId));
+        return on(base, dated, today);
+    }
+
+    /** The settings with every figure taken as in force on {@code today}, from the dated settings. */
+    public static Settings on(Settings base, DatedSettings dated, LocalDate today) {
         String on = today == null ? "" : today.toString();
         Long limit = dated.clerkLimitOn(today);
         Long cap = dated.capOn(today);
@@ -35,10 +42,10 @@ public class SettingsStore {
             history.put(e.getKey(), e.getValue().stream().map(v -> new Settings.Dated(v.from(),
                     v.amount() == null ? null : days ? Long.toString(v.amount()) : money(v.amount()))).toList());
         }
-        return new Settings(limit == null ? null : money(limit), roles, money(dated.floorOn(on)), dated.termsOn(on),
-                money(dated.latePctOn(on)), policyDateSet(sheetId), periodNumberingFromSet(sheetId), gradeTerms,
-                cap == null ? null : money(cap), history, permissions(sheetId), graceDaysSet(sheetId),
-                delegations(sheetId));
+        return new Settings(limit == null ? null : money(limit), base.roles(), money(dated.floorOn(on)), dated.termsOn(on),
+                money(dated.latePctOn(on)), base.policyDate(), base.periodNumberingFrom(), gradeTerms,
+                cap == null ? null : money(cap), history, base.permissions(), base.graceDays(),
+                base.delegations());
     }
 
     /** The actions the permission matrix covers, and the roles allowed each when its entry is blank. */
