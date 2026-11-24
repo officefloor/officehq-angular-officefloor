@@ -3,15 +3,17 @@ import { Injectable, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 
-/** A member of a pool: the person, their share percent (two decimals), and whether they are retired
+/** A member of a pool: a person or another pool, their share percent (two decimals), and whether they are retired
  *  (a retired member's share counts as 0.00 toward the pool's total). */
 export interface PoolMember {
   personId: number;
   name: string;
   share: string;
   retired: boolean;
-  /** Their cut of the sheet's pot (two decimals); '' when the pool is unbalanced or there is no pot. */
+  /** Their cut of the pool's pot (two decimals); '' when the pool is unbalanced or has no pot. */
   cut: string;
+  /** When the member is another pool, its name (personId is then 0); null for a person. */
+  pool: string | null;
 }
 
 /** A pool: its name, members in the order added, the total of their shares, and whether that total
@@ -61,10 +63,10 @@ export class Pools {
     await this.post(this.url(this.requireSheet()), { name });
   }
 
-  /** Add a person to a pool with a share; throws with the refusal. */
-  async addMember(pool: string, personId: number | null, share: string): Promise<void> {
+  /** Add a person, or another pool (by name), to a pool with a share; throws with the refusal. */
+  async addMember(pool: string, member: { personId: number } | { pool: string }, share: string): Promise<void> {
     const sheet = this.requireSheet();
-    await this.post(`${this.url(sheet)}/${encodeURIComponent(pool)}/members`, { personId, share });
+    await this.post(`${this.url(sheet)}/${encodeURIComponent(pool)}/members`, { ...member, share });
   }
 
   private requireSheet(): string {

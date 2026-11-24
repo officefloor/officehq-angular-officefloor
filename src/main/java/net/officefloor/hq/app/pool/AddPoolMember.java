@@ -11,8 +11,9 @@ import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** POST /api/sheets/{sheetId}/pools/{name}/members: add a person to a pool with a share percent (two
- *  decimals, more than 0.00, at most 100.00); a person already in the pool is refused. Writes
+/** POST /api/sheets/{sheetId}/pools/{name}/members: add a person, or another pool, to a pool with a share percent (two
+ *  decimals, more than 0.00, at most 100.00); a person already in the pool is refused, as is a
+ *  pool that is itself, already in a pool, contains this pool, or makes a chain more than three deep. Writes
  *  POOL_MEMBER_ADDED; returns the sheet's pools. */
 public class AddPoolMember {
 
@@ -27,17 +28,32 @@ public class AddPoolMember {
         PoolGuard.check(sheet, user, sheets, settings);
         Long poolId = store.find(sheet, pool);
         if (poolId == null) throw new InvalidPoolException("There is no pool " + pool + ".");
-        Person person = request.personId() == null ? null : people.find(sheet, request.personId());
-        if (person == null) throw new InvalidPoolException("Choose a person.");
+        String memberPool = request.pool() == null ? "" : request.pool().trim();
+        Person person = null;
+        Long memberId = null;
+        if (!memberPool.isEmpty()) {
+            memberId = store.find(sheet, memberPool);
+            if (memberId == null) throw new InvalidPoolException("There is no pool " + memberPool + ".");
+        } else {
+            person = request.personId() == null ? null : people.find(sheet, request.personId());
+            if (person == null) throw new InvalidPoolException("Choose a person or a pool.");
+        }
         String text = request.share() == null ? "" : request.share().trim();
         if (!SHARE.matcher(text).matches())
             throw new InvalidPoolException("A share is a percent with at most two decimals.");
         BigDecimal share = new BigDecimal(text).setScale(2);
         if (share.signum() <= 0 || share.compareTo(new BigDecimal("100.00")) > 0)
             throw new InvalidPoolException("A share is more than 0.00 and at most 100.00.");
-        if (!store.addMember(poolId, person.id(), share, user))
-            throw new InvalidPoolException(person.name() + " is already in " + pool + ".");
-        audit.change("POOL_MEMBER_ADDED", sheet, user, "pool=" + pool, "name=" + person.name(),
+        String memberName;
+        if (person != null) {
+            if (!store.addMember(poolId, person.id(), share, user))
+                throw new InvalidPoolException(person.name() + " is already in " + pool + ".");
+            memberName = person.name();
+        } else {
+            store.addPoolMember(poolId, pool, memberId, memberPool, share, user);
+            memberName = memberPool;
+        }
+        audit.change("POOL_MEMBER_ADDED", sheet, user, "pool=" + pool, "name=" + memberName,
                 "share=" + share.toPlainString());
         response.send(store.list(sheet));
     }

@@ -19,7 +19,7 @@ import java.util.List;
  *  whole number of grace days (blank when off) after a period's to-date before a today change closes it;
  *  {@code delegations} lists the steward role's delegations in the order made; {@code entryDate}
  *  (yyyy-mm-dd; blank when off) is the default date of a new claim, in place of the sheet's today; {@code pot} (two decimals;
- *  blank when none, not dated) is the sum each balanced pool splits among its members by share; {@code parent}
+ *  blank when none, not dated) is the sum the balanced pools that are members of none split among their members by share (a member pool splits its cut); {@code parent}
  *  (blank when none, not dated) is the id of the parent sheet whose rates serve a grade with none in force here. */
 public record Settings(String clerkLimit, List<Role> roles, String floor, int terms, String latePct,
         String policyDate, String periodNumberingFrom, java.util.Map<String, Integer> gradeTerms,

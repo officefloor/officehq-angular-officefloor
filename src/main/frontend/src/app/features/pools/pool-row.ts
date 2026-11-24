@@ -1,10 +1,10 @@
-import { Component, inject, input, signal } from '@angular/core';
+import { Component, computed, inject, input, signal } from '@angular/core';
 import { errorMessage } from '../../core/session';
 import { People } from '../people/people';
-import { Pool, Pools } from './pools';
+import { Pool, PoolMember, Pools } from './pools';
 
 /** One pool: its total share and whether it is balanced, its members each with their share, and a
- *  form to add a member (a person and a share). */
+ *  form to add a member (a person, or another pool as pool:<name>, and a share). */
 @Component({
   selector: 'app-pool-row',
   host: { '[attr.data-testid]': "'pool-row-' + pool().name", role: 'listitem' },
@@ -15,8 +15,9 @@ import { Pool, Pools } from './pools';
       · Balanced <span data-testid="pool-balanced">{{ pool().balanced ? 'yes' : 'no' }}</span>
     </p>
     <ul [attr.aria-labelledby]="'pool-heading-' + uid">
-      @for (m of pool().members; track m.personId) {
-        <li [attr.data-testid]="'pool-member-' + pool().name + '-' + m.personId">
+      @for (m of pool().members; track memberKey(m)) {
+        <li [attr.data-testid]="'pool-member-' + pool().name + '-' + memberKey(m)">
+          @if (m.pool !== null) { Pool }
           {{ m.name }} <span data-testid="pool-share">{{ m.share }}</span>%
           @if (m.retired) { (retired, counts 0.00) }
           · Cut <span data-testid="pool-cut">{{ m.cut }}</span>
@@ -24,12 +25,15 @@ import { Pool, Pools } from './pools';
       }
     </ul>
     <form (submit)="add($event)" [attr.aria-label]="'Add a member to ' + pool().name">
-      <label [for]="'pool-member-select-' + uid">Person</label>
+      <label [for]="'pool-member-select-' + uid">Person or pool</label>
       <select [id]="'pool-member-select-' + uid" data-testid="pool-member-select" [value]="personId()"
         (change)="onPerson($event)">
         <option value="">Choose…</option>
         @for (p of people.list(); track p.id) {
           <option [value]="'' + p.id">{{ p.name }}</option>
+        }
+        @for (o of otherPools(); track o.name) {
+          <option [value]="'pool:' + o.name">{{ 'pool:' + o.name }}</option>
         }
       </select>
       <label [for]="'pool-member-share-' + uid">Share %</label>
@@ -52,6 +56,12 @@ export class PoolRow {
   protected readonly share = signal('');
   protected readonly error = signal('');
   protected readonly busy = signal(false);
+  protected readonly otherPools = computed(() => this.pools.list().filter((p) => p.name !== this.pool().name));
+
+  /** A member's key in its data-testid: the person's id, or pool-<name> for a member pool. */
+  protected memberKey(m: PoolMember): string {
+    return m.pool !== null ? 'pool-' + m.pool : '' + m.personId;
+  }
 
   protected onPerson(e: Event): void {
     this.personId.set((e.target as HTMLSelectElement).value);
@@ -67,14 +77,15 @@ export class PoolRow {
     e.preventDefault();
     if (this.busy()) return;
     this.error.set('');
-    const id = this.personId() ? Number(this.personId()) : null;
-    if (id === null) {
-      this.error.set('Choose a person.');
+    const value = this.personId();
+    if (!value) {
+      this.error.set('Choose a person or a pool.');
       return;
     }
+    const member = value.startsWith('pool:') ? { pool: value.slice(5) } : { personId: Number(value) };
     this.busy.set(true);
     try {
-      await this.pools.addMember(this.pool().name, id, this.share().trim());
+      await this.pools.addMember(this.pool().name, member, this.share().trim());
     } catch (err) {
       this.error.set(errorMessage(err, 'Could not add the member.'));
     } finally {
