@@ -1,0 +1,503 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 5a09238..70ef913 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -77,6 +77,8 @@ export interface ClaimDto {
+   held: 'yes' | 'no';
+   /** The user a steward assigned the claim's review to; '' when nobody. */
+   reviewAssigned: string;
++  /** 'yes' when the claim is PENDING and its pending day plus the pending SLA is before the sheet's today. */
++  pendingLate: 'yes' | 'no';
+ }
+ 
+ /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
+@@ -405,6 +407,8 @@ export interface SheetDto {
+   notes: string[];
+   /** The review SLA, whole days ('' when none). Not dated. */
+   reviewSla: string;
++  /** The pending SLA, whole days ('' when none). Not dated. */
++  pendingSla: string;
+   /** The most OPEN or PENDING claims a person may have, a whole number ('' when none). Not dated. */
+   maxOpen: string;
+   /** The sheet's retired grades, sorted: none of them can be chosen for a person. */
+@@ -575,6 +579,7 @@ export interface SettingsChange {
+   proofKinds?: string;
+   defaultGrade?: string;
+   reviewSla?: string;
++  pendingSla?: string;
+   maxOpen?: string;
+   scoreMid?: string;
+   scoreHigh?: string;
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 4e489ed..15dd6ac 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -103,6 +103,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+             — due <span data-testid="claim-due">{{ c.due }}</span>
+             <span data-testid="claim-status">{{ c.status }}</span>
+             — review late <span data-testid="claim-review-late">{{ c.reviewLate }}</span>
++            — pending late <span data-testid="claim-pending-late">{{ c.pendingLate }}</span>
+             @if (c.reviewAssigned) {— review assigned to }<span data-testid="claim-review-assigned">{{ c.reviewAssigned }}</span>
+             @if (c.batch) {in batch }<span data-testid="claim-batch">{{ c.batch }}</span>
+             @if (c.openedBy) {opened by }<span data-testid="claim-opened-by">{{ c.openedBy }}</span>
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 1034dfe..389c807 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -241,6 +241,13 @@ function reasonOf(err: unknown, fallback: string): string {
+           <span>(none)</span>
+         }
+       </p>
++      <p>
++        Pending SLA (days):
++        <strong data-testid="setting-pending-sla-current">{{ pendingSla() }}</strong>
++        @if (pendingSla() === '') {
++          <span>(none)</span>
++        }
++      </p>
+       <p>
+         Maximum open claims per person:
+         <strong data-testid="setting-max-open-current">{{ maxOpen() }}</strong>
+@@ -594,6 +601,15 @@ function reasonOf(err: unknown, fallback: string): string {
+           (input)="onReviewSla($event)"
+           (focus)="reviewSlaTouched = true"
+         />
++        <label for="setting-pending-sla">Pending SLA, days a claim may stay pending (blank: none)</label>
++        <input
++          id="setting-pending-sla"
++          data-testid="setting-pending-sla"
++          inputmode="numeric"
++          [value]="pendingSlaField()"
++          (input)="onPendingSla($event)"
++          (focus)="pendingSlaTouched = true"
++        />
+         <label for="setting-max-open">Maximum open or pending claims per person, a whole number (blank: none)</label>
+         <input
+           id="setting-max-open"
+@@ -793,6 +809,9 @@ export class Settings {
+   protected defaultGradeTouched = false;
+   protected readonly reviewSla = computed(() => this.sheets.current()?.reviewSla ?? '');
+   protected readonly reviewSlaField = signal('');
++  protected readonly pendingSla = computed(() => this.sheets.current()?.pendingSla ?? '');
++  protected readonly pendingSlaField = signal('');
++  protected pendingSlaTouched = false;
+   protected reviewSlaTouched = false;
+   protected readonly maxOpen = computed(() => this.sheets.current()?.maxOpen ?? '');
+   protected readonly maxOpenField = signal('');
+@@ -885,6 +904,8 @@ export class Settings {
+         this.escalateAfterTouched = false;
+         this.reviewSlaField.set(this.reviewSla());
+         this.reviewSlaTouched = false;
++        this.pendingSlaField.set(this.pendingSla());
++        this.pendingSlaTouched = false;
+         this.maxOpenField.set(this.maxOpen());
+         this.maxOpenTouched = false;
+         this.scoreMidField.set(this.scoreMid());
+@@ -1053,6 +1074,11 @@ export class Settings {
+     this.maxOpenTouched = true;
+   }
+ 
++  protected onPendingSla(e: Event): void {
++    this.pendingSlaField.set((e.target as HTMLInputElement).value);
++    this.pendingSlaTouched = true;
++  }
++
+   protected onReviewSla(e: Event): void {
+     this.reviewSlaField.set((e.target as HTMLInputElement).value);
+     this.reviewSlaTouched = true;
+@@ -1239,6 +1265,11 @@ export class Settings {
+         this.settingsError.set('The review SLA must be a whole number of days, 0 or more, or blank for none.');
+         return;
+       }
++      const pendingSla = this.pendingSlaField().trim();
++      if (this.pendingSlaTouched && pendingSla !== '' && !DAYS.test(pendingSla)) {
++        this.settingsError.set('The pending SLA must be a whole number of days, 0 or more, or blank for none.');
++        return;
++      }
+       const maxOpen = this.maxOpenField().trim();
+       if (this.maxOpenTouched && maxOpen !== '' && !DAYS.test(maxOpen)) {
+         this.settingsError.set('The maximum of open claims must be a whole number, 0 or more, or blank for none.');
+@@ -1301,7 +1332,7 @@ export class Settings {
+           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
+           !this.proofThresholdTouched && !this.noteThresholdTouched && !this.reviewThresholdTouched && !this.roundingTouched && this.permTouched.size === 0 &&
+           !this.graceDaysTouched && !this.entryDateTouched && this.gradeGraceTouched.size === 0 &&
+-          this.gradeProofTouched.size === 0 && !this.potTouched && !this.alertThresholdTouched && !this.escalateAfterTouched && !this.reviewSlaTouched && !this.maxOpenTouched && !this.scoreMidTouched && !this.scoreHighTouched && !this.scoreLogTouched && !this.proofKindsTouched && !this.defaultGradeTouched && !this.parentTouched &&
++          this.gradeProofTouched.size === 0 && !this.potTouched && !this.alertThresholdTouched && !this.escalateAfterTouched && !this.reviewSlaTouched && !this.pendingSlaTouched && !this.maxOpenTouched && !this.scoreMidTouched && !this.scoreHighTouched && !this.scoreLogTouched && !this.proofKindsTouched && !this.defaultGradeTouched && !this.parentTouched &&
+           !this.fiscalStartMonthTouched && this.gradeClerkLimitTouched.size === 0)
+       ) {
+         settings.clerkLimit = limit;
+@@ -1321,6 +1352,7 @@ export class Settings {
+       if (this.alertThresholdTouched) settings.alertThreshold = alertThreshold;
+       if (this.escalateAfterTouched) settings.escalateAfter = escalateAfter;
+       if (this.reviewSlaTouched) settings.reviewSla = reviewSla;
++      if (this.pendingSlaTouched) settings.pendingSla = pendingSla;
+       if (this.maxOpenTouched) settings.maxOpen = maxOpen;
+       if (this.scoreMidTouched) settings.scoreMid = scoreMid;
+       if (this.scoreHighTouched) settings.scoreHigh = scoreHigh;
+@@ -1425,6 +1457,8 @@ export class Settings {
+         this.escalateAfterField.set(this.escalateAfter());
+         this.reviewSlaTouched = false;
+         this.reviewSlaField.set(this.reviewSla());
++        this.pendingSlaTouched = false;
++        this.pendingSlaField.set(this.pendingSla());
+         this.maxOpenTouched = false;
+         this.maxOpenField.set(this.maxOpen());
+         this.scoreMidTouched = false;
+diff --git a/src/main/frontend/src/app/features/summary/summary.ts b/src/main/frontend/src/app/features/summary/summary.ts
+index edd42e9..906cd22 100644
+--- a/src/main/frontend/src/app/features/summary/summary.ts
++++ b/src/main/frontend/src/app/features/summary/summary.ts
+@@ -98,6 +98,9 @@ export function text(c: number): string {
+       <p>
+         Late reviews: <span data-testid="summary-review-late-count">{{ reviewLateCount() }}</span>
+       </p>
++      <p>
++        Late pending claims: <span data-testid="summary-pending-late-count">{{ pendingLateCount() }}</span>
++      </p>
+       <table>
+         <caption>Voided by reason</caption>
+         <thead>
+@@ -178,5 +181,9 @@ export class Summary {
+     () => this.people().flatMap((p) => p.claims).filter((c) => c.reviewLate === 'yes').length,
+   );
+ 
++  protected readonly pendingLateCount = computed(
++    () => this.people().flatMap((p) => p.claims).filter((c) => c.pendingLate === 'yes').length,
++  );
++
+   protected readonly voidReasons = computed(() => this.sheets.current()?.voidReasons ?? []);
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+index 8ab7b83..55a056d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+@@ -336,6 +336,9 @@ public class ApplyClaimAction {
+         if (review) {
+             claim.setReviewDay(sheet.getToday());
+         }
++        if (pending) {
++            claim.setPendingDay(sheet.getToday());
++        }
+         ClaimLog.record(claim, sheet, people, rates, user);
+         repository.save(claim);
+         return new ClaimNumber(claim.getNumber());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index d34e172..29618ac 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -230,6 +230,18 @@ public class Claim {
+         this.reviewDay = reviewDay;
+     }
+ 
++    /** The sheet's today when the claim last went to PENDING (null: never). */
++    @Column(name = "pending_day")
++    private LocalDate pendingDay;
++
++    public LocalDate getPendingDay() {
++        return pendingDay;
++    }
++
++    public void setPendingDay(LocalDate pendingDay) {
++        this.pendingDay = pendingDay;
++    }
++
+     /** The user a steward assigned the REVIEW claim to (null: nobody). */
+     @Column(name = "review_assigned")
+     private String reviewAssigned;
+@@ -691,6 +703,7 @@ public class Claim {
+         copy.waived = waived;
+         copy.held = held;
+         copy.reviewDay = reviewDay;
++        copy.pendingDay = pendingDay;
+         copy.reviewAssigned = reviewAssigned;
+         copy.lateEntry = lateEntry;
+         copy.splitFrom = splitFrom;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 1a6e896..ff034d3 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -30,20 +30,21 @@ import net.officefloor.hq.app.sheet.Sheet;
+  *  held is "yes" while the claim is held (see {@link ApplyHoldClaim}), else "no";
+  *  batch is the number of the bulk-settle batch that settled it, else "";
+  *  shares are the people it is shared with, "<name> <share>" in the order added, comma and space separated ("" when none);
+- *  reviewAssigned is the user a steward assigned the claim's review to, else "".
++ *  reviewAssigned is the user a steward assigned the claim's review to, else "";
++ *  pendingLate is "yes" when the claim is pending-late (see {@link #isPendingLate}), else "no".
+  *  A correction (a negative amount) has its amount times the rate, with no floor and no late charge. */
+ public record ClaimResponse(long id, String amount, String date, String note, String due,
+         String status, String number, String openedBy, String stated, String period, String dueBy,
+         String overdue, String corrects, java.util.List<String> log, String deferred, String deferredUntil,
+         int proofs, String splitFrom, String lockedBy, String lateEntry, String reminded, String ref, String tags,
+         java.util.List<String> comments, String batch, java.util.List<String> lines, String reviewLate,
+-        String waived, int proofReceipts, int proofPhotos, String held, String shares, String reviewAssigned) {
++        String waived, int proofReceipts, int proofPhotos, String held, String shares, String reviewAssigned, String pendingLate) {
+ 
+     /** The claim showing its holders. */
+     public ClaimResponse withShares(String shown) {
+         return new ClaimResponse(id, amount, date, note, due, status, number, openedBy, stated, period, dueBy, overdue,
+                 corrects, log, deferred, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags,
+-                comments, batch, lines, reviewLate, waived, proofReceipts, proofPhotos, held, shown, reviewAssigned);
++                comments, batch, lines, reviewLate, waived, proofReceipts, proofPhotos, held, shown, reviewAssigned, pendingLate);
+     }
+ 
+     /** {@code pct} is the rate for the claim's person's grade on the claim's date, or null when none;
+@@ -70,7 +71,16 @@ public record ClaimResponse(long id, String amount, String date, String note, St
+                 claim.getLines().stream().map(ClaimLine::shown).toList(),
+                 isReviewLate(claim, sheet) ? "yes" : "no", claim.isWaived() ? "yes" : "no",
+                 claim.getProofReceipts(), claim.getProofPhotos(), claim.isHeld() ? "yes" : "no", "",
+-                claim.getReviewAssigned() == null ? "" : claim.getReviewAssigned());
++                claim.getReviewAssigned() == null ? "" : claim.getReviewAssigned(),
++                isPendingLate(claim, sheet) ? "yes" : "no");
++    }
++
++    /** Whether the claim is pending-late: PENDING, and its pending day plus the sheet's pending SLA is
++     *  before the sheet's today (never when the sheet has no SLA). */
++    public static boolean isPendingLate(Claim claim, Sheet sheet) {
++        Integer sla = sheet.getPendingSla();
++        return sla != null && claim.getStatus() == ClaimStatus.PENDING && claim.getPendingDay() != null
++                && claim.getPendingDay().plusDays(sla).isBefore(sheet.getToday());
+     }
+ 
+     /** Whether the claim is review-late: REVIEW, and its review day plus the sheet's review SLA is
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java b/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
+index 9b71b4b..962fddc 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ApplySettings.java
+@@ -80,6 +80,9 @@ public class ApplySettings {
+         if (input.reviewSlaGiven()) {
+             sheet.setReviewSla(input.reviewSla());
+         }
++        if (input.pendingSlaGiven()) {
++            sheet.setPendingSla(input.pendingSla());
++        }
+         if (input.maxOpenGiven()) {
+             sheet.setMaxOpen(input.maxOpen());
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/setting/AuditSettingChanged.java b/src/main/java/net/officefloor/hq/app/setting/AuditSettingChanged.java
+index fa79d56..7b440f7 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/AuditSettingChanged.java
++++ b/src/main/java/net/officefloor/hq/app/setting/AuditSettingChanged.java
+@@ -91,6 +91,10 @@ public class AuditSettingChanged {
+             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=review-sla",
+                     "value=" + (input.reviewSla() == null ? "" : input.reviewSla()));
+         }
++        if (input.pendingSlaGiven()) {
++            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=pending-sla",
++                    "value=" + (input.pendingSla() == null ? "" : input.pendingSla()));
++        }
+         if (input.maxOpenGiven()) {
+             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=max-open",
+                     "value=" + (input.maxOpen() == null ? "" : input.maxOpen()));
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsInput.java b/src/main/java/net/officefloor/hq/app/setting/SettingsInput.java
+index aa4aad2..a475e1d 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsInput.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsInput.java
+@@ -26,7 +26,8 @@ import java.math.BigDecimal;
+  *  gradeClerkLimit: each grade whose own clerk limit is saved, with its value (empty: none), in grade order;
+  *  whether each score threshold is saved and its value (null: blank);
+  *  whether the score log switch is saved and whether it is on;
+- *  whether the maximum of open claims per person is saved and its value (null: none). */
++ *  whether the maximum of open claims per person is saved and its value (null: none);
++ *  whether the pending SLA is saved and its days (null: none). */
+ public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigDecimal floor, Integer terms, BigDecimal latePct,
+         boolean policyDateGiven, java.time.LocalDate policyDate,
+         boolean periodNumberingFromGiven, java.time.LocalDate periodNumberingFrom,
+@@ -49,7 +50,8 @@ public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigD
+         java.util.SortedMap<String, java.util.Optional<BigDecimal>> gradeClerkLimit,
+         boolean scoreMidGiven, Integer scoreMid, boolean scoreHighGiven, Integer scoreHigh,
+         boolean scoreLogGiven, boolean scoreLog,
+-        boolean maxOpenGiven, Integer maxOpen) {
++        boolean maxOpenGiven, Integer maxOpen,
++        boolean pendingSlaGiven, Integer pendingSla) {
+ 
+     /** The from-date given for {@code key}, or null when none was (the sheet's today). */
+     public java.time.LocalDate fromOf(String key) {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+index 15dd6d3..f8f504a 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+@@ -25,6 +25,7 @@ package net.officefloor.hq.app.setting;
+  *  proofKinds: the proof kinds (receipt, photo), comma separated, blank for none. Not dated.
+  *  defaultGrade: one of the grades (A, B, C), blank for A. Not dated.
+  *  reviewSla: a whole number of days, 0 or more, blank for none. Not dated.
++ *  pendingSla: a whole number of days, 0 or more, blank for none. Not dated.
+  *  fiscalStartMonth: a whole month, 1 to 12; anything else (blank too) is refused. Not dated.
+  *  parent: the id of a sheet already loaded, blank for none; its rates stand in where this sheet has none. Not dated.
+ *  reviewThreshold: up to two decimals, blank for none; dated by reviewThresholdFrom like the rest.
+@@ -45,7 +46,7 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
+         String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla,
+         String proofKinds, String defaultGrade, String clerkLimitA, String clerkLimitB, String clerkLimitC,
+         String clerkLimitAFrom, String clerkLimitBFrom, String clerkLimitCFrom,
+-        String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
++        String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
+ 
+     /** The permission matrix entries given, by action (an entry left out is absent). */
+     public java.util.Map<String, String> perms() {
+diff --git a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+index f62fe2d..779c192 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
++++ b/src/main/java/net/officefloor/hq/app/setting/ValidateSettings.java
+@@ -43,6 +43,7 @@ public class ValidateSettings {
+         String rawScoreHigh = request == null ? null : request.scoreHigh();
+         String rawScoreLog = request == null ? null : request.scoreLog();
+         String rawMaxOpen = request == null ? null : request.maxOpen();
++        String rawPendingSla = request == null ? null : request.pendingSla();
+         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
+         if (request != null) {
+             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
+@@ -75,7 +76,7 @@ public class ValidateSettings {
+                         && rawGradeProof.isEmpty() && rawPot == null && rawParent == null && rawFiscal == null
+                         && rawAlert == null && rawRounding == null && rawReview == null && rawEscalate == null
+                         && rawSla == null && rawKinds == null && rawDefaultGrade == null
+-                        && rawScoreMid == null && rawScoreHigh == null && rawScoreLog == null && rawMaxOpen == null
++                        && rawScoreMid == null && rawScoreHigh == null && rawScoreLog == null && rawMaxOpen == null && rawPendingSla == null
+                         && rawGradeLimit.isEmpty());
+         BigDecimal limit = null;
+         if (limitGiven) {
+@@ -326,6 +327,17 @@ public class ValidateSettings {
+                 reviewSla = Integer.valueOf(text);
+             }
+         }
++        Integer pendingSla = null;
++        if (rawPendingSla != null) {
++            String text = rawPendingSla.trim();
++            if (!text.isEmpty()) {
++                if (!DAYS.matcher(text).matches()) {
++                    throw new InvalidSettingException(
++                            "The pending SLA must be a whole number of days, 0 or more, or blank for none.");
++                }
++                pendingSla = Integer.valueOf(text);
++            }
++        }
+         Integer maxOpen = null;
+         if (rawMaxOpen != null) {
+             String text = rawMaxOpen.trim();
+@@ -424,7 +436,8 @@ public class ValidateSettings {
+                 rawSla != null, reviewSla, rawKinds != null, proofKinds,
+                 rawDefaultGrade != null, defaultGrade, gradeLimit,
+                 rawScoreMid != null, scoreMid, rawScoreHigh != null, scoreHigh,
+-                rawScoreLog != null, scoreLog, rawMaxOpen != null, maxOpen));
++                rawScoreLog != null, scoreLog, rawMaxOpen != null, maxOpen,
++                rawPendingSla != null, pendingSla));
+     }
+ 
+     /** A score threshold: a whole number (may be negative), or null when blank or not given. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 3d14602..0021c42 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -746,6 +746,19 @@ public class Sheet {
+         this.reviewSla = reviewSla;
+     }
+ 
++    /** The sheet's pending SLA in whole days (null: none): a PENDING claim whose pending day plus it
++     *  is before the sheet's today is pending-late. Not dated. */
++    @Column(name = "pending_sla")
++    private Integer pendingSla;
++
++    public Integer getPendingSla() {
++        return pendingSla;
++    }
++
++    public void setPendingSla(Integer pendingSla) {
++        this.pendingSla = pendingSla;
++    }
++
+     /** The most OPEN or PENDING claims a person may have (null: none): opening one more is refused.
+      *  Not dated. */
+     @Column(name = "max_open")
+@@ -1113,6 +1126,7 @@ public class Sheet {
+         copy.alertThreshold = alertThreshold;
+         copy.escalateAfter = escalateAfter;
+         copy.reviewSla = reviewSla;
++        copy.pendingSla = pendingSla;
+         copy.maxOpen = maxOpen;
+         copy.scoreMid = scoreMid;
+         copy.scoreHigh = scoreHigh;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 8003eab..72a5272 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -32,7 +32,7 @@ import net.officefloor.hq.app.statement.Statement;
+  *  when it has none and uses the sheet's terms), cap (two decimals, "" when none: each person's due-total
+  *  is at most it, and every sum of due-totals uses the capped figure), proofThreshold (two decimals, "" when none,
+  *  the value in force on the sheet's today), perms (the permission matrix: each action's roles, comma
+- *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals simply added up, not trimmed), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags), gradeProof (each grade's own proof threshold in force on the sheet's today, two decimals, "" when none), voidReasons (the sheet's list of void reasons, sorted, each with the count of VOID claims voided with it), lastBatch (the number of the sheet's last bulk-settle batch, "" when none), templates (the sheet's claim templates, sorted by name), pools (the sheet's pools in the order added, each with its total share and balanced, see {@link PoolRow}), pot (two decimals, "" when none), alertThreshold (two decimals, "" when off), parent (the parent sheet's id, "" when none), clashing (the ids of its people whose name or an alias another sheet of its tree uses, see {@link #withClashing}), monthTotals (for every calendar month, yyyy-MM, any claim on the sheet is dated in, earliest first: the due of the claims dated in it that count, skipping n/a, two decimals), rounding (the rounding mode in force on the sheet's today, half-up or half-even, "" when none), escalateAfter (the escalation gap in whole days, "" when off), proofKinds (the proof kinds, comma separated, "" when none), defaultGrade (the default grade, "" when blank, A), gradeClerkLimit (each grade's own clerk limit in force on the sheet's today, two decimals, "" when none), aged0to30, aged31to60 and aged61 (everyone's age buckets simply added up, not trimmed), scoreMid and scoreHigh (the score thresholds, whole numbers, "" when blank), scoreLog (the score log switch, "on" or "" when off). Each person shows their
++ *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals simply added up, not trimmed), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags), gradeProof (each grade's own proof threshold in force on the sheet's today, two decimals, "" when none), voidReasons (the sheet's list of void reasons, sorted, each with the count of VOID claims voided with it), lastBatch (the number of the sheet's last bulk-settle batch, "" when none), templates (the sheet's claim templates, sorted by name), pools (the sheet's pools in the order added, each with its total share and balanced, see {@link PoolRow}), pot (two decimals, "" when none), alertThreshold (two decimals, "" when off), parent (the parent sheet's id, "" when none), clashing (the ids of its people whose name or an alias another sheet of its tree uses, see {@link #withClashing}), monthTotals (for every calendar month, yyyy-MM, any claim on the sheet is dated in, earliest first: the due of the claims dated in it that count, skipping n/a, two decimals), rounding (the rounding mode in force on the sheet's today, half-up or half-even, "" when none), escalateAfter (the escalation gap in whole days, "" when off), proofKinds (the proof kinds, comma separated, "" when none), defaultGrade (the default grade, "" when blank, A), gradeClerkLimit (each grade's own clerk limit in force on the sheet's today, two decimals, "" when none), aged0to30, aged31to60 and aged61 (everyone's age buckets simply added up, not trimmed), scoreMid and scoreHigh (the score thresholds, whole numbers, "" when blank), scoreLog (the score log switch, "on" or "" when off), pendingSla (the pending SLA in whole days, "" when none). Each person shows their
+  *  patrons and backing (see {@link PersonResponse#withPatrons}). */
+ public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
+         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
+@@ -48,7 +48,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         Map<String, String> rateCalendar, String reviewSla, String proofKinds, List<String> notes, String defaultGrade,
+         Map<String, String> gradeClerkLimit, String aged0to30, String aged31to60, String aged61,
+         String scoreMid, String scoreHigh, String scoreLog, String maxOpen,
+-        List<String> retiredGrades, List<String> grades) {
++        List<String> retiredGrades, List<String> grades, String pendingSla) {
+ 
+     /** A person's plan: its id (its place in the order plans were added), the person's id, amount (two
+      *  decimals), start, every (days; 0 for a monthly plan), end, how many claims it has made so far and
+@@ -64,7 +64,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+     public SheetResponse withWatched(List<Long> ids) {
+         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
+                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+-                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades);
++                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades, pendingSla);
+     }
+ 
+     /** The sheet with the ids of its people whose name or an alias is used on another sheet of its tree
+@@ -72,14 +72,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+     public SheetResponse withClashing(List<Long> ids) {
+         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
+                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+-                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades);
++                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades, pendingSla);
+     }
+ 
+     /** The sheet showing {@code shownToday} as its today (a preview keeps the sheet's real today on show). */
+     public SheetResponse withToday(String shownToday) {
+         return new SheetResponse(id, shownToday, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
+                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+-                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades);
++                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades, pendingSla);
+     }
+ 
+     /** The sheet with the notes {@code sheet} holds that were added while its today was on or before
+@@ -87,7 +87,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+     public SheetResponse withNotesOf(Sheet sheet, LocalDate asOf) {
+         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
+                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+-                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notesOf(sheet, asOf), defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades);
++                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notesOf(sheet, asOf), defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades, pendingSla);
+     }
+ 
+     /** The sheet's notes, newest first, as "<sheet's today when added> <user>: <text>": those added while
+@@ -108,7 +108,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+     public SheetResponse withDelegations(List<DelegationRow> rows) {
+         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
+                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+-                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades);
++                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades, pendingSla);
+     }
+ 
+     /** The sheet with the people {@code user} watches and the sheet's delegations. */
+@@ -280,7 +280,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 sheet.getScoreHigh() == null ? "" : String.valueOf(sheet.getScoreHigh()),
+                 sheet.isScoreLog() ? "on" : "",
+                 sheet.getMaxOpen() == null ? "" : String.valueOf(sheet.getMaxOpen()),
+-                sheet.getRetiredGrades(), sheet.getGrades());
++                sheet.getRetiredGrades(), sheet.getGrades(),
++                sheet.getPendingSla() == null ? "" : String.valueOf(sheet.getPendingSla()));
+     }
+ 
+     /** The rate calendar: for each grade (A, B, C) and each month of the sheet's today's calendar year,
+diff --git a/src/main/resources/db/migration/V112__pending_sla.sql b/src/main/resources/db/migration/V112__pending_sla.sql
+new file mode 100644
+index 0000000..28c4300
+--- /dev/null
++++ b/src/main/resources/db/migration/V112__pending_sla.sql
+@@ -0,0 +1,5 @@
++-- The sheet's pending SLA in whole days (null: none). Not dated. A PENDING claim whose pending day
++-- plus the SLA is before the sheet's today is pending-late.
++ALTER TABLE sheet ADD COLUMN pending_sla INTEGER;
++-- The sheet's today when the claim last went to PENDING (null: never).
++ALTER TABLE claim ADD COLUMN pending_day DATE;
