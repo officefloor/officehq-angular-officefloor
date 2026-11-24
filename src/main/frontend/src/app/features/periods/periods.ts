@@ -14,6 +14,13 @@ export interface Period {
   closedTotal: string | null;
   /** Each person's due-total for the period fixed when it was closed, by person id; empty while open. */
   closedPeople: Record<string, string>;
+  /** Soft-closed: its figures are fixed while its claims can still change. */
+  soft: boolean;
+}
+
+/** Whether a period's figures are fixed: closed or soft-closed. */
+export function fixed(p: Period): boolean {
+  return p.closed || p.soft;
 }
 
 /** The period whose dates contain the date; undefined when none does. */
@@ -83,12 +90,17 @@ export class Periods {
     return this.act(name, 'close');
   }
 
+  /** Soft-close a period, fixing its figures while its claims can still change. */
+  softClose(name: string): Promise<void> {
+    return this.act(name, 'soft-close');
+  }
+
   /** Reopen a closed period, making its due-total live again; a steward only. */
   reopen(name: string): Promise<void> {
     return this.act(name, 'reopen');
   }
 
-  private async act(name: string, action: 'close' | 'reopen'): Promise<void> {
+  private async act(name: string, action: 'close' | 'soft-close' | 'reopen'): Promise<void> {
     const sheet = this.session.sheetId();
     if (!sheet) throw new Error('No sheet loaded.');
     const p = await firstValueFrom(

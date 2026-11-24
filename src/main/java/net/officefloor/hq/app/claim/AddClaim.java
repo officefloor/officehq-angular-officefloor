@@ -37,8 +37,10 @@ public class AddClaim {
         Claim added = store.add(sheet, person, in);
         store.log(sheet, added.id(), added.status(), in.user(), today, rollup.dueText(sheet, added));
         Claim saved = store.find(sheet, added.id());
-        audit.change("CLAIM_ADDED", sheet, in.user(), "person=" + store.personName(sheet, person),
+        String name = store.personName(sheet, person);
+        audit.change("CLAIM_ADDED", sheet, in.user(), "person=" + name,
                 "amount=" + saved.amount(), "date=" + saved.date());
+        saved = LateEntry.record(periods, store, audit, sheet, in.user(), name, saved);
         rollup.audit(sheet, in.user(), before);
         response.send(saved);
     }

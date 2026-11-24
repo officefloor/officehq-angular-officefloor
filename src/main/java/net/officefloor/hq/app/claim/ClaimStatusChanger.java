@@ -109,7 +109,7 @@ final class ClaimStatusChanger {
         if ("open".equals(action)) number = store.number(sheet, id, numberingSequence(sheet, claim, periods, settings));
         String openedBy = "open".equals(action) ? user : claim.openedBy();
         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
-                number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy());
+                number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry());
         Claim moved = store.find(sheet, id);
         store.log(sheet, id, to, user, store.today(sheet), rollup.dueText(sheet, moved));
         Claim saved = store.find(sheet, id);
@@ -192,7 +192,7 @@ final class ClaimStatusChanger {
         long id = claim.id();
         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
                 claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.roundOn(), claim.dueBy(),
-                claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy());
+                claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry());
         Long fixed = rollup.settleCents(sheet, asOpen);
         Rollup.Snapshot before = rollup.snapshot(sheet);
         if (!store.resettle(sheet, id, fixed))

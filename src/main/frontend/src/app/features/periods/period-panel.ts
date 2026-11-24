@@ -53,7 +53,7 @@ import { Periods } from './periods';
               <td data-testid="period-from">{{ p.from }}</td>
               <td data-testid="period-to">{{ p.to }}</td>
               <td data-testid="period-due-total">{{ dueTotals.periodShown(p) }}</td>
-              <td data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</td>
+              <td data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</td>
               <td>
                 @if (!p.closed) {
                   <button
@@ -64,6 +64,15 @@ import { Periods } from './periods';
                     (click)="close(p.name)"
                   >
                     Close
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="period-soft-close"
+                    [attr.aria-label]="'Soft-close period ' + p.name"
+                    [disabled]="closing() === p.name"
+                    (click)="softClose(p.name)"
+                  >
+                    Soft close
                   </button>
                 }
                 <button
@@ -110,6 +119,19 @@ export class PeriodPanel {
       await this.periods.close(name);
     } catch (err) {
       this.rowError.set({ name, message: errorMessage(err, 'Could not close the period.') });
+    } finally {
+      this.closing.set(null);
+    }
+  }
+
+  protected async softClose(name: string): Promise<void> {
+    if (this.closing()) return;
+    this.rowError.set(null);
+    this.closing.set(name);
+    try {
+      await this.periods.softClose(name);
+    } catch (err) {
+      this.rowError.set({ name, message: errorMessage(err, 'Could not soft-close the period.') });
     } finally {
       this.closing.set(null);
     }

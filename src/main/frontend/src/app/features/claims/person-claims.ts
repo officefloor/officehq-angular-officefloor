@@ -108,6 +108,9 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
             [attr.aria-label]="c.splitFrom === null ? 'Not split off a claim' : 'Split from claim ' + c.splitFrom"
             >{{ c.splitFrom ?? '' }}</span
           >
+          <span data-testid="claim-late-entry" [attr.aria-label]="c.lateEntry ? 'Late entry' : 'Not a late entry'">{{
+            c.lateEntry ? 'yes' : 'no'
+          }}</span>
           <span data-testid="claim-opened-by" [attr.aria-label]="c.openedBy ? 'Opened by ' + c.openedBy : 'Not opened'">{{
             c.openedBy ?? ''
           }}</span>

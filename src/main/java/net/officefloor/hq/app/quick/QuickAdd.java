@@ -62,6 +62,7 @@ public class QuickAdd {
         Claim saved = claims.find(sheet, created.id());
         audit.change("CLAIM_ADDED", sheet, claim.user(), "person=" + p.name(),
                 "amount=" + saved.amount(), "date=" + saved.date());
+        saved = net.officefloor.hq.app.claim.LateEntry.record(periods, claims, audit, sheet, claim.user(), p.name(), saved);
         rollup.audit(sheet, claim.user(), before);
         response.send(new QuickAdded(p, added, saved));
     }

@@ -2,7 +2,7 @@ import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
 import { Claims, counts, countsAsOf, isOpen, money, overdue } from '../claims/claims';
 import { People, gradeOn } from '../people/people';
-import { Period, Periods, periodOf } from '../periods/periods';
+import { Period, Periods, fixed, periodOf } from '../periods/periods';
 import { Rates, addDays, claimDueCents } from '../rates/rates';
 import { Settings } from '../settings/settings';
 
@@ -105,15 +105,15 @@ export class DueTotals {
     return out;
   });
 
-  /** The due-total a period shows: the total fixed when it was closed, else its live total. */
+  /** The due-total a period shows: the total fixed when it was closed or soft-closed, else its live total. */
   periodShown(p: Period): string {
-    return p.closed && p.closedTotal !== null ? p.closedTotal : money(this.byPeriodLive().get(p.name) ?? 0);
+    return fixed(p) && p.closedTotal !== null ? p.closedTotal : money(this.byPeriodLive().get(p.name) ?? 0);
   }
 
-  /** A person's due-total for a period: fixed at closing while it is closed (0.00 for a person
-   *  added after), else live. */
+  /** A person's due-total for a period: fixed at closing while it is closed or soft-closed (0.00
+   *  for a person added after), else live. */
   personPeriodShown(p: Period, personId: number): string {
-    if (p.closed) return p.closedPeople?.[String(personId)] ?? '0.00';
+    if (fixed(p)) return p.closedPeople?.[String(personId)] ?? '0.00';
     return money(this.byPeriodPersonLive().get(p.name)?.get(personId) ?? 0);
   }
 

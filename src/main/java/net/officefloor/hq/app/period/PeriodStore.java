@@ -25,20 +25,21 @@ public class PeriodStore {
 
     private static final RowMapper<Row> ROW = (rs, i) -> new Row(rs.getLong("id"), new Period(rs.getString("name"),
             rs.getDate("from_date").toLocalDate().toString(), rs.getDate("to_date").toLocalDate().toString(),
-            rs.getBoolean("closed"), money(rs.getObject("closed_cents", Long.class)), Map.of()));
+            rs.getBoolean("closed"), money(rs.getObject("closed_cents", Long.class)), Map.of(),
+            rs.getBoolean("soft")));
 
     /** The periods with each closed one's per-person due-totals filled in. */
     private List<Period> withPeople(List<Row> rows) {
         List<Period> out = new ArrayList<>();
         for (Row r : rows) {
             Period p = r.period();
-            if (p.closed()) {
+            if (p.closed() || p.soft()) {
                 Map<Long, String> people = new LinkedHashMap<>();
                 jdbc.query("SELECT person_id, cents FROM period_person_total WHERE period_id = ? ORDER BY person_id",
                         rs -> {
                             people.put(rs.getLong("person_id"), money(rs.getLong("cents")));
                         }, r.id());
-                p = new Period(p.name(), p.from(), p.to(), true, p.closedTotal(), people);
+                p = new Period(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), people, p.soft());
             }
             out.add(p);
         }
@@ -53,39 +54,49 @@ public class PeriodStore {
 
     /** The sheet's periods, by from-date. */
     public List<Period> list(String sheetId) {
-        return withPeople(jdbc.query("SELECT id, name, from_date, to_date, closed, closed_cents FROM period"
+        return withPeople(jdbc.query("SELECT id, name, from_date, to_date, closed, closed_cents, soft FROM period"
                 + " WHERE sheet_id = ? ORDER BY from_date, id", ROW, sheetId));
     }
 
     /** The named period of the sheet; null when none. */
     public Period find(String sheetId, String name) {
-        List<Period> found = withPeople(jdbc.query("SELECT id, name, from_date, to_date, closed, closed_cents"
+        List<Period> found = withPeople(jdbc.query("SELECT id, name, from_date, to_date, closed, closed_cents, soft"
                 + " FROM period WHERE sheet_id = ? AND name = ?", ROW, sheetId, name));
         return found.isEmpty() ? null : found.get(0);
     }
 
-    /** Close an open period, fixing each person's due-total for it (cents by person id) and its
-     *  due-total, their sum; false when it is already closed. */
-    public boolean close(String sheetId, String name, Map<Long, Long> byPerson, String user) {
+    /** Close (hard, or soft when {@code soft}) a period, fixing each person's due-total for it (cents
+     *  by person id) and its due-total, their sum. A hard close may follow a soft one (fixing the
+     *  figures afresh); a soft close needs an open period. False when it is not in a state to close. */
+    public boolean close(String sheetId, String name, Map<Long, Long> byPerson, String user, boolean soft) {
         long cents = 0;
         for (long c : byPerson.values()) cents += c;
-        if (jdbc.update("UPDATE period SET closed = TRUE, closed_cents = ?, closed_by = ?"
-                + " WHERE sheet_id = ? AND name = ? AND closed = FALSE", cents, user, sheetId, name) != 1)
+        String guard = soft ? " AND closed = FALSE AND soft = FALSE" : " AND closed = FALSE";
+        if (jdbc.update("UPDATE period SET closed = ?, soft = ?, closed_cents = ?, closed_by = ?"
+                + " WHERE sheet_id = ? AND name = ?" + guard, !soft, soft, cents, user, sheetId, name) != 1)
             return false;
         Long periodId = jdbc.queryForObject("SELECT id FROM period WHERE sheet_id = ? AND name = ?", Long.class,
                 sheetId, name);
+        jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", periodId);
         for (Map.Entry<Long, Long> e : byPerson.entrySet())
             jdbc.update("INSERT INTO period_person_total (period_id, person_id, cents) VALUES (?, ?, ?)", periodId,
                     e.getKey(), e.getValue());
         return true;
     }
 
-    /** Reopen a closed period, dropping its fixed due-total; false when it is not closed. */
+    /** Reopen a closed or soft-closed period, dropping its fixed due-total; false when it is neither. */
     public boolean reopen(String sheetId, String name) {
         jdbc.update("DELETE FROM period_person_total WHERE period_id IN"
-                + " (SELECT id FROM period WHERE sheet_id = ? AND name = ? AND closed = TRUE)", sheetId, name);
-        return jdbc.update("UPDATE period SET closed = FALSE, closed_cents = NULL, closed_by = NULL"
-                + " WHERE sheet_id = ? AND name = ? AND closed = TRUE", sheetId, name) == 1;
+                + " (SELECT id FROM period WHERE sheet_id = ? AND name = ? AND (closed = TRUE OR soft = TRUE))", sheetId, name);
+        return jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_cents = NULL, closed_by = NULL"
+                + " WHERE sheet_id = ? AND name = ? AND (closed = TRUE OR soft = TRUE)", sheetId, name) == 1;
+    }
+
+    /** The name of the soft-closed period whose dates contain the date; null when none does. */
+    public String softClosedOn(String sheetId, LocalDate date) {
+        List<String> found = jdbc.queryForList("SELECT name FROM period WHERE sheet_id = ? AND soft = TRUE"
+                + " AND from_date <= ? AND to_date >= ?", String.class, sheetId, Date.valueOf(date), Date.valueOf(date));
+        return found.isEmpty() ? null : found.get(0);
     }
 
     /** The name of the closed period whose dates contain the date; null when none does. */
@@ -115,7 +126,7 @@ public class PeriodStore {
             throw new InvalidPeriodException("The dates overlap period " + overlapping.get(0) + ".");
         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, added_by) VALUES (?, ?, ?, ?, ?)",
                 sheetId, in.name(), Date.valueOf(in.from()), Date.valueOf(in.to()), in.user());
-        return new Period(in.name(), in.from().toString(), in.to().toString(), false, null, Map.of());
+        return new Period(in.name(), in.from().toString(), in.to().toString(), false, null, Map.of(), false);
     }
 
     /** Add one period per month from the first to the last month (each its first to last day,

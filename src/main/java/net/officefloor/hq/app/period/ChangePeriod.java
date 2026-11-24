@@ -10,7 +10,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * PUT /api/sheets/{sheetId}/periods/{name}: act on a period and return it. "close" fixes its
- * due-total; "reopen" makes a closed period's due-total live again. Each is allowed
+ * due-total; "soft-close" fixes its due-total and each person's figure while its claims can still
+ * change (allowed to whoever may close); "reopen" makes a closed or soft-closed a closed period's due-total live again. Each is allowed
  * only to the roles the sheet's permission matrix gives it (by default: close any role, reopen a steward).
  */
 public class ChangePeriod {
@@ -24,12 +25,13 @@ public class ChangePeriod {
         if (user.isEmpty()) throw new InvalidPeriodException("Sign in first.");
         if (settings.viewer(sheet, user)) throw new InvalidPeriodException(Role.VIEWER_REFUSED);
         if (settings.archived(sheet)) throw new InvalidPeriodException(Role.ARCHIVED_REFUSED);
-        if (!"close".equals(action) && !"reopen".equals(action))
+        if (!"close".equals(action) && !"soft-close".equals(action) && !"reopen".equals(action))
             throw new InvalidPeriodException("Unknown period action.");
         if (sheets.today(sheet) == null) throw new InvalidPeriodException("Load the sheet first.");
         Period p = store.find(sheet, period);
         if (p == null) throw new InvalidPeriodException("No such period on this sheet.");
-        String refusal = settings.refusal(sheet, user, action, action + " a period");
+        String permission = "soft-close".equals(action) ? "close" : action;
+        String refusal = settings.refusal(sheet, user, permission, action + " a period");
         if (refusal != null) throw new InvalidPeriodException(refusal);
         if ("close".equals(action)) {
             if (p.closed()) throw new InvalidPeriodException("The period is already closed.");
@@ -37,8 +39,14 @@ public class ChangePeriod {
             if (saved == null)
                 throw new InvalidPeriodException("The period was changed by someone else; reload the sheet.");
             response.send(saved);
+        } else if ("soft-close".equals(action)) {
+            if (p.closed() || p.soft()) throw new InvalidPeriodException("The period is already closed.");
+            Period saved = closer.softClose(sheet, p, user);
+            if (saved == null)
+                throw new InvalidPeriodException("The period was changed by someone else; reload the sheet.");
+            response.send(saved);
         } else {
-            if (!p.closed()) throw new InvalidPeriodException("The period is not closed.");
+            if (!p.closed() && !p.soft()) throw new InvalidPeriodException("The period is not closed.");
             if (!store.reopen(sheet, period))
                 throw new InvalidPeriodException("The period was changed by someone else; reload the sheet.");
             Period saved = store.find(sheet, period);

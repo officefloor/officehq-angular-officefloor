@@ -42,6 +42,8 @@ export interface Claim {
   splitFrom: string | null;
   /** Who holds the claim's editor open, locking it for every other user; null when no one does. */
   lockedBy: string | null;
+  /** Added while its period was soft-closed. */
+  lateEntry: boolean;
 }
 
 /** One line of a claim's status log. */

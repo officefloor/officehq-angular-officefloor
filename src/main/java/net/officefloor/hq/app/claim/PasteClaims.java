@@ -56,6 +56,7 @@ public class PasteClaims {
             Claim saved = store.find(sheet, created.id());
             audit.change("CLAIM_ADDED", sheet, in.user(), "person=" + line.person().name(),
                     "amount=" + saved.amount(), "date=" + saved.date());
+            saved = LateEntry.record(periods, store, audit, sheet, in.user(), line.person().name(), saved);
             rollup.audit(sheet, in.user(), before);
             added.add(saved);
         }

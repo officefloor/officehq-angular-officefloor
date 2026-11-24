@@ -13,17 +13,18 @@ package net.officefloor.hq.app.claim;
  * deferred until (ISO; null when never deferred): an OPEN claim is deferred while the sheet's today
  * is before that date (see {@link #deferredOn}), its proofs count, and the number of the claim it
  * was split from (null unless it was split off another claim), and who holds its editor open
- * (its lock; null when no one does).
+ * (its lock; null when no one does), and whether it is a late entry (added while its period was
+ * soft-closed).
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
         String roundOn, String dueBy, java.util.List<ClaimLogEntry> log, String deferredUntil, int proofs,
-        String splitFrom, String lockedBy) {
+        String splitFrom, String lockedBy, boolean lateEntry) {
 
     /** This claim with its status log, oldest first. */
     Claim withLog(java.util.List<ClaimLogEntry> entries) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
-                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs, splitFrom, lockedBy);
+                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs, splitFrom, lockedBy, lateEntry);
     }
 
     /** The claim's status at the end of the day {@code end} (ISO), as its status log records it: the
@@ -39,7 +40,7 @@ public record Claim(long id, long personId, String amount, String date, String n
     /** This claim as it stood with another status (everything else as now). */
     public Claim withStatus(String other) {
         return new Claim(id, personId, amount, date, note, other, number, due, openedBy, stated, statedDue,
-                corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy);
+                corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry);
     }
 
     /** True when the claim is OPEN and deferred until a date after {@code today}: it then counts in no

@@ -1,5 +1,6 @@
-# PUT /api/sheets/{sheetId}/periods/{name}: close a period, fixing its due-total at that moment, or
-# (a steward only) reopen a closed one, making its due-total live again.
+# PUT /api/sheets/{sheetId}/periods/{name}: close a period, fixing its due-total at that moment;
+# soft-close it, fixing its figures while its claims can still change; or (a steward only) reopen a
+# closed or soft-closed one, making its due-total live again.
 change:
   class: net.officefloor.hq.app.period.ChangePeriod
   govern: [ transaction ]
