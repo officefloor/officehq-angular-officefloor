@@ -29,6 +29,7 @@ package net.officefloor.hq.app.setting;
  *  parent: the id of a sheet already loaded, blank for none; its rates stand in where this sheet has none. Not dated.
 *  reviewThreshold: up to two decimals, blank for none; dated by reviewThresholdFrom like the rest.
  *  scoreMid/scoreHigh: the score thresholds, whole numbers (may be negative), blank for none. Not dated.
+ *  scoreLog: the score log switch, on or blank (off). Not dated.
  *  rounding: half-up or half-even, blank for none (rounding by the policy date); dated by roundingFrom like the rest. */
 public record SettingsRequest(String clerkLimit, String floor, String terms, String latePct, String policyDate,
         String periodNumberingFrom, String termsA, String termsB, String termsC, String cap,
@@ -43,7 +44,7 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
         String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla,
         String proofKinds, String defaultGrade, String clerkLimitA, String clerkLimitB, String clerkLimitC,
         String clerkLimitAFrom, String clerkLimitBFrom, String clerkLimitCFrom,
-        String scoreMid, String scoreHigh) {
+        String scoreMid, String scoreHigh, String scoreLog) {
 
     /** The permission matrix entries given, by action (an entry left out is absent). */
     public java.util.Map<String, String> perms() {

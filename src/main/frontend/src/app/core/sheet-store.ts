@@ -395,6 +395,8 @@ export interface SheetDto {
   /** The score thresholds, whole numbers ('' when blank). Not dated. */
   scoreMid: string;
   scoreHigh: string;
+  /** The score log switch, "on" or "" (off). Not dated. */
+  scoreLog: string;
   /** The rounding mode in force on the sheet's today: half-up or half-even, '' when none. */
   rounding: string;
   /** Everyone's due-total added up, with no trimming (skipping n/a), two decimals. */
@@ -552,6 +554,7 @@ export interface SettingsChange {
   reviewSla?: string;
   scoreMid?: string;
   scoreHigh?: string;
+  scoreLog?: string;
   rounding?: string;
   roundingFrom?: string;
   parent?: string;

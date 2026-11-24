@@ -41,6 +41,7 @@ public class ValidateSettings {
         String rawDefaultGrade = request == null ? null : request.defaultGrade();
         String rawScoreMid = request == null ? null : request.scoreMid();
         String rawScoreHigh = request == null ? null : request.scoreHigh();
+        String rawScoreLog = request == null ? null : request.scoreLog();
         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
         if (request != null) {
             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
@@ -73,7 +74,7 @@ public class ValidateSettings {
                         && rawGradeProof.isEmpty() && rawPot == null && rawParent == null && rawFiscal == null
                         && rawAlert == null && rawRounding == null && rawReview == null && rawEscalate == null
                         && rawSla == null && rawKinds == null && rawDefaultGrade == null
-                        && rawScoreMid == null && rawScoreHigh == null
+                        && rawScoreMid == null && rawScoreHigh == null && rawScoreLog == null
                         && rawGradeLimit.isEmpty());
         BigDecimal limit = null;
         if (limitGiven) {
@@ -326,6 +327,13 @@ public class ValidateSettings {
         }
         Integer scoreMid = scoreThreshold(rawScoreMid, "mid");
         Integer scoreHigh = scoreThreshold(rawScoreHigh, "high");
+        boolean scoreLog = false;
+        if (rawScoreLog != null && !rawScoreLog.trim().isEmpty()) {
+            if (!"on".equals(rawScoreLog.trim().toLowerCase(java.util.Locale.ROOT))) {
+                throw new InvalidSettingException("The score log must be on, or blank for off.");
+            }
+            scoreLog = true;
+        }
         String proofKinds = null;
         if (rawKinds != null && !rawKinds.trim().isEmpty()) {
             java.util.List<String> kinds = new java.util.ArrayList<>();
@@ -403,7 +411,8 @@ public class ValidateSettings {
                 rawReview != null, reviewThreshold, rawEscalate != null, escalateAfter,
                 rawSla != null, reviewSla, rawKinds != null, proofKinds,
                 rawDefaultGrade != null, defaultGrade, gradeLimit,
-                rawScoreMid != null, scoreMid, rawScoreHigh != null, scoreHigh));
+                rawScoreMid != null, scoreMid, rawScoreHigh != null, scoreHigh,
+                rawScoreLog != null, scoreLog));
     }
 
     /** A score threshold: a whole number (may be negative), or null when blank or not given. */

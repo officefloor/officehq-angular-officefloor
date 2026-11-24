@@ -83,6 +83,9 @@ public class ApplySettings {
         if (input.scoreHighGiven()) {
             sheet.setScoreHigh(input.scoreHigh());
         }
+        if (input.scoreLogGiven()) {
+            sheet.setScoreLog(input.scoreLog());
+        }
         if (input.proofKindsGiven()) {
             sheet.setProofKinds(input.proofKinds());
         }

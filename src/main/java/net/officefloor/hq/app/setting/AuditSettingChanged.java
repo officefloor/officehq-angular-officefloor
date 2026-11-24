@@ -99,6 +99,10 @@ public class AuditSettingChanged {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=score-high",
                     "value=" + (input.scoreHigh() == null ? "" : input.scoreHigh()));
         }
+        if (input.scoreLogGiven()) {
+            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=score-log",
+                    "value=" + (input.scoreLog() ? "on" : ""));
+        }
         if (input.proofKindsGiven()) {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=proof-kinds",
                     "value=" + (input.proofKinds() == null ? "" : input.proofKinds()));

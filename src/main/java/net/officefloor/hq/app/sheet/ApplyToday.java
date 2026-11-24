@@ -12,7 +12,8 @@ import net.officefloor.plugin.variable.Val;
 /** Set the sheet's today. A change of today first keeps the sheet's state as it stood at the end of the
  *  today it leaves (for statements taken as of a date and the as-of view), then releases every claim editor's lock on the
  *  sheet, and writes one SNAPSHOT line per person (in list order) with their due-total as it stood on the
- *  day being left, before any period closes and before the change's rollup lines. */
+ *  day being left (preceded, while the score log is on, by one SCORE line per person in list order with
+ *  their score as it stood on the day being left), before any period closes and before the change's rollup lines. */
 public class ApplyToday {
 
     public void apply(@Val LocalDate today, @Val Sheet sheet, SheetRepository repository, ClaimRepository claims,
@@ -21,6 +22,11 @@ public class ApplyToday {
         if (!today.equals(sheet.getToday())) {
             String user = Audit.user(http);
             history.hold(sheet); // the state as it stood at the end of the day left, before its snapshot lines
+            if (sheet.isScoreLog()) {
+                for (RollupSnapshot.Figures person : before.people().values()) {
+                    audit.change("SCORE", sheet.getId(), user, "name=" + person.name(), "score=" + person.score());
+                }
+            }
             for (java.util.Map.Entry<Long, RollupSnapshot.Figures> entry : before.people().entrySet()) {
                 RollupSnapshot.Figures person = entry.getValue();
                 people.findById(entry.getKey()).ifPresent(p -> {

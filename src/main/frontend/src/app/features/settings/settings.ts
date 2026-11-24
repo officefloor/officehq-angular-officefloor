@@ -254,6 +254,13 @@ function reasonOf(err: unknown, fallback: string): string {
         }
       </p>
       <p>
+        Score log:
+        <strong data-testid="setting-score-log-current">{{ scoreLog() }}</strong>
+        @if (scoreLog() === '') {
+          <span>(off)</span>
+        }
+      </p>
+      <p>
         Fiscal year start month (1 to 12):
         <strong data-testid="setting-fiscal-start-month-current">{{ fiscalStartMonth() }}</strong>
       </p>
@@ -598,6 +605,14 @@ function reasonOf(err: unknown, fallback: string): string {
           (input)="onScoreHigh($event)"
           (focus)="scoreHighTouched = true"
         />
+        <label for="setting-score-log">Score log: on (blank: off)</label>
+        <input
+          id="setting-score-log"
+          data-testid="setting-score-log"
+          [value]="scoreLogField()"
+          (input)="onScoreLog($event)"
+          (focus)="scoreLogTouched = true"
+        />
         <label for="setting-default-grade">Default grade of a new person: A, B or C (blank: A)</label>
         <input
           id="setting-default-grade"
@@ -769,6 +784,9 @@ export class Settings {
   protected readonly scoreHigh = computed(() => this.sheets.current()?.scoreHigh ?? '');
   protected readonly scoreHighField = signal('');
   protected scoreHighTouched = false;
+  protected readonly scoreLog = computed(() => this.sheets.current()?.scoreLog ?? '');
+  protected readonly scoreLogField = signal('');
+  protected scoreLogTouched = false;
   protected readonly fiscalStartMonth = computed(() => this.sheets.current()?.fiscalStartMonth ?? '1');
   protected readonly fiscalStartMonthField = signal('');
   protected fiscalStartMonthTouched = false;
@@ -852,6 +870,8 @@ export class Settings {
         this.scoreMidTouched = false;
         this.scoreHighField.set(this.scoreHigh());
         this.scoreHighTouched = false;
+        this.scoreLogField.set(this.scoreLog());
+        this.scoreLogTouched = false;
         this.proofKindsField.set(this.proofKinds());
         this.proofKindsTouched = false;
         this.defaultGradeField.set(this.defaultGrade());
@@ -992,6 +1012,12 @@ export class Settings {
   protected onScoreMid(e: Event): void {
     this.scoreMidField.set((e.target as HTMLInputElement).value);
     this.scoreMidTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onScoreLog(e: Event): void {
+    this.scoreLogField.set((e.target as HTMLInputElement).value);
+    this.scoreLogTouched = true;
     this.settingsError.set('');
   }
 
@@ -1197,6 +1223,11 @@ export class Settings {
         this.settingsError.set('The high score threshold must be a whole number, or blank for none.');
         return;
       }
+      const scoreLog = this.scoreLogField().trim().toLowerCase();
+      if (this.scoreLogTouched && scoreLog !== '' && scoreLog !== 'on') {
+        this.settingsError.set('The score log must be on, or blank for off.');
+        return;
+      }
       const proofKinds = this.proofKindsField().trim();
       if (
         this.proofKindsTouched &&
@@ -1239,7 +1270,7 @@ export class Settings {
           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
           !this.proofThresholdTouched && !this.noteThresholdTouched && !this.reviewThresholdTouched && !this.roundingTouched && this.permTouched.size === 0 &&
           !this.graceDaysTouched && !this.entryDateTouched && this.gradeGraceTouched.size === 0 &&
-          this.gradeProofTouched.size === 0 && !this.potTouched && !this.alertThresholdTouched && !this.escalateAfterTouched && !this.reviewSlaTouched && !this.scoreMidTouched && !this.scoreHighTouched && !this.proofKindsTouched && !this.defaultGradeTouched && !this.parentTouched &&
+          this.gradeProofTouched.size === 0 && !this.potTouched && !this.alertThresholdTouched && !this.escalateAfterTouched && !this.reviewSlaTouched && !this.scoreMidTouched && !this.scoreHighTouched && !this.scoreLogTouched && !this.proofKindsTouched && !this.defaultGradeTouched && !this.parentTouched &&
           !this.fiscalStartMonthTouched && this.gradeClerkLimitTouched.size === 0)
       ) {
         settings.clerkLimit = limit;
@@ -1261,6 +1292,7 @@ export class Settings {
       if (this.reviewSlaTouched) settings.reviewSla = reviewSla;
       if (this.scoreMidTouched) settings.scoreMid = scoreMid;
       if (this.scoreHighTouched) settings.scoreHigh = scoreHigh;
+      if (this.scoreLogTouched) settings.scoreLog = scoreLog;
       if (this.proofKindsTouched) settings.proofKinds = proofKinds;
       if (this.defaultGradeTouched) settings.defaultGrade = defaultGrade;
       if (this.parentTouched) settings.parent = this.parentField().trim();
@@ -1365,6 +1397,8 @@ export class Settings {
         this.scoreMidField.set(this.scoreMid());
         this.scoreHighTouched = false;
         this.scoreHighField.set(this.scoreHigh());
+        this.scoreLogTouched = false;
+        this.scoreLogField.set(this.scoreLog());
         this.proofKindsTouched = false;
         this.proofKindsField.set(this.proofKinds());
         this.defaultGradeTouched = false;

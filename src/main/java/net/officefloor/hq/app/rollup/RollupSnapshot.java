@@ -17,7 +17,11 @@ import net.officefloor.hq.app.statement.StatementRepository;
 public record RollupSnapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal) {
 
     /** One person's figures, as shown. */
-    public record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
+    public record Figures(String name, String claimed, String dueTotal, String overdueTotal, String score) {
+
+        public Figures(String name, String claimed, String dueTotal, String overdueTotal) {
+            this(name, claimed, dueTotal, overdueTotal, "");
+        }
 
         boolean sameFiguresAs(Figures other) {
             return other != null && Objects.equals(claimed, other.claimed) && Objects.equals(dueTotal, other.dueTotal)
@@ -33,8 +37,22 @@ public record RollupSnapshot(Map<Long, Figures> people, String claimedTotal, Str
                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), List.of());
         Map<Long, Figures> figures = new LinkedHashMap<>();
         for (PersonResponse p : shown.people()) {
-            figures.put(p.id(), new Figures(p.name(), p.claimed(), p.dueTotal(), p.overdueTotal()));
+            figures.put(p.id(), new Figures(p.name(), p.claimed(), p.dueTotal(), p.overdueTotal(), scoreOf(p.settledTotal(), p.overdueCount())));
         }
         return new RollupSnapshot(figures, shown.claimedTotal(), shown.dueTotal(), shown.overdueTotal());
+    }
+
+    /** A person's score, as shown: settled-total / 100, minus 5 per overdue counting claim, rounded half
+     *  to even to a whole number ("" when the settled-total is not a number). */
+    public static String scoreOf(String settledTotal, int overdueCount) {
+        java.math.BigDecimal settled;
+        try {
+            settled = new java.math.BigDecimal(settledTotal == null ? "" : settledTotal.trim());
+        } catch (NumberFormatException e) {
+            return "";
+        }
+        java.math.BigDecimal score = settled.movePointLeft(2).subtract(java.math.BigDecimal.valueOf(5L * overdueCount))
+                .setScale(0, java.math.RoundingMode.HALF_EVEN);
+        return score.toBigInteger().toString();
     }
 }

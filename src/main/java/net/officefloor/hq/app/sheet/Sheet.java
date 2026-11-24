@@ -705,6 +705,19 @@ public class Sheet {
         this.scoreHigh = scoreHigh;
     }
 
+    /** The score log switch: while on, a change of the sheet's today writes one SCORE line per person
+     *  before its SNAPSHOT lines. Not dated. */
+    @Column(name = "score_log", nullable = false)
+    private boolean scoreLog;
+
+    public boolean isScoreLog() {
+        return scoreLog;
+    }
+
+    public void setScoreLog(boolean scoreLog) {
+        this.scoreLog = scoreLog;
+    }
+
     /** The parent sheet's id (null: none): its rates stand in where this sheet has none. Not dated. */
     @Column(name = "parent")
     private String parent;
@@ -1017,6 +1030,7 @@ public class Sheet {
         copy.reviewSla = reviewSla;
         copy.scoreMid = scoreMid;
         copy.scoreHigh = scoreHigh;
+        copy.scoreLog = scoreLog;
         copy.proofKinds = proofKinds;
         copy.defaultGrade = defaultGrade;
         copy.fiscalStartMonth = fiscalStartMonth;
