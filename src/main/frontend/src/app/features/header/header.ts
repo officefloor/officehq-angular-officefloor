@@ -8,7 +8,8 @@ import { statusCounts } from '../summary/summary';
 // signed-in user's own due- and overdue-totals when a person on the sheet has the user's name (by
 // name or alias, as names are compared), blank when none does; and, when that person leads a crew,
 // the due-totals of the crews they lead added up, blank otherwise; and the count of REVIEW claims a
-// steward assigned to the signed-in user.
+// steward assigned to the signed-in user; and the due-totals of the people the signed-in user
+// watches, added up (0.00 when watching no one).
 @Component({
   selector: 'app-header',
   template: `
@@ -26,6 +27,7 @@ import { statusCounts } from '../summary/summary';
         <li>My due total: <strong data-testid="my-due-total">{{ me()?.dueTotal ?? '' }}</strong></li>
         <li>My overdue total: <strong data-testid="my-overdue-total">{{ me()?.overdueTotal ?? '' }}</strong></li>
         <li>My crew due total: <strong data-testid="my-crew-due-total">{{ myCrewDueTotal() }}</strong></li>
+        <li>Watched due total: <strong data-testid="watched-due-total">{{ watchedDueTotal() }}</strong></li>
         <li>My reviews: <strong data-testid="my-reviews-count">{{ myReviewsCount() }}</strong></li>
       </ul>
     </header>
@@ -58,6 +60,14 @@ export class Header {
     return this.people()
       .flatMap((p) => p.claims)
       .filter((c) => c.status === 'REVIEW' && nameKey(c.reviewAssigned ?? '') === key).length;
+  });
+  /** The due-totals of the people the signed-in user watches, added up; '0.00' when none. */
+  protected readonly watchedDueTotal = computed(() => {
+    const watched = new Set(this.sheets.current()?.watched ?? []);
+    const cents = this.people()
+      .filter((p) => watched.has(p.id))
+      .reduce((sum, p) => sum + toCents(p.dueTotal), 0);
+    return fromCents(cents);
   });
   /** The due-totals of the crews the signed-in user's person leads, added up; '' when none. */
   protected readonly myCrewDueTotal = computed(() => {
