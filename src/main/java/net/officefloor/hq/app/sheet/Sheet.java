@@ -672,6 +672,19 @@ public class Sheet {
         this.parent = parent;
     }
 
+    /** The sheet this one was cloned from (null: not a clone): where a grade has no rate in force here
+     *  nor on the parents, that sheet's rate stands in. */
+    @Column(name = "cloned_from")
+    private String clonedFrom;
+
+    public String getClonedFrom() {
+        return clonedFrom;
+    }
+
+    public void setClonedFrom(String clonedFrom) {
+        this.clonedFrom = clonedFrom;
+    }
+
     /** The late percent a sheet starts with. */
     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
 
@@ -942,6 +955,7 @@ public class Sheet {
         copy.proofKinds = proofKinds;
         copy.fiscalStartMonth = fiscalStartMonth;
         copy.parent = parent;
+        copy.clonedFrom = this.id;
         copy.lastBatch = lastBatch;
         return copy;
     }

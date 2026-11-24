@@ -88,7 +88,8 @@ public record PersonResponse(long id, String name, String grade, long version, S
         if ("yes".equals(claim.deferred())) {
             return false;
         }
-        return status.countsFor(!bound && (retiredOn(today) || holds.stream().anyMatch(h -> h.covers(date))));
+        return status.countsFor(!bound && ("yes".equals(claim.held()) || retiredOn(today)
+                || holds.stream().anyMatch(h -> h.covers(date))));
     }
 
     private static final java.util.regex.Pattern LOG_LINE =
@@ -123,7 +124,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
         net.officefloor.hq.app.claim.ClaimStatus now = net.officefloor.hq.app.claim.ClaimStatus.valueOf(claim.status());
         boolean bound = "yes".equals(claim.stated());
         LocalDate date = LocalDate.parse(claim.date());
-        if (now.isOpen() && !bound && (retiredOn(today) || holds.stream().anyMatch(h -> h.covers(date)))) {
+        if (now.isOpen() && !bound && ("yes".equals(claim.held()) || retiredOn(today) || holds.stream().anyMatch(h -> h.covers(date)))) {
             return false; // a hold, or a retirement reached, takes a claim still open out of totals
         }
         return status.counts();

@@ -16,18 +16,43 @@ public interface RateRepository extends JpaRepository<Rate, Long> {
     @org.springframework.data.jpa.repository.Query(value = "SELECT parent FROM sheet WHERE id = :id", nativeQuery = true)
     String findParentOf(@org.springframework.data.repository.query.Param("id") String sheetId);
 
-    /** The rates of the sheet's parent, its parent's parent, ... up to {@link #ANCESTOR_LEVELS} levels up,
-     *  as detached copies marked with their level (see {@link Rate#pctOn}). */
-    default List<Rate> findAncestorRates(String sheetId) {
-        List<Rate> found = new java.util.ArrayList<>();
+    @org.springframework.data.jpa.repository.Query(value = "SELECT cloned_from FROM sheet WHERE id = :id", nativeQuery = true)
+    String findClonedFromOf(@org.springframework.data.repository.query.Param("id") String sheetId);
+
+    /** The sheets whose rates stand in for {@code sheetId}'s, nearest first: its parent, its parent's
+     *  parent, ... up to {@link #ANCESTOR_LEVELS} levels up; then, when it was cloned, the sheet it was
+     *  cloned from followed by that sheet's own chain (its parents, then its source, and so on). */
+    default List<String> findRateChain(String sheetId) {
+        List<String> chain = new java.util.ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
         seen.add(sheetId);
-        String id = sheetId;
-        for (int level = 1; level <= ANCESTOR_LEVELS; level++) {
-            id = findParentOf(id);
-            if (id == null || !seen.add(id)) {
+        String from = sheetId;
+        while (from != null) {
+            String id = from;
+            for (int level = 1; level <= ANCESTOR_LEVELS; level++) {
+                id = findParentOf(id);
+                if (id == null || !seen.add(id)) {
+                    break;
+                }
+                chain.add(id);
+            }
+            String source = findClonedFromOf(from);
+            if (source == null || !seen.add(source)) {
                 break;
             }
+            chain.add(source);
+            from = source;
+        }
+        return chain;
+    }
+
+    /** The rates of the sheets of {@link #findRateChain}, as detached copies marked with their level
+     *  (nearest 1; see {@link Rate#pctOn}). */
+    default List<Rate> findAncestorRates(String sheetId) {
+        List<Rate> found = new java.util.ArrayList<>();
+        int level = 0;
+        for (String id : findRateChain(sheetId)) {
+            level++;
             for (Rate r : findBySheetId(id)) {
                 found.add(r.inherited(level));
             }

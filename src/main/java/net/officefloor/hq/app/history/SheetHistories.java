@@ -91,6 +91,7 @@ public class SheetHistories {
         }
         state.sheet.setToday(date);
         state.sheet.setParent(sheet.getParent()); // not dated: the parent now, whatever the date
+        state.sheet.setClonedFrom(sheet.getClonedFrom()); // not dated either
         // on or after its today the sheet stands as it is now, inheriting the rates its ancestors hold now;
         // before it, a held state inherits its ancestors' rates as they stood then; the empty sheet none
         if (now) {
@@ -112,17 +113,12 @@ public class SheetHistories {
     public java.util.List<net.officefloor.hq.app.rate.Rate> ancestorRatesAsOf(String sheetId, LocalDate date,
             boolean unheldAsNow) {
         java.util.List<net.officefloor.hq.app.rate.Rate> found = new ArrayList<>();
-        java.util.Set<String> seen = new java.util.HashSet<>();
-        seen.add(sheetId);
-        String id = sheetId;
-        for (int level = 1; level <= RateRepository.ANCESTOR_LEVELS; level++) {
-            id = rates.findParentOf(id);
-            if (id == null || !seen.add(id)) {
-                break;
-            }
+        int level = 0;
+        for (String id : rates.findRateChain(sheetId)) {
+            level++;
             Sheet ancestor = sheets.findById(id).orElse(null);
             if (ancestor == null) {
-                break;
+                continue;
             }
             java.util.List<net.officefloor.hq.app.rate.Rate> held;
             if (!date.isBefore(ancestor.getToday())) {
