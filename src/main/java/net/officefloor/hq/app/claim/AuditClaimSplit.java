@@ -17,7 +17,11 @@ public class AuditClaimSplit {
     public void audit(@Val Claim claim, @Val SplitClaim split, @Val Sheet sheet, ClaimRepository repository,
             PersonRepository people, Audit audit, HttpServletRequest http) {
         repository.flush(); // a refused write fails here, before anything is audited
-        String user = Audit.user(http);
+        record(claim, split, sheet, people, audit, Audit.user(http));
+    }
+
+    /** Write the split's lines, by {@code user}. */
+    static void record(Claim claim, SplitClaim split, Sheet sheet, PersonRepository people, Audit audit, String user) {
         String person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
         List<String> fields = new ArrayList<>(List.of("person=" + person,
                 "amount=" + claim.getAmount().setScale(2).toPlainString(), "date=" + claim.getDate()));

@@ -218,6 +218,13 @@ public class ApplyClaimAction {
             PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
             SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
         refuse(action, claim, sheet, people, rates, user, periods, roles);
+        return make(action, claim, sheet, repository, people, rates, user, periods, roles, numbering);
+    }
+
+    /** Make the change to the claim by {@code user}, already checked by {@link #refuse}; the number to audit. */
+    static ClaimNumber make(ClaimAction action, Claim claim, Sheet sheet, ClaimRepository repository,
+            PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
+            SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
         if (action == ClaimAction.OPEN || action == ClaimAction.REVIEW) {
             ClosedPeriods.refuseIfOverCap(periods, repository, sheet, claim);
         }

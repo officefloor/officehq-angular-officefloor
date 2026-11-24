@@ -25,6 +25,13 @@ public class ApplySplit {
             PersonRepository people, RateRepository rates, PeriodRepository periods, SheetRoleRepository roles,
             ClaimNumbering numbering, HttpServletRequest http, Out<SplitClaim> splitOut) throws InvalidClaimException {
         String user = Audit.user(http);
+        refuse(amount, claim, sheet, periods, roles, user);
+        splitOut.set(new SplitClaim(split(amount, claim, sheet, repository, people, rates, periods, numbering, user)));
+    }
+
+    /** Refuse the split by {@code user}, changing nothing. */
+    static void refuse(SplitAmount amount, Claim claim, Sheet sheet, PeriodRepository periods,
+            SheetRoleRepository roles, String user) throws InvalidClaimException {
         ClaimStatus status = claim.getStatus();
         if (status != ClaimStatus.OPEN) {
             throw new InvalidClaimException("A " + status + " claim cannot be split.");
@@ -42,6 +49,12 @@ public class ApplySplit {
             throw new InvalidClaimException("The amount split off must be less than the claim's amount ("
                     + claim.getAmount().setScale(2).toPlainString() + ").");
         }
+    }
+
+    /** Make the (already checked) split by {@code user}: the new claim. */
+    static Claim split(SplitAmount amount, Claim claim, Sheet sheet, ClaimRepository repository,
+            PersonRepository people, RateRepository rates, PeriodRepository periods, ClaimNumbering numbering,
+            String user) {
         Person person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).orElse(null);
         claim.setAmount(claim.getAmount().subtract(amount.value()).setScale(2));
         claim.unbind();
@@ -59,6 +72,6 @@ public class ApplySplit {
         split.setTags(claim.getTags());
         ClaimLog.record(split, sheet, person, rates, user);
         repository.save(split);
-        splitOut.set(new SplitClaim(split));
+        return split;
     }
 }

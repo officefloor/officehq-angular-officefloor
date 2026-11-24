@@ -1,0 +1,30 @@
+# Part-settle an OPEN claim (body: amount, more than 0.00 and less than the claim's amount): split the
+# amount off into a new claim as split does, then settle the new claim by the user as a settle does
+# (PENDING above the clerk limit). Anything the split or the settle would refuse is refused (400) and
+# writes nothing; the four-eyes and proof rules are judged on the original claim.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateSplit
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: rollupBefore
+rollupBefore:
+  class: net.officefloor.hq.app.rollup.SnapshotRollup
+  govern: [ transaction ]
+  next: loadClaim
+loadClaim:
+  class: net.officefloor.hq.app.claim.LoadClaim
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyPartSettle
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.claim.AuditPartSettle
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

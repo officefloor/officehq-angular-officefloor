@@ -297,6 +297,22 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             >
               Split
             </button>
+            <label [for]="'claim-settle-part-amount-' + c.id">Part-settle amount</label>
+            <input
+              [id]="'claim-settle-part-amount-' + c.id"
+              data-testid="claim-settle-part-amount"
+              inputmode="decimal"
+              [value]="partAmounts()[c.id] ?? ''"
+              (input)="onPartAmount(c, $event)"
+            />
+            <button
+              type="button"
+              data-testid="claim-settle-part"
+              [attr.aria-label]="'Part-settle claim of ' + c.amount + ' on ' + c.date"
+              (click)="settlePart(c)"
+            >
+              Part-settle
+            </button>
             <label [for]="'claim-proof-kind-' + c.id">Proof kind</label>
             <select
               [id]="'claim-proof-kind-' + c.id"
@@ -435,6 +451,8 @@ export class Claims {
   protected readonly redates = signal<Record<number, string>>({});
   /** Each claim row's typed amount to split off it, by claim id. */
   protected readonly splitAmounts = signal<Record<number, string>>({});
+  /** Each claim row's typed amount to part-settle, by claim id. */
+  protected readonly partAmounts = signal<Record<number, string>>({});
   /** The proof kind chosen on each claim's row ('' or absent: none, a receipt). */
   protected readonly proofKinds = signal<Record<number, string>>({});
   /** Each claim row's typed new amount, saved in the row itself, by claim id. */
@@ -793,6 +811,35 @@ export class Claims {
           ? err.error
           : '';
       this.setRowError(c.id, reason || 'The claim could not be split.');
+    }
+  }
+
+  protected onPartAmount(c: ClaimDto, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.partAmounts.update((amounts) => ({ ...amounts, [c.id]: value }));
+    this.setRowError(c.id, '');
+  }
+
+  protected async settlePart(c: ClaimDto): Promise<void> {
+    this.setRowError(c.id, '');
+    const amount = (this.partAmounts()[c.id] ?? '').trim();
+    if (!AMOUNT.test(amount) || amount.startsWith('-')) {
+      this.setRowError(c.id, 'The amount to part-settle must be a number with up to two decimals.');
+      return;
+    }
+    try {
+      await this.sheets.settlePartClaim(c.id, amount);
+      this.partAmounts.update((amounts) => {
+        const next = { ...amounts };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(c.id, reason || 'The claim could not be part-settled.');
     }
   }
 

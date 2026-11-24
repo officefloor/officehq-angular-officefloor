@@ -1028,6 +1028,18 @@ export class SheetStore {
     );
   }
 
+  /** Part-settle an OPEN claim: split the amount off and settle the new claim at once. Rejects (HTTP 400)
+   *  when the split or the settle is refused. */
+  async settlePartClaim(claimId: number, amount: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/settle-part`,
+        { amount },
+      ),
+    );
+  }
+
   /** Add a proof to a claim (not a SETTLED or VOID one). Rejects (HTTP 400) when refused. */
   async addProof(claimId: number, kind = ''): Promise<void> {
     const sheet = this.requireSheet();
