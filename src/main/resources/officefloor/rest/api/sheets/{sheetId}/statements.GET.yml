@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/statements: the statement summary of each person who has one.
+list:
+  class: net.officefloor.hq.app.statement.ListStatements
+  govern: [ readonly-transaction ]

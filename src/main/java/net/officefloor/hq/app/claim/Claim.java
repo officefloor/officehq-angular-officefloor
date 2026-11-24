@@ -4,10 +4,11 @@ package net.officefloor.hq.app.claim;
  * A claim as the screen shows it: its id, its person, amount (two decimals), date (ISO), note and
  * status (DRAFT, OPEN, SETTLED or VOID), its number on the sheet (null while a draft or once voided),
  * the due fixed when it was settled (two decimals; null when not settled or settled with no rate),
- * and who opened it (null when it was never opened).
+ * who opened it (null when it was never opened), whether it is bound by its person's latest
+ * statement, and the figure it is bound to (two decimals; null when unbound or bound with no rate).
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
-        Long number, String due, String openedBy) {
+        Long number, String due, String openedBy, boolean stated, String statedDue) {
 
     static String money(long cents) {
         return String.format("%d.%02d", cents / 100, cents % 100);

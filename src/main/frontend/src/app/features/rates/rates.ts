@@ -39,11 +39,12 @@ export function dueCents(cents: number, bp: number): number {
   return Number(r > 5000n || (r === 5000n && q % 2n === 1n) ? q + 1n : q);
 }
 
-/** A claim's due figure in cents: a settled claim's frozen figure; otherwise its amount times its
- *  person's grade rate in force on the claim's date, rounded half to even; undefined when no rate
- *  applies. */
+/** A claim's due figure in cents: a settled claim's frozen figure; else the figure its person's
+ *  latest statement bound it to; otherwise its amount times its person's grade rate in force on the
+ *  claim's date, rounded half to even; undefined when no figure applies. */
 export function claimDueCents(c: Claim, grade: string, rates: Rate[]): number | undefined {
   if (c.status === 'SETTLED' && c.due !== null) return toCents(c.due);
+  if (c.stated) return c.statedDue === null ? undefined : toCents(c.statedDue);
   const bp = rateOn(rates, grade, c.date);
   return bp === undefined ? undefined : dueCents(toCents(c.amount), bp);
 }

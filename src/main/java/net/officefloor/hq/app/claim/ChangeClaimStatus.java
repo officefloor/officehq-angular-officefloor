@@ -62,10 +62,9 @@ public class ChangeClaimStatus {
         if ("OPEN".equals(to)) number = store.number(sheet, id);
         String openedBy = "OPEN".equals(to) ? user : claim.openedBy();
         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
-                number, due, openedBy);
+                number, due, openedBy, claim.stated(), claim.statedDue());
         if ("VOID".equals(to) && number != null) store.clearNumber(sheet, id);
-        Claim saved = "VOID".equals(to) ? new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(),
-                claim.note(), to, null, null, openedBy) : audited;
+        Claim saved = store.find(sheet, id);
         String[] fields = audited.auditFields(store.personName(sheet, saved.personId()));
         if ("SETTLED".equals(to)) {
             fields = java.util.Arrays.copyOf(fields, fields.length + 1);

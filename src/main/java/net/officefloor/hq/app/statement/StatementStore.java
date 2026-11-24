@@ -1,0 +1,47 @@
+package net.officefloor.hq.app.statement;
+
+import java.sql.Date;
+import java.time.LocalDate;
+import java.util.List;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/** Persists the statements taken of each person on a sheet. */
+@Repository
+public class StatementStore {
+
+    private final JdbcTemplate jdbc;
+
+    public StatementStore(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    private static final String SUMMARY = "SELECT s.person_id, COUNT(*) AS n,"
+            + " (SELECT l.due_total FROM statement l WHERE l.sheet_id = s.sheet_id AND l.person_id = s.person_id"
+            + " ORDER BY l.id DESC FETCH FIRST 1 ROW ONLY) AS due_total,"
+            + " (SELECT l.taken_on FROM statement l WHERE l.sheet_id = s.sheet_id AND l.person_id = s.person_id"
+            + " ORDER BY l.id DESC FETCH FIRST 1 ROW ONLY) AS taken_on"
+            + " FROM statement s WHERE s.sheet_id = ?";
+
+    private static StatementSummary row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
+        return new StatementSummary(rs.getLong("person_id"), rs.getLong("n"), rs.getString("due_total"),
+                rs.getDate("taken_on").toLocalDate().toString());
+    }
+
+    /** The summary of every person on the sheet who has had a statement taken. */
+    public List<StatementSummary> list(String sheetId) {
+        return jdbc.query(SUMMARY + " GROUP BY s.sheet_id, s.person_id", StatementStore::row, sheetId);
+    }
+
+    /** The person's summary (count 0 when none was taken). */
+    public StatementSummary of(String sheetId, long personId) {
+        List<StatementSummary> found = jdbc.query(SUMMARY + " AND s.person_id = ? GROUP BY s.sheet_id, s.person_id",
+                StatementStore::row, sheetId, personId);
+        return found.isEmpty() ? new StatementSummary(personId, 0, null, null) : found.get(0);
+    }
+
+    public void add(String sheetId, long personId, String dueTotal, int claims, LocalDate today, String user) {
+        jdbc.update("INSERT INTO statement (sheet_id, person_id, due_total, claims, taken_on, taken_by)"
+                + " VALUES (?, ?, ?, ?, ?, ?)", sheetId, personId, dueTotal, claims, Date.valueOf(today), user);
+    }
+}

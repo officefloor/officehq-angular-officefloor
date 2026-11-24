@@ -1,9 +1,11 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { Claims, counts, money } from '../claims/claims';
 import { PersonClaims } from '../claims/person-claims';
 import { PersonForm } from './person-form';
 import { Rates, claimDueCents } from '../rates/rates';
 import { People } from './people';
+import { Statements } from './statements';
+import { errorMessage } from '../../core/session';
 
 /** The sheet's people in the order they were added, each with an edit button, their claims and
  *  claimed and due-total; and the sheet's claimed-total and due-total. */
@@ -21,6 +23,9 @@ import { People } from './people';
             <th scope="col">Grade</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due</th>
+            <th scope="col">Statements</th>
+            <th scope="col">Last stated</th>
+            <th scope="col">Stated on</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -32,16 +37,31 @@ import { People } from './people';
               <td data-testid="person-grade">{{ p.grade }}</td>
               <td data-testid="person-claimed">{{ claimed(p.id) }}</td>
               <td data-testid="person-due-total">{{ dueTotal(p.id) }}</td>
+              <td data-testid="person-statement-count">{{ statements.byPerson().get(p.id)?.count ?? 0 }}</td>
+              <td data-testid="person-stated-total">{{ statements.byPerson().get(p.id)?.dueTotal ?? '' }}</td>
+              <td data-testid="person-statement-date">{{ statements.byPerson().get(p.id)?.date ?? '' }}</td>
               <td><app-person-claims [personId]="p.id" [personName]="p.name" [grade]="p.grade" /></td>
               <td>
                 <button
                   type="button"
                   [attr.data-testid]="'person-edit-' + p.id"
                   [attr.aria-label]="'Edit ' + p.name"
-                  (click)="form.open(p)"
+                  (click)="rowError.set(null); form.open(p)"
                 >
                   Edit
                 </button>
+                <button
+                  type="button"
+                  data-testid="person-statement"
+                  [attr.aria-label]="'Take statement of ' + p.name"
+                  [disabled]="stating() === p.id"
+                  (click)="statement(p.id)"
+                >
+                  Statement
+                </button>
+                @if (rowError()?.id === p.id) {
+                  <p role="alert" data-testid="person-error">{{ rowError()?.message }}</p>
+                }
               </td>
             </tr>
           }
@@ -54,6 +74,24 @@ import { People } from './people';
 })
 export class PeopleList {
   protected readonly people = inject(People);
+  protected readonly statements = inject(Statements);
+  /** The refusal of the last action taken on a person's row, shown on that row. */
+  protected readonly rowError = signal<{ id: number; message: string } | null>(null);
+  protected readonly stating = signal<number | null>(null);
+
+  /** Take the person's statement; a refusal is shown on their row. */
+  protected async statement(personId: number): Promise<void> {
+    if (this.stating() !== null) return;
+    this.rowError.set(null);
+    this.stating.set(personId);
+    try {
+      await this.statements.take(personId);
+    } catch (err) {
+      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not take the statement.') });
+    } finally {
+      this.stating.set(null);
+    }
+  }
   private readonly claims = inject(Claims);
   private readonly rates = inject(Rates);
   protected readonly total = computed(() => money(this.claims.totalCents()));
@@ -74,7 +112,7 @@ export class PeopleList {
         const cents = claimDueCents(c, p.grade, rates);
         if (cents === undefined) continue;
         sum += cents;
-        if (c.status === 'SETTLED' && c.due !== null) frozen = true;
+        if ((c.status === 'SETTLED' && c.due !== null) || (c.stated && c.statedDue !== null)) frozen = true;
       }
       out.set(p.id, current.has(p.grade) || frozen ? sum : null);
     }

@@ -19,6 +19,10 @@ export interface Claim {
   due: string | null;
   /** Who opened the claim; null when it was never opened. */
   openedBy: string | null;
+  /** True while the claim is bound by its person's latest statement. */
+  stated: boolean;
+  /** The figure the statement bound it to (two decimals); null when unbound or bound with no rate. */
+  statedDue: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -134,6 +138,13 @@ export class Claims {
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
     }
+  }
+
+  /** Replace a person's claims with those the server now holds for them. */
+  replacePerson(sheet: string, personId: number, claims: Claim[]): void {
+    if (this.session.sheetId() !== sheet) return;
+    const byId = new Map(claims.map((c) => [c.id, c]));
+    this.list.update((l) => l.map((x) => (x.personId === personId ? (byId.get(x.id) ?? x) : x)));
   }
 
   private requireSheet(): string {

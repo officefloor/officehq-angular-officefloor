@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/people/{personId}/statement: take the person's statement.
+take:
+  class: net.officefloor.hq.app.statement.TakeStatement
+  govern: [ transaction ]

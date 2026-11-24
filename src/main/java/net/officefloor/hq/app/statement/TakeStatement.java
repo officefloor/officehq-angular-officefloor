@@ -1,0 +1,75 @@
+package net.officefloor.hq.app.statement;
+
+import java.time.LocalDate;
+import java.util.List;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.claim.Claim;
+import net.officefloor.hq.app.claim.ClaimStore;
+import net.officefloor.hq.app.person.InvalidPersonException;
+import net.officefloor.hq.app.person.Person;
+import net.officefloor.hq.app.person.PersonStore;
+import net.officefloor.hq.app.rate.Rate;
+import net.officefloor.hq.app.rate.RateStore;
+import net.officefloor.hq.app.sheet.SheetStore;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/**
+ * POST /api/sheets/{sheetId}/people/{personId}/statement: take the person's statement. Records
+ * their due-total as it stands, binds every claim of theirs that counts (OPEN or SETTLED) to the
+ * due figure it shows now, and unbinds those that do not count.
+ */
+public class TakeStatement {
+
+    private static final Object LOCK = new Object();
+
+    public void take(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+            @RequestBody StatementRequest request, SheetStore sheets, PersonStore people, ClaimStore claims,
+            RateStore rates, StatementStore statements, Audit audit, ObjectResponse<StatementTaken> response)
+            throws InvalidPersonException {
+        String sheet = sheetId == null ? "" : sheetId.trim();
+        String user = request == null || request.user() == null ? "" : request.user().trim();
+        if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
+        LocalDate today = sheets.today(sheet);
+        if (today == null) throw new InvalidPersonException("Load the sheet first.");
+        long id;
+        try {
+            id = Long.parseLong(personId == null ? "" : personId.trim());
+        } catch (NumberFormatException e) {
+            throw new InvalidPersonException("No such person on this sheet.");
+        }
+        synchronized (LOCK) {
+            Person person = people.find(sheet, id);
+            if (person == null) throw new InvalidPersonException("No such person on this sheet.");
+            List<Rate> rateList = rates.list(sheet);
+            long sum = 0;
+            int counted = 0;
+            boolean fixed = false;
+            for (Claim c : claims.listOf(sheet, id)) {
+                boolean counts = "OPEN".equals(c.status()) || "SETTLED".equals(c.status());
+                if (!counts) {
+                    if (c.stated()) claims.bind(sheet, c.id(), false, null);
+                    continue;
+                }
+                counted++;
+                Long cents = Dues.figure(c, person.grade(), rateList);
+                if (cents != null) {
+                    sum += cents;
+                    if (Dues.fixed(c)) fixed = true;
+                }
+                claims.bind(sheet, c.id(), true, cents);
+            }
+            boolean rated = Dues.rateOn(rateList, person.grade(), today.toString()) != null;
+            String dueTotal = rated || fixed ? money(sum) : "n/a";
+            statements.add(sheet, id, dueTotal, counted, today, user);
+            audit.change("STATEMENT", sheet, user, "name=" + person.name(), "due-total=" + dueTotal,
+                    "claims=" + counted);
+            response.send(new StatementTaken(statements.of(sheet, id), claims.listOf(sheet, id)));
+        }
+    }
+
+    static String money(long cents) {
+        return String.format("%d.%02d", cents / 100, cents % 100);
+    }
+}
