@@ -12,7 +12,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * PUT /api/sheets/{sheetId}/claims/{claimId}/person: a user whose role may reassign (by the permission
  * matrix; a steward by default) moves a DRAFT, OPEN or PENDING claim
- * to another person on the sheet. It keeps its number and date, loses any figure a statement bound
+ * to another person on the sheet. It keeps its date but, when numbered, takes the next number in
+ * its sequence (the old one is never reused), loses any figure a statement bound
  * it to (live again until its new person's next statement) and is listed as its new person's newest
  * claim. SETTLED and VOID claims cannot move.
  */

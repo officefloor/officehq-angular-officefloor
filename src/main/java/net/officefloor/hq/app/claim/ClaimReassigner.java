@@ -45,6 +45,11 @@ final class ClaimReassigner {
         Rollup.Snapshot before = rollup.snapshot(sheet);
         if (!store.reassign(sheet, id, claim.personId(), status, to.id()))
             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
+        // A numbered claim takes the next number in its sequence; its old number is never reused.
+        if (claim.number() != null) {
+            Claim moved = store.find(sheet, id);
+            store.number(sheet, id, ClaimStatusChanger.numberingSequence(sheet, moved, periods, settings));
+        }
         Claim saved = store.find(sheet, id);
         String[] base = saved.auditFields(to.name());
         String[] fields = java.util.Arrays.copyOf(base, base.length + 2);
