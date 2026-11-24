@@ -1,0 +1,70 @@
+{
+  "checkpoint": 220,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp220_plan-amount-reaches-drafts",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    205,
+    212
+  ],
+  "replaced_tests": [
+    "cp205_plan-history.spec.ts::plan history",
+    "cp212_score-without-corrections.spec.ts::score without corrections scenario 2"
+  ],
+  "request": {
+    "spec": "Changing a plan's amount now also changes the amount of the claims it generated that are still\nDRAFT (each as the claim form would edit it, writing CLAIM_EDITED); claims in any other status keep\ntheirs.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nChanging a plan's amount now also changes the amount of the claims it generated that are still\nDRAFT (each as the claim form would edit it, writing CLAIM_EDITED); claims in any other status keep\ntheirs.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6b31c066551ecd8d8a50907f6310dd810e55b1c2",
+  "reset_sha": "",
+  "preagent_sha": "739229cfaa1d7dffd83b5696fd988f862f7f4538",
+  "prev_sha": "739229cfaa1d7dffd83b5696fd988f862f7f4538",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8259232,
+    "input_tokens": 44,
+    "output_tokens": 9860,
+    "cache_read_tokens": 990576,
+    "cache_creation_tokens": 53804,
+    "num_turns": 22,
+    "duration_ms": 706840,
+    "duration_api_ms": 103261,
+    "model": "claude-opus-5-5",
+    "session_id": "d25ceb46-f46b-4a17-b5f6-0c61923d5930",
+    "stop_reason": "success",
+    "result_text": "Changing a plan's amount now also updates that plan's generated claims that are still DRAFT, and writes `CLAIM_EDITED` for each one. Claims in any other status keep their amount. All 4 Playwright tests pass, including the main scenario: after `PLAN_CHANGED`, only the DRAFT claim moves to 20.00 and gets its own `CLAIM_EDITED` line, while the OPEN and DELETED claims stay at 10.00.\n\n**`bin/e2e` itself did not pass.** The machine is heavily loaded (load average ~15 on 8 cores), so the app took 77 seconds to start. `bin/e2e` only waits 60 seconds, so the first tests failed with \"connection refused\" before the app was up. For the passing run I built with `bin/e2e`, started the app with `bin/start`, waited until it was ready, ran the same Playwright suite and stopped it with `bin/stop`. On a less busy machine, or in CI, `bin/e2e` should be re-run to confirm.\n\n**What changed:**\n- **Stored data:** new migration `V109__claim_plan.sql` adds `plan_sheet` and `plan_seq` to `claim`, so each claim records which plan generated it. `Claim` has the new fields and `ClaimRepository` has a query to find a plan's claims. Claims generated before this change have no link, so a later amount change won't update them.\n- **Generating claims:** `GeneratePlans` now stamps each claim it makes with its plan.\n- **Changing the amount:** a new step, `claim/EditPlanDrafts.java`, runs after `PLAN_CHANGED` in `plans/{planId}/amount.POST.yml`. It goes through the plan's claims oldest first. It skips any claim that isn't a DRAFT and any claim the claim form would refuse to edit:\n  - its due-by is in a closed period,\n  - another user's open editor has it locked,\n  - its amount is the sum of its lines,\n  - its date is after the person's retirement.\n- **Audit:** each edited claim gets `CLAIM_EDITED` in the same format as the claim form, then any `ROLLUP`/`TOTALS` lines the edits moved. For a plan that makes claims on a descendant sheet, these go to that sheet's audit.\n- **Front end:** nothing to change; it already shows the sheet returned after the amount change.\n\nTwo choices go slightly beyond the request:\n- A draft that already has the new amount is left alone, so no `CLAIM_EDITED` is written for it.\n- Unlike a save from the claim form, this does not release an editor lock the current user holds on the claim.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8259232,
+        "num_turns": 22,
+        "duration_ms": 706840,
+        "duration_api_ms": 103261,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp220.agent.jsonl",
+  "agent_diff_file": "cp220.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
