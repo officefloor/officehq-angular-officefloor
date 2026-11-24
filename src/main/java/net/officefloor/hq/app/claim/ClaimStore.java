@@ -34,6 +34,12 @@ public class ClaimStore {
         return n != null && n > 0;
     }
 
+    /** The name of a person on the sheet. */
+    public String personName(String sheetId, long personId) {
+        return jdbc.queryForObject("SELECT name FROM person WHERE sheet_id = ? AND id = ?",
+                String.class, sheetId, personId);
+    }
+
     public Claim add(String sheetId, long personId, ClaimInput in) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {

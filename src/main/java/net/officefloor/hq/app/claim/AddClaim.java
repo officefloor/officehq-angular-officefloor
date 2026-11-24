@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.claim;
 
 import java.time.LocalDate;
+import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.sheet.SheetStore;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -9,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** POST /api/sheets/{sheetId}/people/{personId}/claims: add a claim to a person and return it. */
 public class AddClaim {
     public void create(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
-            @RequestBody ClaimRequest request, SheetStore sheets, ClaimStore store,
+            @RequestBody ClaimRequest request, SheetStore sheets, ClaimStore store, Audit audit,
             ObjectResponse<Claim> response) throws InvalidClaimException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         LocalDate today = sheets.today(sheet);
@@ -22,6 +23,9 @@ public class AddClaim {
             throw new InvalidClaimException("No such person on this sheet.");
         }
         if (!store.personOnSheet(sheet, person)) throw new InvalidClaimException("No such person on this sheet.");
-        response.send(store.add(sheet, person, in));
+        Claim saved = store.add(sheet, person, in);
+        audit.change("CLAIM_ADDED", sheet, in.user(), "person=" + store.personName(sheet, person),
+                "amount=" + saved.amount(), "date=" + saved.date());
+        response.send(saved);
     }
 }
