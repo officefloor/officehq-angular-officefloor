@@ -47,6 +47,9 @@ export interface ClaimDto {
   proofPhotos: number;
   /** For a claim split off another, the number of that claim; else ''. */
   splitFrom: string;
+  /** The people the claim is shared with, "<name> <share>" in the order added, comma and space
+   *  separated; '' when none. */
+  shares: string;
   /** The user whose open editor locks the claim for everyone else; '' when not locked. */
   lockedBy: string;
   /** 'yes' when the claim was added while the period of its due-by was soft-closed; else 'no'. */
@@ -1092,6 +1095,17 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/redate`,
         { date },
+      ),
+    );
+  }
+
+  /** Share a claim with another person on the sheet. Rejects (HTTP 400) when refused. */
+  async shareClaim(claimId: number, personId: number, share: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/share`,
+        { personId: String(personId), share },
       ),
     );
   }

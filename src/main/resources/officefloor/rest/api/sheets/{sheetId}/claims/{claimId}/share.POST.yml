@@ -1,0 +1,33 @@
+# Share a claim with another person on the sheet (body: personId, share — a percent above 0.00 with up
+# to two decimals). A SETTLED, VOID or DELETED claim, the claim's own person, a person already holding a
+# share, or shares totalling more than 100.00 are refused (400) and write nothing.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateShare
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: rollupBefore
+rollupBefore:
+  class: net.officefloor.hq.app.rollup.SnapshotRollup
+  govern: [ transaction ]
+  next: loadClaim
+loadClaim:
+  class: net.officefloor.hq.app.claim.LoadClaim
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyShare
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.claim.AuditClaimShared
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.AuditRollup
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

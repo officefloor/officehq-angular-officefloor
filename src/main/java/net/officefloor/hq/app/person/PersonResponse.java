@@ -66,6 +66,14 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 totals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal);
     }
 
+    /** The person with their claims as shown (with their holders) and their due-, settled- and open-totals
+     *  moved by the claim shares (see {@link net.officefloor.hq.app.sheet.ClaimShares}). */
+    public PersonResponse withShared(List<ClaimResponse> shownClaims, String due, String settled, String open) {
+        return new PersonResponse(id, name, grade, version, claimed, shownClaims, due, statementCount, statedTotal,
+                statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, patrons, backing, holds, excess,
+                periodTotals, terms, active, aged0to30, aged31to60, aged61, settled, open, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal);
+    }
+
     /** One of the person's holds: from (yyyy-MM-dd, "" for the beginning of time) to (yyyy-MM-dd,
      *  "" when open-ended). */
     public record HoldRow(String from, String to) {

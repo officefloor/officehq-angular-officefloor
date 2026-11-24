@@ -28,14 +28,22 @@ import net.officefloor.hq.app.sheet.Sheet;
  *  lines are its lines, oldest first, each "<label> <qty> x <unit>";
  *  waived is "yes" once a steward waived the claim's late charge (it bears none from then on), else "no";
  *  held is "yes" while the claim is held (see {@link ApplyHoldClaim}), else "no";
- *  batch is the number of the bulk-settle batch that settled it, else "".
+ *  batch is the number of the bulk-settle batch that settled it, else "";
+ *  shares are the people it is shared with, "<name> <share>" in the order added, comma and space separated ("" when none).
  *  A correction (a negative amount) has its amount times the rate, with no floor and no late charge. */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
         String status, String number, String openedBy, String stated, String period, String dueBy,
         String overdue, String corrects, java.util.List<String> log, String deferred, String deferredUntil,
         int proofs, String splitFrom, String lockedBy, String lateEntry, String reminded, String ref, String tags,
         java.util.List<String> comments, String batch, java.util.List<String> lines, String reviewLate,
-        String waived, int proofReceipts, int proofPhotos, String held) {
+        String waived, int proofReceipts, int proofPhotos, String held, String shares) {
+
+    /** The claim showing its holders. */
+    public ClaimResponse withShares(String shown) {
+        return new ClaimResponse(id, amount, date, note, due, status, number, openedBy, stated, period, dueBy, overdue,
+                corrects, log, deferred, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags,
+                comments, batch, lines, reviewLate, waived, proofReceipts, proofPhotos, held, shown);
+    }
 
     /** {@code pct} is the rate for the claim's person's grade on the claim's date, or null when none;
      *  {@code period} is the name of the period containing the claim's due-by ("" when none). The
@@ -60,7 +68,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
                 claim.getComments(), claim.getBatch() == null ? "" : claim.getBatch().toString(),
                 claim.getLines().stream().map(ClaimLine::shown).toList(),
                 isReviewLate(claim, sheet) ? "yes" : "no", claim.isWaived() ? "yes" : "no",
-                claim.getProofReceipts(), claim.getProofPhotos(), claim.isHeld() ? "yes" : "no");
+                claim.getProofReceipts(), claim.getProofPhotos(), claim.isHeld() ? "yes" : "no", "");
     }
 
     /** Whether the claim is review-late: REVIEW, and its review day plus the sheet's review SLA is

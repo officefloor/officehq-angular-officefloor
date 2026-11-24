@@ -116,6 +116,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             — proofs <span data-testid="claim-proofs">{{ c.proofs }}</span>
             (receipts <span data-testid="claim-proofs-receipt">{{ c.proofReceipts }}</span>,
             photos <span data-testid="claim-proofs-photo">{{ c.proofPhotos }}</span>)
+            @if (c.shares) {— shared with }<span data-testid="claim-shares">{{ c.shares }}</span>
             @if (c.splitFrom) {— split from No. }<span data-testid="claim-split-from">{{ c.splitFrom }}</span>
             — late entry <span data-testid="claim-late-entry">{{ c.lateEntry }}</span>
             @if (c.reminded) {— reminded }<span data-testid="claim-reminded">{{ c.reminded }}</span>
@@ -347,6 +348,33 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             >
               Re-settle
             </button>
+            <label [for]="'claim-share-select-' + c.id">Share with</label>
+            <select
+              [id]="'claim-share-select-' + c.id"
+              data-testid="claim-share-select"
+              (change)="onShareWith(c, $event)"
+            >
+              <option value="" [selected]="!shareWith()[c.id]">Choose a person</option>
+              @for (o of everyone(); track o.id) {
+                <option [value]="o.id" [selected]="shareWith()[c.id] === o.id">{{ o.name }}</option>
+              }
+            </select>
+            <label [for]="'claim-share-pct-' + c.id">Share percent</label>
+            <input
+              [id]="'claim-share-pct-' + c.id"
+              data-testid="claim-share-pct"
+              inputmode="decimal"
+              [value]="sharePcts()[c.id] ?? ''"
+              (input)="onSharePct(c, $event)"
+            />
+            <button
+              type="button"
+              data-testid="claim-share-add"
+              [attr.aria-label]="'Share claim of ' + c.amount + ' on ' + c.date"
+              (click)="share(c)"
+            >
+              Share
+            </button>
             <label [for]="'claim-reassign-to-' + c.id">Move to</label>
             <select
               [id]="'claim-reassign-to-' + c.id"
@@ -469,6 +497,12 @@ export class Claims {
   protected readonly inlineAmounts = signal<Record<number, string>>({});
   /** Each claim row's chosen person to move it to, by claim id. */
   protected readonly reassignTo = signal<Record<number, number>>({});
+  /** Each claim row's chosen person to share it with, by claim id. */
+  protected readonly shareWith = signal<Record<number, number>>({});
+  /** Each claim row's typed share percent, by claim id. */
+  protected readonly sharePcts = signal<Record<number, string>>({});
+  /** Everyone on the sheet (a claim's own person is refused by the store). */
+  protected readonly everyone = computed(() => this.sheets.current()?.people ?? []);
   /** The other people on the sheet a claim of this person can be moved to. */
   protected readonly others = computed(() =>
     (this.sheets.current()?.people ?? []).filter((p) => p.id !== this.person().id),
@@ -662,6 +696,56 @@ export class Claims {
           ? err.error
           : '';
       this.setRowError(c.id, reason || 'The claim could not be saved.');
+    }
+  }
+
+  protected onShareWith(c: ClaimDto, e: Event): void {
+    const value = (e.target as HTMLSelectElement).value;
+    this.shareWith.update((chosen) => {
+      const next = { ...chosen };
+      if (value) next[c.id] = Number(value);
+      else delete next[c.id];
+      return next;
+    });
+    this.setRowError(c.id, '');
+  }
+
+  protected onSharePct(c: ClaimDto, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.sharePcts.update((pcts) => ({ ...pcts, [c.id]: value }));
+    this.setRowError(c.id, '');
+  }
+
+  protected async share(c: ClaimDto): Promise<void> {
+    this.setRowError(c.id, '');
+    const to = this.shareWith()[c.id];
+    if (to === undefined) {
+      this.setRowError(c.id, 'Choose the person to share the claim with.');
+      return;
+    }
+    const pct = (this.sharePcts()[c.id] ?? '').trim();
+    if (!AMOUNT.test(pct) || pct.startsWith('-')) {
+      this.setRowError(c.id, 'The share must be a number with up to two decimals.');
+      return;
+    }
+    try {
+      await this.sheets.shareClaim(c.id, to, pct);
+      this.shareWith.update((chosen) => {
+        const next = { ...chosen };
+        delete next[c.id];
+        return next;
+      });
+      this.sharePcts.update((pcts) => {
+        const next = { ...pcts };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(c.id, reason || 'The claim could not be shared.');
     }
   }
 

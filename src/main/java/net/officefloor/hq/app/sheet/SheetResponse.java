@@ -178,10 +178,11 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         Map<Long, List<Statement>> statementsOf = statements.stream()
                 .collect(Collectors.groupingBy(Statement::getPersonId));
         LocalDate today = sheet.getToday();
-        List<PersonResponse> shown = people.stream()
+        List<PersonResponse> shown = ClaimShares.apply(people.stream()
                 .map(p -> PersonResponse.from(p, byPerson.getOrDefault(p.getId(), List.of()), rates, sheet,
-                        statementsOf.getOrDefault(p.getId(), List.of()), periods)
-                        .withCap(sheet.getCap()))
+                        statementsOf.getOrDefault(p.getId(), List.of()), periods))
+                .toList(), people, claims, today).stream()
+                .map(p -> p.withCap(sheet.getCap()))
                 .toList();
         Map<Long, PersonResponse> byId = shown.stream()
                 .collect(Collectors.toMap(PersonResponse::id, p -> p));

@@ -123,6 +123,22 @@ public class Claim {
     @Column(name = "tags")
     private String tags;
 
+    /** The people the claim is shared with: one "<person id> <share>" line each, in the order added
+     *  (see {@link ClaimShare}); null when none. */
+    @Column(name = "shares", length = 4000)
+    private String shares;
+
+    /** The claim's holders, in the order added (empty when none). */
+    public java.util.List<ClaimShare> getShares() {
+        return shares == null || shares.isBlank() ? java.util.List.of()
+                : java.util.Arrays.stream(shares.split("\n")).filter(l -> !l.isBlank()).map(ClaimShare::parse).toList();
+    }
+
+    /** Add a holder to the claim. */
+    public void addShare(ClaimShare share) {
+        shares = shares == null || shares.isBlank() ? share.line() : shares + "\n" + share.line();
+    }
+
     public String getTags() {
         return tags;
     }
