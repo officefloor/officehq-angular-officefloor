@@ -1,0 +1,259 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 5806aa7..23f2ace 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -9,6 +9,8 @@ export class Session {
+ 
+   readonly user = signal<string | null>(null);
+   readonly sheetId = signal<string | null>(null);
++  /** The active sheet's today (yyyy-mm-dd): the only date the app uses, never the real clock. */
++  readonly today = signal<string | null>(null);
+ 
+   async signIn(name: string): Promise<void> {
+     const res = await firstValueFrom(this.http.post<{ name: string }>('/api/signin', { name }));
+@@ -17,12 +19,30 @@ export class Session {
+ 
+   async loadSheet(id: string): Promise<void> {
+     const res = await firstValueFrom(
+-      this.http.put<{ id: string }>(`/api/sheets/${encodeURIComponent(id)}`, null, {
++      this.http.put<SheetResponse>(`/api/sheets/${encodeURIComponent(id)}`, null, {
+         params: { user: this.user() ?? '' },
+       }),
+     );
+     this.sheetId.set(res.id);
++    this.today.set(res.today);
+   }
++
++  async setToday(date: string): Promise<void> {
++    const id = this.sheetId();
++    if (!id) throw new Error('No sheet loaded.');
++    const res = await firstValueFrom(
++      this.http.put<SheetResponse>(`/api/sheets/${encodeURIComponent(id)}/today`, {
++        date,
++        user: this.user() ?? '',
++      }),
++    );
++    if (this.sheetId() === res.id) this.today.set(res.today);
++  }
++}
++
++interface SheetResponse {
++  id: string;
++  today: string;
+ }
+ 
+ /** The message to show for a failed request. */
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index e2520b2..bfe4491 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -1,16 +1,20 @@
+ import { Component, inject } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { SheetPicker } from '../session/sheet-picker';
++import { SheetToday } from '../session/sheet-today';
+ import { SignIn } from '../session/sign-in';
+ 
+ // The one screen: sign in by name, then choose a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [SignIn, SheetPicker],
++  imports: [SignIn, SheetPicker, SheetToday],
+   template: `
+     @if (session.user(); as user) {
+       <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
+       <app-sheet-picker />
++      @if (session.sheetId()) {
++        <app-sheet-today />
++      }
+     } @else {
+       <app-sign-in />
+     }
+diff --git a/src/main/frontend/src/app/features/session/sheet-today.ts b/src/main/frontend/src/app/features/session/sheet-today.ts
+new file mode 100644
+index 0000000..7dfd1f2
+--- /dev/null
++++ b/src/main/frontend/src/app/features/session/sheet-today.ts
+@@ -0,0 +1,53 @@
++import { Component, inject, signal } from '@angular/core';
++import { Session, errorMessage } from '../../core/session';
++
++/** Shows the active sheet's today and lets it be changed. */
++@Component({
++  selector: 'app-sheet-today',
++  template: `
++    <p>Today: <strong data-testid="sheet-today">{{ session.today() ?? '' }}</strong></p>
++    <form (submit)="submit($event)" aria-label="Change the sheet's today">
++      <label for="sheet-today-input">Sheet today</label>
++      <input
++        id="sheet-today-input"
++        type="date"
++        data-testid="sheet-today-input"
++        [value]="date()"
++        (input)="onInput($event)"
++      />
++      <button type="submit" data-testid="sheet-today-save" [disabled]="busy()">Set today</button>
++    </form>
++    @if (error()) {
++      <p role="alert" data-testid="sheet-error">{{ error() }}</p>
++    }
++  `,
++})
++export class SheetToday {
++  protected readonly session = inject(Session);
++  protected readonly date = signal('');
++  protected readonly error = signal('');
++  protected readonly busy = signal(false);
++
++  protected onInput(e: Event): void {
++    this.date.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    this.error.set('');
++    const date = this.date().trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      this.error.set('Enter a date as yyyy-mm-dd.');
++      return;
++    }
++    this.busy.set(true);
++    try {
++      await this.session.setToday(date);
++    } catch (err) {
++      this.error.set(errorMessage(err, 'Could not change the sheet today.'));
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+new file mode 100644
+index 0000000..c542fe1
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+@@ -0,0 +1,28 @@
++package net.officefloor.hq.app.sheet;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** PUT /api/sheets/{sheetId}/today: change the sheet's today and return the sheet. */
++public class SetSheetToday {
++    public void set(@PathVariable("sheetId") String sheetId, @RequestBody SheetTodayRequest request,
++            SheetStore store, ObjectResponse<Sheet> response) throws InvalidSheetException {
++        String id = sheetId == null ? "" : sheetId.trim();
++        String by = request == null || request.user() == null ? "" : request.user().trim();
++        String raw = request == null || request.date() == null ? "" : request.date().trim();
++        if (id.isEmpty() || id.length() > 200) throw new InvalidSheetException("Enter a sheet id.");
++        if (by.isEmpty()) throw new InvalidSheetException("Sign in first.");
++        LocalDate date;
++        try {
++            date = LocalDate.parse(raw);
++        } catch (DateTimeParseException e) {
++            throw new InvalidSheetException("Enter a date as yyyy-mm-dd.");
++        }
++        Sheet sheet = store.setToday(id, date);
++        if (sheet == null) throw new InvalidSheetException("Load the sheet first.");
++        response.send(sheet);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 5c50a4a..5407734 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** The response for a loaded sheet. */
+-public record Sheet(String id) {
++/** The response for a loaded sheet: its id and its today (ISO yyyy-MM-dd). */
++public record Sheet(String id, String today) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index c55e002..e5741c4 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -1,9 +1,16 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import java.sql.Date;
++import java.time.LocalDate;
++import java.util.List;
+ import org.springframework.jdbc.core.JdbcTemplate;
+ import org.springframework.stereotype.Repository;
+ 
+-/** Persists sheets. A sheet is created (empty) the first time its id is loaded. */
++/**
++ * Persists sheets. A sheet is created (empty) the first time its id is loaded, with its today set
++ * to the real date. After that the sheet's today is the only date the sheet uses: read it with
++ * {@link #today(String)} — never the real clock — for every date-dependent decision or default.
++ */
+ @Repository
+ public class SheetStore {
+ 
+@@ -15,10 +22,24 @@ public class SheetStore {
+ 
+     /** Ensure the sheet exists, creating it empty when it was never loaded before. */
+     public synchronized Sheet open(String id, String user) {
+-        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, id);
+-        if (n == null || n == 0) {
+-            jdbc.update("INSERT INTO sheet (id, created_by) VALUES (?, ?)", id, user);
++        LocalDate today = today(id);
++        if (today == null) {
++            today = LocalDate.now();
++            jdbc.update("INSERT INTO sheet (id, created_by, today) VALUES (?, ?, ?)", id, user,
++                    Date.valueOf(today));
+         }
+-        return new Sheet(id);
++        return new Sheet(id, today.toString());
++    }
++
++    /** The sheet's today, or null when the sheet was never loaded. */
++    public LocalDate today(String id) {
++        List<Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, id);
++        return found.isEmpty() ? null : found.get(0).toLocalDate();
++    }
++
++    /** Change the sheet's today; null when the sheet was never loaded. */
++    public synchronized Sheet setToday(String id, LocalDate today) {
++        int n = jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id);
++        return n == 0 ? null : new Sheet(id, today.toString());
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetTodayRequest.java b/src/main/java/net/officefloor/hq/app/sheet/SheetTodayRequest.java
+new file mode 100644
+index 0000000..d9255ed
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetTodayRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** The body of a change to a sheet's today: the new date (ISO yyyy-MM-dd) and who changes it. */
++public record SheetTodayRequest(String date, String user) {
++}
+diff --git a/src/main/resources/db/migration/V2__sheet_today.sql b/src/main/resources/db/migration/V2__sheet_today.sql
+new file mode 100644
+index 0000000..9919303
+--- /dev/null
++++ b/src/main/resources/db/migration/V2__sheet_today.sql
+@@ -0,0 +1,5 @@
++-- The sheet's "today": the date every date-dependent decision and default date in the sheet uses.
++-- Set to the real date when the sheet is created, then changed only from the screen.
++ALTER TABLE sheet ADD COLUMN today DATE;
++UPDATE sheet SET today = CAST(created_at AS DATE) WHERE today IS NULL;
++ALTER TABLE sheet ALTER COLUMN today SET NOT NULL;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
+new file mode 100644
+index 0000000..6beeb56
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/today.PUT.yml
+@@ -0,0 +1,4 @@
++# PUT /api/sheets/{sheetId}/today: change the sheet's today (the date the whole sheet works to).
++set:
++  class: net.officefloor.hq.app.sheet.SetSheetToday
++  govern: [ transaction ]
