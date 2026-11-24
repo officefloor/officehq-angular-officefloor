@@ -1,0 +1,30 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimReassigner.java b/src/main/java/net/officefloor/hq/app/claim/ClaimReassigner.java
+index e1e07200..f52a2118 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimReassigner.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimReassigner.java
+@@ -45,6 +45,11 @@ final class ClaimReassigner {
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+         if (!store.reassign(sheet, id, claim.personId(), status, to.id()))
+             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
++        // A numbered claim takes the next number in its sequence; its old number is never reused.
++        if (claim.number() != null) {
++            Claim moved = store.find(sheet, id);
++            store.number(sheet, id, ClaimStatusChanger.numberingSequence(sheet, moved, periods, settings));
++        }
+         Claim saved = store.find(sheet, id);
+         String[] base = saved.auditFields(to.name());
+         String[] fields = java.util.Arrays.copyOf(base, base.length + 2);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java b/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java
+index 6c516dd4..8ec4c3ba 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java
+@@ -12,7 +12,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+ /**
+  * PUT /api/sheets/{sheetId}/claims/{claimId}/person: a user whose role may reassign (by the permission
+  * matrix; a steward by default) moves a DRAFT, OPEN or PENDING claim
+- * to another person on the sheet. It keeps its number and date, loses any figure a statement bound
++ * to another person on the sheet. It keeps its date but, when numbered, takes the next number in
++ * its sequence (the old one is never reused), loses any figure a statement bound
+  * it to (live again until its new person's next statement) and is listed as its new person's newest
+  * claim. SETTLED and VOID claims cannot move.
+  */
