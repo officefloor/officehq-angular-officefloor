@@ -1,0 +1,145 @@
+diff --git a/src/main/frontend/src/app/features/rates/rate-panel.ts b/src/main/frontend/src/app/features/rates/rate-panel.ts
+index a85452ef..4fe20cfb 100644
+--- a/src/main/frontend/src/app/features/rates/rate-panel.ts
++++ b/src/main/frontend/src/app/features/rates/rate-panel.ts
+@@ -3,6 +3,7 @@ import { Session, errorMessage } from '../../core/session';
+ import { GRADES } from '../people/people';
+ import { money } from '../claims/claims';
+ import { Rates } from './rates';
++import { RatePreview } from './rate-preview';
+ 
+ const RATE = /^\d+(\.\d{1,2})?$/;
+ 
+@@ -10,6 +11,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
+  *  that sets one. */
+ @Component({
+   selector: 'app-rate-panel',
++  imports: [RatePreview],
+   template: `
+     <section aria-labelledby="rates-heading">
+       <h2 id="rates-heading">Rates</h2>
+@@ -66,6 +68,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
+           }
+         </tbody>
+       </table>
++      <app-rate-preview />
+       <table data-testid="rate-list">
+         <caption>All rates</caption>
+         <thead>
+diff --git a/src/main/frontend/src/app/features/rates/rate-preview.ts b/src/main/frontend/src/app/features/rates/rate-preview.ts
+new file mode 100644
+index 00000000..69be9ffb
+--- /dev/null
++++ b/src/main/frontend/src/app/features/rates/rate-preview.ts
+@@ -0,0 +1,111 @@
++import { Component, effect, inject, signal } from '@angular/core';
++import { Session } from '../../core/session';
++import { Claims, money } from '../claims/claims';
++import { GRADES, People, gradeOn } from '../people/people';
++import { Settings } from '../settings/settings';
++import { Rate, Rates, claimDueCents } from './rates';
++
++const RATE = /^\d+(\.\d{1,2})?$/;
++
++/** A what-if on a grade's rate: how many OPEN and PENDING claims of people on the grade (on the
++ *  claim's date) would show a different due if the candidate rate applied to the grade on every
++ *  date, and the sum of the differences. Nothing is saved. */
++@Component({
++  selector: 'app-rate-preview',
++  template: `
++    <form (submit)="submit($event)" aria-label="Preview rate">
++      <label for="rate-preview-grade">Grade</label>
++      <select id="rate-preview-grade" data-testid="rate-preview-grade" (change)="onGrade($event)" (input)="onGrade($event)">
++        @for (g of grades; track g) {
++          <option [value]="g" [selected]="g === grade()">{{ g }}</option>
++        }
++      </select>
++      <label for="rate-preview-pct">Candidate rate (%)</label>
++      <input
++        id="rate-preview-pct"
++        data-testid="rate-preview-pct"
++        inputmode="decimal"
++        [value]="pct()"
++        (input)="onPct($event)"
++      />
++      <button type="submit" data-testid="rate-preview">Preview</button>
++      @if (error()) {
++        <p role="alert" data-testid="rate-preview-error">{{ error() }}</p>
++      }
++      @if (result(); as r) {
++        <p aria-live="polite">
++          Claims changed: <span data-testid="rate-preview-count">{{ r.count }}</span>;
++          difference: <span data-testid="rate-preview-diff">{{ r.diff }}</span>
++        </p>
++      }
++    </form>
++  `,
++})
++export class RatePreview {
++  private readonly session = inject(Session);
++  private readonly rates = inject(Rates);
++  private readonly people = inject(People);
++  private readonly claims = inject(Claims);
++  private readonly settings = inject(Settings);
++  protected readonly grades = GRADES;
++  protected readonly grade = signal<string>('A');
++  protected readonly pct = signal('');
++  protected readonly error = signal('');
++  protected readonly result = signal<{ count: number; diff: string } | null>(null);
++
++  constructor() {
++    // a result belongs to the sheet as it was loaded
++    effect(() => {
++      this.session.sheetId();
++      this.session.loads();
++      this.result.set(null);
++    });
++  }
++
++  protected onGrade(e: Event): void {
++    this.grade.set((e.target as HTMLSelectElement).value);
++    this.error.set('');
++    this.result.set(null);
++  }
++
++  protected onPct(e: Event): void {
++    this.pct.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++    this.result.set(null);
++  }
++
++  protected submit(e: Event): void {
++    e.preventDefault();
++    this.error.set('');
++    this.result.set(null);
++    const pct = this.pct().trim();
++    if (!RATE.test(pct)) {
++      this.error.set('Enter a rate of 0.00 or more, with up to two decimals.');
++      return;
++    }
++    const grade = this.grade();
++    const current = this.rates.list();
++    const candidate: Rate[] = [
++      ...current.filter((r) => r.grade !== grade),
++      { grade, rate: pct, from: null, to: null },
++    ];
++    const floor = this.settings.floorOn();
++    const late = this.settings.late();
++    const people = new Map(this.people.list().map((p) => [p.id, p]));
++    let count = 0;
++    let diff = 0;
++    for (const c of this.claims.list()) {
++      if (c.status !== 'OPEN' && c.status !== 'PENDING') continue;
++      const p = people.get(c.personId);
++      if (!p) continue;
++      const g = gradeOn(p, c.date);
++      if (g !== grade) continue;
++      const was = claimDueCents(c, g, current, floor, late);
++      const now = claimDueCents(c, g, candidate, floor, late);
++      if (was === now) continue;
++      count++;
++      diff += (now ?? 0) - (was ?? 0);
++    }
++    this.result.set({ count, diff: money(diff) });
++  }
++}
