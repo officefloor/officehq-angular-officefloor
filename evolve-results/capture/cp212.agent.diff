@@ -1,0 +1,134 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 60491c8..b6c07d9 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -165,6 +165,9 @@ export interface PersonDto {
+   aged61: string;
+   /** The due of their SETTLED claims that count, at their frozen figures (two decimals). */
+   settledTotal: string;
++  /** The settled figure their score uses: the due of their SETTLED claims that count and correct
++   *  nothing (two decimals). */
++  scoreSettledTotal: string;
+   /** The due of their OPEN and PENDING claims that count (two decimals). */
+   openTotal: string;
+   /** The late percent with two decimals: an overdue claim's due gains, for each full 30 days it is overdue, the
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index f060b49..a217d8d 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -209,8 +209,8 @@ import { Session } from '../../core/session';
+               @if (col('claimed')) {— claimed <span data-testid="person-claimed">{{ p.claimed }}</span>}
+               @if (col('due-total')) {— due <span data-testid="person-due-total">{{ p.dueTotal }}</span>}
+               — settled <span data-testid="person-settled-total">{{ p.settledTotal }}</span>
+-              — score <span data-testid="person-score">{{ scoreOf(p.settledTotal, p.overdueCount) }}</span>
+-              <span data-testid="person-band">{{ bandOf(scoreOf(p.settledTotal, p.overdueCount)) }}</span>
++              — score <span data-testid="person-score">{{ scoreOf(p.scoreSettledTotal, p.overdueCount) }}</span>
++              <span data-testid="person-band">{{ bandOf(scoreOf(p.scoreSettledTotal, p.overdueCount)) }}</span>
+               — open <span data-testid="person-open-total">{{ p.openTotal }}</span>
+               — cut <span data-testid="person-cut-total">{{ cutOf(p.id) }}</span>
+               @if (col('excess')) {— excess over cap <span data-testid="person-excess">{{ p.excess }}</span>}
+@@ -601,7 +601,7 @@ export class People {
+     (Array.from(this.cutCents().values()).reduce((a, b) => a + b, 0) / 100).toFixed(2),
+   );
+   /** A person's cut total, two decimals. */
+-  /** The person's score: settled figures / 100, minus 5 per overdue counting claim, rounded half to
++  /** The person's score: settled figures of claims that correct nothing / 100, minus 5 per overdue counting claim, rounded half to
+    *  even to a whole number. Worked in exact integer hundredths of a cent-hundred (1/10000). */
+   protected scoreOf(settledTotal: string, overdueCount: number): string {
+     const m = /^(-?)(\d+)(?:\.(\d{0,2}))?$/.exec((settledTotal ?? '').trim());
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index b9e3136..dcb70a4 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -43,13 +43,14 @@ import net.officefloor.hq.app.statement.Statement;
+  *  each was made, then in the order kept; those a merge or transfer brought over fall in among them by
+  *  that day). flag is the reason of the person's flag while it is in force on the sheet's today (on or
+  *  before its until-date), else "". approver is the user who may approve or reject the person's PENDING
+- *  claims as a steward may ("" when none). */
++ *  claims as a steward may ("" when none). scoreSettledTotal is the settled figure the score uses: the due of
++ *  their SETTLED claims that count and correct nothing (corrections left out), skipping n/a (two decimals). */
+ public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
+         String dueTotal, int statementCount, String statedTotal, String statementDate,
+         String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal,
+         String patrons, String backing, List<HoldRow> holds, String excess, List<PeriodTotal> periodTotals, String terms, String active,
+         String aged0to30, String aged31to60, String aged61, String settledTotal, String openTotal, String contact, String aliases,
+-        String origin, List<String> retirements, String tags, List<String> snapshots, List<String> statementLines, String flag, String approver) {
++        String origin, List<String> retirements, String tags, List<String> snapshots, List<String> statementLines, String flag, String approver, String scoreSettledTotal) {
+ 
+     /** The person's due-total for one of the sheet's periods: the period's name and the due of their
+      *  claims that count whose due-by falls in it, skipping n/a (two decimals; the figure fixed when the period was
+@@ -62,7 +63,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+     public PersonResponse withPeriodTotals(List<PeriodTotal> totals) {
+         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, patrons, backing, holds, excess,
+-                totals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver);
++                totals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal);
+     }
+ 
+     /** One of the person's holds: from (yyyy-MM-dd, "" for the beginning of time) to (yyyy-MM-dd,
+@@ -167,7 +168,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         BigDecimal backingTotal = backingSum.setScale(2, java.math.RoundingMode.HALF_EVEN);
+         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
+                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, names,
+-                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver);
++                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal);
+     }
+ 
+     /** Shares of 100.00 among {@code n} patrons in the order they were named: each the equal split
+@@ -200,7 +201,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         }
+         return new PersonResponse(id, name, grade, version, claimed, claims, cap.setScale(2).toPlainString(),
+                 statementCount, statedTotal, statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal,
+-                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver);
++                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal);
+     }
+ 
+     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
+@@ -242,7 +243,8 @@ public record PersonResponse(long id, String name, String grade, long version, S
+                 person.getPastRetirements().stream().map(PastRetirement::line).toList(),
+                 net.officefloor.hq.app.claim.ClaimTags.shown(person.getTags()), person.snapshotLines(),
+                 statementLines(statements), person.flagShownOn(today),
+-                person.getApprover() == null ? "" : person.getApprover());
++                person.getApprover() == null ? "" : person.getApprover(),
++                scoreSettledTotal(person, claims, rates, sheet));
+     }
+ 
+     /** The person's statements as "<statement date> <due-total>" lines, oldest made first: by the day
+@@ -287,6 +289,18 @@ public record PersonResponse(long id, String name, String grade, long version, S
+                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
+     }
+ 
++    /** The due (skipping n/a, two decimals) of the person's SETTLED claims that count and correct
++     *  nothing: the settled figure the person's score uses. */
++    public static String scoreSettledTotal(Person person, List<Claim> claims, List<Rate> rates, Sheet sheet) {
++        return claims.stream()
++                .filter(c -> c.countsFor(person, sheet.getToday()))
++                .filter(c -> c.getStatus() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED && c.getCorrects() == null)
++                .map(c -> ClaimResponse.shownDue(c, Rate.pctFor(rates, person.gradeOn(c.getDate()), c), sheet,
++                        person.gradeOn(c.getDate())))
++                .filter(java.util.Objects::nonNull)
++                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
++    }
++
+     /** Whether the person is active: they have an OPEN or PENDING claim that counts, dated within the
+      *  30 days up to and including the sheet's {@code today}. */
+     public static boolean isActive(Person person, List<Claim> claims, LocalDate today) {
+diff --git a/src/main/java/net/officefloor/hq/app/rollup/RollupSnapshot.java b/src/main/java/net/officefloor/hq/app/rollup/RollupSnapshot.java
+index 41c45a2..d27ef14 100644
+--- a/src/main/java/net/officefloor/hq/app/rollup/RollupSnapshot.java
++++ b/src/main/java/net/officefloor/hq/app/rollup/RollupSnapshot.java
+@@ -37,12 +37,12 @@ public record RollupSnapshot(Map<Long, Figures> people, String claimedTotal, Str
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), List.of());
+         Map<Long, Figures> figures = new LinkedHashMap<>();
+         for (PersonResponse p : shown.people()) {
+-            figures.put(p.id(), new Figures(p.name(), p.claimed(), p.dueTotal(), p.overdueTotal(), scoreOf(p.settledTotal(), p.overdueCount())));
++            figures.put(p.id(), new Figures(p.name(), p.claimed(), p.dueTotal(), p.overdueTotal(), scoreOf(p.scoreSettledTotal(), p.overdueCount())));
+         }
+         return new RollupSnapshot(figures, shown.claimedTotal(), shown.dueTotal(), shown.overdueTotal());
+     }
+ 
+-    /** A person's score, as shown: settled-total / 100, minus 5 per overdue counting claim, rounded half
++    /** A person's score, as shown: settled figures of SETTLED claims that correct nothing / 100, minus 5 per overdue counting claim, rounded half
+      *  to even to a whole number ("" when the settled-total is not a number). */
+     public static String scoreOf(String settledTotal, int overdueCount) {
+         java.math.BigDecimal settled;
