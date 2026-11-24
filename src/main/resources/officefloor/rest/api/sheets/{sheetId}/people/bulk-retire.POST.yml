@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/people/bulk-retire: retire the selected people from a date together, in list order.
+retire:
+  class: net.officefloor.hq.app.person.BulkRetirePeople
+  govern: [ transaction ]

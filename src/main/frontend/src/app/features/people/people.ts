@@ -294,6 +294,24 @@ export class People {
     return r.changed;
   }
 
+  /** Retire the ticked people from a date (blank: the sheet's today) together, in list order,
+   *  as each row's retire would; how many were retired. */
+  async bulkRetire(date: string): Promise<number> {
+    const sheet = this.requireSheet();
+    const r = await firstValueFrom(
+      this.http.post<{ retired: number; people: Person[] }>(`${this.url(sheet)}/bulk-retire`, {
+        personIds: [...this.selected()],
+        date,
+        user: this.session.user() ?? '',
+      }),
+    );
+    if (this.session.sheetId() === sheet) {
+      for (const p of r.people) this.replace(p);
+      this.selected.set(new Set());
+    }
+    return r.retired;
+  }
+
   /** Show a person the server has just stored (e.g. by a quick-add) on the sheet it was stored on. */
   stored(sheet: string, p: Person): void {
     if (this.session.sheetId() !== sheet) return;

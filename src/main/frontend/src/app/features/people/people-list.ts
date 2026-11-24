@@ -82,7 +82,7 @@ import { Session, errorMessage } from '../../core/session';
                   data-testid="person-select"
                   [attr.aria-label]="'Select ' + p.name"
                   [checked]="people.selected().has(p.id)"
-                  (change)="people.select(p.id, checked($event)); bulkGradeError.set('')"
+                  (change)="people.select(p.id, checked($event)); bulkGradeError.set(''); bulkRetireError.set('')"
                 />
               </td>
               <td data-testid="person-name">{{ p.name }}</td>
@@ -334,6 +334,30 @@ import { Session, errorMessage } from '../../core/session';
         }
         @if (bulkGradeError()) {
           <p role="alert" data-testid="person-error">{{ bulkGradeError() }}</p>
+        }
+      </div>
+      <div class="bulk-retire">
+        <label for="bulk-retire-date">Retire from</label>
+        <input
+          id="bulk-retire-date"
+          type="date"
+          data-testid="bulk-retire-date"
+          #bulkRetireDate
+          (input)="bulkRetireError.set('')"
+        />
+        <button
+          type="button"
+          data-testid="bulk-retire"
+          [disabled]="bulkRetiring()"
+          (click)="bulkRetire(bulkRetireDate.value)"
+        >
+          Retire selected people
+        </button>
+        @if (bulkRetired() !== null) {
+          <p role="status">Retired: <strong data-testid="bulk-retired">{{ bulkRetired() }}</strong></p>
+        }
+        @if (bulkRetireError()) {
+          <p role="alert" data-testid="person-error">{{ bulkRetireError() }}</p>
         }
       </div>
       <div class="bulk-open">
@@ -742,6 +766,7 @@ export class PeopleList {
     if (this.bulkGrading()) return;
     this.bulkGraded.set(null);
     this.bulkGradeError.set('');
+    this.bulkRetireError.set('');
     this.rowError.set(null);
     this.bulkGrading.set(true);
     try {
@@ -750,6 +775,28 @@ export class PeopleList {
       this.bulkGradeError.set(errorMessage(err, 'Could not grade the people.'));
     } finally {
       this.bulkGrading.set(false);
+    }
+  }
+
+  /** How many people the last bulk retire retired; null while it runs or before the first. */
+  protected readonly bulkRetired = signal<number | null>(null);
+  protected readonly bulkRetireError = signal('');
+  protected readonly bulkRetiring = signal(false);
+
+  /** Retire the ticked people from a date together; shows how many were retired. */
+  protected async bulkRetire(date: string): Promise<void> {
+    if (this.bulkRetiring()) return;
+    this.bulkRetired.set(null);
+    this.bulkRetireError.set('');
+    this.bulkGradeError.set('');
+    this.rowError.set(null);
+    this.bulkRetiring.set(true);
+    try {
+      this.bulkRetired.set(await this.people.bulkRetire(date.trim()));
+    } catch (err) {
+      this.bulkRetireError.set(errorMessage(err, 'Could not retire the people.'));
+    } finally {
+      this.bulkRetiring.set(false);
     }
   }
 
