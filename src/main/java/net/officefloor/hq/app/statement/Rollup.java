@@ -134,6 +134,15 @@ public class Rollup {
                 settings.policyDate(sheetId));
     }
 
+    /** The claim's due as the screen shows it now, with any late charge (two decimals), or n/a. */
+    public String dueText(String sheetId, Claim c) {
+        Person p = people.find(sheetId, c.personId());
+        if (p == null) return "n/a";
+        Long cents = Dues.total(c, p.gradeOn(c.date()), rates.list(sheetId), settings.floor(sheetId),
+                sheets.today(sheetId), settings.terms(sheetId), settings.latePct(sheetId), settings.policyDate(sheetId));
+        return cents == null ? "n/a" : TakeStatement.money(cents);
+    }
+
     /** True when the claim counts in live totals: OPEN, PENDING or SETTLED, but not OPEN or PENDING while its person is held. */
     static boolean counts(Claim c, boolean held) {
         return "SETTLED".equals(c.status())

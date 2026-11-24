@@ -30,7 +30,9 @@ public class AddClaim {
         ClaimGuard.notAfterRetirement(people, sheet, person, in.date());
         ClaimGuard.corrects(store, sheet, person, in);
         Rollup.Snapshot before = rollup.snapshot(sheet);
-        Claim saved = store.add(sheet, person, in);
+        Claim added = store.add(sheet, person, in);
+        store.log(sheet, added.id(), added.status(), in.user(), today, rollup.dueText(sheet, added));
+        Claim saved = store.find(sheet, added.id());
         audit.change("CLAIM_ADDED", sheet, in.user(), "person=" + store.personName(sheet, person),
                 "amount=" + saved.amount(), "date=" + saved.date());
         rollup.audit(sheet, in.user(), before);

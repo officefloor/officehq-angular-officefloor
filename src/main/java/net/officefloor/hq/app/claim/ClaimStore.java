@@ -29,20 +29,50 @@ public class ClaimStore {
             rs.getString("note"), rs.getString("status"), rs.getString("number"), due(rs.getObject("due_cents", Long.class)),
             rs.getString("opened_by"), rs.getBoolean("stated"), due(rs.getObject("stated_cents", Long.class)),
             rs.getString("corrects_number"), rs.getDate("round_on").toLocalDate().toString(),
-            rs.getDate("due_by").toLocalDate().toString());
+            rs.getDate("due_by").toLocalDate().toString(), List.of());
 
     private static String due(Long cents) {
         return cents == null ? null : Claim.money(cents);
     }
 
     public List<Claim> list(String sheetId) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM claim c WHERE c.sheet_id = ? ORDER BY c.list_seq DESC, c.id DESC", ROW, sheetId);
+        return withLogs(sheetId, jdbc.query("SELECT " + COLUMNS + " FROM claim c WHERE c.sheet_id = ? ORDER BY c.list_seq DESC, c.id DESC", ROW, sheetId));
+    }
+
+    /** The claims, each with its status log (oldest first). */
+    private List<Claim> withLogs(String sheetId, List<Claim> claims) {
+        if (claims.isEmpty()) return claims;
+        java.util.Map<Long, List<ClaimLogEntry>> logs = new java.util.HashMap<>();
+        boolean one = claims.size() == 1;
+        String sql = "SELECT claim_id, status, by_user, on_date, due FROM claim_log WHERE sheet_id = ?"
+                + (one ? " AND claim_id = ?" : "") + " ORDER BY id";
+        Object[] args = one ? new Object[] {sheetId, claims.get(0).id()} : new Object[] {sheetId};
+        jdbc.query(sql, rs -> {
+                    logs.computeIfAbsent(rs.getLong("claim_id"), k -> new java.util.ArrayList<>())
+                            .add(new ClaimLogEntry(rs.getString("status"), rs.getString("by_user"),
+                                    rs.getDate("on_date").toLocalDate().toString(), rs.getString("due")));
+                }, args);
+        List<Claim> out = new java.util.ArrayList<>(claims.size());
+        for (Claim c : claims) out.add(c.withLog(logs.getOrDefault(c.id(), List.of())));
+        return out;
+    }
+
+    /** Append a line to a claim's status log. */
+    public void log(String sheetId, long id, String status, String user, java.time.LocalDate on, String due) {
+        jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due) VALUES (?, ?, ?, ?, ?, ?)",
+                sheetId, id, status, user, Date.valueOf(on), due);
+    }
+
+    /** The sheet's today. */
+    public java.time.LocalDate today(String sheetId) {
+        List<Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId);
+        return found.isEmpty() ? null : found.get(0).toLocalDate();
     }
 
     /** The claim on the sheet; null when no such claim is on it. */
     public Claim find(String sheetId, long id) {
-        List<Claim> found = jdbc.query("SELECT " + COLUMNS + " FROM claim c WHERE c.id = ? AND c.sheet_id = ?", ROW,
-                id, sheetId);
+        List<Claim> found = withLogs(sheetId, jdbc.query("SELECT " + COLUMNS + " FROM claim c WHERE c.id = ? AND c.sheet_id = ?", ROW,
+                id, sheetId));
         return found.isEmpty() ? null : found.get(0);
     }
 
@@ -97,8 +127,8 @@ public class ClaimStore {
 
     /** The person's claims, newest first. */
     public List<Claim> listOf(String sheetId, long personId) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM claim c WHERE c.sheet_id = ? AND c.person_id = ? ORDER BY c.list_seq DESC, c.id DESC",
-                ROW, sheetId, personId);
+        return withLogs(sheetId, jdbc.query("SELECT " + COLUMNS + " FROM claim c WHERE c.sheet_id = ? AND c.person_id = ? ORDER BY c.list_seq DESC, c.id DESC",
+                ROW, sheetId, personId));
     }
 
     /** Bind a claim to a figure (null: no rate applied), or unbind it when {@code stated} is false. */

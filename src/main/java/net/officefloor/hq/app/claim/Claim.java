@@ -9,11 +9,17 @@ package net.officefloor.hq.app.claim;
  * the number of the settled claim it corrects (null unless it is a correction: a negative amount),
  * and the date its rounding goes by (ISO): its own date, or for a correction the date of the claim
  * it corrects, and its due-by (ISO): fixed when it was created as its date plus the terms of its
- * person's grade in force on that date.
+ * person's grade in force on that date, and its status log (oldest first).
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
-        String roundOn, String dueBy) {
+        String roundOn, String dueBy, java.util.List<ClaimLogEntry> log) {
+
+    /** This claim with its status log, oldest first. */
+    Claim withLog(java.util.List<ClaimLogEntry> entries) {
+        return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
+                corrects, roundOn, dueBy, java.util.List.copyOf(entries));
+    }
 
     static String money(long cents) {
         long a = Math.abs(cents);

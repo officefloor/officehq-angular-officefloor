@@ -97,6 +97,11 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
           <span data-testid="claim-opened-by" [attr.aria-label]="c.openedBy ? 'Opened by ' + c.openedBy : 'Not opened'">{{
             c.openedBy ?? ''
           }}</span>
+          <ol class="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
+            @for (l of c.log; track $index) {
+              <li data-testid="claim-log-line">{{ l.status }} by {{ l.by }} on {{ l.on }} due={{ l.due }}</li>
+            }
+          </ol>
           <button
             type="button"
             data-testid="claim-open"

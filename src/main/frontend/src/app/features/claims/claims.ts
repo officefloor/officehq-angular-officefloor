@@ -31,6 +31,19 @@ export interface Claim {
   /** The claim's due-by (yyyy-mm-dd), fixed when it was created: its date plus the terms of its
    *  person's grade in force on that date. It does not move when the terms or its date change. */
   dueBy: string;
+  /** Every status the claim has had, oldest first (the DRAFT line written when it was added first). */
+  log: ClaimLogEntry[];
+}
+
+/** One line of a claim's status log. */
+export interface ClaimLogEntry {
+  status: ClaimStatus;
+  /** Who set the status. */
+  by: string;
+  /** The sheet's today when the status was set (yyyy-mm-dd). */
+  on: string;
+  /** The claim's due as computed at that moment (two decimals, or "n/a"). */
+  due: string;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
