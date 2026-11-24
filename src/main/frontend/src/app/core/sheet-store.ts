@@ -423,6 +423,8 @@ export interface PlanDto {
   nextDates: string[];
   /** Whether the plan is paused now. */
   paused: boolean;
+  /** The plan's amount changes, oldest first, as "<date> amount=<amount>". */
+  changes: string[];
 }
 
 /** The plan form's values as typed ('' start: the sheet's today; a day of the month instead of every
@@ -1479,6 +1481,17 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/plans/${encodeURIComponent(planId)}/${paused ? 'pause' : 'resume'}`,
         {},
+      ),
+    );
+  }
+
+  /** Change a plan's amount from the sheet's today. Rejects (HTTP 400) for a bad amount. */
+  async setPlanAmount(planId: number, amount: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/plans/${encodeURIComponent(planId)}/amount`,
+        { amount },
       ),
     );
   }

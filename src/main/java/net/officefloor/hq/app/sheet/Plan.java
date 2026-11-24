@@ -50,6 +50,10 @@ public class Plan {
     @Column(name = "pauses", nullable = false)
     private String pauses = "";
 
+    /** The plan's amount changes, oldest first, {@code <changed-on>=<amount>} comma separated. */
+    @Column(name = "changes", nullable = false)
+    private String changes = "";
+
     protected Plan() {
     }
 
@@ -95,6 +99,24 @@ public class Plan {
 
     public LocalDate getEnd() {
         return end;
+    }
+
+    /** Change the plan's amount from {@code on}: claims made from then on take it, those made keep theirs. */
+    public void changeAmount(LocalDate on, BigDecimal newAmount) {
+        amount = newAmount;
+        String change = on + "=" + newAmount.setScale(2).toPlainString();
+        changes = changes == null || changes.isEmpty() ? change : changes + "," + change;
+    }
+
+    /** The plan's amount changes, oldest first, as {@code <date> amount=<amount>}. */
+    public List<String> changeLines() {
+        if (changes == null || changes.isEmpty()) {
+            return List.of();
+        }
+        return Arrays.stream(changes.split(",")).map(c -> {
+            String[] parts = c.split("=", 2);
+            return parts[0] + " amount=" + parts[1];
+        }).toList();
     }
 
     /** Whether the plan is paused now. */

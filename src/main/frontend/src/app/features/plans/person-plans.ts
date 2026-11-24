@@ -24,6 +24,20 @@ import { PersonDto, SheetStore } from '../../core/sheet-store';
               — paused <span data-testid="plan-paused">{{ pl.paused ? 'yes' : 'no' }}</span>
               <button type="button" data-testid="plan-pause" (click)="setPaused(pl.id, true)">Pause plan</button>
               <button type="button" data-testid="plan-resume" (click)="setPaused(pl.id, false)">Resume plan</button>
+              <label [for]="'plan-amount-' + pl.id">New amount</label>
+              <input
+                [id]="'plan-amount-' + pl.id"
+                data-testid="plan-amount"
+                inputmode="decimal"
+                [value]="newAmounts()[pl.id] ?? ''"
+                (input)="onNewAmount(pl.id, $event)"
+              />
+              <button type="button" data-testid="plan-amount-save" (click)="saveAmount(pl.id)">Save amount</button>
+              <ul aria-label="Amount changes">
+                @for (line of pl.changes; track $index) {
+                  <li data-testid="plan-change-line">{{ line }}</li>
+                }
+              </ul>
               @if (error() && errorPlan() === pl.id) {
                 <p role="alert" data-testid="plan-error">{{ error() }}</p>
               }
@@ -94,6 +108,8 @@ export class PersonPlans {
   protected readonly error = signal('');
   /** The plan the shown error belongs to (a pause or resume); null for the add form's error. */
   protected readonly errorPlan = signal<number | null>(null);
+  /** The new amounts typed on each plan, by plan id. */
+  protected readonly newAmounts = signal<Record<number, string>>({});
   /** An add is waiting for its answer: another submit meanwhile is ignored. */
   private busy = false;
   private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
@@ -108,6 +124,7 @@ export class PersonPlans {
         this.every.set('');
         this.day.set('');
         this.end.set('');
+        this.newAmounts.set({});
         this.error.set('');
       });
     });
@@ -117,6 +134,29 @@ export class PersonPlans {
     field.set((e.target as HTMLInputElement).value);
     this.error.set('');
     this.errorPlan.set(null);
+  }
+
+  protected onNewAmount(planId: number, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.newAmounts.update((m) => ({ ...m, [planId]: value }));
+    if (this.errorPlan() === planId) {
+      this.error.set('');
+    }
+  }
+
+  protected async saveAmount(planId: number): Promise<void> {
+    this.error.set('');
+    this.errorPlan.set(planId);
+    try {
+      await this.sheets.setPlanAmount(planId, (this.newAmounts()[planId] ?? '').trim());
+      this.newAmounts.update((m) => ({ ...m, [planId]: '' }));
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.error.set(reason || 'The amount could not be changed.');
+    }
   }
 
   protected async setPaused(planId: number, paused: boolean): Promise<void> {

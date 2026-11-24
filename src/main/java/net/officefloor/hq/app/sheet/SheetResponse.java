@@ -52,9 +52,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
      *  decimals), start, every (days; 0 for a monthly plan), end, how many claims it has made so far and
      *  the day of the month a monthly plan runs on (null for a plan every N days), and its next dates: the
      *  first five plan dates after the sheet's today, on or before its end, leaving out those skipped by a
-     *  pause; and whether it is paused now. */
+     *  pause; whether it is paused now; and its amount changes, oldest first, as "<date> amount=<amount>". */
     public record PlanRow(int id, long personId, String amount, String start, int every, String end, int generated,
-            Integer day, List<String> nextDates, boolean paused) {
+            Integer day, List<String> nextDates, boolean paused, List<String> changes) {
     }
 
     /** The sheet with the ids of the people the signed-in user watches. */
@@ -247,7 +247,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sheet.getPlans().stream().map(pl -> new PlanRow(pl.getSeq(), pl.getPersonId(),
                         pl.getAmount().setScale(2).toPlainString(), pl.getStart().toString(), pl.getEvery(),
                         pl.getEnd().toString(), pl.madeCount(), pl.getDay(),
-                        pl.nextDates(sheet.getToday(), 5).stream().map(LocalDate::toString).toList(), pl.isPaused())).toList(),
+                        pl.nextDates(sheet.getToday(), 5).stream().map(LocalDate::toString).toList(), pl.isPaused(),
+                        pl.changeLines())).toList(),
                 String.valueOf(sheet.getFiscalStartMonth()),
                 sheet.getAlertThreshold() == null ? "" : sheet.getAlertThreshold().setScale(2).toPlainString(),
                 sheet.getRounding() == null ? "" : sheet.getRounding(),
