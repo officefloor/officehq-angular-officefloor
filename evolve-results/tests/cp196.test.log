@@ -1,0 +1,69 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp196-v9tntmep
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp196_floor-before-late-charge.spec.ts:6:7 › floor before late charge › floor before late charge (12.6s)
+  ✘  2 [chromium] › cp196_floor-before-late-charge.spec.ts:123:7 › floor before late charge › floor before late charge scenario 1 (15.6s)
+  ✓  3 [chromium] › cp196_floor-before-late-charge.spec.ts:513:7 › floor before late charge › floor before late charge scenario 2 (26.4s)
+  ✓  4 [chromium] › cp196_floor-before-late-charge.spec.ts:957:7 › floor before late charge › floor before late charge scenario 3 (1.0m)
+
+
+  1) [chromium] › cp196_floor-before-late-charge.spec.ts:123:7 › floor before late charge › floor before late charge scenario 1 
+
+    Error: [31mTimed out 8000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('setting-parent-current')
+    Expected string: [32m"smwt02pv6bicl-p"[39m
+    Received string: [31m""[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 8000ms[22m
+    [2m  - waiting for getByTestId('setting-parent-current')[22m
+    [2m  -   locator resolved to <strong data-testid="setting-parent-current"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="setting-parent-current"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="setting-parent-current"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="setting-parent-current"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="setting-parent-current"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="setting-parent-current"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="setting-parent-current"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="setting-parent-current"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="setting-parent-current"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="setting-parent-current"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="setting-parent-current"></strong>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <strong data-testid="setting-parent-current"></strong>[22m
+    [2m  -   unexpected value ""[22m
+
+
+       at ../support/ui.ts:1195
+
+      1193 |   await setField(page, `setting-${key}-from`, undefined);    // undated: from the sheet's today
+      1194 |   await page.getByTestId('settings-save').click();
+    > 1195 |   await expect(page.getByTestId(`setting-${key}-current`)).toHaveText(value, { timeout: WAIT });
+           |                                                            ^
+      1196 | }
+      1197 |
+      1198 | /** Save a setting where the screen may refuse it: true when the value in force shows it. */
+
+        at Object.setSetting (/home/daniel/ui-work/runs/202611221-ao/testing/e2e/support/ui.ts:1195:60)
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp196_floor-before-late-charge.spec.ts:142:5
+
+  1 failed
+    [chromium] › cp196_floor-before-late-charge.spec.ts:123:7 › floor before late charge › floor before late charge scenario 1 
+  3 passed (2.0m)

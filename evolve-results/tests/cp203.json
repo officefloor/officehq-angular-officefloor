@@ -1,0 +1,66 @@
+{
+  "checkpoint": 203,
+  "checkpoint_id": "cp203_plan-pause",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 1,
+  "branch": "evolve/202611221-ao/just-solve/chain1",
+  "commit_sha": "19ce5a264ca9762f1172808bb8fd9e95da660c9b",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-11-23T19:00:03",
+  "seconds": 220,
+  "build_log_file": "cp203.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp203_plan-pause.spec.ts::plan pause": true,
+      "cp203_plan-pause.spec.ts::plan pause scenario 1": false,
+      "cp203_plan-pause.spec.ts::plan pause scenario 2": true,
+      "cp203_plan-pause.spec.ts::plan pause scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp203_plan-pause.spec.ts::plan pause",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 7630,
+        "failure": ""
+      },
+      {
+        "test_id": "cp203_plan-pause.spec.ts::plan pause scenario 1",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 38353,
+        "failure": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m0\u001b[39m\nReceived: \u001b[31mnull\u001b[39m\n\n  173 |     expect(await ui.addPatron(pg_vic, p_ben, \"Cam\")).toBe(false);\n  174 |     expect(await ui.addProof(pg_vic, c_ben_1)).toBe(false);\n> 175 |     expect(await ui.generatePlans(pg_vic)).toBe(0);\n      |                                            ^\n  176 |     expect(await ui.claimAction(pg_vic, c_ben_0, \"delete\")).toBe(false);\n  177 |     const pg_wes = await ui.userPage(browser, \"wes\", sheet);\n  178 |     expect(await ui.archive(pg_wes)).toBe(true);\n\n    at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp203_plan-pause.spec.ts:175:44 | Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m0\u001b[39m\nReceived: \u001b[31mnull\u001b[39m"
+      },
+      {
+        "test_id": "cp203_plan-pause.spec.ts::plan pause scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 57691,
+        "failure": ""
+      },
+      {
+        "test_id": "cp203_plan-pause.spec.ts::plan pause scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 26330,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

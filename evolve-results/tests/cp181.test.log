@@ -1,0 +1,37 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp181-0zmwk500
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✘  1 [chromium] › cp181_sheet-notes.spec.ts:6:7 › sheet notes › sheet notes (9.4s)
+  ✓  2 [chromium] › cp181_sheet-notes.spec.ts:43:7 › sheet notes › sheet notes scenario 1 (31.4s)
+  ✓  3 [chromium] › cp181_sheet-notes.spec.ts:471:7 › sheet notes › sheet notes scenario 2 (1.0m)
+  ✓  4 [chromium] › cp181_sheet-notes.spec.ts:1070:7 › sheet notes › sheet notes scenario 3 (28.0s)
+
+
+  1) [chromium] › cp181_sheet-notes.spec.ts:6:7 › sheet notes › sheet notes ────────────────────────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mfalse[39m
+    Received: [31mtrue[39m
+
+      24 |     await ui.refresh(pg_vic);
+      25 |     expect(await ui.archive(pg_vic)).toBe(true);
+    > 26 |     expect(await ui.addNote(pg_vic, "late")).toBe(false);
+         |                                              ^
+      27 |     await ui.refresh(pg_uma);
+      28 |     await expect(pg_uma.getByTestId("note-line")).toHaveText(["2026-03-11 uma: third", "2026-03-11 vic: second", "2026-03-10 uma: first"]);
+      29 |     await ui.expectAudit(sheet, [
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp181_sheet-notes.spec.ts:26:46
+
+  1 failed
+    [chromium] › cp181_sheet-notes.spec.ts:6:7 › sheet notes › sheet notes ─────────────────────────
+  3 passed (2.2m)

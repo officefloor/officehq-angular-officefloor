@@ -1,0 +1,37 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp203-w5frcyp3
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp203_plan-pause.spec.ts:6:7 › plan pause › plan pause (7.6s)
+  ✘  2 [chromium] › cp203_plan-pause.spec.ts:56:7 › plan pause › plan pause scenario 1 (38.4s)
+  ✓  3 [chromium] › cp203_plan-pause.spec.ts:488:7 › plan pause › plan pause scenario 2 (57.7s)
+  ✓  4 [chromium] › cp203_plan-pause.spec.ts:1108:7 › plan pause › plan pause scenario 3 (26.3s)
+
+
+  1) [chromium] › cp203_plan-pause.spec.ts:56:7 › plan pause › plan pause scenario 1 ───────────────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m0[39m
+    Received: [31mnull[39m
+
+      173 |     expect(await ui.addPatron(pg_vic, p_ben, "Cam")).toBe(false);
+      174 |     expect(await ui.addProof(pg_vic, c_ben_1)).toBe(false);
+    > 175 |     expect(await ui.generatePlans(pg_vic)).toBe(0);
+          |                                            ^
+      176 |     expect(await ui.claimAction(pg_vic, c_ben_0, "delete")).toBe(false);
+      177 |     const pg_wes = await ui.userPage(browser, "wes", sheet);
+      178 |     expect(await ui.archive(pg_wes)).toBe(true);
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp203_plan-pause.spec.ts:175:44
+
+  1 failed
+    [chromium] › cp203_plan-pause.spec.ts:56:7 › plan pause › plan pause scenario 1 ────────────────
+  3 passed (2.2m)

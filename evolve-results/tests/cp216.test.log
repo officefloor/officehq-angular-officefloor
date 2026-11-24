@@ -1,0 +1,69 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp216-_8qckxx1
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✘  1 [chromium] › cp216_cuts-frozen-at-close.spec.ts:6:7 › cuts frozen at close › cuts frozen at close (12.2s)
+  ✓  2 [chromium] › cp216_cuts-frozen-at-close.spec.ts:72:7 › cuts frozen at close › cuts frozen at close scenario 1 (22.0s)
+  ✓  3 [chromium] › cp216_cuts-frozen-at-close.spec.ts:570:7 › cuts frozen at close › cuts frozen at close scenario 2 (58.9s)
+  ✓  4 [chromium] › cp216_cuts-frozen-at-close.spec.ts:1093:7 › cuts frozen at close › cuts frozen at close scenario 3 (1.1m)
+
+
+  1) [chromium] › cp216_cuts-frozen-at-close.spec.ts:6:7 › cuts frozen at close › cuts frozen at close 
+
+    Error: [31mTimed out 8000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('setting-pot-current')
+    Expected string: [32m"[7m2[27m0.00"[39m
+    Received string: [31m"[7m1[27m0.00"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 8000ms[22m
+    [2m  - waiting for getByTestId('setting-pot-current')[22m
+    [2m  -   locator resolved to <strong data-testid="setting-pot-current">10.00</strong>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-pot-current">10.00</strong>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-pot-current">10.00</strong>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-pot-current">10.00</strong>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-pot-current">10.00</strong>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-pot-current">10.00</strong>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-pot-current">10.00</strong>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-pot-current">10.00</strong>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-pot-current">10.00</strong>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-pot-current">10.00</strong>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-pot-current">10.00</strong>[22m
+    [2m  -   unexpected value "10.00"[22m
+    [2m  -   locator resolved to <strong data-testid="setting-pot-current">10.00</strong>[22m
+    [2m  -   unexpected value "10.00"[22m
+
+
+       at ../support/ui.ts:1195
+
+      1193 |   await setField(page, `setting-${key}-from`, undefined);    // undated: from the sheet's today
+      1194 |   await page.getByTestId('settings-save').click();
+    > 1195 |   await expect(page.getByTestId(`setting-${key}-current`)).toHaveText(value, { timeout: WAIT });
+           |                                                            ^
+      1196 | }
+      1197 |
+      1198 | /** Save a setting where the screen may refuse it: true when the value in force shows it. */
+
+        at Object.setSetting (/home/daniel/ui-work/runs/202611221-ao/testing/e2e/support/ui.ts:1195:60)
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp216_cuts-frozen-at-close.spec.ts:20:5
+
+  1 failed
+    [chromium] › cp216_cuts-frozen-at-close.spec.ts:6:7 › cuts frozen at close › cuts frozen at close 
+  3 passed (2.7m)
