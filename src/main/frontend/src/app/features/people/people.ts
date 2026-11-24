@@ -35,7 +35,8 @@ export interface Person {
   /** The stored version, raised by one on every saved edit. */
   version: number;
   /** The date the person is retired from (yyyy-mm-dd); null when not retired. A person with a
-   *  date set counts as retired at once, whatever the date. */
+   *  date set is listed as retired at once, whatever the date; their OPEN and PENDING claims leave
+   *  the live totals only once the sheet's today reaches it (see retiredOn). */
   retiredFrom: string | null;
   /** Whether the person has any hold. */
   held: boolean;
@@ -79,6 +80,9 @@ export class People {
   readonly list = signal<Person[]>([]);
   /** Each person's holds, by person id. */
   readonly holdsById = computed(() => new Map(this.list().map((p) => [p.id, p.holds ?? []] as const)));
+  /** Each person's retirement date (yyyy-mm-dd; null when not retired), by id: from the day the sheet's
+   *  today reaches it, their OPEN and PENDING claims, unless bound by a statement, count in no live total. */
+  readonly retiredById = computed(() => new Map(this.list().map((p) => [p.id, p.retiredFrom] as const)));
   /** The ids of the people the signed-in user watches on the active sheet. */
   readonly watched = signal<ReadonlySet<number>>(new Set());
   /** Whether retired people are listed; off when the screen opens, kept across sheet loads. */

@@ -22,4 +22,10 @@ public record Person(long id, String name, String grade, long version, String re
         for (Hold h : holds) if (h.covers(date)) return true;
         return false;
     }
+
+    /** True when the person is retired on {@code today}: retired from a date on or before it. From
+     *  then their OPEN and PENDING claims, unless bound by a statement, count in no live total. */
+    public boolean retiredOn(java.time.LocalDate today) {
+        return retiredFrom != null && today != null && !today.isBefore(java.time.LocalDate.parse(retiredFrom));
+    }
 }

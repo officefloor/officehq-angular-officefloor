@@ -53,7 +53,7 @@ export class DueTotals {
       let sum = 0;
       let figured = false;
       for (const c of byPerson.get(p.id) ?? []) {
-        if (!counts(c, held, today)) continue;
+        if (!counts(c, held, today, this.people.retiredById())) continue;
         const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late);
         if (cents === undefined) continue;
         sum += cents;
@@ -86,7 +86,7 @@ export class DueTotals {
       const person = people.get(c.personId);
       if (!period || person === undefined) continue;
       // counted by the status it had at the end of the period's last day, its figure as shown now
-      if (!countsAsOf(c, period.to, held, today)) continue;
+      if (!countsAsOf(c, period.to, held, today, this.people.retiredById())) continue;
       const cents = claimDueCents(c, gradeOn(person, c.date), rates, floor, late);
       const byPerson = out.get(period.name);
       if (cents !== undefined && byPerson) byPerson.set(person.id, (byPerson.get(person.id) ?? 0) + cents);
@@ -139,7 +139,7 @@ export class DueTotals {
       let count = 0;
       let sum = 0;
       for (const c of byPerson.get(p.id) ?? []) {
-        if (!counts(c, held, today) || !overdue(c, today)) continue;
+        if (!counts(c, held, today, this.people.retiredById()) || !overdue(c, today)) continue;
         count++;
         sum += claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
       }
@@ -169,7 +169,7 @@ export class DueTotals {
     const from = addDays(today, -29);
     const held = this.people.holdsById();
     for (const c of this.claims.list()) {
-      if (isOpen(c) && c.date >= from && c.date <= today && counts(c, held, today)) out.add(c.personId);
+      if (isOpen(c) && c.date >= from && c.date <= today && counts(c, held, today, this.people.retiredById())) out.add(c.personId);
     }
     return out;
   });

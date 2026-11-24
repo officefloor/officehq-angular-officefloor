@@ -75,12 +75,20 @@ export function deferred(c: Claim, today: string | null): boolean {
 
 /** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; a deferred
  *  OPEN claim counts in none, nor does an OPEN or PENDING claim dated within one of its person's
- *  holds, unless a statement binds it. */
-export function counts(c: Claim, holds: ReadonlyMap<number, readonly Hold[]>, today: string | null): boolean {
+ *  holds, nor an OPEN or PENDING claim of a person retired on or before the sheet's today, unless a
+ *  statement binds it. */
+export function counts(
+  c: Claim,
+  holds: ReadonlyMap<number, readonly Hold[]>,
+  today: string | null,
+  retired: ReadonlyMap<number, string | null> = new Map(),
+): boolean {
   if (c.status === 'SETTLED') return true;
   if (!isOpen(c)) return false;
   if (deferred(c, today)) return false;
-  return bound(c) || !heldOn(holds.get(c.personId), c.date);
+  if (bound(c)) return true;
+  if (retiredOn(retired.get(c.personId), today)) return false;
+  return !heldOn(holds.get(c.personId), c.date);
 }
 
 /** The claim's status at the end of the given day (yyyy-mm-dd), as its status log records it: the
@@ -101,10 +109,11 @@ export function countsAsOf(
   end: string,
   holds: ReadonlyMap<number, readonly Hold[]>,
   today: string | null,
+  retired: ReadonlyMap<number, string | null> = new Map(),
 ): boolean {
   const status = statusAsOf(c, end);
   if (status !== 'OPEN' && status !== 'PENDING' && status !== 'SETTLED') return false;
-  return !isOpen(c) || counts(c, holds, today);
+  return !isOpen(c) || counts(c, holds, today, retired);
 }
 
 /** True when the claim is bound by its person's latest statement: stated and not PENDING (a pending
@@ -175,12 +184,12 @@ export class Claims {
     const out = new Map<number, number>();
     const held = this.people.holdsById();
     const today = this.session.today();
-    for (const c of this.list()) if (counts(c, held, today)) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
+    for (const c of this.list()) if (counts(c, held, today, this.people.retiredById())) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
     return out;
   });
 
   readonly totalCents = computed(() =>
-    this.list().reduce((n, c) => (counts(c, this.people.holdsById(), this.session.today()) ? n + toCents(c.amount) : n), 0),
+    this.list().reduce((n, c) => (counts(c, this.people.holdsById(), this.session.today(), this.people.retiredById()) ? n + toCents(c.amount) : n), 0),
   );
 
   constructor() {
@@ -395,4 +404,10 @@ export class Claims {
     if (!sheet) throw new Error('No sheet loaded.');
     return sheet;
   }
+}
+
+/** True when a person retired from {@code retiredFrom} (yyyy-mm-dd; null or undefined when not
+ *  retired) is retired on the sheet's {@code today}: today is on or after the date. */
+export function retiredOn(retiredFrom: string | null | undefined, today: string | null): boolean {
+  return !!retiredFrom && today !== null && today >= retiredFrom;
 }

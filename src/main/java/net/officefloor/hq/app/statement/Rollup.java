@@ -179,13 +179,16 @@ public class Rollup {
 
     /** True when the claim counts in live totals: OPEN, PENDING or SETTLED, but not an OPEN one
      *  deferred past the sheet's {@code today}, nor an OPEN or PENDING one dated within one of its
-     *  person's holds, unless a statement binds it. */
+     *  person's holds, nor an OPEN or PENDING one of a person retired on or before {@code today},
+     *  unless a statement binds it. */
     static boolean counts(Claim c, Person p, LocalDate today) {
         if ("SETTLED".equals(c.status())) return true;
         if (!"OPEN".equals(c.status()) && !"PENDING".equals(c.status())) return false;
         if (c.deferredOn(today)) return false;
         boolean bound = c.stated() && !"PENDING".equals(c.status());
-        return bound || p == null || !p.heldOn(c.date());
+        if (bound || p == null) return true;
+        if (p.retiredOn(today)) return false;
+        return !p.heldOn(c.date());
     }
 
     /** Record the figures that moved since {@code before}; nothing when none did. */

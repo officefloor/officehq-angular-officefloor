@@ -6,6 +6,7 @@ import java.time.format.DateTimeParseException;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.sheet.SheetStore;
+import net.officefloor.hq.app.statement.Rollup;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -15,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class RetirePerson {
     public void retire(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @RequestBody RetireRequest request, SheetStore sheets, PersonStore store, Audit audit,
-            SettingsStore roles, ObjectResponse<Person> response) throws InvalidPersonException {
+            SettingsStore roles, Rollup rollup, ObjectResponse<Person> response) throws InvalidPersonException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String user = request == null || request.user() == null ? "" : request.user().trim();
         String raw = request == null || request.date() == null ? "" : request.date().trim();
@@ -40,9 +41,12 @@ public class RetirePerson {
                 throw new InvalidPersonException("Enter a date as yyyy-mm-dd.");
             }
         }
+        // Retiring moves figures once the sheet's today reaches the date, like any other change.
+        Rollup.Snapshot before = rollup.snapshot(sheet);
         Person saved = store.retire(sheet, id, from);
         if (saved == null) throw new InvalidPersonException("No such person on this sheet.");
         audit.change("PERSON_RETIRED", sheet, user, "name=" + saved.name(), "from=" + saved.retiredFrom());
+        rollup.audit(sheet, user, before);
         response.send(saved);
     }
 }
