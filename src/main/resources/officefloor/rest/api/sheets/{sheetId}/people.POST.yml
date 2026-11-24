@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/people: add a person (name required, grade A, B or C).
+create:
+  class: net.officefloor.hq.app.person.AddPerson
+  govern: [ transaction ]

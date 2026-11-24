@@ -11,6 +11,8 @@ export class Session {
   readonly sheetId = signal<string | null>(null);
   /** The active sheet's today (yyyy-mm-dd): the only date the app uses, never the real clock. */
   readonly today = signal<string | null>(null);
+  /** Bumped on every sheet load, so per-sheet data is re-read even when the same id is loaded. */
+  readonly loads = signal(0);
 
   async signIn(name: string): Promise<void> {
     const res = await firstValueFrom(this.http.post<{ name: string }>('/api/signin', { name }));
@@ -25,6 +27,7 @@ export class Session {
     );
     this.sheetId.set(res.id);
     this.today.set(res.today);
+    this.loads.update((n) => n + 1);
   }
 
   async setToday(date: string): Promise<void> {

@@ -1,0 +1,4 @@
+# PUT /api/sheets/{sheetId}/people/{personId}: change a person's name and grade.
+edit:
+  class: net.officefloor.hq.app.person.EditPerson
+  govern: [ transaction ]
