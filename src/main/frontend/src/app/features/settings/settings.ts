@@ -8,8 +8,9 @@ const PCT = /^\d{1,5}(\.\d{1,2})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ROLES = ['clerk', 'steward'];
 const PROOF_KINDS = ['receipt', 'photo'];
-/** The roles a user name can be assigned: a viewer sees everything and changes nothing. */
-const ASSIGNABLE_ROLES = ['clerk', 'steward', 'viewer'];
+/** The roles a user name can be assigned: a viewer sees everything and changes nothing; a restricted
+ *  user sees on the people list only their own person and their crews' people. */
+const ASSIGNABLE_ROLES = ['clerk', 'steward', 'viewer', 'restricted'];
 const GRADES = ['A', 'B', 'C'] as const;
 type GradeKey = (typeof GRADES)[number];
 /** The settings that carry a figure: each is saved from a from-date (blank: the sheet's today). */
@@ -624,7 +625,7 @@ function reasonOf(err: unknown, fallback: string): string {
       <form (submit)="saveRole($event)" aria-label="Assign role">
         <label for="role-form-user">User</label>
         <input id="role-form-user" data-testid="role-form-user" [value]="user()" (input)="onUser($event)" />
-        <label for="role-form-role">Role (clerk, steward or viewer)</label>
+        <label for="role-form-role">Role (clerk, steward, viewer or restricted)</label>
         <input
           id="role-form-role"
           data-testid="role-form-role"
@@ -1321,7 +1322,7 @@ export class Settings {
         return;
       }
       if (!ASSIGNABLE_ROLES.includes(role)) {
-        this.roleError.set('The role must be clerk, steward or viewer.');
+        this.roleError.set('The role must be clerk, steward, viewer or restricted.');
         return;
       }
       try {

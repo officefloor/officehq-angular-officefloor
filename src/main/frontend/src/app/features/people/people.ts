@@ -9,6 +9,7 @@ import { BulkRetire } from './bulk-retire';
 import { ImportPeople } from './import-people';
 import { PersonPlans } from '../plans/person-plans';
 import { ColumnPrefs, PERSON_COLUMNS, PersonColumn } from '../../core/column-prefs';
+import { Session } from '../../core/session';
 
 // The sheet's people: a form that adds a person, or edits one whose editor is open, and the list
 // of everyone in list order (each row moves up or down).
@@ -511,6 +512,7 @@ import { ColumnPrefs, PERSON_COLUMNS, PersonColumn } from '../../core/column-pre
 export class People {
   private readonly sheets = inject(SheetStore);
   private readonly columnPrefs = inject(ColumnPrefs);
+  private readonly session = inject(Session);
   /** The people-list columns this user's screen can switch off. */
   protected readonly columns = PERSON_COLUMNS;
   protected readonly grades: Grade[] = ['A', 'B', 'C'];
@@ -523,8 +525,31 @@ export class People {
   /** How this user's screen orders the list; only the display changes, never the stored positions. */
   protected readonly sortKey = signal<SortKey>('added');
   /** The listed people in the screen's chosen order; equal keys keep list order (a stable sort). */
+  /** The ids of the people a restricted user may see on the list (their own person and the leads and
+   *  members of the crews that person leads or belongs to); null when the user is not restricted. */
+  private readonly visibleIds = computed<Set<number> | null>(() => {
+    const sheet = this.sheets.current();
+    const key = nameKey(this.session.user());
+    if (!sheet || !(sheet.roles ?? []).some((r) => nameKey(r.user) === key && r.role === 'restricted')) {
+      return null;
+    }
+    const ids = new Set<number>();
+    const me = (sheet.people ?? []).find(
+      (p) => nameKey(p.name) === key || (p.aliases !== '' && p.aliases.split(', ').some((a) => nameKey(a) === key)),
+    );
+    if (me === undefined) return ids;
+    ids.add(me.id);
+    for (const crew of sheet.crews ?? []) {
+      if (crew.leadId === me.id || crew.members.some((m) => m.personId === me.id)) {
+        ids.add(crew.leadId);
+        for (const m of crew.members) ids.add(m.personId);
+      }
+    }
+    return ids;
+  });
   protected readonly shownPeople = computed(() => {
-    const list = this.people();
+    const visible = this.visibleIds();
+    const list = visible === null ? this.people() : this.people().filter((p) => visible.has(p.id));
     const key = this.sortKey();
     if (key === 'added') return list;
     return list

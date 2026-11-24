@@ -573,7 +573,7 @@ export interface SettingsChange {
 
 /** A user's role on the sheet: a steward settles any claim, a clerk only up to the clerk limit, a
  *  viewer sees everything and changes nothing. */
-export type Role = 'clerk' | 'steward' | 'viewer';
+export type Role = 'clerk' | 'steward' | 'viewer' | 'restricted';
 
 export interface RoleDto {
   user: string;

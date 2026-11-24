@@ -7,7 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-/** The role a sheet assigns to a user name: clerk, steward or viewer. A name with none is a clerk. */
+/** The role a sheet assigns to a user name: clerk, steward, viewer or restricted. A name with none is a clerk. */
 @Entity
 @Table(name = "sheet_role")
 public class SheetRole {
@@ -16,6 +16,9 @@ public class SheetRole {
     public static final String STEWARD = "steward";
     /** Sees every screen and figure and can change nothing. */
     public static final String VIEWER = "viewer";
+    /** Acts as a clerk, but sees on the people list only their own person and the people of the
+     *  crews that person leads or belongs to; every other figure is still over the whole sheet. */
+    public static final String RESTRICTED = "restricted";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

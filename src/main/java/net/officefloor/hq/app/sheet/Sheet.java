@@ -495,6 +495,9 @@ public class Sheet {
         if (net.officefloor.hq.app.setting.SheetRole.VIEWER.equals(role)) {
             return false; // a viewer changes nothing
         }
+        if (net.officefloor.hq.app.setting.SheetRole.RESTRICTED.equals(role)) {
+            role = net.officefloor.hq.app.setting.SheetRole.CLERK; // a restricted user acts as a clerk
+        }
         return permittedRoles(action).contains(role);
     }
 
