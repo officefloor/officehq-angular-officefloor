@@ -198,6 +198,21 @@ public class Period {
         return closedPersonTotals.getOrDefault(personId, BigDecimal.ZERO).setScale(2);
     }
 
+    /** Move the person {@code fromId}'s fixed figures and opening balance for the period to the person
+     *  {@code intoId} (a merge), added to any the other already has. */
+    public void mergePerson(long fromId, long intoId) {
+        moveFigure(closedPersonTotals, fromId, intoId);
+        moveFigure(closedPersonCarried, fromId, intoId);
+        moveFigure(personOpenings, fromId, intoId);
+    }
+
+    private static void moveFigure(java.util.Map<Long, BigDecimal> figures, long fromId, long intoId) {
+        BigDecimal moved = figures == null ? null : figures.remove(fromId);
+        if (moved != null) {
+            figures.merge(intoId, moved, BigDecimal::add);
+        }
+    }
+
     /** Whether a steward has locked the period: it then cannot be reopened. */
     public boolean isLocked() {
         return locked;

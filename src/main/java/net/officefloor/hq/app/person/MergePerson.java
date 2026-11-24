@@ -30,13 +30,16 @@ import net.officefloor.plugin.variable.Val;
  *  anyone naming the merged person as patron names the other instead (no repeats).</li>
  *  <li>The merged person's pool memberships move to the other (shares added when the other is already
  *  a member).</li>
+ *  <li>The merged person's figures fixed by a closed (or soft-closed) period, and their opening balances,
+ *  are added to the other's.</li>
  *  <li>Their holds, watchers and contact are dropped, and the merged person is removed.</li>
  *  </ul> */
 public class MergePerson {
 
     public void merge(@Val MergeInput input, @Val Person person, @Val Sheet sheet, PersonRepository people,
             ClaimRepository claims, PatronRepository patrons, PersonWatchRepository watches,
-            StatementRepository statements, SheetRepository sheets, SheetRoleRepository roles, HttpServletRequest http,
+            StatementRepository statements, SheetRepository sheets,
+            net.officefloor.hq.app.period.PeriodRepository periods, SheetRoleRepository roles, HttpServletRequest http,
             Out<Merger> mergerOut) throws InvalidPersonException {
         String role = roles.roleOf(sheet.getId(), Audit.user(http));
         if (!SheetRole.STEWARD.equals(role)) {
@@ -92,6 +95,11 @@ public class MergePerson {
         sheet.mergeCrews(fromId, intoId);
         sheet.mergePlans(fromId, intoId);
         sheets.saveAndFlush(sheet);
+
+        // Periods: the merged person's fixed figures and openings join the other's.
+        List<net.officefloor.hq.app.period.Period> sheetPeriods = periods.findBySheetIdOrderByFromAsc(sheetId);
+        sheetPeriods.forEach(pd -> pd.mergePerson(fromId, intoId));
+        periods.saveAll(sheetPeriods);
 
         // Statements join the other's; watchers are dropped; holds, grades, aliases and contact go with the person.
         statements.joinInto(sheetId, fromId, sheetId, intoId);

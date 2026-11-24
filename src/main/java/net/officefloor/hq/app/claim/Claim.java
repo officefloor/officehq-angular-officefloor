@@ -661,11 +661,14 @@ public class Claim {
         this.deferredUntil = deferredUntil;
     }
 
-    /** Whether the claim is deferred on {@code today}: it is OPEN and deferred until a date after
-     *  {@code today} (it then counts in no total, is not overdue, cannot be settled and is left
-     *  unbound by a statement); from that date on it is an OPEN claim like any other. */
+    /** Whether the claim is deferred on {@code today}: it is deferred until a date after {@code today}
+     *  and no statement binds it (it then counts in no total, is not overdue, cannot be settled and is
+     *  left unbound by a statement); from that date on it is a claim like any other. A claim a statement
+     *  binds when it is deferred stays in the totals and counts, and can be settled, while bound: the
+     *  deferral takes effect only once the binding ends (the statement is cancelled, or the next
+     *  statement leaves it unbound), then for a claim settled (or made PENDING) while bound too. */
     public boolean isDeferredOn(LocalDate today) {
-        return deferredUntil != null && today != null && getStatus() == ClaimStatus.OPEN
+        return deferredUntil != null && today != null && getStatus().counts() && !isBound()
                 && today.isBefore(deferredUntil);
     }
 
