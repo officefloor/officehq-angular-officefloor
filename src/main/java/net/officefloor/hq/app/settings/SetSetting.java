@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  entry-date: yyyy-mm-dd, blank for off, the default date of a new claim in place of the sheet's today (not dated);
  *  grace-<grade>: a whole number of days for that grade (blank: none), added to the due-by of a claim whose person's
  *  grade in force on its date is that grade before it is overdue and before its late charge's 30-day boundaries count;
+ *  pot: an amount with up to two decimals, blank for none, split among each balanced pool's members (not dated);
  *  grace-days: a whole number of days, blank for off, after a period's to-date before a today change closes it (not dated);
  *  perm-<action> for open, settle, void, reassign, close and reopen: a comma separated list of roles that may take it,
  *  blank for the standing rule, not dated) and return the sheet's settings.
@@ -104,6 +105,15 @@ public class SetSetting {
             }
             store.setEntryDate(sheet, date);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (date == null ? "" : date.toString()));
+        } else if ("pot".equals(key)) {
+            Long cents = null;
+            if (!value.isEmpty()) {
+                if (!MONEY.matcher(value).matches())
+                    throw new InvalidSettingException("Enter a pot of 0.00 or more, with up to two decimals, or leave it blank.");
+                cents = cents(value);
+            }
+            store.setPot(sheet, cents);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (cents == null ? "" : SettingsStore.money(cents)));
         } else if ("grace-days".equals(key)) {
             Integer days = null;
             if (!value.isEmpty()) {

@@ -51,6 +51,9 @@ export interface SheetSettings {
   /** The entry date (yyyy-mm-dd), blank when off: while set, the default date of a new claim in
    *  place of the sheet's today. */
   entryDate: string;
+  /** The pot with two decimals, blank when none (not dated): each balanced pool splits it among its
+   *  members by share. */
+  pot: string;
   /** The steward role's delegations, in the order made. */
   delegations: Delegation[];
 }
@@ -186,6 +189,8 @@ export class Settings {
   readonly graceDays = signal<string | null>(null);
   /** The entry date as set; '' when off, null until read. */
   readonly entryDate = signal<string | null>(null);
+  /** The pot as set; '' when none, null until read. */
+  readonly pot = signal<string | null>(null);
   /** What a late charge and rounding need: the sheet's today, the late percent in force on a
    *  claim's date (0.00 before any, or until read) and the policy date in force (the one set, else
    *  the sheet's today). */
@@ -229,6 +234,7 @@ export class Settings {
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
     this.graceDays.set(s.graceDays ?? '');
     this.entryDate.set(s.entryDate ?? '');
+    this.pot.set(s.pot ?? '');
   }
 
   private async reload(sheet: string | null): Promise<void> {
@@ -241,6 +247,7 @@ export class Settings {
     this.periodNumberingFrom.set(null);
     this.graceDays.set(null);
     this.entryDate.set(null);
+    this.pot.set(null);
     if (!sheet) return;
     this.pending.set(true);
     try {

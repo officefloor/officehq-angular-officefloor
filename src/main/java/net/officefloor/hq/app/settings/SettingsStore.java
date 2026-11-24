@@ -23,7 +23,7 @@ public class SettingsStore {
         LocalDate today = today(sheetId);
         Settings base = new Settings(null, roles, null, 0, null, policyDateSet(sheetId), periodNumberingFromSet(sheetId),
                 null, null, null, permissions(sheetId), graceDaysSet(sheetId), delegations(sheetId),
-                entryDateSet(sheetId));
+                entryDateSet(sheetId), potSet(sheetId));
         return on(base, dated, today);
     }
 
@@ -47,7 +47,8 @@ public class SettingsStore {
         return new Settings(limit == null ? null : money(limit), base.roles(), money(dated.floorOn(on)), dated.termsOn(on),
                 money(dated.latePctOn(on)), base.policyDate(), base.periodNumberingFrom(), gradeTerms,
                 cap == null ? null : money(cap), history, base.permissions(), base.graceDays(),
-                base.delegations(), base.entryDate() == null ? "" : base.entryDate());
+                base.delegations(), base.entryDate() == null ? "" : base.entryDate(),
+                base.pot() == null ? "" : base.pot());
     }
 
     /** The actions the permission matrix covers, and the roles allowed each when its entry is blank. */
@@ -176,6 +177,26 @@ public class SettingsStore {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ? AND period_numbering_from IS NOT NULL"
                 + " AND today IS NOT NULL AND today >= period_numbering_from", Integer.class, sheetId);
         return n != null && n > 0;
+    }
+
+    /** The pot as set (two decimals), blank when none. */
+    private String potSet(String sheetId) {
+        Long cents = pot(sheetId);
+        return cents == null ? "" : money(cents);
+    }
+
+    /** The sheet's pot in cents; null when none. */
+    public Long pot(String sheetId) {
+        List<Long> found = jdbc.query("SELECT pot FROM sheet WHERE id = ?", (rs, i) -> {
+            long v = rs.getLong("pot");
+            return rs.wasNull() ? null : v;
+        }, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Set the pot in cents; null for none. */
+    public void setPot(String sheetId, Long cents) {
+        jdbc.update("UPDATE sheet SET pot = ? WHERE id = ?", cents, sheetId);
     }
 
     /** The entry date as set, blank when off. */

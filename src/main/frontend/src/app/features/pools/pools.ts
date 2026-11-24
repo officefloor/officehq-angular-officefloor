@@ -10,6 +10,8 @@ export interface PoolMember {
   name: string;
   share: string;
   retired: boolean;
+  /** Their cut of the sheet's pot (two decimals); '' when the pool is unbalanced or there is no pot. */
+  cut: string;
 }
 
 /** A pool: its name, members in the order added, the total of their shares, and whether that total

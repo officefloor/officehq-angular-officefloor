@@ -35,8 +35,9 @@ public class PoolStore {
                     members.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
                             .add(new PoolMember(rs.getLong(2), rs.getString(3),
                                     rs.getBigDecimal(4).setScale(2, RoundingMode.UNNECESSARY).toPlainString(),
-                                    rs.getDate(5) != null));
+                                    rs.getDate(5) != null, ""));
                 }, sheetId);
+        BigDecimal pot = pot(sheetId);
         List<Pool> out = new ArrayList<>();
         names.forEach((id, name) -> {
             List<PoolMember> list = members.getOrDefault(id, List.of());
@@ -44,8 +45,42 @@ public class PoolStore {
             for (PoolMember m : list) {
                 if (!m.retired()) total = total.add(new BigDecimal(m.share()));
             }
-            out.add(new Pool(name, list, total.toPlainString(), total.compareTo(HUNDRED) == 0));
+            boolean balanced = total.compareTo(HUNDRED) == 0;
+            out.add(new Pool(name, balanced && pot != null ? cuts(list, pot) : list, total.toPlainString(), balanced));
         });
+        return out;
+    }
+
+    /** The sheet's pot (two decimals); null when none. */
+    private BigDecimal pot(String sheetId) {
+        List<BigDecimal> found = jdbc.query("SELECT pot FROM sheet WHERE id = ?", (rs, i) -> {
+            long v = rs.getLong(1);
+            return rs.wasNull() ? null : BigDecimal.valueOf(v, 2);
+        }, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** The members of a balanced pool, each with their cut of the pot: the pot times their share over
+     *  100, rounded half to even to two decimals (a retired member's 0.00); the remainder (the pot less
+     *  the cuts) goes to the member with the largest share, the earliest added on a tie. */
+    private static List<PoolMember> cuts(List<PoolMember> list, BigDecimal pot) {
+        List<BigDecimal> cuts = new ArrayList<>();
+        BigDecimal sum = BigDecimal.ZERO.setScale(2);
+        int largest = -1;
+        for (int i = 0; i < list.size(); i++) {
+            PoolMember m = list.get(i);
+            BigDecimal cut = BigDecimal.ZERO.setScale(2);
+            if (!m.retired()) {
+                BigDecimal share = new BigDecimal(m.share());
+                cut = pot.multiply(share).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+                if (largest < 0 || share.compareTo(new BigDecimal(list.get(largest).share())) > 0) largest = i;
+            }
+            cuts.add(cut);
+            sum = sum.add(cut);
+        }
+        if (largest >= 0) cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)));
+        List<PoolMember> out = new ArrayList<>();
+        for (int i = 0; i < list.size(); i++) out.add(list.get(i).withCut(cuts.get(i).toPlainString()));
         return out;
     }
 

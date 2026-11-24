@@ -247,6 +247,16 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor
           [value]="entryDate()"
           (input)="onEntryDate($event)"
         />
+        <label for="setting-pot">Pot (blank: none; each balanced pool splits it among its members by share)</label>
+        <input
+          id="setting-pot"
+          data-testid="setting-pot"
+          (focus)="focused = 'pot'"
+          type="text"
+          inputmode="decimal"
+          [value]="pot()"
+          (input)="onPot($event)"
+        />
         <label for="setting-grace-days">Grace days (blank: off; a today change closes each open period this many days past its to-date)</label>
         <input
           id="setting-grace-days"
@@ -361,6 +371,11 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor
       </p>
 
       <p>
+        Pot (blank: none):
+        <span data-testid="setting-pot-current">{{ settings.pending() ? '' : (settings.pot() ?? '') }}</span>
+      </p>
+
+      <p>
         Grace days (blank: off):
         <span data-testid="setting-grace-days-current">{{
           settings.pending() ? '' : (settings.graceDays() ?? '')
@@ -471,6 +486,8 @@ export class SettingsPanel {
   protected readonly graceDays = linkedSignal(() => this.settings.graceDays() ?? '');
   /** The entry date typed; shows the one set until typed into. */
   protected readonly entryDate = linkedSignal(() => this.settings.entryDate() ?? '');
+  /** The pot typed; shows the one set until typed into. */
+  protected readonly pot = linkedSignal(() => this.settings.pot() ?? '');
   /** The settings typed into since the last save; only those are saved. */
   private readonly edited = new Set<string>();
   /** The setting field last focused: saved as it stands when nothing was typed into. */
@@ -573,6 +590,12 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected onPot(e: Event): void {
+    this.pot.set((e.target as HTMLInputElement).value);
+    this.edited.add('pot');
+    this.settingsError.set('');
+  }
+
   protected onGraceDays(e: Event): void {
     this.graceDays.set((e.target as HTMLInputElement).value);
     this.edited.add('grace-days');
@@ -605,7 +628,7 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const cap = this.cap().trim();
@@ -617,6 +640,7 @@ export class SettingsPanel {
     const periodNumberingFrom = this.periodNumberingFrom().trim();
     const graceDays = this.graceDays().trim();
     const entryDate = this.entryDate().trim();
+    const pot = this.pot().trim();
     if (keys.includes('clerk-limit') && value && !MONEY.test(value)) {
       this.settingsError.set('Enter a clerk limit of 0.00 or more, with up to two decimals, or leave it blank.');
       return;
@@ -678,6 +702,10 @@ export class SettingsPanel {
       this.settingsError.set('Enter an entry date as yyyy-mm-dd, or leave it blank.');
       return;
     }
+    if (keys.includes('pot') && pot && !MONEY.test(pot)) {
+      this.settingsError.set('Enter a pot of 0.00 or more, with up to two decimals, or leave it blank.');
+      return;
+    }
     if (keys.includes('grace-days') && graceDays && !DAYS.test(graceDays)) {
       this.settingsError.set('Enter grace days as a whole number of days, 0 or more, or leave them blank.');
       return;
@@ -707,6 +735,7 @@ export class SettingsPanel {
       'policy-date': policyDate,
       'period-numbering-from': periodNumberingFrom,
       'entry-date': entryDate,
+      pot,
       'grace-days': graceDays,
     };
     for (const g of GRADES) values['terms-' + g] = (this.gradeTerms()[g] ?? '').trim();
