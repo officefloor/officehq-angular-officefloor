@@ -651,6 +651,9 @@ export interface ConsolidatedDto {
 export class SheetStore {
   private readonly http = inject(HttpClient);
   readonly current = signal<SheetDto | null>(null);
+  /** The ids of the people this screen added (add person, quick add) since the sheet was last
+   *  loaded: a restricted user still sees on the list the people they just added, until a re-load. */
+  readonly addedHere = signal<ReadonlySet<number>>(new Set());
   /** The active sheet's today, never the real clock; '' when no sheet is loaded. */
   readonly today = computed(() => this.current()?.today ?? '');
   /** The ids of the claims selected (ticked) for a bulk action. */
@@ -713,6 +716,7 @@ export class SheetStore {
     );
     if (mine === this.seq) {
       this.current.set(sheet);
+      this.addedHere.set(new Set());
       this.shownAsOf.set(asOf);
     }
   }
@@ -755,6 +759,7 @@ export class SheetStore {
     await this.apply(
       this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/people`, person),
     );
+    this.noteAdded(sheet);
   }
 
   /** Change a person on the active sheet. Rejects when refused (empty name, unknown person), and
@@ -955,6 +960,7 @@ export class SheetStore {
     await this.apply(
       this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/quick-claims`, { name, amount }),
     );
+    this.noteAdded(sheet);
   }
 
   /** Change a claim's amount, date and note. Rejects when refused. */
@@ -1718,6 +1724,15 @@ export class SheetStore {
     if (!sheet) throw new Error('No sheet loaded.');
     if (this.asOf()) throw new Error('Nothing can be changed while the sheet is shown as of a date.');
     return sheet;
+  }
+
+  /** Remember the people on the current sheet that were not on {@code before}. */
+  private noteAdded(before: SheetDto): void {
+    const after = this.current();
+    if (!after || after.id !== before.id) return;
+    const had = new Set((before.people ?? []).map((p) => p.id));
+    const added = (after.people ?? []).filter((p) => !had.has(p.id)).map((p) => p.id);
+    if (added.length > 0) this.addedHere.set(new Set([...this.addedHere(), ...added]));
   }
 
   private async apply(request: Observable<SheetDto>): Promise<void> {

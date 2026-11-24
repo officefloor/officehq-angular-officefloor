@@ -209,6 +209,7 @@ import { Session } from '../../core/session';
               @if (col('claimed')) {— claimed <span data-testid="person-claimed">{{ p.claimed }}</span>}
               @if (col('due-total')) {— due <span data-testid="person-due-total">{{ p.dueTotal }}</span>}
               — settled <span data-testid="person-settled-total">{{ p.settledTotal }}</span>
+              — score <span data-testid="person-score">{{ scoreOf(p.settledTotal, p.overdueCount) }}</span>
               — open <span data-testid="person-open-total">{{ p.openTotal }}</span>
               — cut <span data-testid="person-cut-total">{{ cutOf(p.id) }}</span>
               @if (col('excess')) {— excess over cap <span data-testid="person-excess">{{ p.excess }}</span>}
@@ -533,7 +534,7 @@ export class People {
     if (!sheet || !(sheet.roles ?? []).some((r) => nameKey(r.user) === key && r.role === 'restricted')) {
       return null;
     }
-    const ids = new Set<number>();
+    const ids = new Set<number>(this.sheets.addedHere());
     const me = (sheet.people ?? []).find(
       (p) => nameKey(p.name) === key || (p.aliases !== '' && p.aliases.split(', ').some((a) => nameKey(a) === key)),
     );
@@ -599,6 +600,23 @@ export class People {
     (Array.from(this.cutCents().values()).reduce((a, b) => a + b, 0) / 100).toFixed(2),
   );
   /** A person's cut total, two decimals. */
+  /** The person's score: settled figures / 100, minus 5 per overdue counting claim, rounded half to
+   *  even to a whole number. Worked in exact integer hundredths of a cent-hundred (1/10000). */
+  protected scoreOf(settledTotal: string, overdueCount: number): string {
+    const m = /^(-?)(\d+)(?:\.(\d{0,2}))?$/.exec((settledTotal ?? '').trim());
+    if (!m) {
+      return '';
+    }
+    const cents = (m[1] ? -1 : 1) * (Number(m[2]) * 100 + Number((m[3] ?? '').padEnd(2, '0')));
+    const scaled = cents - 5 * 10000 * (overdueCount ?? 0); // score × 10000
+    let whole = Math.floor(scaled / 10000);
+    const rest = scaled - whole * 10000;
+    if (rest > 5000 || (rest === 5000 && whole % 2 !== 0)) {
+      whole += 1;
+    }
+    return whole === 0 ? '0' : String(whole);
+  }
+
   protected cutOf(id: number): string {
     return ((this.cutCents().get(id) ?? 0) / 100).toFixed(2);
   }
