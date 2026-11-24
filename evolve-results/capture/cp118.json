@@ -1,0 +1,64 @@
+{
+  "checkpoint": 118,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp118_import-rates",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Rates can be pasted as lines of grade,rate,from,to (the last two may be absent or blank) into a\nrate import box. Every line is checked first with the rate form's rules; if any fails, an error\nshows and nothing is set; otherwise every line is set in order exactly as the form would set it\n(replacing a rate for the same grade and from-date, writing RATE_SET). Show how many were set.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nRates can be pasted as lines of grade,rate,from,to (the last two may be absent or blank) into a\nrate import box. Every line is checked first with the rate form's rules; if any fails, an error\nshows and nothing is set; otherwise every line is set in order exactly as the form would set it\n(replacing a rate for the same grade and from-date, writing RATE_SET). Show how many were set.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ec23e1e4561ee3c015d6fce0d6c6a05f6aee64a4",
+  "reset_sha": "",
+  "preagent_sha": "ce82e452877f8363965b71f62bfff2b1eb45dd38",
+  "prev_sha": "ce82e452877f8363965b71f62bfff2b1eb45dd38",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7133078,
+    "input_tokens": 6,
+    "output_tokens": 678,
+    "cache_read_tokens": 130484,
+    "cache_creation_tokens": 1483,
+    "num_turns": 2,
+    "duration_ms": 8227,
+    "duration_api_ms": 65139,
+    "model": "claude-opus-5-5",
+    "session_id": "e422e71b-7a10-481d-a0a9-87fd112b91d7",
+    "stop_reason": "success",
+    "result_text": "There's now a rate import box in the Rates panel, and all 4 tests in `bin/e2e` pass on the first run.\n\n**How it behaves:**\n- You paste lines of `grade,rate,from,to`; the from and to dates can be left out or blank, and blank lines are skipped.\n- Every line is checked against the rate form's rules before anything is saved. If any line fails, an error names the line number and nothing is written.\n- Otherwise each line is saved in order, the same way the form saves a rate. It replaces any rate with the same grade and from-date and writes a `RATE_SET` audit record. As with the form, the record is followed by the usual `ROLLUP`/`TOTALS` lines when a figure changes.\n- The box then shows how many rates were set.\n\n**Two choices of mine:**\n- An empty paste is refused with an error rather than reporting \"0 set\"; the test expects that.\n- A line with more than four fields is also refused, which the request didn't specify.\n\n**What changed:**\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/rates/import`, in `ImportRates.java` and `RateImportRequest.java` plus its YAML route. It refuses imports from viewers and on archived sheets, just like setting a single rate.\n- **Front end:** a new `import-rates.ts` component placed in `rate-panel.ts`, and an `import()` method in `rates.ts`. That method puts the new rates straight into the on-screen list, so the figures update without reloading. `set()` now goes through the same code.\n\nNo database schema changes were needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7133078,
+        "num_turns": 2,
+        "duration_ms": 8227,
+        "duration_api_ms": 65139,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp118.agent.jsonl",
+  "agent_diff_file": "cp118.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
