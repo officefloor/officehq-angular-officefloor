@@ -333,6 +333,24 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
           >
             Void
           </button>
+          <button
+            type="button"
+            data-testid="claim-delete"
+            [attr.aria-label]="'Delete claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="act(c, 'delete')"
+          >
+            Delete
+          </button>
+          <button
+            type="button"
+            data-testid="claim-restore"
+            [attr.aria-label]="'Restore deleted claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="act(c, 'restore')"
+          >
+            Restore
+          </button>
           <label>
             <span class="visually-hidden">Person to move claim of {{ c.amount }} on {{ c.date }} to</span>
             <select
@@ -674,7 +692,7 @@ export class PersonClaims {
     this.rejectReasons.update((m) => new Map(m).set(id, reason));
   }
 
-  /** Open, settle, re-settle, approve, reject or void a claim; a change its status does not allow is refused on the row. */
+  /** Open, settle, re-settle, approve, reject, void, delete or restore a claim; a change its status does not allow is refused on the row. */
   protected async act(c: Claim, action: ClaimAction): Promise<void> {
     if (this.acting() !== null) return;
     this.rowError.set(null);

@@ -8,7 +8,7 @@ import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.statement.Rollup;
 
 /**
- * Moves one claim's status (open, settle, approve, reject or void) and writes its audit records; shared by the
+ * Moves one claim's status (open, settle, approve, reject, void, delete or restore) and writes its audit records; shared by the
  * single status change, the bulk open and the bulk settle. A refusal throws before anything is written.
  */
 final class ClaimStatusChanger {
@@ -117,6 +117,23 @@ final class ClaimStatusChanger {
                 }
                 to = "VOID";
                 event = "CLAIM_VOIDED";
+            }
+            case "delete" -> {
+                if (!"DRAFT".equals(from)) throw new InvalidClaimException("Only a draft claim can be deleted.");
+                ClaimGuard.notLockedByOther(claim, user);
+                to = "DELETED";
+                event = "CLAIM_DELETED";
+            }
+            case "restore" -> {
+                if (!"DELETED".equals(from)) throw new InvalidClaimException("Only a deleted claim can be restored.");
+                String deletedOn = null;
+                if (claim.log() != null)
+                    for (ClaimLogEntry e : claim.log()) if ("DELETED".equals(e.status())) deletedOn = e.on();
+                LocalDate today = store.today(sheet);
+                if (deletedOn == null || today == null || !LocalDate.parse(deletedOn).equals(today))
+                    throw new InvalidClaimException("A deleted claim can be restored only on the day it was deleted.");
+                to = "DRAFT";
+                event = "CLAIM_RESTORED";
             }
             default -> throw new InvalidClaimException("Unknown claim action.");
         }
