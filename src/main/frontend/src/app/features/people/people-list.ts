@@ -7,6 +7,7 @@ import { Rates, claimDueCents } from '../rates/rates';
 import { Settings } from '../settings/settings';
 import { People, Person, gradeOn } from './people';
 import { Statements } from './statements';
+import { DueTotals } from '../summary/due-totals';
 import { Session, errorMessage } from '../../core/session';
 
 /** The sheet's people in the order they were added, each with an edit button, their claims and
@@ -275,32 +276,8 @@ export class PeopleList {
   private readonly settings = inject(Settings);
   protected readonly total = computed(() => money(this.claims.totalCents()));
 
-  /** Each person's due-total in cents: the sum of the due figures of their claims that count
-   *  (OPEN and SETTLED), 0 with none; null (n/a) when their grade in force today has no rate
-   *  and none of those claims has a figure. */
-  private readonly dueTotals = computed(() => {
-    const rates = this.rates.list();
-    const floor = this.settings.floorCents();
-    const late = this.settings.late();
-    const current = this.rates.current();
-    const byPerson = this.claims.byPerson();
-    const out = new Map<number, number | null>();
-    const held = this.people.heldIds();
-    for (const p of this.people.list()) {
-      let sum = 0;
-      let figured = false;
-      for (const c of byPerson.get(p.id) ?? []) {
-        if (!counts(c, held)) continue;
-        const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late);
-        if (cents === undefined) continue;
-        sum += cents;
-        // a claim with a figure (its grade on its date had a rate, or the figure is fixed) shows the total
-        figured = true;
-      }
-      out.set(p.id, current.has(gradeOn(p, this.session.today())) || figured ? sum : null);
-    }
-    return out;
-  });
+  /** Each person's due-total in cents; null (n/a) as the shared due-totals say. */
+  private readonly dueTotals = inject(DueTotals).byPerson;
 
   private readonly session = inject(Session);
   protected readonly money = money;

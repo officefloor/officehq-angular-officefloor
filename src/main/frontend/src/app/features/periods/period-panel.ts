@@ -1,10 +1,7 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { errorMessage } from '../../core/session';
-import { Claims, counts, money } from '../claims/claims';
-import { People, gradeOn } from '../people/people';
-import { Rates, claimDueCents } from '../rates/rates';
-import { Settings } from '../settings/settings';
-import { Periods, periodOf } from './periods';
+import { DueTotals } from '../summary/due-totals';
+import { Periods } from './periods';
 
 /** The sheet's periods with each one's due-total, and the form that adds a period. */
 @Component({
@@ -42,7 +39,7 @@ import { Periods, periodOf } from './periods';
               <th scope="row" data-testid="period-name">{{ p.name }}</th>
               <td data-testid="period-from">{{ p.from }}</td>
               <td data-testid="period-to">{{ p.to }}</td>
-              <td data-testid="period-due-total">{{ p.closed && p.closedTotal !== null ? p.closedTotal : dueTotal(p.name) }}</td>
+              <td data-testid="period-due-total">{{ dueTotals.periodShown(p) }}</td>
               <td data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</td>
               <td>
                 @if (!p.closed) {
@@ -78,10 +75,7 @@ import { Periods, periodOf } from './periods';
 })
 export class PeriodPanel {
   protected readonly periods = inject(Periods);
-  private readonly claims = inject(Claims);
-  private readonly people = inject(People);
-  private readonly rates = inject(Rates);
-  private readonly settings = inject(Settings);
+  protected readonly dueTotals = inject(DueTotals);
   protected readonly name = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
@@ -89,31 +83,6 @@ export class PeriodPanel {
   protected readonly busy = signal(false);
   protected readonly closing = signal<string | null>(null);
   protected readonly rowError = signal<{ name: string; message: string } | null>(null);
-
-  /** Each period's due-total in cents: the due figures of the claims that count (OPEN and SETTLED)
-   *  whose date falls in it; a claim with no figure adds nothing. */
-  private readonly dueTotals = computed(() => {
-    const periods = this.periods.list();
-    const rates = this.rates.list();
-    const floor = this.settings.floorCents();
-    const late = this.settings.late();
-    const people = new Map(this.people.list().map((p) => [p.id, p]));
-    const out = new Map<string, number>(periods.map((p) => [p.name, 0]));
-    const held = this.people.heldIds();
-    for (const c of this.claims.list()) {
-      if (!counts(c, held)) continue;
-      const period = periodOf(periods, c.date);
-      const person = people.get(c.personId);
-      if (!period || person === undefined) continue;
-      const cents = claimDueCents(c, gradeOn(person, c.date), rates, floor, late);
-      if (cents !== undefined) out.set(period.name, (out.get(period.name) ?? 0) + cents);
-    }
-    return out;
-  });
-
-  protected dueTotal(name: string): string {
-    return money(this.dueTotals().get(name) ?? 0);
-  }
 
   protected async close(name: string): Promise<void> {
     if (this.closing()) return;
