@@ -1,0 +1,64 @@
+{
+  "checkpoint": 39,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp39_claim-log",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each claim its status log: one line per status it has had, oldest first, as\n<STATUS> by <user> on <date> due=<due>, where the date is the sheet's today when the change was\nmade and the due is the claim's due as it was computed at that moment (including the DRAFT line\nwritten when the claim was added).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each claim its status log: one line per status it has had, oldest first, as\n<STATUS> by <user> on <date> due=<due>, where the date is the sheet's today when the change was\nmade and the due is the claim's due as it was computed at that moment (including the DRAFT line\nwritten when the claim was added).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "36183daf4a6d7b5642f78b46d151750439a384a8",
+  "reset_sha": "",
+  "preagent_sha": "714477e0c4da1196a67d3830631234e94144d2fe",
+  "prev_sha": "714477e0c4da1196a67d3830631234e94144d2fe",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7924540000000002,
+    "input_tokens": 36,
+    "output_tokens": 9318,
+    "cache_read_tokens": 785510,
+    "cache_creation_tokens": 56106,
+    "num_turns": 18,
+    "duration_ms": 229798,
+    "duration_api_ms": 89191,
+    "model": "claude-opus-5-5",
+    "session_id": "92a36460-a5f9-4d2f-8ccb-9fdf1dab80bb",
+    "stop_reason": "success",
+    "result_text": "Each claim now shows its status log, and `bin/e2e` passes all 4 tests in the spec.\n\nEach line reads `<STATUS> by <user> on <date> due=<due>`, oldest first, in an `<li data-testid=\"claim-log-line\">` under its claim row. It shows `n/a` when no rate applies.\n\n**What changed:**\n- **Stored data:** a new migration, `V30__claim_log.sql`, adds a `claim_log` table. Each line stores who made the change, the sheet's today at the time and the due at that moment. The due is stored, not recalculated, so later rate changes don't alter past lines.\n- **When lines are written:**\n  - Adding a claim, through the claim form or quick-add, writes the `DRAFT` line.\n  - Every status change (open, settle, approve, reject, void, and bulk open) writes a line for the new status. It is only written once the change has gone through, so a refused action records nothing.\n- **How the due is worked out:** a new `Rollup.dueText` uses the same calculation as the totals, late charge included. A settled claim's line shows the due fixed at settlement.\n- **Server responses:** every claim the server sends back now carries its log as a new `log` field on the `Claim` record.\n- **Front end:** `claims.ts` has the matching `ClaimLogEntry` type, and `person-claims.ts` renders the list.\n\nClaims created before this change have no history to rebuild, so their log starts empty and only fills in from their next status change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7924540000000002,
+        "num_turns": 18,
+        "duration_ms": 229798,
+        "duration_api_ms": 89191,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp39.agent.jsonl",
+  "agent_diff_file": "cp39.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
