@@ -1,0 +1,64 @@
+{
+  "checkpoint": 189,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp189_default-grade",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has a default grade (settings, one of the grades, blank means A, not dated;\nSETTING_CHANGED key=default-grade value=<grade>; anything else is refused). The quick-add bar gives\na new person that grade, and an import line with a blank grade uses it. Changing it changes no\none.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has a default grade (settings, one of the grades, blank means A, not dated;\nSETTING_CHANGED key=default-grade value=<grade>; anything else is refused). The quick-add bar gives\na new person that grade, and an import line with a blank grade uses it. Changing it changes no\none.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4da04c45071f7f4892b14ed2983f5375c67c1c94",
+  "reset_sha": "",
+  "preagent_sha": "d1db16aab6faff1fe49b36fe9501cde645dd0351",
+  "prev_sha": "d1db16aab6faff1fe49b36fe9501cde645dd0351",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9657946000000001,
+    "input_tokens": 48,
+    "output_tokens": 10186,
+    "cache_read_tokens": 1210093,
+    "cache_creation_tokens": 64983,
+    "num_turns": 25,
+    "duration_ms": 311073,
+    "duration_api_ms": 94060,
+    "model": "claude-opus-5-5",
+    "session_id": "121737a7-aa16-43e9-819c-b439d214dd7d",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a default grade setting, and all 4 tests in `bin/e2e` pass.\n\n**What it does**\n- **Settings:** there's a new default-grade field and a display of the value in force. A, B or C is saved; blank is saved and treated as A. Anything else (such as `D`) is refused with the settings error, and nothing is written or audited. It has no from-date.\n- **Audit:** saving it writes `SETTING_CHANGED sheet=<id> by=<user> key=default-grade value=<grade>`, with an empty value when blank.\n- **Quick-add bar:** a new person gets the sheet's default grade, and their `PERSON_ADDED` audit line shows that grade.\n- **Import:** a line with a blank grade (`Ben,`) now uses the default grade. Before this change those lines were refused. A line that gives a grade keeps it.\n- **No one is changed:** changing the setting leaves existing people's grades alone.\n- **Clones:** cloning a sheet copies its default grade.\n\n**Where it lives**\n- **Storage:** migration `V97__sheet_default_grade.sql` adds a `default_grade` column to `Sheet`.\n- **Server:** the settings request, validation, apply and audit classes in `setting/`, plus `defaultGrade` added at the end of `SheetResponse`.\n- **Grade logic:** `quickadd/FindOrAddPerson.java`, `person/ValidateImportPeople.java`, `person/ImportedPeople.java` and `person/ImportPeople.java`.\n- **Front end:** `features/settings/settings.ts` and `core/sheet-store.ts`. The import box's label now also mentions that a blank grade takes the default.\n\n**One choice to check:** if an import line names someone already on the sheet and leaves the grade blank, I set their grade to the default, the same way a given grade updates them now. The tests don't cover this case. The other option is to keep their current grade, which would fit \"changing it changes no one\" more closely. Say if you'd prefer that.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9657946000000001,
+        "num_turns": 25,
+        "duration_ms": 311073,
+        "duration_api_ms": 94060,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp189.agent.jsonl",
+  "agent_diff_file": "cp189.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
