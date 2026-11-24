@@ -1,0 +1,71 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClaimShares.java b/src/main/java/net/officefloor/hq/app/sheet/ClaimShares.java
+index 2c227a8..af9f065 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClaimShares.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClaimShares.java
+@@ -14,10 +14,14 @@ import net.officefloor.hq.app.claim.ClaimShare;
+ import net.officefloor.hq.app.claim.ClaimStatus;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.person.PersonResponse;
++import net.officefloor.hq.app.rate.Rate;
+ 
+ /** The claim shares on the people shown. Each claim shows its holders, "<name> <share>" in the order added,
+  *  comma and space separated. For a claim that counts for its person with a due (not n/a), each holder's part
+- *  is the claim's due times their share / 100, rounded half to even to two decimals: it is added to the
++ *  is worked out per holder: the claim's amount times their share / 100, times the rate of the holder's own
++ *  grade in force on the claim's date / 100, rounded like the claim to two decimals (0.00 when their grade has
++ *  no rate). A SETTLED claim keeps its parts as frozen: its frozen due times each share / 100, rounded half to
++ *  even. Each part is added to the
+  *  holder's due-total (an n/a due-total then shows the part alone) and taken off the claim's own person's
+  *  (an n/a due-total stays n/a), and likewise to their settled-total (a SETTLED claim) or open-total (an
+  *  OPEN or PENDING claim). */
+@@ -30,7 +34,8 @@ public final class ClaimShares {
+ 
+     /** {@code shown} are the people as shown before shares, {@code people} and {@code claims} the sheet's. */
+     public static List<PersonResponse> apply(List<PersonResponse> shown, List<Person> people, List<Claim> claims,
+-            LocalDate today) {
++            List<Rate> rates, Sheet sheet) {
++        LocalDate today = sheet.getToday();
+         Map<Long, Claim> claimById = claims.stream().filter(c -> c.getId() != null)
+                 .collect(Collectors.toMap(Claim::getId, Function.identity(), (a, b) -> a));
+         if (claimById.values().stream().allMatch(c -> c.getShares().isEmpty())) {
+@@ -54,7 +59,9 @@ public final class ClaimShares {
+                     BigDecimal claimDue = new BigDecimal(c.due());
+                     ClaimStatus status = claim.getStatus();
+                     for (ClaimShare s : holders) {
+-                        BigDecimal part = claimDue.multiply(s.share()).divide(HUNDRED).setScale(2, RoundingMode.HALF_EVEN);
++                        BigDecimal part = status == ClaimStatus.SETTLED
++                                ? claimDue.multiply(s.share()).divide(HUNDRED).setScale(2, RoundingMode.HALF_EVEN)
++                                : holderPart(claim, s, personById.get(s.personId()), rates, sheet);
+                         move(due, p.id(), s.personId(), part);
+                         if (status == ClaimStatus.SETTLED) {
+                             move(settled, p.id(), s.personId(), part);
+@@ -83,6 +90,16 @@ public final class ClaimShares {
+         }).toList();
+     }
+ 
++    /** The holder's part of a live claim: the claim's amount times their share / 100, at the rate of the
++     *  holder's grade in force on the claim's date, rounded like the claim; 0.00 when their grade has no rate. */
++    private static BigDecimal holderPart(Claim claim, ClaimShare s, Person holder, List<Rate> rates, Sheet sheet) {
++        BigDecimal pct = holder == null ? null : Rate.pctFor(rates, holder.gradeOn(claim.getDate()), claim);
++        if (pct == null) {
++            return BigDecimal.ZERO.setScale(2);
++        }
++        return Rate.due(claim.getAmount().multiply(s.share()).movePointLeft(2), pct, claim.roundingMode(sheet));
++    }
++
+     private static void move(Map<Long, BigDecimal> moves, long from, long to, BigDecimal part) {
+         moves.merge(from, part.negate(), BigDecimal::add);
+         moves.merge(to, part, BigDecimal::add);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 959679e..970088c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -189,7 +189,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         List<PersonResponse> shown = ClaimShares.apply(people.stream()
+                 .map(p -> PersonResponse.from(p, byPerson.getOrDefault(p.getId(), List.of()), rates, sheet,
+                         statementsOf.getOrDefault(p.getId(), List.of()), periods))
+-                .toList(), people, claims, today).stream()
++                .toList(), people, claims, rates, sheet).stream()
+                 .toList();
+         Map<Long, BigDecimal> cutsOf = cutTotals(pools(sheet, people));
+         shown = shown.stream()
