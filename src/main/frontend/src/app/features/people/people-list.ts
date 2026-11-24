@@ -8,6 +8,7 @@ import { GRADES, People, Person, gradeOn } from './people';
 import { Statements } from './statements';
 import { DueTotals } from '../summary/due-totals';
 import { Periods } from '../periods/periods';
+import { Pools } from '../pools/pools';
 import { Session, errorMessage } from '../../core/session';
 
 /** The sheet's people in the order they were added, each with an edit button, their claims and
@@ -231,6 +232,24 @@ import { Session, errorMessage } from '../../core/session';
                 >
                   Add alias
                 </button>
+                <label>
+                  <span class="visually-hidden">Merge {{ p.name }} into</span>
+                  <select data-testid="person-merge-into" #mergeInto (change)="clearRowError(p.id)">
+                    <option value="">Merge into…</option>
+                    @for (o of people.list(); track o.id) {
+                      <option [value]="o.id">{{ o.name }}</option>
+                    }
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  data-testid="person-merge"
+                  [attr.aria-label]="'Merge ' + p.name + ' into the chosen person'"
+                  [disabled]="merging() === p.id"
+                  (click)="merge(p.id, mergeInto)"
+                >
+                  Merge
+                </button>
                 @if (patronError()?.id === p.id) {
                   <p role="alert" data-testid="person-patron-error">{{ patronError()?.message }}</p>
                 }
@@ -339,10 +358,12 @@ import { Session, errorMessage } from '../../core/session';
 export class PeopleList {
   protected readonly people = inject(People);
   protected readonly statements = inject(Statements);
+  private readonly pools = inject(Pools);
   /** The refusal of the last action taken on a person's row, shown on that row. */
   protected readonly rowError = signal<{ id: number; message: string } | null>(null);
   protected readonly stating = signal<number | null>(null);
   protected readonly retiring = signal<number | null>(null);
+  protected readonly merging = signal<number | null>(null);
   protected readonly holding = signal<number | null>(null);
   protected readonly watching = signal<number | null>(null);
   /** The refusal of the last patron added on a person's row, shown on that row. */
@@ -464,6 +485,40 @@ export class PeopleList {
       this.rowError.set({ id: personId, message: errorMessage(err, 'Could not retire the person.') });
     } finally {
       this.retiring.set(null);
+    }
+  }
+
+  /** Merge the person into the chosen person; a refusal is shown on the row. */
+  protected async merge(personId: number, select: HTMLSelectElement): Promise<void> {
+    if (this.merging() !== null) return;
+    this.rowError.set(null);
+    this.clearPatronError(personId);
+    const intoId = Number(select.value);
+    if (!select.value || !Number.isFinite(intoId)) {
+      this.rowError.set({ id: personId, message: 'Choose the person to merge into.' });
+      return;
+    }
+    this.merging.set(personId);
+    const sheet = this.session.sheetId();
+    try {
+      await this.people.merge(personId, intoId);
+    } catch (err) {
+      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not merge the person.') });
+      this.merging.set(null);
+      return;
+    }
+    try {
+      if (sheet) {
+        // the merged person's claims and memberships are the other's now; the row goes last
+        await Promise.all([this.claims.refetch(sheet), this.pools.reload(sheet)]);
+        this.statements.drop(personId);
+        await this.people.refetch(sheet);
+      }
+    } catch {
+      // could not re-read: load the whole sheet again
+      this.session.loads.update((n) => n + 1);
+    } finally {
+      this.merging.set(null);
     }
   }
 

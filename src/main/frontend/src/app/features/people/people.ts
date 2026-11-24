@@ -208,6 +208,28 @@ export class People {
     if (this.session.sheetId() === sheet) this.replace(p);
   }
 
+  /** Merge the person into another person on the sheet (a steward only). The list is not changed
+   *  here: the merge moves claims, patrons and pool memberships, so the caller re-reads those first
+   *  and then the people ({@link refetch}). */
+  async merge(id: number, intoId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await firstValueFrom(
+      this.http.post<Person>(`${this.url(sheet)}/${id}/merge`, { intoId, user: this.session.user() ?? '' }),
+    );
+  }
+
+  /** Re-read the sheet's people without clearing the list first. */
+  async refetch(sheet: string): Promise<void> {
+    const seq = ++this.seq;
+    const people = await firstValueFrom(this.http.get<Person[]>(this.url(sheet)));
+    if (seq === this.seq && this.session.sheetId() === sheet) {
+      this.list.set(people);
+      const ids = new Set(people.map((p) => p.id));
+      this.watched.update((w) => new Set([...w].filter((id) => ids.has(id))));
+      this.selected.update((w) => new Set([...w].filter((id) => ids.has(id))));
+    }
+  }
+
   /** Add an alias to the person. */
   async addAlias(id: number, alias: string): Promise<void> {
     const sheet = this.requireSheet();

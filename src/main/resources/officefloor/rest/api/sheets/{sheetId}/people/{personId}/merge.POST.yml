@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/people/{personId}/merge: a steward merges the person into another.
+merge:
+  class: net.officefloor.hq.app.person.MergePerson
+  govern: [ transaction ]

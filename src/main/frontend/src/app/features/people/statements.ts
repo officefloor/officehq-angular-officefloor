@@ -53,6 +53,15 @@ export class Statements {
     }
   }
 
+  /** Forget a person's statements (their person was merged away). */
+  drop(personId: number): void {
+    this.byPerson.update((m) => {
+      const next = new Map(m);
+      next.delete(personId);
+      return next;
+    });
+  }
+
   /** Take the person's statement: binds their counting claims to their figures as of now, or as of
    *  {@code asOf} (yyyy-mm-dd, on or before the sheet's today) when given. */
   async take(personId: number, asOf = ''): Promise<void> {

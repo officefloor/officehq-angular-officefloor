@@ -476,6 +476,16 @@ export class Claims {
   }
 
   /** Replace a person's claims with those the server now holds for them. */
+  /** Re-read the sheet's claims without clearing the list first. */
+  async refetch(sheet: string): Promise<void> {
+    const seq = ++this.seq;
+    const claims = await firstValueFrom(this.http.get<Claim[]>(`${this.url(sheet)}/claims`));
+    if (seq === this.seq && this.session.sheetId() === sheet) {
+      this.list.set(claims);
+      this.loaded.update((n) => n + 1);
+    }
+  }
+
   replacePerson(sheet: string, personId: number, claims: Claim[]): void {
     if (this.session.sheetId() !== sheet) return;
     const byId = new Map(claims.map((c) => [c.id, c]));
