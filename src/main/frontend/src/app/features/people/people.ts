@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Injectable, effect, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 
@@ -15,6 +15,8 @@ export interface Person {
   /** The date the person is retired from (yyyy-mm-dd); null when not retired. A person with a
    *  date set counts as retired at once, whatever the date. */
   retiredFrom: string | null;
+  /** Whether the person is on hold: their OPEN claims then count in no live total. */
+  held: boolean;
 }
 
 /** An edit refused because someone else saved the person since the editor loaded it. */
@@ -35,6 +37,8 @@ export class People {
   private seq = 0;
 
   readonly list = signal<Person[]>([]);
+  /** The ids of the people on hold. */
+  readonly heldIds = computed(() => new Set(this.list().filter((p) => p.held).map((p) => p.id)));
   /** Whether retired people are listed; off when the screen opens, kept across sheet loads. */
   readonly showRetired = signal(false);
 
@@ -105,6 +109,15 @@ export class People {
     const sheet = this.requireSheet();
     const p = await firstValueFrom(
       this.http.put<Person>(`${this.url(sheet)}/${id}/retire`, { date, user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) this.replace(p);
+  }
+
+  /** Put the person on hold, or take them off it when held. */
+  async toggleHold(id: number): Promise<void> {
+    const sheet = this.requireSheet();
+    const p = await firstValueFrom(
+      this.http.put<Person>(`${this.url(sheet)}/${id}/hold`, { user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) this.replace(p);
   }

@@ -63,7 +63,7 @@ public class Rollup {
             long due = 0;
             boolean fixed = false;
             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
-                if (!"OPEN".equals(c.status()) && !"SETTLED".equals(c.status())) continue;
+                if (!counts(c, p.held())) continue;
                 claimed += Dues.cents(c.amount());
                 Long cents = Dues.figure(c, p.grade(), rateList);
                 if (cents == null) continue;
@@ -82,15 +82,19 @@ public class Rollup {
         return new Snapshot(out, TakeStatement.money(claimedTotal), TakeStatement.money(dueTotal));
     }
 
-    /** The due-total of the claims that count (OPEN and SETTLED) dated from {@code from} to {@code to}
+    /** The due-total of the claims that count (OPEN and SETTLED, but not a held person's OPEN ones) dated from {@code from} to {@code to}
      *  (yyyy-mm-dd, inclusive), in cents; a claim with no figure adds nothing. */
     public long dueCentsBetween(String sheetId, String from, String to) {
         List<Rate> rateList = rates.list(sheetId);
         Map<Long, String> grades = new HashMap<>();
-        for (Person p : people.list(sheetId)) grades.put(p.id(), p.grade());
+        Map<Long, Boolean> held = new HashMap<>();
+        for (Person p : people.list(sheetId)) {
+            grades.put(p.id(), p.grade());
+            held.put(p.id(), p.held());
+        }
         long total = 0;
         for (Claim c : claims.list(sheetId)) {
-            if (!"OPEN".equals(c.status()) && !"SETTLED".equals(c.status())) continue;
+            if (!counts(c, Boolean.TRUE.equals(held.get(c.personId())))) continue;
             if (c.date().compareTo(from) < 0 || c.date().compareTo(to) > 0) continue;
             String grade = grades.get(c.personId());
             if (grade == null) continue;
@@ -98,6 +102,11 @@ public class Rollup {
             if (cents != null) total += cents;
         }
         return total;
+    }
+
+    /** True when the claim counts in live totals: OPEN or SETTLED, but not OPEN while its person is held. */
+    static boolean counts(Claim c, boolean held) {
+        return "SETTLED".equals(c.status()) || ("OPEN".equals(c.status()) && !held);
     }
 
     /** Record the figures that moved since {@code before}; nothing when none did. */

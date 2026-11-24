@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
+import { People } from '../people/people';
 
 export interface Claim {
   id: number;
@@ -30,9 +31,10 @@ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
 /** A status change a claim's buttons ask for. */
 export type ClaimAction = 'open' | 'settle' | 'void';
 
-/** Only OPEN and SETTLED claims count toward claimed, due-total and every total. */
-export function counts(c: Claim): boolean {
-  return c.status === 'OPEN' || c.status === 'SETTLED';
+/** Only OPEN and SETTLED claims count toward claimed, due-total and every total; a held person's
+ *  OPEN claims count in none. */
+export function counts(c: Claim, held: ReadonlySet<number>): boolean {
+  return c.status === 'SETTLED' || (c.status === 'OPEN' && !held.has(c.personId));
 }
 
 export interface ClaimValues {
@@ -57,6 +59,7 @@ export function money(cents: number): string {
 export class Claims {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  private readonly people = inject(People);
   private seq = 0;
 
   readonly list = signal<Claim[]>([]);
@@ -75,12 +78,13 @@ export class Claims {
   /** Each person's claimed, in cents (OPEN and SETTLED claims only). */
   readonly claimedCents = computed(() => {
     const out = new Map<number, number>();
-    for (const c of this.list()) if (counts(c)) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
+    const held = this.people.heldIds();
+    for (const c of this.list()) if (counts(c, held)) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
     return out;
   });
 
   readonly totalCents = computed(() =>
-    this.list().reduce((n, c) => (counts(c) ? n + toCents(c.amount) : n), 0),
+    this.list().reduce((n, c) => (counts(c, this.people.heldIds()) ? n + toCents(c.amount) : n), 0),
   );
 
   constructor() {

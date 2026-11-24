@@ -86,8 +86,9 @@ export class PeriodPanel {
     const rates = this.rates.list();
     const grades = new Map(this.people.list().map((p) => [p.id, p.grade]));
     const out = new Map<string, number>(periods.map((p) => [p.name, 0]));
+    const held = this.people.heldIds();
     for (const c of this.claims.list()) {
-      if (!counts(c)) continue;
+      if (!counts(c, held)) continue;
       const period = periodOf(periods, c.date);
       const grade = grades.get(c.personId);
       if (!period || grade === undefined) continue;

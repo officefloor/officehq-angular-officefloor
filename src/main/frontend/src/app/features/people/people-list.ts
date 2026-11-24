@@ -39,6 +39,7 @@ import { errorMessage } from '../../core/session';
             <th scope="col">Stated on</th>
             <th scope="col">Retired</th>
             <th scope="col">Retired from</th>
+            <th scope="col">On hold</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -55,6 +56,7 @@ import { errorMessage } from '../../core/session';
               <td data-testid="person-statement-date">{{ statements.byPerson().get(p.id)?.date ?? '' }}</td>
               <td data-testid="person-retired">{{ p.retiredFrom ? 'yes' : 'no' }}</td>
               <td data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</td>
+              <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
               <td><app-person-claims [personId]="p.id" [personName]="p.name" [grade]="p.grade" /></td>
               <td>
                 <button
@@ -92,6 +94,15 @@ import { errorMessage } from '../../core/session';
                 >
                   Retire
                 </button>
+                <button
+                  type="button"
+                  data-testid="person-hold-toggle"
+                  [attr.aria-label]="(p.held ? 'Release ' : 'Hold ') + p.name"
+                  [disabled]="holding() === p.id"
+                  (click)="toggleHold(p.id)"
+                >
+                  {{ p.held ? 'Release' : 'Hold' }}
+                </button>
                 @if (rowError()?.id === p.id) {
                   <p role="alert" data-testid="person-error">{{ rowError()?.message }}</p>
                 }
@@ -112,6 +123,7 @@ export class PeopleList {
   protected readonly rowError = signal<{ id: number; message: string } | null>(null);
   protected readonly stating = signal<number | null>(null);
   protected readonly retiring = signal<number | null>(null);
+  protected readonly holding = signal<number | null>(null);
 
   /** The people listed: retired people only when "show retired" is on. Totals count everyone. */
   protected readonly shown = computed(() =>
@@ -140,6 +152,20 @@ export class PeopleList {
     }
   }
 
+  /** Put the person on hold or take them off it; a refusal is shown on their row. */
+  protected async toggleHold(personId: number): Promise<void> {
+    if (this.holding() !== null) return;
+    this.rowError.set(null);
+    this.holding.set(personId);
+    try {
+      await this.people.toggleHold(personId);
+    } catch (err) {
+      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not change the hold.') });
+    } finally {
+      this.holding.set(null);
+    }
+  }
+
   /** Take the person's statement; a refusal is shown on their row. */
   protected async statement(personId: number): Promise<void> {
     if (this.stating() !== null) return;
@@ -165,11 +191,12 @@ export class PeopleList {
     const current = this.rates.current();
     const byPerson = this.claims.byPerson();
     const out = new Map<number, number | null>();
+    const held = this.people.heldIds();
     for (const p of this.people.list()) {
       let sum = 0;
       let frozen = false;
       for (const c of byPerson.get(p.id) ?? []) {
-        if (!counts(c)) continue;
+        if (!counts(c, held)) continue;
         const cents = claimDueCents(c, p.grade, rates);
         if (cents === undefined) continue;
         sum += cents;
