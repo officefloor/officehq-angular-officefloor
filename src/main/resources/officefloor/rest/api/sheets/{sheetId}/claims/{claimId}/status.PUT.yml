@@ -1,0 +1,4 @@
+# PUT /api/sheets/{sheetId}/claims/{claimId}/status: open, settle or void a claim.
+change:
+  class: net.officefloor.hq.app.claim.ChangeClaimStatus
+  govern: [ transaction ]

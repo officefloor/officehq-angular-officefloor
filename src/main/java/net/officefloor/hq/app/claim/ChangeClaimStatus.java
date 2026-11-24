@@ -1,0 +1,58 @@
+package net.officefloor.hq.app.claim;
+
+import net.officefloor.hq.app.Audit;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/**
+ * PUT /api/sheets/{sheetId}/claims/{claimId}/status: open a DRAFT claim, settle an OPEN claim, or
+ * void a DRAFT or OPEN claim. SETTLED and VOID claims cannot change status.
+ */
+public class ChangeClaimStatus {
+    public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+            @RequestBody ClaimStatusRequest request, ClaimStore store, Audit audit,
+            ObjectResponse<Claim> response) throws InvalidClaimException {
+        String sheet = sheetId == null ? "" : sheetId.trim();
+        String user = request == null || request.user() == null ? "" : request.user().trim();
+        String action = request == null || request.action() == null ? "" : request.action().trim();
+        if (user.isEmpty()) throw new InvalidClaimException("Sign in first.");
+        long id;
+        try {
+            id = Long.parseLong(claimId == null ? "" : claimId.trim());
+        } catch (NumberFormatException e) {
+            throw new InvalidClaimException("No such claim on this sheet.");
+        }
+        Claim claim = store.find(sheet, id);
+        if (claim == null) throw new InvalidClaimException("No such claim on this sheet.");
+        String from = claim.status();
+        String to;
+        String event;
+        switch (action) {
+            case "open" -> {
+                if (!"DRAFT".equals(from)) throw new InvalidClaimException("Only a draft claim can be opened.");
+                to = "OPEN";
+                event = "CLAIM_OPENED";
+            }
+            case "settle" -> {
+                if (!"OPEN".equals(from)) throw new InvalidClaimException("Only an open claim can be settled.");
+                to = "SETTLED";
+                event = "CLAIM_SETTLED";
+            }
+            case "void" -> {
+                if (!"DRAFT".equals(from) && !"OPEN".equals(from))
+                    throw new InvalidClaimException("Only a draft or open claim can be voided.");
+                to = "VOID";
+                event = "CLAIM_VOIDED";
+            }
+            default -> throw new InvalidClaimException("Unknown claim action.");
+        }
+        // Only move from the status read, so a concurrent change by another user is refused.
+        if (!store.changeStatus(sheet, id, from, to))
+            throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
+        Claim saved = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to);
+        audit.change(event, sheet, user, "person=" + store.personName(sheet, saved.personId()),
+                "amount=" + saved.amount(), "date=" + saved.date());
+        response.send(saved);
+    }
+}

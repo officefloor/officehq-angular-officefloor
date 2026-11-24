@@ -11,6 +11,17 @@ export interface Claim {
   /** yyyy-mm-dd */
   date: string;
   note: string;
+  status: ClaimStatus;
+}
+
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+
+/** A status change a claim's buttons ask for. */
+export type ClaimAction = 'open' | 'settle' | 'void';
+
+/** Only OPEN and SETTLED claims count toward claimed, due-total and every total. */
+export function counts(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'SETTLED';
 }
 
 export interface ClaimValues {
@@ -50,14 +61,16 @@ export class Claims {
     return out;
   });
 
-  /** Each person's claimed, in cents. */
+  /** Each person's claimed, in cents (OPEN and SETTLED claims only). */
   readonly claimedCents = computed(() => {
     const out = new Map<number, number>();
-    for (const c of this.list()) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
+    for (const c of this.list()) if (counts(c)) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
     return out;
   });
 
-  readonly totalCents = computed(() => this.list().reduce((n, c) => n + toCents(c.amount), 0));
+  readonly totalCents = computed(() =>
+    this.list().reduce((n, c) => (counts(c) ? n + toCents(c.amount) : n), 0),
+  );
 
   constructor() {
     effect(() => {
@@ -100,6 +113,16 @@ export class Claims {
     const sheet = this.requireSheet();
     const c = await firstValueFrom(
       this.http.put<Claim>(`${this.url(sheet)}/claims/${id}`, { ...v, user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
+    }
+  }
+
+  async changeStatus(id: number, action: ClaimAction): Promise<void> {
+    const sheet = this.requireSheet();
+    const c = await firstValueFrom(
+      this.http.put<Claim>(`${this.url(sheet)}/claims/${id}/status`, { action, user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));

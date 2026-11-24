@@ -1,7 +1,7 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { errorMessage } from '../../core/session';
 import { Rates, dueCents } from '../rates/rates';
-import { Claim, Claims, money, toCents } from './claims';
+import { Claim, ClaimAction, Claims, money, toCents } from './claims';
 
 const AMOUNT = /^\d+(\.\d{1,2})?$/;
 
@@ -54,6 +54,34 @@ const AMOUNT = /^\d+(\.\d{1,2})?$/;
           <span data-testid="claim-date">{{ c.date }}</span>
           <span data-testid="claim-due">{{ due(c) }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
+          <span data-testid="claim-status">{{ c.status }}</span>
+          <button
+            type="button"
+            data-testid="claim-open"
+            [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="act(c, 'open')"
+          >
+            Open
+          </button>
+          <button
+            type="button"
+            data-testid="claim-settle"
+            [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="act(c, 'settle')"
+          >
+            Settle
+          </button>
+          <button
+            type="button"
+            data-testid="claim-void"
+            [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="act(c, 'void')"
+          >
+            Void
+          </button>
           <button
             type="button"
             data-testid="claim-edit"
@@ -64,6 +92,9 @@ const AMOUNT = /^\d+(\.\d{1,2})?$/;
           </button>
           @if (editing() === c.id) {
             <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+          }
+          @if (rowError()?.id === c.id) {
+            <p role="alert" data-testid="claim-error">{{ rowError()?.message }}</p>
           }
         </li>
       }
@@ -84,6 +115,23 @@ export class PersonClaims {
   protected readonly editing = signal<number | null>(null);
   protected readonly error = signal('');
   protected readonly busy = signal(false);
+  /** The refusal of the last action taken on a claim's row, shown on that row. */
+  protected readonly rowError = signal<{ id: number; message: string } | null>(null);
+  protected readonly acting = signal<number | null>(null);
+
+  /** Open, settle or void a claim; a change its status does not allow is refused on the row. */
+  protected async act(c: Claim, action: ClaimAction): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    this.acting.set(c.id);
+    try {
+      await this.claims.changeStatus(c.id, action);
+    } catch (err) {
+      this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not change the claim.') });
+    } finally {
+      this.acting.set(null);
+    }
+  }
 
   /** The claim's amount times its person's grade rate / 100, rounded half up; n/a with no rate. */
   protected due(c: Claim): string {
@@ -96,6 +144,7 @@ export class PersonClaims {
   }
 
   protected open(c: Claim): void {
+    this.rowError.set(null);
     this.editing.set(c.id);
     this.amount.set(c.amount);
     this.date.set(c.date);
