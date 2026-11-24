@@ -1,0 +1,64 @@
+{
+  "checkpoint": 191,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp191_clerk-limit-per-grade",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The clerk limit can be set per grade (settings, SETTING_CHANGED key=clerk-limit-<grade>\nvalue=<amount>, dated like the floor; blank means none): for a claim, the limit in force is its\nperson's grade's limit on the sheet's today when one is set, else the sheet's.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe clerk limit can be set per grade (settings, SETTING_CHANGED key=clerk-limit-<grade>\nvalue=<amount>, dated like the floor; blank means none): for a claim, the limit in force is its\nperson's grade's limit on the sheet's today when one is set, else the sheet's.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6b37e7a590d9a4635400117227cd092b83de20f4",
+  "reset_sha": "",
+  "preagent_sha": "2900ba1ded6f741a259e493d8ac81cd5ced5762b",
+  "prev_sha": "2900ba1ded6f741a259e493d8ac81cd5ced5762b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5893036,
+    "input_tokens": 78,
+    "output_tokens": 16284,
+    "cache_read_tokens": 2712838,
+    "cache_creation_tokens": 90093,
+    "num_turns": 40,
+    "duration_ms": 723329,
+    "duration_api_ms": 158053,
+    "model": "claude-opus-5-5",
+    "session_id": "8aa0d05a-6123-49e0-8965-98ffbcffa3ff",
+    "stop_reason": "success",
+    "result_text": "Per-grade clerk limits work: the main \"clerk limit per grade\" test and scenarios 2 and 3 pass. Scenario 1 still fails, at a step that has nothing to do with clerk limits, and I left it failing rather than change an unrelated rule without asking.\n\n**What changed**\n- **Settings:** grades A, B and C each have a dated clerk-limit field with a \"from\" date. Blank means none. Saving writes `SETTING_CHANGED key=clerk-limit-<grade> value=<amount>`, ending with `from=<date>` when a date is given. These records go after the per-grade proof-threshold records. Each grade's limit in force on the sheet's today is shown in `setting-clerk-limit-<grade>-current`.\n- **Settling a claim:** the limit used is the person's grade's own limit on the sheet's today, if one is set; otherwise it's the sheet's limit. A clerk's settle above that limit goes to PENDING; stewards are not limited, as before. The change is in `ApplyClaimAction.java`, with the lookup in `Sheet.clerkLimitFor`.\n- **Data and API:** the values are stored as ordinary dated settings under the key `clerk-limit-<grade>`, so no database migration was needed. The request takes `clerkLimitA/B/C` and their `...From` dates, and the sheet response returns `gradeClerkLimit`.\n\n**Why scenario 1 fails**\nThe test has a steward move a draft claim of \u22121.00 (a correction) from Cam to Ben. It expects the move to succeed and a `CLAIM_REASSIGNED` audit line. The app refuses any move of a correction (\"A correction cannot be moved to another person\"), in `ApplyReassign.java:32` and the same check in `BulkReassignClaims.java:59`. When I switched that check off temporarily, all 4 tests passed. I then put the file back exactly as it was.\n\n**Decision for you:** dropping that rule would make all 4 tests pass, but it's outside this change and would let a correction end up under a different person from the claim it corrects. If you want it dropped, I'll remove it from both single and bulk reassign and update the doc comment.\n\nThe first `bin/e2e` run also failed two tests with \"connection refused\" because the app wasn't up yet. The rerun didn't hit that.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5893036,
+        "num_turns": 40,
+        "duration_ms": 723329,
+        "duration_api_ms": 158053,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp191.agent.jsonl",
+  "agent_diff_file": "cp191.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
