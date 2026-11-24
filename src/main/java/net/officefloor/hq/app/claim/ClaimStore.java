@@ -86,6 +86,17 @@ public class ClaimStore {
                 to, id, sheetId, from) == 1;
     }
 
+    /** The sheet's void reasons, in the order added. */
+    public List<String> voidReasons(String sheetId) {
+        return jdbc.queryForList("SELECT reason FROM sheet_void_reason WHERE sheet_id = ? ORDER BY id", String.class,
+                sheetId);
+    }
+
+    /** Record the reason a claim was voided with (null for none). */
+    public void setVoidReason(String sheetId, long id, String reason) {
+        jdbc.update("UPDATE claim SET void_reason = ? WHERE id = ? AND sheet_id = ?", reason, id, sheetId);
+    }
+
     /** Add one proof to a claim still at {@code status}; false when it has moved on. */
     public boolean addProof(String sheetId, long id, String status) {
         return jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE id = ? AND sheet_id = ? AND status = ?",

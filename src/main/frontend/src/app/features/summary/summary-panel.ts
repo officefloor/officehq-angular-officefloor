@@ -4,6 +4,7 @@ import { money } from '../claims/claims';
 import { GRADES, People, gradeOn } from '../people/people';
 import { Periods } from '../periods/periods';
 import { DueTotals } from './due-totals';
+import { VoidReasons } from '../settings/void-reasons';
 
 /** The sheet at a glance, from the same figures the lists show: per grade, the people on it today
  *  (retired people excluded), their due-totals added up and how many are active; per period, its due-total; per
@@ -85,12 +86,32 @@ import { DueTotals } from './due-totals';
           }
         </tbody>
       </table>
+      @if (voidReasons.list().length) {
+        <table>
+          <caption>By void reason (VOID claims)</caption>
+          <thead>
+            <tr>
+              <th scope="col">Reason</th>
+              <th scope="col">Claims</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of voidReasons.list(); track r.reason) {
+              <tr>
+                <th scope="row">{{ r.reason }}</th>
+                <td [attr.data-testid]="'summary-void-' + r.reason + '-count'">{{ r.count }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
     </section>
   `,
 })
 export class SummaryPanel {
   protected readonly periods = inject(Periods);
   protected readonly dueTotals = inject(DueTotals);
+  protected readonly voidReasons = inject(VoidReasons);
   private readonly people = inject(People);
   private readonly session = inject(Session);
   protected readonly money = money;

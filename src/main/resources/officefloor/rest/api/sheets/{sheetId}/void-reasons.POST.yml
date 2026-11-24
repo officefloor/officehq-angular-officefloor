@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/void-reasons: add a void reason to the sheet.
+add:
+  class: net.officefloor.hq.app.settings.AddVoidReason
+  govern: [ transaction ]

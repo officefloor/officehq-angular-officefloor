@@ -5,6 +5,7 @@ import { Settings } from '../settings/settings';
 import { People, Person, gradeOn } from '../people/people';
 import { Periods, periodOf } from '../periods/periods';
 import { Claim, ClaimAction, Claims, deferred, money, overdue } from './claims';
+import { VoidReasons } from '../settings/void-reasons';
 
 const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
 
@@ -273,6 +274,17 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
           >
             Add proof
           </button>
+          @if (voidReasons.list().length) {
+            <label>
+              <span class="visually-hidden">Reason to void claim of {{ c.amount }} on {{ c.date }}</span>
+              <select data-testid="claim-void-reason" (change)="setVoidReason(c.id, selected($event))">
+                <option value="" [selected]="!voidReasonOf(c.id)">Void reason</option>
+                @for (r of voidReasons.list(); track r.reason) {
+                  <option [value]="r.reason" [selected]="voidReasonOf(c.id) === r.reason">{{ r.reason }}</option>
+                }
+              </select>
+            </label>
+          }
           <button
             type="button"
             data-testid="claim-void"
@@ -571,6 +583,19 @@ export class PersonClaims {
     return deferred(c, this.session.today());
   }
 
+  protected readonly voidReasons = inject(VoidReasons);
+  /** The reason chosen for voiding each claim, by claim id. */
+  protected readonly voidChoices = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected voidReasonOf(id: number): string {
+    return this.voidChoices().get(id) ?? '';
+  }
+
+  protected setVoidReason(id: number, reason: string): void {
+    this.voidChoices.update((m) => new Map(m).set(id, reason));
+    if (this.rowError()?.id === id) this.rowError.set(null);
+  }
+
   protected setRejectReason(id: number, reason: string): void {
     this.rejectReasons.update((m) => new Map(m).set(id, reason));
   }
@@ -581,9 +606,14 @@ export class PersonClaims {
     this.rowError.set(null);
     this.acting.set(c.id);
     try {
-      const reason = action === 'reject' ? (this.rejectReasons().get(c.id) ?? '').trim() : '';
+      const reason = action === 'reject' ? (this.rejectReasons().get(c.id) ?? '').trim()
+        : action === 'void' ? this.voidReasonOf(c.id) : '';
       await this.claims.changeStatus(c.id, action, reason);
       if (action === 'reject') this.setRejectReason(c.id, '');
+      if (action === 'void') {
+        this.voidChoices.update((m) => { const n = new Map(m); n.delete(c.id); return n; });
+        void this.voidReasons.reload();
+      }
     } catch (err) {
       this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not change the claim.') });
     } finally {

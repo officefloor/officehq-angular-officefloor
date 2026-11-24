@@ -86,6 +86,16 @@ final class ClaimStatusChanger {
                     if (!"DRAFT".equals(from) && !"OPEN".equals(from) && !"PENDING".equals(from))
                         throw new InvalidClaimException("Only a draft, open, pending or settled claim can be voided.");
                 }
+                // While the sheet has void reasons, a void needs one chosen from them.
+                java.util.List<String> reasons = store.voidReasons(sheet);
+                if (reasons.isEmpty()) {
+                    reason = null;
+                } else {
+                    reason = reason == null ? "" : reason.trim();
+                    if (reason.isEmpty()) throw new InvalidClaimException("Choose a reason to void the claim.");
+                    if (!reasons.contains(reason))
+                        throw new InvalidClaimException(reason + " is not one of the sheet's void reasons.");
+                }
                 to = "VOID";
                 event = "CLAIM_VOIDED";
             }
@@ -104,6 +114,7 @@ final class ClaimStatusChanger {
                 : store.changeStatus(sheet, id, from, to);
         if (!changed)
             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
+        if ("VOID".equals(to)) store.setVoidReason(sheet, id, reason);
         // Opening numbers the claim; voiding keeps its number (never reused), carried on its audit line.
         String due = "SETTLED".equals(to) ? store.find(sheet, id).due() : claim.due();
         String number = claim.number();
@@ -123,6 +134,10 @@ final class ClaimStatusChanger {
             fields = java.util.Arrays.copyOf(fields, fields.length + 1);
             fields[fields.length - 1] = "reversed=" + (claim.due() == null ? "n/a" : claim.due());
         } else if ("reject".equals(action)) {
+            fields = java.util.Arrays.copyOf(fields, fields.length + 1);
+            fields[fields.length - 1] = "reason=" + reason;
+        }
+        if ("VOID".equals(to) && reason != null) {
             fields = java.util.Arrays.copyOf(fields, fields.length + 1);
             fields[fields.length - 1] = "reason=" + reason;
         }

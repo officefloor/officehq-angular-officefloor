@@ -9,13 +9,14 @@ import { RatePanel } from '../rates/rate-panel';
 import { PeriodPanel } from '../periods/period-panel';
 import { SettingsPanel } from '../settings/settings-panel';
 import { HolidayPanel } from '../settings/holiday-panel';
+import { VoidReasonPanel } from '../settings/void-reason-panel';
 import { SummaryPanel } from '../summary/summary-panel';
 import { SheetHeader } from '../summary/sheet-header';
 
 // The one screen: sign in by name, then choose a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [SheetHeader, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, PeopleList, SummaryPanel],
+  imports: [SheetHeader, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, PeopleList, SummaryPanel],
   template: `
     <app-sheet-header />
     @if (session.user(); as user) {
@@ -28,6 +29,7 @@ import { SheetHeader } from '../summary/sheet-header';
         <app-period-panel />
         <app-settings-panel />
         <app-holiday-panel />
+        <app-void-reason-panel />
         <app-people-list />
         <app-summary-panel />
       }
