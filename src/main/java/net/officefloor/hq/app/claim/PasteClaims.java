@@ -75,7 +75,7 @@ public class PasteClaims {
             Person p = people.findByName(sheet, name);
             if (p == null) throw new InvalidClaimException(name + " is not on this sheet.");
             ClaimInput in = ClaimInput.of(new ClaimRequest(amount, date, note, user, null), today);
-            ClaimGuard.notClosed(periods, sheet, in.date());
+            ClaimGuard.notClosed(periods, sheet, store.dueByFor(sheet, p.id(), in.date()));
             ClaimGuard.notAfterRetirement(people, sheet, p.id(), in.date());
             ClaimGuard.corrects(store, sheet, p.id(), in);
             return new Line(p, in);

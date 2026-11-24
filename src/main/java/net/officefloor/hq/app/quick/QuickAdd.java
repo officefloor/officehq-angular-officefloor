@@ -41,11 +41,14 @@ public class QuickAdd {
         if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
         PersonInput person = PersonInput.of(new PersonRequest(name, "A", user, null, null, null));
         ClaimInput claim = ClaimInput.of(new ClaimRequest(amount, "", "", user, null), roles.claimDefaultDate(sheet, today));
-        String closed = periods.closedOn(sheet, claim.date());
+        Person p = people.findByName(sheet, person.name());
+        // the claim's period is the one containing the due-by it would be fixed with
+        LocalDate dueBy = p != null ? claims.dueByFor(sheet, p.id(), claim.date())
+                : claim.date().plusDays(claims.termsForGrade(sheet, "A", claim.date()));
+        String closed = periods.closedOn(sheet, dueBy);
         if (closed != null)
             throw new InvalidClaimException("Period " + closed + " is closed; its claims cannot change.");
 
-        Person p = people.findByName(sheet, person.name());
         boolean added = p == null;
         if (added) {
             Rollup.Snapshot before = rollup.snapshot(sheet);

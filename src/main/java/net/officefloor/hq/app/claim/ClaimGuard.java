@@ -4,7 +4,7 @@ import java.time.LocalDate;
 import net.officefloor.hq.app.period.PeriodStore;
 import net.officefloor.hq.app.person.PersonStore;
 
-/** Refuses a change to a claim dated inside a closed period, dated after its person's retirement, or a
+/** Refuses a change to a claim whose due-by falls inside a closed period, dated after its person's retirement, or a
  *  correction that does not name a settled claim of its person. */
 final class ClaimGuard {
 
@@ -15,6 +15,11 @@ final class ClaimGuard {
         String closed = periods.closedOn(sheetId, date);
         if (closed != null)
             throw new InvalidClaimException("Period " + closed + " is closed; its claims cannot change.");
+    }
+
+    /** Refuses a change to a claim whose period (the one containing its due-by) is closed. */
+    static void notClosed(PeriodStore periods, String sheetId, Claim claim) throws InvalidClaimException {
+        notClosed(periods, sheetId, LocalDate.parse(claim.dueBy()));
     }
 
     /** Refuses a claim whose editor another user holds open. */

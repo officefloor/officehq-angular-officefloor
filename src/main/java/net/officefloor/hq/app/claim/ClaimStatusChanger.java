@@ -27,7 +27,7 @@ final class ClaimStatusChanger {
         if (settings.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
         Claim claim = store.find(sheet, id);
         if (claim == null) throw new InvalidClaimException("No such claim on this sheet.");
-        ClaimGuard.notClosed(periods, sheet, LocalDate.parse(claim.date()));
+        ClaimGuard.notClosed(periods, sheet, claim);
         if ("resettle".equals(action)) return resettle(sheet, user, claim, store, settings, audit, rollup);
         String from = claim.status();
         String to;
@@ -228,7 +228,7 @@ final class ClaimStatusChanger {
      *  holding the claim's date, or "" when none does. */
     static String numberingSequence(String sheet, Claim claim, PeriodStore periods, SettingsStore settings) {
         if (!settings.periodNumberingOn(sheet)) return null;
-        String period = periods.nameOn(sheet, LocalDate.parse(claim.date()));
+        String period = periods.nameOn(sheet, LocalDate.parse(claim.dueBy()));
         return period == null ? "" : period;
     }
 }

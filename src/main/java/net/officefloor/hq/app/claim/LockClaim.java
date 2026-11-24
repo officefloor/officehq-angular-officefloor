@@ -28,7 +28,7 @@ public class LockClaim {
         if (claim == null) throw new InvalidClaimException("No such claim on this sheet.");
         if (!"DRAFT".equals(claim.status()))
             throw new InvalidClaimException("Only a draft claim can be edited; void it and add a new one.");
-        ClaimGuard.notClosed(periods, sheet, LocalDate.parse(claim.date()));
+        ClaimGuard.notClosed(periods, sheet, claim);
         ClaimGuard.notLockedByOther(claim, user);
         if (!store.lock(sheet, id, user))
             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");

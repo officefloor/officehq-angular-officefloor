@@ -30,7 +30,7 @@ public class AddClaim {
             throw new InvalidClaimException("No such person on this sheet.");
         }
         if (!store.personOnSheet(sheet, person)) throw new InvalidClaimException("No such person on this sheet.");
-        ClaimGuard.notClosed(periods, sheet, in.date());
+        ClaimGuard.notClosed(periods, sheet, store.dueByFor(sheet, person, in.date()));
         ClaimGuard.notAfterRetirement(people, sheet, person, in.date());
         ClaimGuard.corrects(store, sheet, person, in);
         Rollup.Snapshot before = rollup.snapshot(sheet);

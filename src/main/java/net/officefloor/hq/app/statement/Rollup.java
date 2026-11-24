@@ -121,7 +121,7 @@ public class Rollup {
         return cap != null && due > cap ? cap : due;
     }
 
-    /** The due-total of the claims that counted at the end of {@code to} (by their status log; OPEN, PENDING and SETTLED, but not OPEN ones held on their date) dated from {@code from} to {@code to}
+    /** The due-total of the claims that counted at the end of {@code to} (by their status log; OPEN, PENDING and SETTLED, but not OPEN ones held on their date) with a due-by from {@code from} to {@code to}
      *  (yyyy-mm-dd, inclusive), in cents; a claim with no figure adds nothing. */
     public long dueCentsBetween(String sheetId, String from, String to) {
         long total = 0;
@@ -129,7 +129,7 @@ public class Rollup {
         return total;
     }
 
-    /** Each person's due-total (as {@link #dueCentsBetween}) for claims dated from {@code from} to
+    /** Each person's due-total (as {@link #dueCentsBetween}) for claims with a due-by from {@code from} to
      *  {@code to}, in cents, for every person on the sheet (0 with none), in the order added. */
     public Map<Long, Long> dueCentsByPersonBetween(String sheetId, String from, String to) {
         List<Rate> rateList = rates.list(sheetId);
@@ -145,7 +145,8 @@ public class Rollup {
         for (Claim c : claims.list(sheetId)) {
             Person p = grades.get(c.personId());
             if (p == null) continue;
-            if (c.date().compareTo(from) < 0 || c.date().compareTo(to) > 0) continue;
+            // a claim belongs to the period containing its due-by
+            if (c.dueBy().compareTo(from) < 0 || c.dueBy().compareTo(to) > 0) continue;
             // counted by the status it had at the end of the period's last day; its figure as shown now;
             // the live rules for deferred and held claims leave out only a claim OPEN or PENDING now
             String asOf = c.statusAsOf(to);

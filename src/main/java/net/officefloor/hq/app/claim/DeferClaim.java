@@ -36,7 +36,7 @@ public class DeferClaim {
         Claim claim = store.find(sheet, id);
         if (claim == null) throw new InvalidClaimException("No such claim on this sheet.");
         if (!"OPEN".equals(claim.status())) throw new InvalidClaimException("Only an open claim can be deferred.");
-        ClaimGuard.notClosed(periods, sheet, LocalDate.parse(claim.date()));
+        ClaimGuard.notClosed(periods, sheet, claim);
         if (raw.isEmpty()) throw new InvalidClaimException("Enter the date to defer the claim until.");
         LocalDate until;
         try {

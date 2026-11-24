@@ -33,7 +33,7 @@ public class AddProof {
         if (claim == null) throw new InvalidClaimException("No such claim on this sheet.");
         if ("SETTLED".equals(claim.status()) || "VOID".equals(claim.status()))
             throw new InvalidClaimException("A settled or void claim cannot take a proof.");
-        ClaimGuard.notClosed(periods, sheet, LocalDate.parse(claim.date()));
+        ClaimGuard.notClosed(periods, sheet, claim);
         if (!store.addProof(sheet, id, claim.status()))
             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
         Claim saved = store.find(sheet, id);

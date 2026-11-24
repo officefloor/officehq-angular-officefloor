@@ -49,7 +49,7 @@ public class ReassignClaim {
         if (claim.corrects() != null)
             throw new InvalidClaimException("A correction stays with the person whose claim it corrects.");
         LocalDate date = LocalDate.parse(claim.date());
-        ClaimGuard.notClosed(periods, sheet, date);
+        ClaimGuard.notClosed(periods, sheet, claim);
         ClaimGuard.notAfterRetirement(people, sheet, to.id(), date);
         String fromName = store.personName(sheet, claim.personId());
         Rollup.Snapshot before = rollup.snapshot(sheet);

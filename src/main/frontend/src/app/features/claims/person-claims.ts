@@ -491,9 +491,9 @@ export class PersonClaims {
     return overdue(c, this.session.today());
   }
 
-  /** The name of the period whose dates contain the claim's date; empty when none does. */
+  /** The name of the period whose dates contain the claim's due-by; empty when none does. */
   protected period(c: Claim): string {
-    return periodOf(this.periods.list(), c.date)?.name ?? '';
+    return periodOf(this.periods.list(), c.dueBy)?.name ?? '';
   }
 
   protected checked(e: Event): boolean {
@@ -553,7 +553,7 @@ export class PersonClaims {
       this.rowError.set({ id: c.id, message: 'Only a draft claim can be edited; void it and add a new one.' });
       return;
     }
-    const closed = periodOf(this.periods.list(), c.date);
+    const closed = periodOf(this.periods.list(), c.dueBy);
     if (closed?.closed) {
       this.rowError.set({ id: c.id, message: `Period ${closed.name} is closed; its claims cannot change.` });
       return;

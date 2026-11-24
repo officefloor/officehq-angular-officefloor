@@ -51,7 +51,7 @@ public class SplitClaim {
         if (claim.deferredOn(today))
             throw new InvalidClaimException("The claim is deferred until " + claim.deferredUntil() + "; it cannot be split.");
         LocalDate date = LocalDate.parse(claim.date());
-        ClaimGuard.notClosed(periods, sheet, date);
+        ClaimGuard.notClosed(periods, sheet, claim);
         if (raw.isEmpty()) throw new InvalidClaimException("Enter the amount to split off.");
         if (!AMOUNT.matcher(raw).matches()) throw new InvalidClaimException("Enter an amount with up to two decimals.");
         long cents = cents(raw);

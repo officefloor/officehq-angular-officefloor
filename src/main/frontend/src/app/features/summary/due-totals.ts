@@ -66,7 +66,7 @@ export class DueTotals {
   });
 
   /** Each period's live due-total per person in cents: the due figures (as shown now) of the
-   *  person's claims whose date falls in it and that counted (OPEN, PENDING or SETTLED, by their
+   *  person's claims whose due-by falls in it and that counted (OPEN, PENDING or SETTLED, by their
    *  status log) at the end of its last day; a claim with no figure adds nothing. Every
    *  person has an entry (0 with none) for every period. */
   readonly byPeriodPersonLive = computed(() => {
@@ -82,7 +82,7 @@ export class DueTotals {
     const held = this.people.holdsById();
     const today = this.session.today();
     for (const c of this.claims.list()) {
-      const period = periodOf(periods, c.date);
+      const period = periodOf(periods, c.dueBy);
       const person = people.get(c.personId);
       if (!period || person === undefined) continue;
       // counted by the status it had at the end of the period's last day, its figure as shown now

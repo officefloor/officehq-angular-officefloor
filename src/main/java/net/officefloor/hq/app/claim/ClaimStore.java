@@ -204,6 +204,17 @@ public class ClaimStore {
         String grade = grades.isEmpty()
                 ? jdbc.queryForObject("SELECT grade FROM person WHERE sheet_id = ? AND id = ?", String.class, sheetId, personId)
                 : grades.get(0);
+        return termsForGrade(sheetId, grade, date);
+    }
+
+    /** The due-by a claim of the person dated {@code date} would be fixed with: its date plus the person's terms. */
+    public java.time.LocalDate dueByFor(String sheetId, long personId, java.time.LocalDate date) {
+        return date.plusDays(termsFor(sheetId, personId, date));
+    }
+
+    /** The terms in days of the grade in force on {@code date}: its own terms when recorded, else the
+     *  sheet's terms in force on it (14 before any). */
+    public int termsForGrade(String sheetId, String grade, java.time.LocalDate date) {
         List<Long> own = jdbc.queryForList("SELECT amount FROM setting_value WHERE sheet_id = ? AND setting_key = ?"
                 + " AND from_date <= ? ORDER BY from_date DESC FETCH FIRST 1 ROW ONLY",
                 Long.class, sheetId, "terms-" + grade, Date.valueOf(date));
@@ -220,7 +231,7 @@ public class ClaimStore {
 
     /** Add a claim, fixing its due-by: its date plus the terms for its person in force on that date. */
     public synchronized Claim add(String sheetId, long personId, ClaimInput in) {
-        java.time.LocalDate dueBy = in.date().plusDays(termsFor(sheetId, personId, in.date()));
+        java.time.LocalDate dueBy = dueByFor(sheetId, personId, in.date());
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
@@ -274,7 +285,8 @@ public class ClaimStore {
     /**
      * Add the OPEN claim split off {@code original}: {@code cents}, the original's person, date and
      * note, opened by {@code user}, its due-by fixed now from the terms in force on its date, listed
-     * as the newest claim and recording the original's number as split-from.
+     * as the newest claim, recording the original's number as split-from and, as a split is judged by
+     * the original alone, a late entry when the original is one.
      */
     public synchronized Claim addSplit(String sheetId, Claim original, long cents, String user) {
         java.time.LocalDate date = java.time.LocalDate.parse(original.date());
@@ -282,8 +294,8 @@ public class ClaimStore {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, status, opened_by, due_by, split_from, list_seq)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
+                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, status, opened_by, due_by, split_from, late_entry, list_seq)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
                     new String[] {"ID"});
             ps.setString(1, sheetId);
             ps.setLong(2, original.personId());
@@ -294,7 +306,8 @@ public class ClaimStore {
             ps.setString(7, user);
             ps.setDate(8, Date.valueOf(dueBy));
             ps.setString(9, original.number());
-            ps.setString(10, sheetId);
+            ps.setBoolean(10, original.lateEntry());
+            ps.setString(11, sheetId);
             return ps;
         }, keys);
         long id = Objects.requireNonNull(keys.getKey()).longValue();
