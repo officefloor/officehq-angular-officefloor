@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/pools/{name}/members: add a member to a pool.
+add:
+  class: net.officefloor.hq.app.pool.AddPoolMember
+  govern: [ transaction ]

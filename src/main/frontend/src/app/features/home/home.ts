@@ -14,11 +14,12 @@ import { SummaryPanel } from '../summary/summary-panel';
 import { SheetHeader } from '../summary/sheet-header';
 import { AuditPanel } from '../audit/audit-panel';
 import { TemplatePanel } from '../claims/template-panel';
+import { PoolPanel } from '../pools/pool-panel';
 
 // The one screen: sign in by name, then choose a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [SheetHeader, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PeopleList, SummaryPanel, AuditPanel],
+  imports: [SheetHeader, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, PeopleList, SummaryPanel, AuditPanel],
   template: `
     <app-sheet-header />
     @if (session.user(); as user) {
@@ -33,6 +34,7 @@ import { TemplatePanel } from '../claims/template-panel';
         <app-holiday-panel />
         <app-void-reason-panel />
         <app-template-panel />
+        <app-pool-panel />
         <app-people-list />
         <app-summary-panel />
         <app-audit-panel />

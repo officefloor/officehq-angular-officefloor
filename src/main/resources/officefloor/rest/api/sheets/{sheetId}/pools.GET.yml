@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/pools: the sheet's pools, in the order added, with members and totals.
+list:
+  class: net.officefloor.hq.app.pool.ListPools
+  govern: [ readonly-transaction ]

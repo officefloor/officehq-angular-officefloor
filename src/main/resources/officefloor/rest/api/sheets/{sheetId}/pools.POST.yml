@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/pools: add a pool to the sheet.
+add:
+  class: net.officefloor.hq.app.pool.AddPool
+  govern: [ transaction ]
