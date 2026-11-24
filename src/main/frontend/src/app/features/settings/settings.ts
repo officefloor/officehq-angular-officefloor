@@ -30,6 +30,24 @@ export interface SheetSettings {
   gradeTerms: Record<string, number>;
   /** The cap with two decimals: the most a person's due-total can be; null when there is no cap. */
   cap: string | null;
+  /** Every value recorded for each dated key (floor, late-pct, terms, terms-<grade>, clerk-limit,
+   *  cap), in from-date order: two decimals, or days for terms; null for none. */
+  dated: Record<string, DatedValue[]>;
+}
+
+/** A dated setting's value recorded from a date (yyyy-mm-dd); null for none. */
+export interface DatedValue {
+  from: string;
+  value: string | null;
+}
+
+/** The value of a dated key in force on a date: the one with the latest from-date on or before it;
+ *  undefined when none is recorded on or before it (the key's starting value then serves). */
+export function datedOn(values: readonly DatedValue[] | undefined, date: string | null): string | null | undefined {
+  if (!values || date === null) return undefined;
+  let best: DatedValue | undefined;
+  for (const v of values) if (v.from <= date && (!best || best.from < v.from)) best = v;
+  return best === undefined ? undefined : best.value;
 }
 
 /** The terms a sheet starts with, in days. */
@@ -38,55 +56,93 @@ export const DEFAULT_TERMS = 14;
 /** The floor a sheet starts with, in cents. */
 export const DEFAULT_FLOOR_CENTS = 100;
 
+/** The floor, late percent and terms a sheet starts with, as shown. */
+const START: Record<string, string> = { floor: '1.00', 'late-pct': '0.00', terms: String(DEFAULT_TERMS) };
+
 /** "12.34" as 1234. */
 function cents(two: string): number {
   const [whole, frac = ''] = two.split('.');
   return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
 }
 
-/** The active sheet's settings (the clerk limit, the floor and the terms) and roles; re-read on every sheet load. */
+/** The active sheet's settings (the dated ones resolved on the sheet's today or a claim's date) and roles; re-read on every sheet load. */
 @Injectable({ providedIn: 'root' })
 export class Settings {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
   private seq = 0;
 
-  readonly clerkLimit = signal<string | null>(null);
+  /** Every value recorded per dated key; null until read. */
+  readonly dated = signal<Record<string, DatedValue[]> | null>(null);
   readonly roles = signal<Role[]>([]);
-  /** The floor with two decimals; null until read. */
-  readonly floor = signal<string | null>(null);
-  /** The floor in cents, the starting floor until read. */
-  readonly floorCents = computed(() => {
-    const f = this.floor();
-    return f === null ? DEFAULT_FLOOR_CENTS : cents(f);
+
+  /** The value of a dated key shown for the sheet's today: the one in force, else the key's
+   *  starting value (none for a key without one); null until read or when none. */
+  private current(key: string): string | null {
+    const dated = this.dated();
+    if (dated === null) return null;
+    const v = datedOn(dated[key], this.session.today());
+    return v === undefined ? (START[key] ?? null) : v;
+  }
+
+  /** The clerk limit in force on the sheet's today; null when there is none. */
+  readonly clerkLimit = computed(() => this.current('clerk-limit'));
+  /** The floor in force on the sheet's today (two decimals); null until read. */
+  readonly floor = computed(() => this.current('floor'));
+  /** The floor in cents in force on a date (the starting floor before any, or until read). */
+  readonly floorOn = computed(() => {
+    const values = this.dated()?.['floor'];
+    return (date: string) => {
+      const v = datedOn(values, date);
+      return v === undefined || v === null ? DEFAULT_FLOOR_CENTS : cents(v);
+    };
   });
-  /** The terms in days; null until read. */
-  readonly terms = signal<number | null>(null);
+  /** The terms in days in force on the sheet's today; null until read. */
+  readonly terms = computed(() => {
+    const t = this.current('terms');
+    return t === null ? null : Number(t);
+  });
   /** The terms in days, the starting terms until read. */
   readonly termsDays = computed(() => this.terms() ?? DEFAULT_TERMS);
-  /** The terms in days set per grade; a grade not listed uses the sheet's terms. Null until read. */
-  readonly gradeTerms = signal<Record<string, number> | null>(null);
-  /** The cap with two decimals; null when there is none (or until read). */
-  readonly cap = signal<string | null>(null);
+  /** The terms in days in force per grade on the sheet's today; a grade not listed uses the sheet's terms. Null until read. */
+  readonly gradeTerms = computed(() => {
+    const dated = this.dated();
+    if (dated === null) return null;
+    const out: Record<string, number> = {};
+    for (const key of Object.keys(dated)) {
+      if (!key.startsWith('terms-')) continue;
+      const v = this.current(key);
+      if (v !== null) out[key.slice('terms-'.length)] = Number(v);
+    }
+    return out;
+  });
+  /** The cap in force on the sheet's today (two decimals); null when there is none (or until read). */
+  readonly cap = computed(() => this.current('cap'));
   /** The cap in cents; null when there is none. */
   readonly capCents = computed(() => {
     const c = this.cap();
     return c === null ? null : cents(c);
   });
-  /** The late percent with two decimals; null until read. */
-  readonly latePct = signal<string | null>(null);
+  /** The late percent in force on the sheet's today (two decimals); null until read. */
+  readonly latePct = computed(() => this.current('late-pct'));
   /** The policy date as set; '' when unset, null until read. */
   readonly policyDate = signal<string | null>(null);
   /** The period numbering from-date as set; '' when off, null until read. */
   readonly periodNumberingFrom = signal<string | null>(null);
-  /** What a late charge and rounding need: the sheet's today, the terms, the late percent (0.00
-   *  until read) and the policy date in force (the one set, else the sheet's today). */
-  readonly late = computed(() => ({
-    today: this.session.today(),
-    terms: this.termsDays(),
-    bp: cents(this.latePct() ?? '0.00'),
-    policy: this.policyDate() || this.session.today(),
-  }));
+  /** What a late charge and rounding need: the sheet's today, the late percent in force on a
+   *  claim's date (0.00 before any, or until read) and the policy date in force (the one set, else
+   *  the sheet's today). */
+  readonly late = computed(() => {
+    const values = this.dated()?.['late-pct'];
+    return {
+      today: this.session.today(),
+      bpOn: (date: string) => {
+        const v = datedOn(values, date);
+        return v === undefined || v === null ? 0 : cents(v);
+      },
+      policy: this.policyDate() || this.session.today(),
+    };
+  });
   /** True while the settings are being read or saved. */
   readonly pending = signal(false);
 
@@ -103,28 +159,18 @@ export class Settings {
   }
 
   private apply(s: SheetSettings): void {
-    this.clerkLimit.set(s.clerkLimit);
+    this.dated.set(s.dated ?? {});
     this.roles.set(s.roles);
-    this.floor.set(s.floor);
-    this.terms.set(s.terms);
-    this.gradeTerms.set(s.gradeTerms ?? {});
-    this.latePct.set(s.latePct);
     this.policyDate.set(s.policyDate ?? '');
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
-    this.cap.set(s.cap ?? null);
   }
 
   private async reload(sheet: string | null): Promise<void> {
     const seq = ++this.seq;
-    this.clerkLimit.set(null);
+    this.dated.set(null);
     this.roles.set([]);
-    this.floor.set(null);
-    this.terms.set(null);
-    this.gradeTerms.set(null);
-    this.latePct.set(null);
     this.policyDate.set(null);
     this.periodNumberingFrom.set(null);
-    this.cap.set(null);
     if (!sheet) return;
     this.pending.set(true);
     try {
@@ -137,8 +183,9 @@ export class Settings {
     }
   }
 
-  async setSetting(key: string, value: string): Promise<void> {
-    await this.save('settings', { key, value, user: this.session.user() ?? '' });
+  /** Save a setting; a dated one is recorded from {@code from} (blank: the sheet's today). */
+  async setSetting(key: string, value: string, from = ''): Promise<void> {
+    await this.save('settings', { key, value, from, user: this.session.user() ?? '' });
   }
 
   async setRole(name: string, role: string): Promise<void> {

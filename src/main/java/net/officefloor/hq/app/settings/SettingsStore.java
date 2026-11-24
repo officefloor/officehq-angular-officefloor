@@ -5,7 +5,8 @@ import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Persists each sheet's settings: the clerk limit and the roles of user names. */
+/** Persists each sheet's settings: the dated settings (see {@link DatedSettings}), the policy date,
+ *  the period numbering from-date and the roles of user names. */
 @Repository
 public class SettingsStore {
 
@@ -16,65 +17,66 @@ public class SettingsStore {
     }
 
     public Settings get(String sheetId) {
-        Long limit = clerkLimit(sheetId);
         List<Role> roles = jdbc.query("SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
                 (rs, i) -> new Role(rs.getString("user_name"), rs.getString("role")), sheetId);
-        return new Settings(limit == null ? null : money(limit), roles, money(floor(sheetId)), terms(sheetId),
-                money(latePct(sheetId)), policyDateSet(sheetId), periodNumberingFromSet(sheetId), gradeTerms(sheetId),
-                cap(sheetId) == null ? null : money(cap(sheetId)));
-    }
-
-    /** The sheet's floor in cents: the least a claim's live due can be (1.00 unless set). */
-    public long floor(String sheetId) {
-        List<Long> found = jdbc.query("SELECT floor_cents FROM sheet WHERE id = ?",
-                (rs, i) -> rs.getLong("floor_cents"), sheetId);
-        return found.isEmpty() ? 100 : found.get(0);
-    }
-
-    public void setFloor(String sheetId, long cents) {
-        jdbc.update("UPDATE sheet SET floor_cents = ? WHERE id = ?", cents, sheetId);
-    }
-
-    /** The sheet's terms in days: a claim's due-by is its date plus these (14 unless set). */
-    public int terms(String sheetId) {
-        List<Integer> found = jdbc.query("SELECT terms_days FROM sheet WHERE id = ?",
-                (rs, i) -> rs.getInt("terms_days"), sheetId);
-        return found.isEmpty() ? 14 : found.get(0);
-    }
-
-    public void setTerms(String sheetId, int days) {
-        jdbc.update("UPDATE sheet SET terms_days = ? WHERE id = ?", days, sheetId);
-    }
-
-    /** The terms in days set for grades of the sheet, by grade; a grade not listed uses the sheet's terms. */
-    public java.util.Map<String, Integer> gradeTerms(String sheetId) {
-        java.util.Map<String, Integer> out = new java.util.TreeMap<>();
-        jdbc.query("SELECT grade, terms_days FROM grade_terms WHERE sheet_id = ?",
-                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out.put(rs.getString("grade"), rs.getInt("terms_days")),
-                sheetId);
-        return out;
-    }
-
-    /** Set a grade's own terms in days; null clears them (the grade then uses the sheet's terms). */
-    public synchronized void setGradeTerms(String sheetId, String grade, Integer days) {
-        if (days == null) {
-            jdbc.update("DELETE FROM grade_terms WHERE sheet_id = ? AND grade = ?", sheetId, grade);
-            return;
+        DatedSettings dated = dated(sheetId);
+        LocalDate today = today(sheetId);
+        String on = today == null ? "" : today.toString();
+        Long limit = dated.clerkLimitOn(today);
+        Long cap = dated.capOn(today);
+        java.util.Map<String, Integer> gradeTerms = new java.util.TreeMap<>();
+        for (String grade : GRADES) {
+            Integer t = today == null ? null : dated.gradeTermsOn(grade, on);
+            if (t != null) gradeTerms.put(grade, t);
         }
-        int n = jdbc.update("UPDATE grade_terms SET terms_days = ? WHERE sheet_id = ? AND grade = ?", days, sheetId, grade);
+        java.util.Map<String, List<Settings.Dated>> history = new java.util.TreeMap<>();
+        for (java.util.Map.Entry<String, List<DatedSettings.DatedValue>> e : dated.values().entrySet()) {
+            boolean days = e.getKey().equals(DatedSettings.TERMS) || e.getKey().startsWith(DatedSettings.TERMS + "-");
+            history.put(e.getKey(), e.getValue().stream().map(v -> new Settings.Dated(v.from(),
+                    v.amount() == null ? null : days ? Long.toString(v.amount()) : money(v.amount()))).toList());
+        }
+        return new Settings(limit == null ? null : money(limit), roles, money(dated.floorOn(on)), dated.termsOn(on),
+                money(dated.latePctOn(on)), policyDateSet(sheetId), periodNumberingFromSet(sheetId), gradeTerms,
+                cap == null ? null : money(cap), history);
+    }
+
+    /** The grades whose terms can be set. */
+    public static final List<String> GRADES = List.of("A", "B", "C");
+
+    private LocalDate today(String sheetId) {
+        List<java.sql.Date> found = jdbc.query("SELECT today FROM sheet WHERE id = ?", (rs, i) -> rs.getDate("today"), sheetId);
+        return found.isEmpty() || found.get(0) == null ? null : found.get(0).toLocalDate();
+    }
+
+    /** The sheet's dated settings: every value recorded, by key, in from-date order. */
+    public DatedSettings dated(String sheetId) {
+        java.util.Map<String, List<DatedSettings.DatedValue>> out = new java.util.TreeMap<>();
+        jdbc.query("SELECT setting_key, from_date, amount FROM setting_value WHERE sheet_id = ? ORDER BY setting_key, from_date",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out
+                        .computeIfAbsent(rs.getString("setting_key"), k -> new java.util.ArrayList<>())
+                        .add(new DatedSettings.DatedValue(rs.getDate("from_date").toLocalDate().toString(),
+                                rs.getObject("amount", Long.class))),
+                sheetId);
+        return new DatedSettings(out);
+    }
+
+    /** Record a dated setting's value (null: none) from a date; a value already recorded from that date is replaced. */
+    public synchronized void setDated(String sheetId, String key, LocalDate from, Long amount) {
+        int n = jdbc.update("UPDATE setting_value SET amount = ? WHERE sheet_id = ? AND setting_key = ? AND from_date = ?",
+                amount, sheetId, key, java.sql.Date.valueOf(from));
         if (n == 0)
-            jdbc.update("INSERT INTO grade_terms (sheet_id, grade, terms_days) VALUES (?, ?, ?)", sheetId, grade, days);
+            jdbc.update("INSERT INTO setting_value (sheet_id, setting_key, from_date, amount) VALUES (?, ?, ?, ?)",
+                    sheetId, key, java.sql.Date.valueOf(from), amount);
     }
 
-    /** The sheet's late percent in hundredths of a percent (0.00 unless set). */
-    public long latePct(String sheetId) {
-        List<Long> found = jdbc.query("SELECT late_bp FROM sheet WHERE id = ?",
-                (rs, i) -> rs.getLong("late_bp"), sheetId);
-        return found.isEmpty() ? 0 : found.get(0);
+    /** The clerk limit in cents in force on the sheet's today; null when there is none. */
+    public Long clerkLimit(String sheetId) {
+        return dated(sheetId).clerkLimitOn(today(sheetId));
     }
 
-    public void setLatePct(String sheetId, long bp) {
-        jdbc.update("UPDATE sheet SET late_bp = ? WHERE id = ?", bp, sheetId);
+    /** The cap in cents in force on the sheet's today: the most a person's due-total can be; null when there is none. */
+    public Long cap(String sheetId) {
+        return dated(sheetId).capOn(today(sheetId));
     }
 
     /** The policy date as set (yyyy-mm-dd), blank when unset. */
@@ -114,28 +116,6 @@ public class SettingsStore {
     public void setPeriodNumberingFrom(String sheetId, LocalDate date) {
         jdbc.update("UPDATE sheet SET period_numbering_from = ? WHERE id = ?",
                 date == null ? null : java.sql.Date.valueOf(date), sheetId);
-    }
-
-    /** The sheet's cap in cents: the most a person's due-total can be; null when there is no cap. */
-    public Long cap(String sheetId) {
-        List<Long> found = jdbc.query("SELECT cap_cents FROM sheet WHERE id = ?",
-                (rs, i) -> rs.getObject("cap_cents", Long.class), sheetId);
-        return found.isEmpty() ? null : found.get(0);
-    }
-
-    public void setCap(String sheetId, Long cents) {
-        jdbc.update("UPDATE sheet SET cap_cents = ? WHERE id = ?", cents, sheetId);
-    }
-
-    /** The sheet's clerk limit in cents; null when there is no limit. */
-    public Long clerkLimit(String sheetId) {
-        List<Long> found = jdbc.query("SELECT clerk_limit_cents FROM sheet WHERE id = ?",
-                (rs, i) -> rs.getObject("clerk_limit_cents", Long.class), sheetId);
-        return found.isEmpty() ? null : found.get(0);
-    }
-
-    public void setClerkLimit(String sheetId, Long cents) {
-        jdbc.update("UPDATE sheet SET clerk_limit_cents = ? WHERE id = ?", cents, sheetId);
     }
 
     /** The user name's role on the sheet: clerk unless set otherwise. */

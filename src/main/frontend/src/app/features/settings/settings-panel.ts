@@ -7,8 +7,12 @@ const MONEY = /^\d+(\.\d{1,2})?$/;
 const DAYS = /^\d{1,4}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ROLES = ['clerk', 'steward'];
+/** The settings saved from a from-date. */
+const DATED = ['clerk-limit', 'cap', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct'];
 
-/** The sheet's settings (the clerk limit, the cap, the floor, the terms, the late percent, the policy date and the period numbering from-date) and the roles of user names, with a form for each. */
+/** The sheet's settings (the clerk limit, the cap, the floor, the terms, the late percent, each saved
+ *  from a from-date, the policy date and the period numbering from-date) with the value of each in
+ *  force on the sheet's today, and the roles of user names, with a form for each. */
 @Component({
   selector: 'app-settings-panel',
   template: `
@@ -24,6 +28,16 @@ const ROLES = ['clerk', 'steward'];
           [value]="limit()"
           (input)="onLimit($event)"
         />
+        <label for="setting-clerk-limit-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-clerk-limit-from"
+          data-testid="setting-clerk-limit-from"
+          (focus)="focused = 'clerk-limit'"
+          type="text"
+          placeholder="yyyy-mm-dd"
+          [value]="fromOf('clerk-limit')"
+          (input)="onFrom('clerk-limit', $event)"
+        />
         <label for="setting-cap">Cap (the most a person's due-total can be; blank: no cap)</label>
         <input
           id="setting-cap"
@@ -32,6 +46,16 @@ const ROLES = ['clerk', 'steward'];
           inputmode="decimal"
           [value]="cap()"
           (input)="onCap($event)"
+        />
+        <label for="setting-cap-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-cap-from"
+          data-testid="setting-cap-from"
+          (focus)="focused = 'cap'"
+          type="text"
+          placeholder="yyyy-mm-dd"
+          [value]="fromOf('cap')"
+          (input)="onFrom('cap', $event)"
         />
         <label for="setting-floor">Floor (the least a claim's due can be)</label>
         <input
@@ -42,6 +66,16 @@ const ROLES = ['clerk', 'steward'];
           [value]="floor()"
           (input)="onFloor($event)"
         />
+        <label for="setting-floor-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-floor-from"
+          data-testid="setting-floor-from"
+          (focus)="focused = 'floor'"
+          type="text"
+          placeholder="yyyy-mm-dd"
+          [value]="fromOf('floor')"
+          (input)="onFrom('floor', $event)"
+        />
         <label for="setting-terms">Terms (days from a claim's date to its due-by)</label>
         <input
           id="setting-terms"
@@ -50,6 +84,16 @@ const ROLES = ['clerk', 'steward'];
           inputmode="numeric"
           [value]="terms()"
           (input)="onTerms($event)"
+        />
+        <label for="setting-terms-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-terms-from"
+          data-testid="setting-terms-from"
+          (focus)="focused = 'terms'"
+          type="text"
+          placeholder="yyyy-mm-dd"
+          [value]="fromOf('terms')"
+          (input)="onFrom('terms', $event)"
         />
         @for (g of grades; track g) {
           <label [for]="'setting-terms-' + g">Terms for grade {{ g }} (days; blank: the sheet's terms)</label>
@@ -61,6 +105,16 @@ const ROLES = ['clerk', 'steward'];
             [value]="gradeTerms()[g] ?? ''"
             (input)="onGradeTerms(g, $event)"
           />
+          <label [for]="'setting-terms-' + g + '-from'">From (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-terms-' + g + '-from'"
+            [attr.data-testid]="'setting-terms-' + g + '-from'"
+            (focus)="focused = 'terms-' + g"
+            type="text"
+            placeholder="yyyy-mm-dd"
+            [value]="fromOf('terms-' + g)"
+            (input)="onFrom('terms-' + g, $event)"
+          />
         }
         <label for="setting-late-pct">Late percent (added per full 30 days overdue)</label>
         <input
@@ -70,6 +124,16 @@ const ROLES = ['clerk', 'steward'];
           inputmode="decimal"
           [value]="latePct()"
           (input)="onLatePct($event)"
+        />
+        <label for="setting-late-pct-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-late-pct-from"
+          data-testid="setting-late-pct-from"
+          (focus)="focused = 'late-pct'"
+          type="text"
+          placeholder="yyyy-mm-dd"
+          [value]="fromOf('late-pct')"
+          (input)="onFrom('late-pct', $event)"
         />
         <label for="setting-policy-date">Policy date (blank: the sheet's today; claims before it round half up)</label>
         <input
@@ -197,6 +261,8 @@ export class SettingsPanel {
   /** The terms typed per grade. */
   protected readonly gradeTerms = signal<Record<string, string>>({});
   protected readonly latePct = signal('');
+  /** The from-date typed per dated setting (blank: the sheet's today). */
+  protected readonly froms = signal<Record<string, string>>({});
   /** The policy date typed; shows the one in force until typed into. */
   protected readonly policyDate = linkedSignal(() => this.settings.policyDate() ?? '');
   /** The period numbering from-date typed; shows the one set until typed into. */
@@ -260,6 +326,17 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected fromOf(key: string): string {
+    return this.froms()[key] ?? '';
+  }
+
+  protected onFrom(key: string, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.froms.update((f) => ({ ...f, [key]: value }));
+    this.edited.add(key);
+    this.settingsError.set('');
+  }
+
   protected onRoleUser(e: Event): void {
     this.roleUser.set((e.target as HTMLInputElement).value);
     this.roleError.set('');
@@ -318,6 +395,13 @@ export class SettingsPanel {
       this.settingsError.set('Enter a period numbering date as yyyy-mm-dd, or leave it blank.');
       return;
     }
+    for (const key of keys) {
+      const from = (this.froms()[key] ?? '').trim();
+      if (DATED.includes(key) && from && !ISO_DATE.test(from)) {
+        this.settingsError.set("Enter a from-date as yyyy-mm-dd, or leave it blank for the sheet's today.");
+        return;
+      }
+    }
     const values: Record<string, string> = {
       'clerk-limit': value,
       floor,
@@ -331,7 +415,7 @@ export class SettingsPanel {
     this.busy.set(true);
     try {
       for (const key of keys) {
-        await this.settings.setSetting(key, values[key]);
+        await this.settings.setSetting(key, values[key], DATED.includes(key) ? (this.froms()[key] ?? '').trim() : '');
         this.edited.delete(key);
       }
     } catch (err) {

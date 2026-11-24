@@ -10,6 +10,7 @@ import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonStore;
 import net.officefloor.hq.app.rate.Rate;
 import net.officefloor.hq.app.rate.RateStore;
+import net.officefloor.hq.app.settings.DatedSettings;
 import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.sheet.SheetStore;
 import net.officefloor.web.ObjectResponse;
@@ -46,9 +47,7 @@ public class TakeStatement {
             if (person == null) throw new InvalidPersonException("No such person on this sheet.");
             Rollup.Snapshot before = rollup.snapshot(sheet);
             List<Rate> rateList = rates.list(sheet);
-            long floor = settings.floor(sheet);
-            int terms = settings.terms(sheet);
-            long lateBp = settings.latePct(sheet);
+            DatedSettings dated = settings.dated(sheet);
             LocalDate policy = settings.policyDate(sheet);
             long sum = 0;
             int counted = 0;
@@ -62,16 +61,16 @@ public class TakeStatement {
                     continue;
                 }
                 counted++;
-                Long cents = Dues.figure(c, person.gradeOn(c.date()), rateList, floor, policy);
+                Long cents = Dues.figure(c, person.gradeOn(c.date()), rateList, dated, policy);
                 if (cents != null) {
                     // The statement binds the figure; its late charge keeps following the sheet's today.
-                    sum += cents + Dues.late(c, cents, today, terms, lateBp, policy);
+                    sum += cents + Dues.late(c, cents, today, dated, policy);
                     figured = true;
                 }
                 claims.bind(sheet, c.id(), true, cents);
             }
             boolean rated = Dues.rateOn(rateList, person.grade(), today.toString()) != null;
-            String dueTotal = rated || figured ? money(Rollup.capped(sum, settings.cap(sheet))) : "n/a";
+            String dueTotal = rated || figured ? money(Rollup.capped(sum, dated.capOn(today))) : "n/a";
             statements.add(sheet, id, dueTotal, counted, today, user);
             audit.change("STATEMENT", sheet, user, "name=" + person.name(), "due-total=" + dueTotal,
                     "claims=" + counted);

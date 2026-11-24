@@ -1,0 +1,80 @@
+package net.officefloor.hq.app.settings;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * A sheet's dated settings: for each key, the values recorded from their from-dates. The value in
+ * force on a date is the one with the latest from-date on or before it; before every from-date the
+ * key's starting value serves (floor 1.00, late percent 0.00, terms 14 days; none for the rest).
+ */
+public record DatedSettings(Map<String, List<DatedValue>> values) {
+
+    public static final String FLOOR = "floor";
+    public static final String LATE_PCT = "late-pct";
+    public static final String TERMS = "terms";
+    public static final String CLERK_LIMIT = "clerk-limit";
+    public static final String CAP = "cap";
+
+    public static final long START_FLOOR = 100;
+    public static final long START_LATE_BP = 0;
+    public static final int START_TERMS = 14;
+
+    /** A value recorded from a date: its from-date (yyyy-mm-dd) and amount (null: none). */
+    public record DatedValue(String from, Long amount) {
+    }
+
+    /** The recorded value of the key in force on the date, or null when none is recorded on or before it. */
+    private DatedValue on(String key, String date) {
+        DatedValue best = null;
+        for (DatedValue v : values.getOrDefault(key, List.of()))
+            if (v.from().compareTo(date) <= 0 && (best == null || best.from().compareTo(v.from()) < 0)) best = v;
+        return best;
+    }
+
+    private Long amountOn(String key, String date) {
+        DatedValue v = date == null ? null : on(key, date);
+        return v == null ? null : v.amount();
+    }
+
+    /** The floor in cents in force on the date (yyyy-mm-dd). */
+    public long floorOn(String date) {
+        Long v = amountOn(FLOOR, date);
+        return v == null ? START_FLOOR : v;
+    }
+
+    /** The late percent in hundredths of a percent in force on the date. */
+    public long latePctOn(String date) {
+        Long v = amountOn(LATE_PCT, date);
+        return v == null ? START_LATE_BP : v;
+    }
+
+    /** The sheet's terms in days in force on the date. */
+    public int termsOn(String date) {
+        Long v = amountOn(TERMS, date);
+        return v == null ? START_TERMS : v.intValue();
+    }
+
+    /** A grade's own terms in days in force on the date; null when it uses the sheet's terms. */
+    public Integer gradeTermsOn(String grade, String date) {
+        Long v = amountOn(TERMS + "-" + grade, date);
+        return v == null ? null : v.intValue();
+    }
+
+    /** The terms in days for a grade on the date: its own when in force, else the sheet's. */
+    public int termsFor(String grade, String date) {
+        Integer own = gradeTermsOn(grade, date);
+        return own != null ? own : termsOn(date);
+    }
+
+    /** The clerk limit in cents in force on the date; null for none. */
+    public Long clerkLimitOn(LocalDate date) {
+        return amountOn(CLERK_LIMIT, date == null ? null : date.toString());
+    }
+
+    /** The cap in cents in force on the date; null for none. */
+    public Long capOn(LocalDate date) {
+        return amountOn(CAP, date == null ? null : date.toString());
+    }
+}

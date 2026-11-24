@@ -14,7 +14,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  terms-<grade>: a whole number of days for that grade (blank: the sheet's terms); late-pct: a percent
  *  with up to two decimals, the share of an overdue claim's figure added per full 30 days overdue;
  *  policy-date: yyyy-mm-dd, blank for the sheet's today, before which a claim's date rounds half up; cap: an amount with up to two decimals, blank for no cap, the most a person's due-total can be;
- *  period-numbering-from: yyyy-mm-dd, blank for off, from which opened claims are numbered within their period) and return the sheet's settings. A floor, late-pct, policy-date or cap change records the figures it moved. */
+ *  period-numbering-from: yyyy-mm-dd, blank for off, from which opened claims are numbered within their period) and return the sheet's settings.
+ *  The floor, late-pct, terms, terms-<grade>, clerk-limit and cap are dated: the value is recorded from
+ *  the request's from-date (blank: the sheet's today), replacing one already recorded from that date. A floor, late-pct, policy-date or cap change records the figures it moved. */
 public class SetSetting {
 
     private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
@@ -31,21 +33,24 @@ public class SetSetting {
         String user = request == null || request.user() == null ? "" : request.user().trim();
         if (user.isEmpty()) throw new InvalidSettingException("Sign in first.");
         if (sheets.today(sheet) == null) throw new InvalidSettingException("Load the sheet first.");
+        String fromText = request == null || request.from() == null ? "" : request.from().trim();
         if ("floor".equals(key)) {
             if (!MONEY.matcher(value).matches())
                 throw new InvalidSettingException("Enter a floor of 0.00 or more, with up to two decimals.");
             long cents = cents(value);
+            java.time.LocalDate from = from(fromText, sheets.today(sheet));
             Rollup.Snapshot before = rollup.snapshot(sheet);
-            store.setFloor(sheet, cents);
-            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + SettingsStore.money(cents));
+            store.setDated(sheet, key, from, cents);
+            audit.change("SETTING_CHANGED", sheet, user, fields(key, SettingsStore.money(cents), fromText));
             rollup.audit(sheet, user, before);
         } else if ("late-pct".equals(key)) {
             if (!MONEY.matcher(value).matches())
                 throw new InvalidSettingException("Enter a late percent of 0.00 or more, with up to two decimals.");
             long bp = cents(value);
+            java.time.LocalDate from = from(fromText, sheets.today(sheet));
             Rollup.Snapshot before = rollup.snapshot(sheet);
-            store.setLatePct(sheet, bp);
-            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + SettingsStore.money(bp));
+            store.setDated(sheet, key, from, bp);
+            audit.change("SETTING_CHANGED", sheet, user, fields(key, SettingsStore.money(bp), fromText));
             rollup.audit(sheet, user, before);
         } else if ("policy-date".equals(key)) {
             java.time.LocalDate date = null;
@@ -82,10 +87,11 @@ public class SetSetting {
                     throw new InvalidSettingException("Enter a cap of 0.00 or more, with up to two decimals, or leave it blank.");
                 cents = cents(value);
             }
+            java.time.LocalDate from = from(fromText, sheets.today(sheet));
             Rollup.Snapshot before = rollup.snapshot(sheet);
-            store.setCap(sheet, cents);
-            audit.change("SETTING_CHANGED", sheet, user, "key=" + key,
-                    "value=" + (cents == null ? "" : SettingsStore.money(cents)));
+            store.setDated(sheet, key, from, cents);
+            audit.change("SETTING_CHANGED", sheet, user,
+                    fields(key, cents == null ? "" : SettingsStore.money(cents), fromText));
             rollup.audit(sheet, user, before);
         } else if ("clerk-limit".equals(key)) {
             Long cents = null;
@@ -94,15 +100,17 @@ public class SetSetting {
                     throw new InvalidSettingException("Enter a clerk limit of 0.00 or more, with up to two decimals, or leave it blank.");
                 cents = cents(value);
             }
-            store.setClerkLimit(sheet, cents);
-            audit.change("SETTING_CHANGED", sheet, user, "key=" + key,
-                    "value=" + (cents == null ? "" : SettingsStore.money(cents)));
+            java.time.LocalDate from = from(fromText, sheets.today(sheet));
+            store.setDated(sheet, key, from, cents);
+            audit.change("SETTING_CHANGED", sheet, user,
+                    fields(key, cents == null ? "" : SettingsStore.money(cents), fromText));
         } else if ("terms".equals(key)) {
             if (!DAYS.matcher(value).matches())
                 throw new InvalidSettingException("Enter terms as a whole number of days, 0 or more.");
             int days = Integer.parseInt(value);
-            store.setTerms(sheet, days);
-            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + days);
+            java.time.LocalDate from = from(fromText, sheets.today(sheet));
+            store.setDated(sheet, key, from, (long) days);
+            audit.change("SETTING_CHANGED", sheet, user, fields(key, Integer.toString(days), fromText));
         } else if (key.startsWith("terms-") && GRADES.contains(key.substring("terms-".length()))) {
             String grade = key.substring("terms-".length());
             Integer days = null;
@@ -112,12 +120,31 @@ public class SetSetting {
                             + " as a whole number of days, 0 or more, or leave them blank.");
                 days = Integer.parseInt(value);
             }
-            store.setGradeTerms(sheet, grade, days);
-            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (days == null ? "" : days.toString()));
+            java.time.LocalDate from = from(fromText, sheets.today(sheet));
+            store.setDated(sheet, key, from, days == null ? null : (long) days);
+            audit.change("SETTING_CHANGED", sheet, user, fields(key, days == null ? "" : days.toString(), fromText));
         } else {
             throw new InvalidSettingException("Unknown setting.");
         }
         response.send(store.get(sheet));
+    }
+
+    /** The date a dated setting is in force from: the one given, else the sheet's today. */
+    private static java.time.LocalDate from(String from, java.time.LocalDate today) throws InvalidSettingException {
+        if (from.isEmpty()) return today;
+        String invalid = "Enter a from-date as yyyy-mm-dd, or leave it blank for the sheet's today.";
+        if (!ISO_DATE.matcher(from).matches()) throw new InvalidSettingException(invalid);
+        try {
+            return java.time.LocalDate.parse(from);
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new InvalidSettingException(invalid);
+        }
+    }
+
+    /** The SETTING_CHANGED fields of a dated setting: key, value, then from when one was given. */
+    private static String[] fields(String key, String value, String from) {
+        return from.isEmpty() ? new String[] {"key=" + key, "value=" + value}
+                : new String[] {"key=" + key, "value=" + value, "from=" + from};
     }
 
     private static long cents(String value) {

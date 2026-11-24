@@ -11,8 +11,14 @@ import java.util.List;
  *  after it half to even, and the period numbering from-date (yyyy-mm-dd; blank when off): while the
  *  sheet's today is on or after it, an opened claim is numbered within its period, and the terms in
  *  days set for each grade (a grade not listed uses the sheet's terms), and the cap (two decimals;
- *  null when there is none): the most a person's due-total can be. */
+ *  null when there is none): the most a person's due-total can be. Each figure is the one in force on
+ *  the sheet's today; {@code dated} lists every value recorded per key (floor, late-pct, terms,
+ *  terms-<grade>, clerk-limit, cap) with its from-date, in from-date order. */
 public record Settings(String clerkLimit, List<Role> roles, String floor, int terms, String latePct,
         String policyDate, String periodNumberingFrom, java.util.Map<String, Integer> gradeTerms,
-        String cap) {
+        String cap, java.util.Map<String, List<Dated>> dated) {
+
+    /** A value recorded from a date (yyyy-mm-dd): two decimals, or days for terms; null for none. */
+    public record Dated(String from, String value) {
+    }
 }

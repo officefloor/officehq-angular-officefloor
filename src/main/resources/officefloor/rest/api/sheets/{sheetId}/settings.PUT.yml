@@ -1,4 +1,5 @@
-# PUT /api/sheets/{sheetId}/settings: change a setting (clerk-limit).
+# PUT /api/sheets/{sheetId}/settings: change a setting; a dated one (floor, late-pct, terms,
+# terms-<grade>, clerk-limit, cap) is recorded from its from-date (blank: the sheet's today).
 set:
   class: net.officefloor.hq.app.settings.SetSetting
   govern: [ transaction ]

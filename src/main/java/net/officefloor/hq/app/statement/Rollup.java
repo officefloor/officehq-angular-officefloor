@@ -14,6 +14,7 @@ import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonStore;
 import net.officefloor.hq.app.rate.Rate;
 import net.officefloor.hq.app.rate.RateStore;
+import net.officefloor.hq.app.settings.DatedSettings;
 import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.sheet.SheetStore;
 import org.springframework.stereotype.Service;
@@ -58,11 +59,9 @@ public class Rollup {
     public Snapshot snapshot(String sheetId) {
         LocalDate today = sheets.today(sheetId);
         List<Rate> rateList = rates.list(sheetId);
-        long floor = settings.floor(sheetId);
-        int terms = settings.terms(sheetId);
-        long lateBp = settings.latePct(sheetId);
+        DatedSettings dated = settings.dated(sheetId);
         LocalDate policy = settings.policyDate(sheetId);
-        Long cap = settings.cap(sheetId);
+        Long cap = dated.capOn(today);
         Map<Long, List<Claim>> byPerson = new HashMap<>();
         for (Claim c : claims.list(sheetId)) byPerson.computeIfAbsent(c.personId(), k -> new ArrayList<>()).add(c);
         Map<Long, Figures> out = new LinkedHashMap<>();
@@ -77,7 +76,7 @@ public class Rollup {
             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
                 if (!counts(c, p)) continue;
                 claimed += Dues.cents(c.amount());
-                Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, floor, today, terms, lateBp, policy);
+                Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
                 if (cents != null && overdue(c, today)) overdue += cents;
                 if (cents == null) continue;
                 due += cents;
@@ -124,10 +123,8 @@ public class Rollup {
      *  {@code to}, in cents, for every person on the sheet (0 with none), in the order added. */
     public Map<Long, Long> dueCentsByPersonBetween(String sheetId, String from, String to) {
         List<Rate> rateList = rates.list(sheetId);
-        long floor = settings.floor(sheetId);
+        DatedSettings dated = settings.dated(sheetId);
         LocalDate today = sheets.today(sheetId);
-        int terms = settings.terms(sheetId);
-        long lateBp = settings.latePct(sheetId);
         LocalDate policy = settings.policyDate(sheetId);
         Map<Long, Person> grades = new HashMap<>();
         Map<Long, Long> out = new LinkedHashMap<>();
@@ -140,7 +137,7 @@ public class Rollup {
             if (p == null) continue;
             if (!counts(c, p)) continue;
             if (c.date().compareTo(from) < 0 || c.date().compareTo(to) > 0) continue;
-            Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, floor, today, terms, lateBp, policy);
+            Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
             if (cents != null) out.merge(p.id(), cents, Long::sum);
         }
         return out;
@@ -149,7 +146,7 @@ public class Rollup {
     /** The late charge in cents a claim whose figure is {@code figure} carries on the sheet's today
      *  (0 when it is not overdue or there is no figure). */
     public long lateCents(String sheetId, Claim c, Long figure) {
-        return Dues.late(c, figure, sheets.today(sheetId), settings.terms(sheetId), settings.latePct(sheetId),
+        return Dues.late(c, figure, sheets.today(sheetId), settings.dated(sheetId),
                 settings.policyDate(sheetId));
     }
 
@@ -158,7 +155,7 @@ public class Rollup {
     public Long settleFigure(String sheetId, Claim c) {
         Person p = people.find(sheetId, c.personId());
         if (p == null) return null;
-        return Dues.figure(c, p.gradeOn(c.date()), rates.list(sheetId), settings.floor(sheetId),
+        return Dues.figure(c, p.gradeOn(c.date()), rates.list(sheetId), settings.dated(sheetId),
                 settings.policyDate(sheetId));
     }
 
@@ -166,8 +163,8 @@ public class Rollup {
     public String dueText(String sheetId, Claim c) {
         Person p = people.find(sheetId, c.personId());
         if (p == null) return "n/a";
-        Long cents = Dues.total(c, p.gradeOn(c.date()), rates.list(sheetId), settings.floor(sheetId),
-                sheets.today(sheetId), settings.terms(sheetId), settings.latePct(sheetId), settings.policyDate(sheetId));
+        Long cents = Dues.total(c, p.gradeOn(c.date()), rates.list(sheetId), settings.dated(sheetId),
+                sheets.today(sheetId), settings.policyDate(sheetId));
         return cents == null ? "n/a" : TakeStatement.money(cents);
     }
 

@@ -42,7 +42,7 @@ export class DueTotals {
    *  and none of those claims has a figure. */
   private readonly sumByPerson = computed(() => {
     const rates = this.rates.list();
-    const floor = this.settings.floorCents();
+    const floor = this.settings.floorOn();
     const late = this.settings.late();
     const current = this.rates.current();
     const byPerson = this.claims.byPerson();
@@ -71,7 +71,7 @@ export class DueTotals {
   readonly byPeriodPersonLive = computed(() => {
     const periods = this.periods.list();
     const rates = this.rates.list();
-    const floor = this.settings.floorCents();
+    const floor = this.settings.floorOn();
     const late = this.settings.late();
     const peopleList = this.people.list();
     const people = new Map(peopleList.map((p) => [p.id, p]));
@@ -125,7 +125,7 @@ export class DueTotals {
    *  their due figures added up in cents (a claim with no figure adds nothing). */
   readonly overdueByPerson = computed(() => {
     const rates = this.rates.list();
-    const floor = this.settings.floorCents();
+    const floor = this.settings.floorOn();
     const late = this.settings.late();
     const today = this.session.today();
     const byPerson = this.claims.byPerson();

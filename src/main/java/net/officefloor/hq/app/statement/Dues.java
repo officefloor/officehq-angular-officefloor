@@ -5,6 +5,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.rate.Rate;
+import net.officefloor.hq.app.settings.DatedSettings;
 
 /** A claim's due figure, worked out as the screen shows it. */
 final class Dues {
@@ -25,21 +26,23 @@ final class Dues {
     /** The claim's due in cents: a settled claim's frozen figure, else the figure a statement bound it
      *  to, else its amount times its grade's rate in force on its date, rounded as the policy date
      *  says (see {@link #round}); null when no figure applies. A live figure is at least the sheet's
-     *  floor (in cents); a correction's (a negative amount) has no floor. */
-    static Long figure(Claim c, String grade, List<Rate> rates, long floor, LocalDate policy) {
+     *  floor in force on the claim's date (in cents); a correction's (a negative amount) has no floor. */
+    static Long figure(Claim c, String grade, List<Rate> rates, DatedSettings dated, LocalDate policy) {
         if ("SETTLED".equals(c.status()) && c.due() != null) return cents(c.due());
         if (bound(c)) return c.statedDue() == null ? null : cents(c.statedDue());
         Long bp = rateOn(rates, grade, c.date());
         if (bp == null) return null;
         long due = round(c, policy, cents(c.amount()) * bp);
-        return correction(c) ? due : Math.max(due, floor);
+        return correction(c) ? due : Math.max(due, dated.floorOn(c.date()));
     }
 
     /** The late charge in cents on a claim whose figure is {@code figure}: when it is OPEN or PENDING and past its
-     *  due-by (fixed when it was created) on {@code today}, the late percent (hundredths of a percent)
-     *  of the figure for every full 30 days it is overdue, rounded as the policy date says; else 0. */
-    static long late(Claim c, Long figure, LocalDate today, int terms, long lateBp, LocalDate policy) {
+     *  due-by (fixed when it was created) on {@code today}, the late percent in force on the claim's
+     *  date (hundredths of a percent) of the figure for every full 30 days it is overdue, rounded as
+     *  the policy date says; else 0. */
+    static long late(Claim c, Long figure, LocalDate today, DatedSettings dated, LocalDate policy) {
         if (correction(c)) return 0;
+        long lateBp = dated.latePctOn(c.date());
         if (figure == null || today == null || lateBp == 0 || !("OPEN".equals(c.status()) || "PENDING".equals(c.status()))) return 0;
         LocalDate dueBy = LocalDate.parse(c.dueBy());
         if (!dueBy.isBefore(today)) return 0;
@@ -48,10 +51,10 @@ final class Dues {
     }
 
     /** The claim's due in cents with its late charge on top; null when no figure applies. */
-    static Long total(Claim c, String grade, List<Rate> rates, long floor, LocalDate today, int terms, long lateBp,
+    static Long total(Claim c, String grade, List<Rate> rates, DatedSettings dated, LocalDate today,
             LocalDate policy) {
-        Long f = figure(c, grade, rates, floor, policy);
-        return f == null ? null : f + late(c, f, today, terms, lateBp, policy);
+        Long f = figure(c, grade, rates, dated, policy);
+        return f == null ? null : f + late(c, f, today, dated, policy);
     }
 
     /** True when the claim is a correction: its amount is negative. A correction carries no late charge. */

@@ -164,8 +164,8 @@ public class ClaimStore {
     }
 
     /**
-     * The terms in days of the person's grade in force on {@code date}: the grade's own terms when
-     * set on the sheet, else the sheet's terms.
+     * The terms in days of the person's grade in force on {@code date}: the grade's own terms in
+     * force on that date when recorded, else the sheet's terms in force on it (14 before any).
      */
     public int termsFor(String sheetId, long personId, java.time.LocalDate date) {
         List<String> grades = jdbc.queryForList("SELECT grade FROM person_grade WHERE sheet_id = ? AND person_id = ?"
@@ -174,11 +174,13 @@ public class ClaimStore {
         String grade = grades.isEmpty()
                 ? jdbc.queryForObject("SELECT grade FROM person WHERE sheet_id = ? AND id = ?", String.class, sheetId, personId)
                 : grades.get(0);
-        List<Integer> own = jdbc.queryForList("SELECT terms_days FROM grade_terms WHERE sheet_id = ? AND grade = ?",
-                Integer.class, sheetId, grade);
-        if (!own.isEmpty()) return own.get(0);
-        List<Integer> sheet = jdbc.queryForList("SELECT terms_days FROM sheet WHERE id = ?", Integer.class, sheetId);
-        return sheet.isEmpty() ? 14 : sheet.get(0);
+        List<Long> own = jdbc.queryForList("SELECT amount FROM setting_value WHERE sheet_id = ? AND setting_key = ?"
+                + " AND from_date <= ? ORDER BY from_date DESC FETCH FIRST 1 ROW ONLY",
+                Long.class, sheetId, "terms-" + grade, Date.valueOf(date));
+        if (!own.isEmpty() && own.get(0) != null) return own.get(0).intValue();
+        List<Long> sheet = jdbc.queryForList("SELECT amount FROM setting_value WHERE sheet_id = ? AND setting_key = 'terms'"
+                + " AND from_date <= ? ORDER BY from_date DESC FETCH FIRST 1 ROW ONLY", Long.class, sheetId, Date.valueOf(date));
+        return sheet.isEmpty() || sheet.get(0) == null ? 14 : sheet.get(0).intValue();
     }
 
     /** Add a claim, fixing its due-by: its date plus the terms of its person's grade in force on that date. */
