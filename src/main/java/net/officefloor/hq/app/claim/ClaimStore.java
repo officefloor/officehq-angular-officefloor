@@ -184,10 +184,14 @@ public class ClaimStore {
     }
 
     /**
-     * The terms in days of the person's grade in force on {@code date}: the grade's own terms in
+     * The terms in days for the person's claim dated {@code date}: the person's own terms when they
+     * have them, else the terms of their grade in force on that date: the grade's own terms in
      * force on that date when recorded, else the sheet's terms in force on it (14 before any).
      */
     public int termsFor(String sheetId, long personId, java.time.LocalDate date) {
+        List<Integer> mine = jdbc.queryForList("SELECT terms_days FROM person WHERE sheet_id = ? AND id = ?",
+                Integer.class, sheetId, personId);
+        if (!mine.isEmpty() && mine.get(0) != null) return mine.get(0);
         List<String> grades = jdbc.queryForList("SELECT grade FROM person_grade WHERE sheet_id = ? AND person_id = ?"
                 + " AND (from_date IS NULL OR from_date <= ?) ORDER BY from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
                 String.class, sheetId, personId, Date.valueOf(date));
@@ -203,7 +207,7 @@ public class ClaimStore {
         return sheet.isEmpty() || sheet.get(0) == null ? 14 : sheet.get(0).intValue();
     }
 
-    /** Add a claim, fixing its due-by: its date plus the terms of its person's grade in force on that date. */
+    /** Add a claim, fixing its due-by: its date plus the terms for its person in force on that date. */
     public synchronized Claim add(String sheetId, long personId, ClaimInput in) {
         java.time.LocalDate dueBy = in.date().plusDays(termsFor(sheetId, personId, in.date()));
         GeneratedKeyHolder keys = new GeneratedKeyHolder();

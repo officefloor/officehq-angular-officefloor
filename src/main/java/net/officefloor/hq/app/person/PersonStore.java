@@ -20,7 +20,7 @@ public class PersonStore {
 
     public List<Person> list(String sheetId) {
         List<Person> people = jdbc.query(
-                "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? ORDER BY id",
+                "SELECT id, name, grade, version, retired_from, terms_days FROM person WHERE sheet_id = ? ORDER BY id",
                 PersonStore::row, sheetId);
         java.util.Map<Long, List<Long>> patrons = new java.util.HashMap<>();
         jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY created_at, patron_id",
@@ -52,7 +52,7 @@ public class PersonStore {
         List<GradeFrom> all = grades.isEmpty() ? List.of(new GradeFrom(p.grade(), null)) : List.copyOf(grades);
         String shown = GradeFrom.on(all, today);
         return new Person(p.id(), p.name(), shown == null ? p.grade() : shown, p.version(), p.retiredFrom(),
-                !holds.isEmpty(), List.copyOf(patrons), all, List.copyOf(holds));
+                !holds.isEmpty(), List.copyOf(patrons), all, List.copyOf(holds), p.terms());
     }
 
     private static Hold holdRow(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -119,13 +119,14 @@ public class PersonStore {
     private static Person row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         java.sql.Date retired = rs.getDate("retired_from");
         return new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
-                retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of());
+                retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
+                rs.getObject("terms_days") == null ? null : rs.getInt("terms_days"));
     }
 
     /** The person as stored on the sheet; null when no such person is on it. */
     public Person find(String sheetId, long id) {
         List<Person> found = jdbc.query(
-                "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? AND id = ?",
+                "SELECT id, name, grade, version, retired_from, terms_days FROM person WHERE sheet_id = ? AND id = ?",
                 PersonStore::row, sheetId, id);
         return found.isEmpty() ? null : complete(sheetId, found.get(0));
     }
@@ -133,7 +134,7 @@ public class PersonStore {
     /** The person on the sheet with this name, ignoring case; null when there is none. */
     public Person findByName(String sheetId, String name) {
         List<Person> found = jdbc.query(
-                "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
+                "SELECT id, name, grade, version, retired_from, terms_days FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
                 PersonStore::row, sheetId, name);
         return found.isEmpty() ? null : complete(sheetId, found.get(0));
     }
@@ -154,12 +155,14 @@ public class PersonStore {
         try {
             jdbc.update(con -> {
                 PreparedStatement ps = con.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, grade, created_by) VALUES (?, ?, ?, ?)",
+                        "INSERT INTO person (sheet_id, name, grade, created_by, terms_days) VALUES (?, ?, ?, ?, ?)",
                         new String[] {"ID"});
                 ps.setString(1, sheetId);
                 ps.setString(2, in.name());
                 ps.setString(3, in.grade());
                 ps.setString(4, in.user());
+                if (in.terms() == null) ps.setNull(5, java.sql.Types.INTEGER);
+                else ps.setInt(5, in.terms());
                 return ps;
             }, keys);
         } catch (DuplicateKeyException e) {
@@ -182,9 +185,9 @@ public class PersonStore {
         if (nameInUse(sheetId, in.name(), id)) throw new InvalidPersonException(NAME_IN_USE);
         int n;
         try {
-            n = jdbc.update("UPDATE person SET name = ?, version = version + 1"
+            n = jdbc.update("UPDATE person SET name = ?, terms_days = ?, version = version + 1"
                     + " WHERE id = ? AND sheet_id = ? AND version = ?",
-                    in.name(), id, sheetId, version);
+                    in.name(), in.terms(), id, sheetId, version);
         } catch (DuplicateKeyException e) {
             throw new InvalidPersonException(NAME_IN_USE);
         }

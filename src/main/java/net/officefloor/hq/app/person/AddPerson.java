@@ -21,7 +21,11 @@ public class AddPerson {
         if (roles.archived(id)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
         Rollup.Snapshot before = rollup.snapshot(id);
         Person saved = store.add(id, in);
-        audit.change("PERSON_ADDED", id, in.user(), "name=" + saved.name(), "grade=" + saved.grade());
+        if (saved.terms() != null)
+            audit.change("PERSON_ADDED", id, in.user(), "name=" + saved.name(), "grade=" + saved.grade(),
+                    "terms=" + saved.terms());
+        else
+            audit.change("PERSON_ADDED", id, in.user(), "name=" + saved.name(), "grade=" + saved.grade());
         rollup.audit(id, in.user(), before);
         response.send(saved);
     }

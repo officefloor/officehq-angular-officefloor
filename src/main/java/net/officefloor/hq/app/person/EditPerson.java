@@ -29,9 +29,15 @@ public class EditPerson {
         java.time.LocalDate today = sheets.today(sheet);
         if (today == null) throw new InvalidPersonException("Load the sheet first.");
         Rollup.Snapshot before = rollup.snapshot(sheet);
+        Person was = store.find(sheet, id);
         Person saved = store.update(sheet, id, request.version(), in, today);
         if (saved == null) throw new InvalidPersonException("No such person on this sheet.");
-        audit.change("PERSON_EDITED", sheet, in.user(), "name=" + saved.name(), "grade=" + saved.grade());
+        Integer had = was == null ? null : was.terms();
+        if (!java.util.Objects.equals(had, saved.terms()))
+            audit.change("PERSON_EDITED", sheet, in.user(), "name=" + saved.name(), "grade=" + saved.grade(),
+                    "terms=" + (saved.terms() == null ? "" : saved.terms()));
+        else
+            audit.change("PERSON_EDITED", sheet, in.user(), "name=" + saved.name(), "grade=" + saved.grade());
         rollup.audit(sheet, in.user(), before);
         response.send(saved);
     }

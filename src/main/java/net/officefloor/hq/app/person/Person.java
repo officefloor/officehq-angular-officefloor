@@ -5,9 +5,10 @@ package net.officefloor.hq.app.person;
  *  are retired from (yyyy-mm-dd; null when not retired), whether they have any hold, the ids of the
  *  people they have named as patrons, in the order named, every grade recorded for them with its
  *  from-date (the first one null), and their holds in the order placed (their OPEN claims dated
- *  within a hold, unless bound by a statement, count in no live total). */
+ *  within a hold, unless bound by a statement, count in no live total), and their own terms in days
+ *  (null for none). */
 public record Person(long id, String name, String grade, long version, String retiredFrom, boolean held,
-        java.util.List<Long> patrons, java.util.List<GradeFrom> grades, java.util.List<Hold> holds) {
+        java.util.List<Long> patrons, java.util.List<GradeFrom> grades, java.util.List<Hold> holds, Integer terms) {
 
     /** The grade in force on {@code date} (yyyy-mm-dd). */
     public String gradeOn(String date) {

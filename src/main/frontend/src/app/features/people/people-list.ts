@@ -36,6 +36,7 @@ import { Session, errorMessage } from '../../core/session';
           <tr>
             <th scope="col">Name</th>
             <th scope="col">Grade</th>
+            <th scope="col">Terms</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due</th>
             @for (pd of periods.list(); track pd.name) {
@@ -62,6 +63,7 @@ import { Session, errorMessage } from '../../core/session';
             <tr [attr.data-testid]="'person-row-' + p.id">
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
+              <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
               <td data-testid="person-claimed">{{ claimed(p.id) }}</td>
               <td data-testid="person-due-total">{{ dueTotal(p.id) }}</td>
               @for (pd of periods.list(); track pd.name) {

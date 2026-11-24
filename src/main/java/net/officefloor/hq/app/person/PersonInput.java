@@ -4,8 +4,8 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.Set;
 
-/** A validated person body: trimmed name, grade, user and the grade's from-date (null when blank). */
-public record PersonInput(String name, String grade, String user, LocalDate gradeFrom) {
+/** A validated person body: trimmed name, grade, user and the grade's from-date (null when blank) and own terms in days (null when blank). */
+public record PersonInput(String name, String grade, String user, LocalDate gradeFrom, Integer terms) {
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
 
@@ -28,6 +28,12 @@ public record PersonInput(String name, String grade, String user, LocalDate grad
                 throw new InvalidPersonException("Enter the grade's from-date as yyyy-mm-dd.");
             }
         }
-        return new PersonInput(name, grade, user, gradeFrom);
+        String t = request == null || request.terms() == null ? "" : request.terms().trim();
+        Integer terms = null;
+        if (!t.isEmpty()) {
+            if (!t.matches("\\d{1,5}")) throw new InvalidPersonException("Enter the terms as a whole number of days.");
+            terms = Integer.valueOf(t);
+        }
+        return new PersonInput(name, grade, user, gradeFrom, terms);
     }
 }
