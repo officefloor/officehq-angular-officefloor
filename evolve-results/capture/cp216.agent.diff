@@ -1,0 +1,137 @@
+diff --git a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+index 80952cd..e80e60c 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+@@ -59,11 +59,18 @@ public class ClosePeriod {
+         now.people().forEach(p -> personCarried.put(p.id(), p.periodTotals().stream()
+                 .filter(t -> t.period().equals(period.getName())).map(t -> new BigDecimal(t.carried()))
+                 .findFirst().orElse(BigDecimal.ZERO.setScale(2))));
++        java.util.Map<String, String> cuts = new java.util.HashMap<>();
++        for (SheetResponse.PoolRow pool : now.pools()) {
++            for (SheetResponse.PoolMemberRow m : pool.members()) {
++                cuts.put(SheetResponse.cutKey(pool, m), m.cut());
++            }
++        }
+         if (soft) {
+             period.softClose(total, personTotals, personCarried);
+         } else {
+             period.close(total, personTotals, personCarried);
+         }
++        period.fixCuts(cuts);
+         periods.save(period);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/Period.java b/src/main/java/net/officefloor/hq/app/period/Period.java
+index 03e6f7b..a240602 100644
+--- a/src/main/java/net/officefloor/hq/app/period/Period.java
++++ b/src/main/java/net/officefloor/hq/app/period/Period.java
+@@ -73,6 +73,15 @@ public class Period {
+     @Column(name = "amount", nullable = false)
+     private java.util.Map<Long, BigDecimal> personOpenings = new java.util.HashMap<>();
+ 
++    /** Each pool member's cut for the period (by pool name, a newline, then the member's key), fixed when
++     *  it was closed or soft-closed ("" for a member who had none then); empty while open. */
++    @jakarta.persistence.ElementCollection(fetch = jakarta.persistence.FetchType.EAGER)
++    @jakarta.persistence.CollectionTable(name = "period_pool_cut",
++            joinColumns = @jakarta.persistence.JoinColumn(name = "period_id"))
++    @jakarta.persistence.MapKeyColumn(name = "cut_key")
++    @Column(name = "cut", nullable = false)
++    private java.util.Map<String, String> closedCuts = new java.util.HashMap<>();
++
+     protected Period() {
+     }
+ 
+@@ -189,6 +198,18 @@ public class Period {
+         this.locked = locked;
+     }
+ 
++    /** Fix each pool member's cut for the period at {@code cuts} (see {@link #closedCuts}). */
++    public void fixCuts(java.util.Map<String, String> cuts) {
++        this.closedCuts.clear();
++        this.closedCuts.putAll(cuts);
++    }
++
++    /** The pool member's cut fixed when the period was closed ("" when the member was not in the pool
++     *  then), or null while open ({@code key}: the pool's name, a newline, then the member's key). */
++    public String closedCutOf(String key) {
++        return !closed ? null : closedCuts == null ? "" : closedCuts.getOrDefault(key, "");
++    }
++
+     /** Reopen the period: its due-total is live again. */
+     public void reopen() {
+         this.closed = false;
+@@ -196,6 +217,7 @@ public class Period {
+         this.closedTotal = null;
+         this.closedPersonTotals.clear();
+         this.closedPersonCarried.clear();
++        this.closedCuts.clear();
+     }
+ 
+     /** The (fully, not soft) closed period containing {@code date}, or null when none does. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithCutHistory.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithCutHistory.java
+index e84b028..5109bd8 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RespondWithCutHistory.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithCutHistory.java
+@@ -20,7 +20,9 @@ import org.springframework.web.bind.annotation.RequestParam;
+ /** Respond with the cut history of the sheet's pools: for every period whose to-date is on or before the
+  *  sheet's today (in from-date order), each member of each pool shown now gets their cut as it stood at the
+  *  end of that period, worked out from the sheet as it stood then (its pools, their members, the pot and the
+- *  holds; see {@link SheetHistories#asOf}), with that day as the sheet's today; "" when there was none. With an
++ *  holds; see {@link SheetHistories#asOf}), with that day as the sheet's today; "" when there was none. A
++ *  closed or soft-closed period instead shows the cut fixed when it was closed (see {@link Period#closedCutOf}),
++ *  live again once reopened. With an
+  *  as-of date ({@code asOf}, yyyy-MM-dd) the date stands in for the sheet's today. A sheet never loaded has
+  *  none. Reads only. */
+ public class RespondWithCutHistory {
+@@ -59,6 +61,7 @@ public class RespondWithCutHistory {
+         List<CutHistoryResponse.CutRow> cuts = new ArrayList<>();
+         Map<LocalDate, Map<String, String>> byDay = new HashMap<>();
+         for (Period period : ended) {
++            // A closed (or soft-closed) period shows each member's cut fixed when it was closed.
+             Map<String, String> then = byDay.computeIfAbsent(period.getTo(), day -> {
+                 SheetState state = histories.asOf(sheet, day);
+                 Map<String, String> found = new HashMap<>();
+@@ -71,8 +74,9 @@ public class RespondWithCutHistory {
+             });
+             for (SheetResponse.PoolRow pool : shown) {
+                 for (SheetResponse.PoolMemberRow m : pool.members()) {
++                    String fixed = period.closedCutOf(SheetResponse.cutKey(pool, m));
+                     cuts.add(new CutHistoryResponse.CutRow(pool.name(), key(m), period.getName(),
+-                            then.getOrDefault(pool.name() + "\n" + key(m), "")));
++                            fixed != null ? fixed : then.getOrDefault(pool.name() + "\n" + key(m), "")));
+                 }
+             }
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 248a979..159d044 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -331,6 +331,12 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+     public record PoolRow(String name, String totalShare, String balanced, List<PoolMemberRow> members) {
+     }
+ 
++    /** A pool member's key among all pools: the pool's name, a newline, then the member's key
++     *  ("pool-&lt;name&gt;" for a pool as the member, else the person's id). */
++    public static String cutKey(PoolRow pool, PoolMemberRow m) {
++        return pool.name() + "\n" + (m.memberPool().isEmpty() ? String.valueOf(m.personId()) : "pool-" + m.memberPool());
++    }
++
+     private static final BigDecimal FULL_SHARE = new BigDecimal("100.00");
+ 
+     /** A pool worked out: its members shown, whether each is retired, total, balanced and cuts (null: none). */
+diff --git a/src/main/resources/db/migration/V105__period_pool_cut.sql b/src/main/resources/db/migration/V105__period_pool_cut.sql
+new file mode 100644
+index 0000000..0c163da
+--- /dev/null
++++ b/src/main/resources/db/migration/V105__period_pool_cut.sql
+@@ -0,0 +1,10 @@
++-- Each pool member's cut for a closed (or soft-closed) period, fixed at the moment it was closed (one
++-- row per member of every pool shown then). The key is the pool's name, a newline, then the member's
++-- key (the person's id, or "pool-<name>" for a pool as the member); the cut is two decimals, or ""
++-- when the member had none then. Reopening the period deletes its rows: the cuts are live again.
++CREATE TABLE period_pool_cut (
++    period_id BIGINT NOT NULL REFERENCES period(id),
++    cut_key VARCHAR(600) NOT NULL,
++    cut VARCHAR(40) NOT NULL,
++    PRIMARY KEY (period_id, cut_key)
++);
