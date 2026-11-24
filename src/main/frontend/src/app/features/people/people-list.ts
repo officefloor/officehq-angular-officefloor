@@ -257,14 +257,12 @@ export class PeopleList {
     return this.excess().get(personId) ?? 0;
   }
 
-  /** The person's patrons' due-totals added up, skipping n/a; 0.00 with no patrons. */
+  /** The person's patrons' settled figures over their SETTLED claims dated within the 90 days up
+   *  to and including the sheet's today (each at its frozen figure), added up; 0.00 with none. */
   protected backing(p: Person): string {
-    const totals = this.dueTotals();
+    const settled = this.recentSettled();
     let sum = 0;
-    for (const id of p.patrons) {
-      const v = totals.get(id);
-      if (v !== null && v !== undefined) sum += v;
-    }
+    for (const id of p.patrons) sum += settled.get(id) ?? 0;
     return money(sum);
   }
 
@@ -409,6 +407,7 @@ export class PeopleList {
 
   /** Each person's due-total in cents; null (n/a) as the shared due-totals say. */
   private readonly dueTotals = inject(DueTotals).byPerson;
+  private readonly recentSettled = inject(DueTotals).recentSettledByPerson;
   /** The sheet's periods, each shown as a column of per-person due-totals. */
   protected readonly periods = inject(Periods);
   protected readonly periodTotals = inject(DueTotals);

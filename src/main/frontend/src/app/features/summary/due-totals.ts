@@ -174,6 +174,28 @@ export class DueTotals {
     return out;
   });
 
+  /** Each person's recent settled figure in cents: the sum of the frozen figures of their SETTLED
+   *  claims dated within the 90 days up to and including the sheet's today; 0 with none. */
+  readonly recentSettledByPerson = computed(() => {
+    const out = new Map<number, number>();
+    const today = this.session.today();
+    if (!today) return out;
+    const from = addDays(today, -89);
+    const rates = this.rates.list();
+    const floor = this.settings.floorOn();
+    const late = this.settings.late();
+    const byPerson = this.claims.byPerson();
+    for (const p of this.people.list()) {
+      let sum = 0;
+      for (const c of byPerson.get(p.id) ?? []) {
+        if (c.status !== 'SETTLED' || c.date < from || c.date > today) continue;
+        sum += claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
+      }
+      out.set(p.id, sum);
+    }
+    return out;
+  });
+
   /** How many of the sheet's claims have each status. */
   readonly byStatus = computed(() => {
     const n = new Map<string, number>();
