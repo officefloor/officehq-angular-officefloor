@@ -1,0 +1,64 @@
+{
+  "checkpoint": 3,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp03_people",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Keep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nKeep a list of people on the sheet. Each has a name (required; an empty name is refused with an\nerror on the form) and a grade, one of A, B or C. People are added through a form, and an\nexisting person can be edited through the same form (opening a person's editor fills the form\nwith their values). Show all the people in the order they were added, each with their name and\ngrade.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "130780f29a72b1a78b3e24fb58e60099ad986edd",
+  "reset_sha": "",
+  "preagent_sha": "05749b180c037db1eebcd29b2d38052f70554a1f",
+  "prev_sha": "05749b180c037db1eebcd29b2d38052f70554a1f",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8641329999999998,
+    "input_tokens": 42,
+    "output_tokens": 13456,
+    "cache_read_tokens": 941105,
+    "cache_creation_tokens": 50828,
+    "num_turns": 22,
+    "duration_ms": 501550,
+    "duration_api_ms": 118332,
+    "model": "claude-opus-5-5",
+    "session_id": "37b8af29-13f2-406b-a96c-cf4bae908a79",
+    "stop_reason": "success",
+    "result_text": "People can now be added to a sheet and edited, and `bin/e2e` passes (1 test, 1 passed).\n\n**What works now**\n- Each sheet has a list of people, stored in a new `person` table (`V3__person.sql`). Each person has a name and a grade, and the list shows them in the order they were added.\n- The same form adds people and edits them. Clicking a person's Edit button fills the form with their name and grade. Saving changes them, and Cancel goes back to adding.\n- An empty name is refused with an error on the form and nothing is saved. The server also refuses it, along with any grade other than A, B or C.\n- The list is fetched again every time a sheet is loaded, including loading the same sheet again, so changes by another user show up.\n- The rows and form fields carry the `data-testid` values the test looks for.\n\n**Server and screen**\n- The server has three new endpoints: list, add and edit people (`GET` and `POST /api/sheets/{sheetId}/people`, `PUT /api/sheets/{sheetId}/people/{personId}`). The code is in the new `net.officefloor.hq.app.person` package.\n- On screen, the list and the form are in `features/people/` and appear on the home screen under the sheet's date.\n\n**Choices you may want to change**\n- Names are saved with spaces trimmed from the ends, so \" ada \" is stored as \"ada\". The test accepts this.\n- No audit records are written, because this change doesn't ask for any.\n\n**One thing to know:** while building the add endpoint, saving the new person's id failed with an error, and the app still saved the person but sent back an empty \"OK\" response instead of an error. Asking the database for just the `ID` column fixed it. More broadly, it looks like this app commits data and returns a blank success when an unexpected error occurs, rather than rolling back. I didn't look into why; that's worth checking separately.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8641329999999998,
+        "num_turns": 22,
+        "duration_ms": 501550,
+        "duration_api_ms": 118332,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp03.agent.jsonl",
+  "agent_diff_file": "cp03.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
