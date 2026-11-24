@@ -377,6 +377,8 @@ export interface SheetDto {
   proofKinds: string;
   /** The default grade a new person takes from the quick-add bar or a blank import grade ('' when blank: A). Not dated. */
   defaultGrade: string;
+  /** Each grade's own clerk limit in force on the sheet's today; '' when none (the sheet's applies). */
+  gradeClerkLimit: Record<string, string>;
   /** The sheet's notes, newest first: "<sheet's today when added> <user>: <text>" (under an as-of
    *  date, those added while the sheet's today was on or before it). */
   notes: string[];
@@ -548,6 +550,12 @@ export interface SettingsChange {
   proofThresholdAFrom?: string;
   proofThresholdBFrom?: string;
   proofThresholdCFrom?: string;
+  clerkLimitA?: string;
+  clerkLimitB?: string;
+  clerkLimitC?: string;
+  clerkLimitAFrom?: string;
+  clerkLimitBFrom?: string;
+  clerkLimitCFrom?: string;
 }
 
 /** A user's role on the sheet: a steward settles any claim, a clerk only up to the clerk limit, a

@@ -57,6 +57,12 @@ public class ValidateSettings {
             if (request.proofThresholdB() != null) rawGradeProof.put("B", request.proofThresholdB());
             if (request.proofThresholdC() != null) rawGradeProof.put("C", request.proofThresholdC());
         }
+        java.util.Map<String, String> rawGradeLimit = new java.util.TreeMap<>();
+        if (request != null) {
+            if (request.clerkLimitA() != null) rawGradeLimit.put("A", request.clerkLimitA());
+            if (request.clerkLimitB() != null) rawGradeLimit.put("B", request.clerkLimitB());
+            if (request.clerkLimitC() != null) rawGradeLimit.put("C", request.clerkLimitC());
+        }
         java.util.Map<String, String> rawPerms = request == null ? java.util.Map.of() : request.perms();
         boolean limitGiven = rawLimit != null
                 || (rawFloor == null && rawTerms == null && rawLate == null && rawPolicy == null && rawNumbering == null
@@ -64,7 +70,8 @@ public class ValidateSettings {
                         && rawGrace == null && rawNote == null && rawEntry == null && rawGradeGrace.isEmpty()
                         && rawGradeProof.isEmpty() && rawPot == null && rawParent == null && rawFiscal == null
                         && rawAlert == null && rawRounding == null && rawReview == null && rawEscalate == null
-                        && rawSla == null && rawKinds == null && rawDefaultGrade == null);
+                        && rawSla == null && rawKinds == null && rawDefaultGrade == null
+                        && rawGradeLimit.isEmpty());
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -133,6 +140,18 @@ public class ValidateSettings {
                 gradeProof.put(e.getKey(), java.util.Optional.of(new BigDecimal(text).setScale(2)));
             } else {
                 throw new InvalidSettingException("The proof threshold for grade " + e.getKey()
+                        + " must be a number of 0.00 or more, with up to two decimals, or blank for none.");
+            }
+        }
+        java.util.SortedMap<String, java.util.Optional<BigDecimal>> gradeLimit = new java.util.TreeMap<>();
+        for (java.util.Map.Entry<String, String> e : rawGradeLimit.entrySet()) {
+            String text = e.getValue().trim();
+            if (text.isEmpty()) {
+                gradeLimit.put(e.getKey(), java.util.Optional.empty());
+            } else if (MONEY.matcher(text).matches()) {
+                gradeLimit.put(e.getKey(), java.util.Optional.of(new BigDecimal(text).setScale(2)));
+            } else {
+                throw new InvalidSettingException("The clerk limit for grade " + e.getKey()
                         + " must be a number of 0.00 or more, with up to two decimals, or blank for none.");
             }
         }
@@ -363,6 +382,9 @@ public class ValidateSettings {
             if (gradeProof.containsKey("A")) fromDate(from, Sheet.gradeProofKey("A"), request.proofThresholdAFrom());
             if (gradeProof.containsKey("B")) fromDate(from, Sheet.gradeProofKey("B"), request.proofThresholdBFrom());
             if (gradeProof.containsKey("C")) fromDate(from, Sheet.gradeProofKey("C"), request.proofThresholdCFrom());
+            if (gradeLimit.containsKey("A")) fromDate(from, Sheet.gradeClerkLimitKey("A"), request.clerkLimitAFrom());
+            if (gradeLimit.containsKey("B")) fromDate(from, Sheet.gradeClerkLimitKey("B"), request.clerkLimitBFrom());
+            if (gradeLimit.containsKey("C")) fromDate(from, Sheet.gradeClerkLimitKey("C"), request.clerkLimitCFrom());
             if (rawRounding != null) fromDate(from, Sheet.ROUNDING, request.roundingFrom());
             if (rawReview != null) fromDate(from, Sheet.REVIEW_THRESHOLD, request.reviewThresholdFrom());
         }
@@ -375,7 +397,7 @@ public class ValidateSettings {
                 rawAlert != null, alertThreshold, rawRounding != null, rounding,
                 rawReview != null, reviewThreshold, rawEscalate != null, escalateAfter,
                 rawSla != null, reviewSla, rawKinds != null, proofKinds,
-                rawDefaultGrade != null, defaultGrade));
+                rawDefaultGrade != null, defaultGrade, gradeLimit));
     }
 
     /** Put {@code key}'s from-date into {@code from} when one is given (blank: none, the sheet's today). */

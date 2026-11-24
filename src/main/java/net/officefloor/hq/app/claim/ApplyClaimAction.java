@@ -231,8 +231,12 @@ public class ApplyClaimAction {
         boolean steward = SheetRole.STEWARD.equals(roles.roleOf(sheet.getId(), user));
         BigDecimal due = action == ClaimAction.SETTLE || action == ClaimAction.APPROVE
                 ? liveDue(claim, sheet, people, rates) : null;
-        boolean pending = action == ClaimAction.SETTLE && sheet.getClerkLimit() != null && due != null
-                && due.compareTo(sheet.getClerkLimit()) > 0 && !steward;
+        BigDecimal clerkLimit = null;
+        if (action == ClaimAction.SETTLE && due != null && !steward) {
+            Person limitOwner = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).orElse(null);
+            clerkLimit = sheet.clerkLimitFor(limitOwner == null ? null : limitOwner.gradeOn(sheet.getToday()));
+        }
+        boolean pending = clerkLimit != null && due.compareTo(clerkLimit) > 0;
         boolean review = action == ClaimAction.OPEN && needsReview(claim, sheet, people, rates);
         switch (action) {
             case OPEN -> {

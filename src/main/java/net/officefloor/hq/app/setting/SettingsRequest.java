@@ -17,6 +17,8 @@ package net.officefloor.hq.app.setting;
  *  dated by graceAFrom ... graceCFrom like the rest.
  *  proofThresholdA/B/C: a grade's own proof threshold, up to two decimals, blank for none (the
  *  sheet's); dated by proofThresholdAFrom ... proofThresholdCFrom like the rest.
+ *  clerkLimitA/B/C: a grade's own clerk limit, up to two decimals, blank for none (the sheet's);
+ *  dated by clerkLimitAFrom ... clerkLimitCFrom like the rest.
  *  pot: up to two decimals, blank for none. Not dated.
  *  alertThreshold: up to two decimals, blank for off. Not dated.
  *  escalateAfter: a whole number of days, 0 or more, blank for off. Not dated.
@@ -38,7 +40,8 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
         String proofThresholdAFrom, String proofThresholdBFrom, String proofThresholdCFrom, String pot, String parent, String fiscalStartMonth,
         String alertThreshold, String rounding, String roundingFrom,
         String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla,
-        String proofKinds, String defaultGrade) {
+        String proofKinds, String defaultGrade, String clerkLimitA, String clerkLimitB, String clerkLimitC,
+        String clerkLimitAFrom, String clerkLimitBFrom, String clerkLimitCFrom) {
 
     /** The permission matrix entries given, by action (an entry left out is absent). */
     public java.util.Map<String, String> perms() {

@@ -771,6 +771,23 @@ public class Sheet {
         return moneyOn(CLERK_LIMIT, today);
     }
 
+    /** The key of {@code grade}'s own clerk limit. */
+    public static String gradeClerkLimitKey(String grade) {
+        return CLERK_LIMIT + "-" + grade;
+    }
+
+    /** {@code grade}'s own clerk limit in force on the sheet's today (null: none). */
+    public BigDecimal getGradeClerkLimit(String grade) {
+        return grade == null ? null : moneyOn(gradeClerkLimitKey(grade), today);
+    }
+
+    /** The clerk limit in force on the sheet's today for a person of {@code grade}: the grade's own
+     *  when one is set, else the sheet's (null: no limit). */
+    public BigDecimal clerkLimitFor(String grade) {
+        BigDecimal own = getGradeClerkLimit(grade);
+        return own != null ? own : getClerkLimit();
+    }
+
     /** The cap in force on the sheet's today (null: no cap). */
     public BigDecimal getCap() {
         return moneyOn(CAP, today);
