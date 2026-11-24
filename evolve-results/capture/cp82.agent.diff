@@ -1,0 +1,95 @@
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 42c75d44..64945dda 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -40,6 +40,8 @@ import { Session, errorMessage } from '../../core/session';
+             <th scope="col">Terms</th>
+             <th scope="col">Claimed</th>
+             <th scope="col">Due</th>
++            <th scope="col">Settled total</th>
++            <th scope="col">Open total</th>
+             <th scope="col">Due aged 0–30 days</th>
+             <th scope="col">Due aged 31–60 days</th>
+             <th scope="col">Due aged 61+ days</th>
+@@ -80,6 +82,8 @@ import { Session, errorMessage } from '../../core/session';
+               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
+               <td data-testid="person-claimed">{{ claimed(p.id) }}</td>
+               <td data-testid="person-due-total">{{ dueTotal(p.id) }}</td>
++              <td data-testid="person-settled-total">{{ money(splitOf(p.id).settled) }}</td>
++              <td data-testid="person-open-total">{{ money(splitOf(p.id).open) }}</td>
+               <td data-testid="person-aged-0-30">{{ money(agedOf(p.id).d30) }}</td>
+               <td data-testid="person-aged-31-60">{{ money(agedOf(p.id).d60) }}</td>
+               <td data-testid="person-aged-61">{{ money(agedOf(p.id).d61) }}</td>
+@@ -281,6 +285,8 @@ import { Session, errorMessage } from '../../core/session';
+       </div>
+       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ total() }}</strong></p>
+       <p>Due total: <strong data-testid="rollup-due-total">{{ dueRollup() }}</strong></p>
++      <p>Settled total: <strong data-testid="rollup-settled-total">{{ money(splitRollup().settled) }}</strong></p>
++      <p>Open total: <strong data-testid="rollup-open-total">{{ money(splitRollup().open) }}</strong></p>
+       <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueRollup().count }}</strong></p>
+       <p>Overdue total: <strong data-testid="rollup-overdue-total">{{ money(overdueRollup().cents) }}</strong></p>
+     </section>
+@@ -541,6 +547,16 @@ export class PeopleList {
+     return this.aged().get(personId) ?? { d30: 0, d60: 0, d61: 0 };
+   }
+ 
++  /** Each person's settled-total and open-total in cents. */
++  private readonly splits = inject(DueTotals).splitByPerson;
++
++  /** The sheet's settled-total and open-total: everyone's added up, not trimmed. */
++  protected readonly splitRollup = inject(DueTotals).sheetSplit;
++
++  protected splitOf(personId: number): { settled: number; open: number } {
++    return this.splits().get(personId) ?? { settled: 0, open: 0 };
++  }
++
+   protected overdueOf(personId: number): { count: number; cents: number } {
+     return this.overdues().get(personId) ?? { count: 0, cents: 0 };
+   }
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index 56d2a889..958836f7 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -65,6 +65,42 @@ export class DueTotals {
+     return out;
+   });
+ 
++  /** Each person's due-total before the cap split by status, in cents: settled (the frozen figures
++   *  of their SETTLED claims, corrections included) and open (the figures of their OPEN and PENDING
++   *  claims that count). The two add up to the person's untrimmed due-total before the cap. */
++  readonly splitByPerson = computed(() => {
++    const rates = this.rates.list();
++    const floor = this.settings.floorOn();
++    const late = this.settings.late();
++    const byPerson = this.claims.byPerson();
++    const today = this.session.today();
++    const held = this.people.holdsById();
++    const retired = this.people.retiredById();
++    const out = new Map<number, { settled: number; open: number }>();
++    for (const p of this.people.list()) {
++      const split = { settled: 0, open: 0 };
++      for (const c of byPerson.get(p.id) ?? []) {
++        if (!counts(c, held, today, retired)) continue;
++        const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
++        if (c.status === 'SETTLED') split.settled += cents;
++        else split.open += cents;
++      }
++      out.set(p.id, split);
++    }
++    return out;
++  });
++
++  /** The sheet's settled-total and open-total in cents: everyone's figure added up (not trimmed). */
++  readonly sheetSplit = computed(() => {
++    let settled = 0;
++    let open = 0;
++    for (const v of this.splitByPerson().values()) {
++      settled += v.settled;
++      open += v.open;
++    }
++    return { settled, open };
++  });
++
+   /** Each period's live due-total per person in cents: the due figures (as shown now) of the
+    *  person's claims whose due-by falls in it and that counted (OPEN, PENDING or SETTLED, by their
+    *  status log) at the end of its last day; a claim with no figure adds nothing. Every
