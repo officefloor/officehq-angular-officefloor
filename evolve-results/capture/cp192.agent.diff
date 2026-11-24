@@ -1,0 +1,90 @@
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index b45de54..20fdd21 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -168,7 +168,7 @@ import { ColumnPrefs, PERSON_COLUMNS, PersonColumn } from '../../core/column-pre
+                 [checked]="isSelected(p)"
+                 (change)="onSelect(p, $event)"
+               />
+-              <span data-testid="person-name">{{ p.name }}</span>
++              <span data-testid="person-name">{{ p.name }} ({{ p.grade }})</span>
+               — grade <span data-testid="person-grade">{{ p.grade }}</span>
+               @if (col('terms')) {— own terms <span data-testid="person-terms">{{ p.terms }}</span>}
+               <label [for]="'person-inline-grade-' + p.id">Grade from today</label>
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 4a2f9ca..e22bd67 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -132,20 +132,25 @@ public record PersonResponse(long id, String name, String grade, long version, S
+ 
+     /** The person with their {@code patrons} (in the order they were named) and backing. Each patron
+      *  carries a share: 100.00 split equally, each rounded half to even to two decimals, with the
+-     *  remainder given to the first-named. The patrons show as "<name> <share>", sorted by name, comma
++     *  remainder given to the first-named. The patrons show as "<name> (<grade>) <share>", sorted by name, comma
+      *  and space separated. Backing is the sum over the patrons of the patron's figure (their SETTLED
+      *  claims dated within the 90 days up to and including the sheet's {@code today}, each at its
+      *  frozen (settled) figure, skipping n/a) times their share / 100, rounded half to even. */
++    /** The name as the screen shows it: "<name> (<grade in force on the sheet's today>)". */
++    public String shownName() {
++        return name + " (" + grade + ")";
++    }
++
+     public PersonResponse withPatrons(List<PersonResponse> patronsOf, LocalDate today) {
+         List<BigDecimal> shares = shares(patronsOf.size());
+         List<String[]> entries = new java.util.ArrayList<>();
+         for (int i = 0; i < patronsOf.size(); i++) {
+-            entries.add(new String[] { patronsOf.get(i).name(), shares.get(i).toPlainString() });
++            entries.add(new String[] { patronsOf.get(i).name(), shares.get(i).toPlainString(), patronsOf.get(i).shownName() });
+         }
+         String names = entries.stream()
+                 .sorted(java.util.Comparator.comparing((String[] e) -> e[0].toLowerCase(java.util.Locale.ROOT))
+                         .thenComparing(e -> e[0]))
+-                .map(e -> e[0] + " " + e[1])
++                .map(e -> e[2] + " " + e[1])
+                 .collect(java.util.stream.Collectors.joining(", "));
+         LocalDate from = today == null ? null : today.minusDays(89);
+         BigDecimal backingSum = BigDecimal.ZERO;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithTreeSearch.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithTreeSearch.java
+index 2aad2c7..53a2e7a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RespondWithTreeSearch.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithTreeSearch.java
+@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RequestParam;
+ 
+ /** Respond with every person of the sheet's tree whose name or an alias contains the text (case
+  *  ignored): this sheet's people first in list order, then the other sheets' by sheet id, each line
+- *  "sheet-id name due-total" with the due-total as that sheet shows it. Reads only. */
++ *  "sheet-id name (grade) due-total" (the grade in force on that sheet's today) with the due-total as that sheet shows it. Reads only. */
+ public class RespondWithTreeSearch {
+ 
+     public void respond(@PathVariable("sheetId") String sheetId,
+@@ -51,7 +51,7 @@ public class RespondWithTreeSearch {
+                 Person person = byId.get(p.id());
+                 if (matches(p.name(), needle) || (person != null
+                         && person.getAliases().stream().anyMatch(a -> matches(a.getAlias(), needle)))) {
+-                    lines.add(sid + " " + p.name() + " " + p.dueTotal());
++                    lines.add(sid + " " + p.shownName() + " " + p.dueTotal());
+                 }
+             }
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 10f5d13..e287a70 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -278,7 +278,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+     public record CrewMemberRow(long personId, String name) {
+     }
+ 
+-    /** One of the sheet's crews: its name, its lead's id and name ("" when the lead is no longer on the
++    /** One of the sheet's crews: its name, its lead's id and shown name, "<name> (<grade>)" ("" when the lead is no longer on the
+      *  sheet), its members in the order added and its due-total (the lead's and the members' due-totals
+      *  added up, n/a skipped, two decimals). */
+     public record CrewRow(String name, long leadId, String lead, List<CrewMemberRow> members, String dueTotal) {
+@@ -303,7 +303,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+             }
+             BigDecimal due = in.stream().map(PersonResponse::dueTotal).filter(d -> d != null && !"n/a".equals(d))
+                     .map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+-            return new CrewRow(c.getName(), c.getLeadId(), lead == null ? "" : lead.name(), members,
++            return new CrewRow(c.getName(), c.getLeadId(), lead == null ? "" : lead.shownName(), members,
+                     due.toPlainString());
+         }).toList();
+     }
