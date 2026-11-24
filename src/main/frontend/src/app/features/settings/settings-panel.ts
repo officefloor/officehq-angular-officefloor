@@ -10,7 +10,7 @@ const ROLES = ['clerk', 'steward', 'viewer'];
 /** The roles a permission matrix entry may name: a viewer is never permitted a change. */
 const PERM_ROLES = ['clerk', 'steward'];
 /** The settings saved from a from-date. */
-const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct'];
+const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct'];
 
 /** The sheet's settings (the clerk limit, the cap, the proof threshold, the floor, the terms, the late percent, each saved
  *  from a from-date, the policy date and the period numbering from-date) with the value of each in
@@ -77,6 +77,25 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRA
           placeholder="yyyy-mm-dd"
           [value]="fromOf('proof-threshold')"
           (input)="onFrom('proof-threshold', $event)"
+        />
+        <label for="setting-note-threshold">Note threshold (a claim due above it needs a note to open; blank: none)</label>
+        <input
+          id="setting-note-threshold"
+          data-testid="setting-note-threshold"
+          (focus)="focused = 'note-threshold'"
+          inputmode="decimal"
+          [value]="noteThreshold()"
+          (input)="onNoteThreshold($event)"
+        />
+        <label for="setting-note-threshold-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-note-threshold-from"
+          data-testid="setting-note-threshold-from"
+          (focus)="focused = 'note-threshold'"
+          type="text"
+          placeholder="yyyy-mm-dd"
+          [value]="fromOf('note-threshold')"
+          (input)="onFrom('note-threshold', $event)"
         />
         <label for="setting-floor">Floor (the least a claim's due can be)</label>
         <input
@@ -222,6 +241,12 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRA
         }}</span>
       </p>
       <p>
+        Note threshold in force (blank: none):
+        <span data-testid="setting-note-threshold-current">{{
+          settings.pending() ? '' : (settings.noteThreshold() ?? '')
+        }}</span>
+      </p>
+      <p>
         Floor in force:
         <span data-testid="setting-floor-current">{{ settings.pending() ? '' : (settings.floor() ?? '') }}</span>
       </p>
@@ -343,6 +368,7 @@ export class SettingsPanel {
   protected readonly floor = signal('');
   protected readonly cap = signal('');
   protected readonly proofThreshold = signal('');
+  protected readonly noteThreshold = signal('');
   protected readonly terms = signal('');
   protected readonly grades = GRADES;
   /** The terms typed per grade. */
@@ -392,6 +418,12 @@ export class SettingsPanel {
   protected onProofThreshold(e: Event): void {
     this.proofThreshold.set((e.target as HTMLInputElement).value);
     this.edited.add('proof-threshold');
+    this.settingsError.set('');
+  }
+
+  protected onNoteThreshold(e: Event): void {
+    this.noteThreshold.set((e.target as HTMLInputElement).value);
+    this.edited.add('note-threshold');
     this.settingsError.set('');
   }
 
@@ -471,11 +503,12 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const cap = this.cap().trim();
     const proofThreshold = this.proofThreshold().trim();
+    const noteThreshold = this.noteThreshold().trim();
     const terms = this.terms().trim();
     const latePct = this.latePct().trim();
     const policyDate = this.policyDate().trim();
@@ -491,6 +524,10 @@ export class SettingsPanel {
     }
     if (keys.includes('proof-threshold') && proofThreshold && !MONEY.test(proofThreshold)) {
       this.settingsError.set('Enter a proof threshold of 0.00 or more, with up to two decimals, or leave it blank.');
+      return;
+    }
+    if (keys.includes('note-threshold') && noteThreshold && !MONEY.test(noteThreshold)) {
+      this.settingsError.set('Enter a note threshold of 0.00 or more, with up to two decimals, or leave it blank.');
       return;
     }
     if (keys.includes('floor') && !MONEY.test(floor)) {
@@ -543,6 +580,7 @@ export class SettingsPanel {
       floor,
       cap,
       'proof-threshold': proofThreshold,
+      'note-threshold': noteThreshold,
       terms,
       'late-pct': latePct,
       'policy-date': policyDate,

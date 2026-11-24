@@ -36,6 +36,7 @@ final class ClaimStatusChanger {
             case "open" -> {
                 permitted(sheet, user, "open", "open a claim", settings);
                 if (!"DRAFT".equals(from)) throw new InvalidClaimException("Only a draft claim can be opened.");
+                needsNote(sheet, claim, settings, rollup);
                 to = "OPEN";
                 event = "CLAIM_OPENED";
             }
@@ -176,6 +177,18 @@ final class ClaimStatusChanger {
         Long due = rollup.settleCents(sheet, claim);
         if (due != null && due > threshold)
             throw new InvalidClaimException("The claim's due is above the proof threshold; add a proof first.");
+    }
+
+    /** Refuse opening a claim with an empty note while its due is above the note threshold in force
+     *  on its date; a due of n/a is above no threshold. */
+    private static void needsNote(String sheet, Claim claim, SettingsStore settings, Rollup rollup)
+            throws InvalidClaimException {
+        if (claim.note() != null && !claim.note().isBlank()) return;
+        Long threshold = settings.noteThresholdOn(sheet, LocalDate.parse(claim.date()));
+        if (threshold == null) return;
+        Long due = rollup.settleCents(sheet, claim);
+        if (due != null && due > threshold)
+            throw new InvalidClaimException("The claim's due is above the note threshold; add a note first.");
     }
 
     /**

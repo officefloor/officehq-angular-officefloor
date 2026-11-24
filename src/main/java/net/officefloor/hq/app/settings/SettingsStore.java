@@ -127,6 +127,11 @@ public class SettingsStore {
         return dated(sheetId).proofThresholdOn(date);
     }
 
+    /** The note threshold in cents in force on the date; null when there is none. */
+    public Long noteThresholdOn(String sheetId, LocalDate date) {
+        return dated(sheetId).noteThresholdOn(date);
+    }
+
     /** The cap in cents in force on the sheet's today: the most a person's due-total can be; null when there is none. */
     public Long cap(String sheetId) {
         return dated(sheetId).capOn(today(sheetId));
