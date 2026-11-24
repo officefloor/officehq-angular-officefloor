@@ -1,0 +1,102 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 3e4322a..1194419 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -25,7 +25,7 @@ export interface ClaimDto {
+   /** The name of the sheet's period whose dates contain the claim's due-by; '' when none does. */
+   period: string;
+   /** Fixed when the claim was created: its date plus the first of the person's own terms, their
+-   *  grade's terms and the sheet's terms, as in force on that date (yyyy-MM-dd). */
++   *  grade's terms and the sheet's terms, as in force on the day it was created (yyyy-MM-dd). */
+   dueBy: string;
+   /** 'yes' when the claim is OPEN or PENDING and its due-by is before the sheet's today. */
+   overdue: 'yes' | 'no';
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 29d908f..23b13f7 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -83,8 +83,8 @@ public class Claim {
+     @Column(name = "listed", insertable = false, updatable = false)
+     private Long listed;
+ 
+-    /** The claim's due-by: fixed when the claim is created, from the terms of its person's grade in
+-     *  force on its date; it changes later only when a holiday is added on or before it (see ApplyHoliday). */
++    /** The claim's due-by: fixed when the claim is created, from the terms (the person's own, else
++     *  their grade's, else the sheet's) in force on the day it is created (the sheet's today then); it changes later only when a holiday is added on or before it (see ApplyHoliday). */
+     @Column(name = "due_by")
+     private LocalDate dueBy;
+ 
+@@ -328,6 +328,18 @@ public class Claim {
+         return statusLog == null || statusLog.isEmpty() ? java.util.List.of() : java.util.List.of(statusLog.split("\n"));
+     }
+ 
++    /** The sheet's today on which the claim was created (its status log's first line), else its date. */
++    public java.time.LocalDate createdOn() {
++        java.util.List<String> log = getStatusLog();
++        if (!log.isEmpty()) {
++            java.util.regex.Matcher m = LOG_LINE.matcher(log.get(0));
++            if (m.matches()) {
++                return java.time.LocalDate.parse(m.group(2));
++            }
++        }
++        return date;
++    }
++
+     /** The sheet's today on which the claim was last settled (its status log's last SETTLED line), or null. */
+     public java.time.LocalDate settledOn() {
+         return lastLoggedOn(ClaimStatus.SETTLED);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index b9a1bb4..ae180c7 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -73,7 +73,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
+     /** The claim's due-by: the one fixed when it was created (or, for a claim without one, the business day that
+      *  many of the sheet's terms in force on its date after it). */
+     public static LocalDate dueBy(Claim claim, Sheet sheet) {
+-        return claim.getDueBy() != null ? claim.getDueBy() : sheet.businessDaysAfter(claim.getDate(), sheet.termsOn(claim.getDate()));
++        return claim.getDueBy() != null ? claim.getDueBy() : sheet.businessDaysAfter(claim.getDate(), sheet.termsOn(claim.createdOn()));
+     }
+ 
+     /** The date the claim's overdue is counted from: its due-by plus the grace days in force on the
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClosedPeriods.java b/src/main/java/net/officefloor/hq/app/claim/ClosedPeriods.java
+index 59bb37a..70d8d7d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClosedPeriods.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClosedPeriods.java
+@@ -46,17 +46,20 @@ final class ClosedPeriods {
+         }
+     }
+ 
+-    /** The due-by a claim of {@code person} dated {@code date} is fixed with when created: the terms-th
+-     *  business day after its date (skipping Saturdays, Sundays and the sheet's holidays), with the terms in force for it then. */
++    /** The due-by a claim of {@code person} dated {@code date} is fixed with when created (on the sheet's
++     *  today): the terms-th business day after its date (skipping Saturdays, Sundays and the sheet's
++     *  holidays), with the terms in force on the day it is created. */
+     static LocalDate dueByFor(net.officefloor.hq.app.person.Person person, net.officefloor.hq.app.sheet.Sheet sheet,
+             LocalDate date) {
+         return sheet.businessDaysAfter(date, termsFor(person, sheet, date));
+     }
+ 
+-    /** The terms a claim of {@code person} dated {@code date} has its due-by fixed with. */
++    /** The terms a claim of {@code person} created now has its due-by fixed with: those in force on the
++     *  sheet's today (the day it is created), whatever the claim's date ({@code date} is not used). */
+     static int termsFor(net.officefloor.hq.app.person.Person person, net.officefloor.hq.app.sheet.Sheet sheet,
+             LocalDate date) {
+-        return person == null ? sheet.termsFor(null, date) : person.termsOn(sheet, date);
++        LocalDate created = sheet.getToday();
++        return person == null ? sheet.termsFor(null, created) : person.termsOn(sheet, created);
+     }
+ 
+     /** Whether {@code date} (a claim's due-by) falls inside a soft-closed period of the sheet (a claim added then is a late entry). */
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index dd9245b..e41cc2b 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -212,7 +212,7 @@ public class Person {
+         datedTerms.add(new PersonTerms(from, terms));
+     }
+ 
+-    /** The terms in days for a claim of this person dated {@code date}: their own terms in force on that
++    /** The terms in days in force for this person on {@code date} (a claim takes them on the day it is created): their own terms in force on that
+      *  date, else those of the grade in force on that date, else the sheet's, each as in force on {@code date}. */
+     public int termsOn(net.officefloor.hq.app.sheet.Sheet sheet, LocalDate date) {
+         Integer own = ownTermsOn(date);
