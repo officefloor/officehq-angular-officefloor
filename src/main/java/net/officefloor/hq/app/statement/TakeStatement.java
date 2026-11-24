@@ -81,6 +81,6 @@ public class TakeStatement {
         }
         claims.saveAll(theirs);
         statementOut.set(statements.save(new Statement(sheet.getId(), person.getId(), date, dueTotal,
-                figures.size())));
+                figures.size(), today)));
     }
 }

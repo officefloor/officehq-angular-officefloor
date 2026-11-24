@@ -39,8 +39,9 @@ import net.officefloor.hq.app.statement.Statement;
  *  the person's past retirements, one "from to to" line each, in the order they were unretired. tags are the
  *  person's tags sorted, comma and space separated ("" when none). snapshots are the person's snapshot
  *  lines, "<the day being left> <due-total>", one per SNAPSHOT written for them, oldest first. statementLines
- *  are the person's standing statements, "<statement date> <due-total>", oldest first (by date, then in
- *  the order kept; those a merge or transfer brought over fall in among them by date). */
+ *  are the person's standing statements, "<statement date> <due-total>", oldest made first (by the day
+ *  each was made, then in the order kept; those a merge or transfer brought over fall in among them by
+ *  that day). */
 public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
         String dueTotal, int statementCount, String statedTotal, String statementDate,
         String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal,
@@ -238,11 +239,12 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 statementLines(statements));
     }
 
-    /** The person's statements as "<statement date> <due-total>" lines, oldest first by date (a stable
-     *  sort of the kept order, so those on one date stay in the order kept). */
+    /** The person's statements as "<statement date> <due-total>" lines, oldest made first: by the day
+     *  each was made (the sheet's today then; a statement taken as of an earlier date is made on the day
+     *  it was taken), a stable sort of the kept order, so those made on one day stay in the order kept. */
     static List<String> statementLines(List<Statement> statements) {
         return statements.stream()
-                .sorted(java.util.Comparator.comparing(Statement::getTakenOn))
+                .sorted(java.util.Comparator.comparing(Statement::getMadeOn))
                 .map(s -> s.getTakenOn() + " " + s.getDueTotal()).toList();
     }
 

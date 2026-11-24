@@ -72,14 +72,17 @@ public class SheetHistories {
     /** The sheet as it stood at the end of {@code date}: every change made while the sheet's today was on
      *  or before it, none made later (its state now when the date is on or after its today; an empty sheet
      *  when nothing was held by then), with the date standing in for the sheet's today. Detached: never
-     *  saved. */
+     *  saved. The empty sheet inherits no rates; a held one inherits its ancestors' rates as each held
+     *  them by then, an ancestor that held nothing by then standing in with the rates it holds now. */
     public SheetState asOf(Sheet sheet, LocalDate date) {
         SheetState state;
-        if (!date.isBefore(sheet.getToday())) {
+        boolean now = !date.isBefore(sheet.getToday());
+        java.util.Optional<SheetHistory> held = now ? java.util.Optional.empty()
+                : history.findFirstBySheetIdAndHeldOnLessThanEqualOrderByIdDesc(sheet.getId(), date);
+        if (now) {
             state = SheetState.restore(capture(sheet));
         } else {
-            state = history.findFirstBySheetIdAndHeldOnLessThanEqualOrderByIdDesc(sheet.getId(), date)
-                    .map(h -> SheetState.restore(h.getState()))
+            state = held.map(h -> SheetState.restore(h.getState()))
                     .orElseGet(() -> {
                         SheetState empty = new SheetState();
                         empty.sheet = new Sheet(sheet.getId(), date);
@@ -88,15 +91,26 @@ public class SheetHistories {
         }
         state.sheet.setToday(date);
         state.sheet.setParent(sheet.getParent()); // not dated: the parent now, whatever the date
-        // on or after its today the sheet stands as it is now, inheriting the rates its ancestors hold now
-        state.rates.addAll(!date.isBefore(sheet.getToday()) ? rates.findAncestorRates(sheet.getId())
-                : ancestorRatesAsOf(sheet.getId(), date));
+        // on or after its today the sheet stands as it is now, inheriting the rates its ancestors hold now;
+        // before it, a held state inherits its ancestors' rates as they stood then; the empty sheet none
+        if (now) {
+            state.rates.addAll(rates.findAncestorRates(sheet.getId()));
+        } else if (held.isPresent()) {
+            state.rates.addAll(ancestorRatesAsOf(sheet.getId(), date, true));
+        }
         return state;
     }
 
     /** The rates the sheet inherits (see {@link RateRepository#findAncestorRates}) as each sheet up the
      *  chain held them at the end of {@code date}. The chain is the one named now: a parent is not dated. */
     public java.util.List<net.officefloor.hq.app.rate.Rate> ancestorRatesAsOf(String sheetId, LocalDate date) {
+        return ancestorRatesAsOf(sheetId, date, false);
+    }
+
+    /** As {@link #ancestorRatesAsOf(String, LocalDate)}; with {@code unheldAsNow} an ancestor that held
+     *  nothing by the end of {@code date} stands in with the rates it holds now. */
+    public java.util.List<net.officefloor.hq.app.rate.Rate> ancestorRatesAsOf(String sheetId, LocalDate date,
+            boolean unheldAsNow) {
         java.util.List<net.officefloor.hq.app.rate.Rate> found = new ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
         seen.add(sheetId);
@@ -114,9 +128,10 @@ public class SheetHistories {
             if (!date.isBefore(ancestor.getToday())) {
                 held = rates.findBySheetId(id);
             } else {
+                String ancestorId = id;
                 held = history.findFirstBySheetIdAndHeldOnLessThanEqualOrderByIdDesc(id, date)
                         .map(h -> SheetState.restore(h.getState()).rates)
-                        .orElse(java.util.List.of());
+                        .orElseGet(() -> unheldAsNow ? rates.findBySheetId(ancestorId) : java.util.List.of());
             }
             for (net.officefloor.hq.app.rate.Rate r : held) {
                 found.add(r.inherited(level));

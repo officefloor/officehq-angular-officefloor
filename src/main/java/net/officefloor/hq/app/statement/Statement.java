@@ -34,6 +34,10 @@ public class Statement {
     @Column(nullable = false)
     private int claims;
 
+    /** The sheet's today when the statement was made (null for one made before this was kept). */
+    @Column(name = "made_on")
+    private LocalDate madeOn;
+
     protected Statement() {
     }
 
@@ -45,9 +49,15 @@ public class Statement {
         this.claims = claims;
     }
 
+    /** A statement dated {@code takenOn}, made while the sheet's today was {@code madeOn}. */
+    public Statement(String sheetId, Long personId, LocalDate takenOn, String dueTotal, int claims, LocalDate madeOn) {
+        this(sheetId, personId, takenOn, dueTotal, claims);
+        this.madeOn = madeOn;
+    }
+
     /** A copy of this statement, for the person on the sheet (a new statement, taken after any existing). */
     public Statement copyFor(String sheetId, Long personId) {
-        return new Statement(sheetId, personId, takenOn, dueTotal, claims);
+        return new Statement(sheetId, personId, takenOn, dueTotal, claims, madeOn);
     }
 
     public Long getId() {
@@ -68,5 +78,10 @@ public class Statement {
 
     public int getClaims() {
         return claims;
+    }
+
+    /** The day the statement was made (the sheet's today then); its date when that was not kept. */
+    public LocalDate getMadeOn() {
+        return madeOn != null ? madeOn : takenOn;
     }
 }

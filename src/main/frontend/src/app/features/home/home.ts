@@ -16,6 +16,7 @@ import { Pools } from '../pools/pools';
 import { Crews } from '../crews/crews';
 import { AuditViewer } from '../audit/audit-viewer';
 import { Header } from '../header/header';
+import { Dashboard } from '../dashboard/dashboard';
 import { Consolidated } from '../consolidated/consolidated';
 import { TreeSearch } from '../consolidated/tree-search';
 import { People } from '../people/people';
@@ -29,7 +30,7 @@ import { Summary } from '../summary/summary';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [AuditViewer, ImportRates, ImportOpenings, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Templates, Pools, Crews, Header, People, Periods, Rates, Settings, Summary],
+  imports: [Dashboard, AuditViewer, ImportRates, ImportOpenings, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Templates, Pools, Crews, Header, People, Periods, Rates, Settings, Summary],
   template: `
     @if (session.user(); as user) {
       <app-header />
@@ -68,6 +69,7 @@ import { Summary } from '../summary/summary';
           <p>Today: <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
           <p>Archived: <strong data-testid="sheet-archived">{{ sheet.archived }}</strong></p>
           <p>Parent sheet: <strong data-testid="sheet-parent">{{ sheet.parent }}</strong></p>
+          <app-dashboard />
           <app-consolidated />
           <app-tree-search />
           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
