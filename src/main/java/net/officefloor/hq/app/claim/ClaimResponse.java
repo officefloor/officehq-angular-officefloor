@@ -90,10 +90,15 @@ public record ClaimResponse(long id, String amount, String date, String note, St
                 && graceDueBy(claim, sheet, grade).isBefore(today);
     }
 
-    /** The due the claim shows: a settled claim's fixed due; otherwise the greater of the floor in
+    /** The due the claim shows: a settled claim's fixed due; a claim a statement bound to its due as
+     *  shown, that bound due; otherwise the greater of the floor in
      *  force on its date (none for a correction) and its {@link #figure} plus, while it is overdue,
      *  its late charge (worked out on that figure); null when it has no figure. */
     public static BigDecimal shownDue(Claim claim, BigDecimal pct, Sheet sheet, String grade) {
+        if (claim.getSettledDue() == null && claim.isStatedShown()) {
+            // bound by a statement to its due as shown then, late charge included
+            return claim.getStatedDue() == null ? null : claim.getStatedDue().setScale(2);
+        }
         BigDecimal figure = figure(claim, pct, sheet);
         if (figure == null || claim.getSettledDue() != null) {
             return figure;
@@ -115,8 +120,8 @@ public record ClaimResponse(long id, String amount, String date, String note, St
      *  late percent in force on that boundary date, of the figure plus the charges of the boundaries
      *  before it (compounding), rounded like due (by the claim's
      *  rounding mode under the policy date in force, two decimals), added up; a boundary whose percent
-     *  is 0.00 adds nothing. 0.00 when it is not overdue or its late charge was waived. Never bound by a statement: it follows the
-     *  sheet's today until the claim is settled. */
+     *  is 0.00 adds nothing. 0.00 when it is not overdue or its late charge was waived. It follows the
+     *  sheet's today until the claim is settled, or while a statement binds the claim's due as shown. */
     public static BigDecimal lateCharge(Claim claim, BigDecimal figure, Sheet sheet, String grade) {
         if (figure == null || claim.isCorrection() || claim.isWaived() || !isOverdue(claim, sheet, grade)) {
             return BigDecimal.ZERO.setScale(2);

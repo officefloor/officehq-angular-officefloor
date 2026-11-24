@@ -20,8 +20,9 @@ import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
 /** Take a statement of the person: record their due-total and bind each of their counting claims to its
- *  rate figure (not floored; the floor is applied last and its late charge is never bound: it keeps
- *  following the sheet's today); a claim that does not count is left unbound (live again).
+ *  due as shown, late charge included (while bound it shows and totals that figure, its late charge no
+ *  longer following the sheet's today; a claim already bound is bound again to the figure it shows,
+ *  a settled one to its frozen due); a claim that does not count is left unbound (live again).
  *  <p>Taken now, the figures are those of the sheet as it is. Taken as of a date on or before the
  *  sheet's today, they are those of the sheet as it stood at the end of that date (every change made
  *  while the sheet's today was on or before it, none made later; see {@link SheetHistory}), with that
@@ -66,13 +67,14 @@ public class TakeStatement {
         Map<Long, BigDecimal> figures = new HashMap<>();
         for (Claim claim : basisClaims) {
             if (claim.countsFor(basisPerson, date)) {
-                figures.put(claim.getId(), ClaimResponse.figure(claim,
-                        Rate.pctFor(basisRates, basisPerson.gradeOn(claim.getDate()), claim), basisSheet));
+                String grade = basisPerson.gradeOn(claim.getDate());
+                figures.put(claim.getId(), ClaimResponse.shownDue(claim,
+                        Rate.pctFor(basisRates, grade, claim), basisSheet, grade));
             }
         }
         for (Claim claim : theirs) {
             if (figures.containsKey(claim.getId())) {
-                claim.bind(figures.get(claim.getId()));
+                claim.bindShown(figures.get(claim.getId()));
             } else {
                 claim.unbind();
             }

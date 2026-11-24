@@ -64,6 +64,11 @@ public class Claim {
     @Column(name = "stated_due", precision = 14, scale = 2)
     private BigDecimal statedDue;
 
+    /** Whether {@link #statedDue} is the due as shown when bound (late charge and floor included,
+     *  shown as it is); false for an older binding of the rate figure alone. */
+    @Column(name = "stated_shown", nullable = false)
+    private boolean statedShown;
+
     /** For a correction (a negative amount): the number of the SETTLED claim of the same person it
      *  corrects; null for any other claim. */
     @Column(name = "corrects")
@@ -492,16 +497,24 @@ public class Claim {
         return statedDue;
     }
 
-    /** Bind the claim to a statement's figure (null for n/a). */
-    public void bind(BigDecimal figure) {
+    /** Whether the claim is bound to its due as shown (see {@link #bindShown}). */
+    public boolean isStatedShown() {
+        return stated && statedShown;
+    }
+
+    /** Bind the claim to a statement's due as shown, late charge included (null for n/a): while
+     *  bound it shows and totals that figure, its late charge no longer following the sheet's today. */
+    public void bindShown(BigDecimal due) {
         this.stated = true;
-        this.statedDue = figure;
+        this.statedDue = due;
+        this.statedShown = true;
     }
 
     /** Leave the claim unbound: its figure is live again. */
     public void unbind() {
         this.stated = false;
         this.statedDue = null;
+        this.statedShown = false;
     }
 
     /** Whether the claim's figure is bound by a statement now: it is stated (a PENDING claim too,
