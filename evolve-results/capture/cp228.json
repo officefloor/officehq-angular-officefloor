@@ -1,0 +1,73 @@
+{
+  "checkpoint": 228,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp228_rollover-soft-closes",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    207,
+    215,
+    219
+  ],
+  "replaced_tests": [
+    "cp207_year-end-rollover.spec.ts::year end rollover",
+    "cp215_sheet-comparison.spec.ts::sheet comparison scenario 2",
+    "cp219_rollover-undo.spec.ts::rollover undo",
+    "cp219_rollover-undo.spec.ts::rollover undo scenario 1"
+  ],
+  "request": {
+    "spec": "The rollover now also soft-closes every period of the old fiscal year that is still open, in\nstart-date order, each as a soft close would (PERIOD_SOFT_CLOSED), after the ROLLOVER line.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe rollover now also soft-closes every period of the old fiscal year that is still open, in\nstart-date order, each as a soft close would (PERIOD_SOFT_CLOSED), after the ROLLOVER line.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b7095e5de634248722deb71d123e5d904d00f87a",
+  "reset_sha": "",
+  "preagent_sha": "d57b9770af2622454238e6d7c7ea6bb8c332f479",
+  "prev_sha": "d57b9770af2622454238e6d7c7ea6bb8c332f479",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3680214,
+    "input_tokens": 22,
+    "output_tokens": 3293,
+    "cache_read_tokens": 304047,
+    "cache_creation_tokens": 30158,
+    "num_turns": 11,
+    "duration_ms": 277653,
+    "duration_api_ms": 34498,
+    "model": "claude-opus-5-5",
+    "session_id": "b01b0776-e729-4b55-88f5-5edd0854d515",
+    "stop_reason": "success",
+    "result_text": "A rollover now soft-closes every period of the old fiscal year that is still open, and `bin/e2e` passes all 4 tests in the spec.\n\n**What happens now:** after the `ROLLOVER` line is written, the server goes through the old year's periods in start-date order. It skips any period that is already closed or soft-closed, and soft-closes the rest exactly as the Soft-close action does. Each one writes its own `PERIOD_SOFT_CLOSED period=\u2026 total=\u2026` line. All of this runs in the same transaction as the rollover.\n\n**Where the change is:** almost all of it is in `ApplyRollover.java`. I also updated the description comment in `rollover.POST.yml`. The front end, stored data and schema needed no changes.\n\n**One gap:** undoing a rollover does not reopen the periods it soft-closed. The undo still only removes the new periods and takes back the opening balances, because the request didn't say how undo should behave. If you want undo to reopen those periods, the rollover would need to record which ones it closed; I haven't added that.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3680214,
+        "num_turns": 11,
+        "duration_ms": 277653,
+        "duration_api_ms": 34498,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp228.agent.jsonl",
+  "agent_diff_file": "cp228.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
