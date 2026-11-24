@@ -119,8 +119,17 @@ final class ClaimStatusChanger {
             fields[fields.length - 1] = "reason=" + reason;
         }
         audit.change(event, sheet, user, fields);
+        if ("SETTLED".equals(to)) notifyWatchers(sheet, user, saved, number, store, audit);
         rollup.audit(sheet, user, before);
         return saved;
+    }
+
+    /** Write one NOTIFY line per user watching the claim's person, in the order they started watching. */
+    private static void notifyWatchers(String sheet, String user, Claim claim, String number, ClaimStore store,
+            Audit audit) {
+        String person = store.personName(sheet, claim.personId());
+        for (String watcher : store.watchers(sheet, claim.personId()))
+            audit.change("NOTIFY", sheet, user, "user=" + watcher, "person=" + person, "number=" + number);
     }
 
     /** Refuse the action when the user's role is not allowed it by the sheet's permission matrix. */
@@ -171,6 +180,7 @@ final class ClaimStatusChanger {
         fields[fields.length - 2] = "old=" + (claim.due() == null ? "n/a" : claim.due());
         fields[fields.length - 1] = "new=" + (saved.due() == null ? "n/a" : saved.due());
         audit.change("CLAIM_RESETTLED", sheet, user, fields);
+        notifyWatchers(sheet, user, saved, claim.number(), store, audit);
         rollup.audit(sheet, user, before);
         return saved;
     }

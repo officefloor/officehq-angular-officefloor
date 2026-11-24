@@ -1,0 +1,4 @@
+# PUT /api/sheets/{sheetId}/people/{personId}/watch: start or stop watching the person.
+watch:
+  class: net.officefloor.hq.app.person.WatchPerson
+  govern: [ transaction ]

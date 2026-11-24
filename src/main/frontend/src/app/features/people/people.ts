@@ -77,6 +77,8 @@ export class People {
   readonly list = signal<Person[]>([]);
   /** Each person's holds, by person id. */
   readonly holdsById = computed(() => new Map(this.list().map((p) => [p.id, p.holds ?? []] as const)));
+  /** The ids of the people the signed-in user watches on the active sheet. */
+  readonly watched = signal<ReadonlySet<number>>(new Set());
   /** Whether retired people are listed; off when the screen opens, kept across sheet loads. */
   readonly showRetired = signal(false);
 
@@ -95,10 +97,21 @@ export class People {
   private async reload(sheet: string | null): Promise<void> {
     const seq = ++this.seq;
     this.list.set([]);
+    this.watched.set(new Set());
     if (!sheet) return;
     try {
-      const people = await firstValueFrom(this.http.get<Person[]>(this.url(sheet)));
-      if (seq === this.seq) this.list.set(people);
+      const [people, watched] = await Promise.all([
+        firstValueFrom(this.http.get<Person[]>(this.url(sheet))),
+        firstValueFrom(
+          this.http.get<number[]>(`/api/sheets/${encodeURIComponent(sheet)}/watches`, {
+            params: { user: this.session.user() ?? '' },
+          }),
+        ),
+      ]);
+      if (seq === this.seq) {
+        this.list.set(people);
+        this.watched.set(new Set(watched));
+      }
     } catch {
       /* the list stays empty; the next load tries again */
     }
@@ -159,6 +172,15 @@ export class People {
       this.http.put<Person>(`${this.url(sheet)}/${id}/hold`, { from, to, user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) this.replace(p);
+  }
+
+  /** Start (true) or stop (false) watching the person as the signed-in user. */
+  async watch(id: number, on: boolean): Promise<void> {
+    const sheet = this.requireSheet();
+    const ids = await firstValueFrom(
+      this.http.put<number[]>(`${this.url(sheet)}/${id}/watch`, { on, user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) this.watched.set(new Set(ids));
   }
 
   /** Name another person on the sheet as the person's patron. */

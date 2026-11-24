@@ -45,6 +45,7 @@ import { Session, errorMessage } from '../../core/session';
             <th scope="col">Statements</th>
             <th scope="col">Last stated</th>
             <th scope="col">Stated on</th>
+            <th scope="col">Watched</th>
             <th scope="col">Retired</th>
             <th scope="col">Retired from</th>
             <th scope="col">On hold</th>
@@ -70,6 +71,19 @@ import { Session, errorMessage } from '../../core/session';
               <td data-testid="person-statement-count">{{ statements.byPerson().get(p.id)?.count ?? 0 }}</td>
               <td data-testid="person-stated-total">{{ statements.byPerson().get(p.id)?.dueTotal ?? '' }}</td>
               <td data-testid="person-statement-date">{{ statements.byPerson().get(p.id)?.date ?? '' }}</td>
+              <td>
+                <span data-testid="person-watched">{{ people.watched().has(p.id) ? 'yes' : 'no' }}</span>
+                <button
+                  type="button"
+                  data-testid="person-watch"
+                  [attr.aria-label]="(people.watched().has(p.id) ? 'Stop watching ' : 'Watch ') + p.name"
+                  [attr.aria-pressed]="people.watched().has(p.id)"
+                  [disabled]="watching() === p.id"
+                  (click)="watch(p.id, !people.watched().has(p.id))"
+                >
+                  {{ people.watched().has(p.id) ? 'Unwatch' : 'Watch' }}
+                </button>
+              </td>
               <td data-testid="person-retired">{{ p.retiredFrom ? 'yes' : 'no' }}</td>
               <td data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</td>
               <td>
@@ -212,6 +226,7 @@ export class PeopleList {
   protected readonly stating = signal<number | null>(null);
   protected readonly retiring = signal<number | null>(null);
   protected readonly holding = signal<number | null>(null);
+  protected readonly watching = signal<number | null>(null);
   /** The refusal of the last patron added on a person's row, shown on that row. */
   protected readonly patronError = signal<{ id: number; message: string } | null>(null);
   protected readonly patroning = signal<number | null>(null);
@@ -299,6 +314,21 @@ export class PeopleList {
       this.rowError.set({ id: personId, message: errorMessage(err, 'Could not retire the person.') });
     } finally {
       this.retiring.set(null);
+    }
+  }
+
+  /** Start or stop watching the person as the signed-in user; a refusal is shown on their row. */
+  protected async watch(personId: number, on: boolean): Promise<void> {
+    if (this.watching() !== null) return;
+    this.rowError.set(null);
+    this.clearPatronError(personId);
+    this.watching.set(personId);
+    try {
+      await this.people.watch(personId, on);
+    } catch (err) {
+      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not change watching the person.') });
+    } finally {
+      this.watching.set(null);
     }
   }
 
