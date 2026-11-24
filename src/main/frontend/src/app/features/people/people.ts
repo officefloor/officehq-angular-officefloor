@@ -294,6 +294,13 @@ import { Session } from '../../core/session';
                   }
                 </ul>
               }
+              @if (p.timeline.length > 0) {
+                <ul class="timeline" [attr.aria-label]="'Timeline of ' + p.name">
+                  @for (line of p.timeline; track $index) {
+                    <li data-testid="person-timeline-line">{{ line }}</li>
+                  }
+                </ul>
+              }
               @if (p.statementLines.length > 0) {
                 <ul class="statement-lines" [attr.aria-label]="'Statements of ' + p.name">
                   @for (line of p.statementLines; track $index) {

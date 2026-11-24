@@ -50,7 +50,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
         String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal,
         String patrons, String backing, List<HoldRow> holds, String excess, List<PeriodTotal> periodTotals, String terms, String active,
         String aged0to30, String aged31to60, String aged61, String settledTotal, String openTotal, String contact, String aliases,
-        String origin, List<String> retirements, String tags, List<String> snapshots, List<String> statementLines, String flag, String approver, String scoreSettledTotal) {
+        String origin, List<String> retirements, String tags, List<String> snapshots, List<String> statementLines, String flag, String approver, String scoreSettledTotal, List<String> timeline) {
 
     /** The person's due-total for one of the sheet's periods: the period's name and the due of their
      *  claims that count whose due-by falls in it, skipping n/a (two decimals; the figure fixed when the period was
@@ -63,7 +63,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
     public PersonResponse withPeriodTotals(List<PeriodTotal> totals) {
         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, patrons, backing, holds, excess,
-                totals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal);
+                totals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal, timeline);
     }
 
     /** The person with their claims as shown (with their holders) and their due-, settled- and open-totals
@@ -71,7 +71,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
     public PersonResponse withShared(List<ClaimResponse> shownClaims, String due, String settled, String open) {
         return new PersonResponse(id, name, grade, version, claimed, shownClaims, due, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, patrons, backing, holds, excess,
-                periodTotals, terms, active, aged0to30, aged31to60, aged61, settled, open, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal);
+                periodTotals, terms, active, aged0to30, aged31to60, aged61, settled, open, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal, timeline);
     }
 
     /** One of the person's holds: from (yyyy-MM-dd, "" for the beginning of time) to (yyyy-MM-dd,
@@ -176,7 +176,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
         BigDecimal backingTotal = backingSum.setScale(2, java.math.RoundingMode.HALF_EVEN);
         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, names,
-                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal);
+                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal, timeline);
     }
 
     /** Shares of 100.00 among {@code n} patrons in the order they were named: each the equal split
@@ -210,7 +210,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
         }
         return new PersonResponse(id, name, grade, version, claimed, claims, limit.setScale(2).toPlainString(),
                 statementCount, statedTotal, statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal,
-                patrons, backing, holds, sum.subtract(limit).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal);
+                patrons, backing, holds, sum.subtract(limit).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal, timeline);
     }
 
     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
@@ -253,7 +253,47 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 net.officefloor.hq.app.claim.ClaimTags.shown(person.getTags()), person.snapshotLines(),
                 statementLines(statements), person.flagShownOn(today),
                 person.getApprover() == null ? "" : person.getApprover(),
-                scoreSettledTotal(person, claims, rates, sheet));
+                scoreSettledTotal(person, claims, rates, sheet), timeline(person, claims));
+    }
+
+    /** The person's timeline: one line per dated thing about them, by date; on one date their grade
+     *  changes, then claims (by their line's text), then holds, then retirements, then unretirements:
+     *  "<date> grade <grade>", "<date> claim <amount> <status>", "<date> hold[ to <date>]",
+     *  "<date> retired", "<date> unretired". Undated things (a first grade, a hold from the beginning
+     *  of time) are left out. */
+    static List<String> timeline(Person person, List<Claim> claims) {
+        record Entry(LocalDate date, int kind, long seq, String line) {
+        }
+        List<Entry> entries = new java.util.ArrayList<>();
+        for (PersonGrade g : person.getGrades()) {
+            if (g.getFrom() != null) {
+                entries.add(new Entry(g.getFrom(), 0, 0, g.getFrom() + " grade " + g.getGrade()));
+            }
+        }
+        for (Claim c : claims) {
+            entries.add(new Entry(c.getDate(), 1, c.getId() == null ? 0 : c.getId(),
+                    c.getDate() + " claim " + c.getAmount().setScale(2, java.math.RoundingMode.HALF_EVEN).toPlainString()
+                            + " " + c.getStatus().name()));
+        }
+        long i = 0;
+        for (PersonHold h : person.getHolds()) {
+            if (h.getFrom() != null) {
+                entries.add(new Entry(h.getFrom(), 2, i++,
+                        h.getFrom() + " hold" + (h.getTo() == null ? "" : " to " + h.getTo())));
+            }
+        }
+        i = 0;
+        for (PastRetirement r : person.getPastRetirements()) {
+            entries.add(new Entry(r.getFrom(), 3, i++, r.getFrom() + " retired"));
+            entries.add(new Entry(r.getTo(), 4, i, r.getTo() + " unretired"));
+        }
+        if (person.getRetiredFrom() != null) {
+            entries.add(new Entry(person.getRetiredFrom(), 3, i, person.getRetiredFrom() + " retired"));
+        }
+        return entries.stream()
+                .sorted(java.util.Comparator.comparing(Entry::date).thenComparingInt(Entry::kind)
+                        .thenComparing(e -> e.kind() == 1 ? e.line() : "").thenComparingLong(Entry::seq))
+                .map(Entry::line).toList();
     }
 
     /** The person's statements as "<statement date> <due-total>" lines, oldest made first: by the day

@@ -156,6 +156,9 @@ export interface PersonDto {
   origin: string;
   /** The person's past retirements, one "<from> to <the day unretired>" line each. */
   retirements: string[];
+  /** The person's timeline, one line per dated thing about them in date order (on one date: grade
+   *  changes, claims, holds, retirements, unretirements). */
+  timeline: string[];
   /** The person's snapshot lines, "<the day being left> <due-total>", one per SNAPSHOT written for
    *  them, oldest first. */
   snapshots: string[];

@@ -1319,6 +1319,15 @@ export class Claims {
     }
     const id = this.editingId();
     if (id !== null) this.setRowError(id, '');
+    const edited = id === null ? undefined : this.person().claims.find((x) => x.id === id);
+    if (id !== null && edited && edited.lines.length > 0 && Number(claim.amount) !== Number(edited.amount)) {
+      // a claim with lines takes its amount from them: no typed amount can ever be saved, so the
+      // editor closes (its lock released) and the refusal shows on the claim's row; nothing is saved
+      this.reset();
+      this.setRowError(id, "The claim's amount is the sum of its lines; it cannot be typed.");
+      this.release(id, this.sheets.unlockClaim(id)).catch(() => undefined);
+      return;
+    }
     try {
       if (id === null) {
         await this.sheets.addClaim(this.person().id, claim);

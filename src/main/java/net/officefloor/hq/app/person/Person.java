@@ -317,6 +317,11 @@ public class Person {
         return best != null ? best.getGrade() : earliest != null ? earliest.getGrade() : grade;
     }
 
+    /** The person's grade records, as kept. */
+    public List<PersonGrade> getGrades() {
+        return List.copyOf(grades);
+    }
+
     /** Record {@code grade} from {@code from}, replacing the grade recorded for that same from-date. */
     public void recordGrade(String grade, LocalDate from) {
         this.grade = grade;
