@@ -189,7 +189,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         List<PersonResponse> shown = ClaimShares.apply(people.stream()
                 .map(p -> PersonResponse.from(p, byPerson.getOrDefault(p.getId(), List.of()), rates, sheet,
                         statementsOf.getOrDefault(p.getId(), List.of()), periods))
-                .toList(), people, claims, today).stream()
+                .toList(), people, claims, rates, sheet).stream()
                 .toList();
         Map<Long, BigDecimal> cutsOf = cutTotals(pools(sheet, people));
         shown = shown.stream()
