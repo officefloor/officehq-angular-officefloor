@@ -1,0 +1,468 @@
+diff --git a/src/main/frontend/src/app/app.config.ts b/src/main/frontend/src/app/app.config.ts
+index b556b20..68dbc0b 100644
+--- a/src/main/frontend/src/app/app.config.ts
++++ b/src/main/frontend/src/app/app.config.ts
+@@ -3,12 +3,13 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
+ import { provideRouter } from '@angular/router';
+ import { routes } from './app.routes';
+ import { userHeaderInterceptor } from './core/user-header';
++import { previewHeaderInterceptor } from './core/preview-date';
+ 
+-// The app's wiring: the router and the HTTP client (which tells the server who is signed in).
++// The app's wiring: the router and the HTTP client (which tells the server who is signed in and the screen's preview date).
+ export const appConfig: ApplicationConfig = {
+   providers: [
+     provideBrowserGlobalErrorListeners(),
+     provideRouter(routes),
+-    provideHttpClient(withInterceptors([userHeaderInterceptor])),
++    provideHttpClient(withInterceptors([userHeaderInterceptor, previewHeaderInterceptor])),
+   ],
+ };
+diff --git a/src/main/frontend/src/app/core/preview-date.ts b/src/main/frontend/src/app/core/preview-date.ts
+new file mode 100644
+index 0000000..8d68609
+--- /dev/null
++++ b/src/main/frontend/src/app/core/preview-date.ts
+@@ -0,0 +1,19 @@
++import { HttpInterceptorFn } from '@angular/common/http';
++import { Injectable, inject, signal } from '@angular/core';
++
++/** The header that tells the server this screen's preview date (yyyy-MM-dd). */
++export const PREVIEW_HEADER = 'X-Preview-Date';
++
++// The preview date of the signed-in user's screen ('' when off). While set, every figure the server
++// works out for this screen is shown as if the sheet's today were that date, over the sheet's current
++// records; every change still uses the sheet's real today. It belongs to this screen only.
++@Injectable({ providedIn: 'root' })
++export class PreviewDate {
++  readonly date = signal('');
++}
++
++// Send the screen's preview date, when one is set, with every request to the server.
++export const previewHeaderInterceptor: HttpInterceptorFn = (req, next) => {
++  const date = inject(PreviewDate).date();
++  return next(date ? req.clone({ setHeaders: { [PREVIEW_HEADER]: date } }) : req);
++};
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 8d23919..7b931e6 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -1,6 +1,7 @@
+ import { HttpClient } from '@angular/common/http';
+ import { Injectable, computed, inject, signal } from '@angular/core';
+ import { Observable, firstValueFrom } from 'rxjs';
++import { PreviewDate } from './preview-date';
+ 
+ export type Grade = 'A' | 'B' | 'C';
+ 
+@@ -693,8 +694,32 @@ export class SheetStore {
+   /** The as-of date the sheet now in {@link current} was read at ('' when read as it is now): it follows
+    *  {@link asOf} once the re-read sheet has arrived, so what is shown (and exported) is the as-of sheet. */
+   readonly shownAsOf = signal('');
++  private readonly previewDate = inject(PreviewDate);
++  /** The preview date of this user's screen (yyyy-MM-dd; '' when off): while set, every figure is shown
++   *  as if the sheet's today were that date, over the sheet's current records; changes still use the
++   *  sheet's real today. Sent with every request (see {@link PreviewDate}). */
++  readonly preview = this.previewDate.date.asReadonly();
++  /** The preview date the sheet now in {@link current} was read under ('' when none). */
++  readonly shownPreview = signal('');
+   private seq = 0;
+ 
++  /** Preview the sheet as if its today were a date ('' to stop), re-reading the active sheet. */
++  async setPreview(date: string): Promise<void> {
++    const was = this.previewDate.date();
++    this.previewDate.date.set(date);
++    const sheet = this.current();
++    if (!sheet) {
++      this.shownPreview.set(date);
++      return;
++    }
++    try {
++      await this.load(sheet.id);
++    } catch (e) {
++      this.previewDate.date.set(was);
++      throw e;
++    }
++  }
++
+   /** Show the sheet as of a date ('' to show it as it is now), re-reading the active sheet. */
+   async setAsOf(date: string): Promise<void> {
+     const was = this.asOf();
+@@ -734,6 +759,7 @@ export class SheetStore {
+     this.selectedClaims.set(new Set());
+     this.selectedPeople.set(new Set());
+     const asOf = this.asOf();
++    const preview = this.previewDate.date();
+     const sheet = await firstValueFrom(
+       this.http.put<SheetDto>(
+         `/api/sheets/${encodeURIComponent(id)}`,
+@@ -745,6 +771,7 @@ export class SheetStore {
+       this.current.set(sheet);
+       this.addedHere.set(new Set());
+       this.shownAsOf.set(asOf);
++      this.shownPreview.set(preview);
+     }
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 2b25174..ddaacd7 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -119,6 +119,22 @@ import { SheetCompare } from '../summary/sheet-compare';
+           @if (asOfError()) {
+             <p role="alert" data-testid="asof-error">{{ asOfError() }}</p>
+           }
++          <form (submit)="setPreview($event)" aria-label="Preview date">
++            <label for="preview-date">Preview as if today were</label>
++            <input
++              id="preview-date"
++              type="date"
++              data-testid="preview-date"
++              [value]="previewInput()"
++              (input)="onPreviewInput($event)"
++            />
++            <button type="submit" data-testid="preview-set">Set preview</button>
++            <button type="button" data-testid="preview-clear" (click)="clearPreview()">Clear preview</button>
++          </form>
++          <p>Preview: <strong data-testid="sheet-preview">{{ sheets.shownPreview() }}</strong></p>
++          @if (previewError()) {
++            <p role="alert" data-testid="preview-error">{{ previewError() }}</p>
++          }
+           <app-summary />
+           <app-sheet-compare />
+           <app-snapshot-compare />
+@@ -183,6 +199,8 @@ export class Home {
+   protected readonly todayInput = signal('');
+   protected readonly asOfInput = signal('');
+   protected readonly asOfError = signal('');
++  protected readonly previewInput = signal('');
++  protected readonly previewError = signal('');
+   protected readonly cloneTo = signal('');
+   /** The id the sheet was last cloned to ('' while a clone runs or after a refused one). */
+   protected readonly clonedTo = signal('');
+@@ -218,6 +236,38 @@ export class Home {
+     }
+   }
+ 
++  protected onPreviewInput(e: Event): void {
++    this.previewInput.set((e.target as HTMLInputElement).value);
++    this.previewError.set('');
++  }
++
++  /** Preview every figure as if the sheet's today were the date typed (this user's screen only). */
++  protected async setPreview(e: Event): Promise<void> {
++    e.preventDefault();
++    this.previewError.set('');
++    const date = this.previewInput().trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      this.previewError.set('Type a date (yyyy-mm-dd) to preview the sheet on.');
++      return;
++    }
++    try {
++      await this.sheets.setPreview(date);
++    } catch {
++      this.previewError.set('The sheet could not be previewed on that date: it must be a real date.');
++    }
++  }
++
++  /** Stop previewing: show the figures on the sheet's real today again. */
++  protected async clearPreview(): Promise<void> {
++    this.previewError.set('');
++    this.previewInput.set('');
++    try {
++      await this.sheets.setPreview('');
++    } catch {
++      this.previewError.set('The sheet could not be re-read.');
++    }
++  }
++
+   /** Show the sheet as it is now again. */
+   protected async clearAsOf(): Promise<void> {
+     this.asOfError.set('');
+diff --git a/src/main/java/net/officefloor/hq/app/history/SheetHistories.java b/src/main/java/net/officefloor/hq/app/history/SheetHistories.java
+index c603f92..f059be2 100644
+--- a/src/main/java/net/officefloor/hq/app/history/SheetHistories.java
++++ b/src/main/java/net/officefloor/hq/app/history/SheetHistories.java
+@@ -102,6 +102,18 @@ public class SheetHistories {
+         return state;
+     }
+ 
++    /** The sheet's current records with {@code date} standing in for its today (a user's preview date):
++     *  whatever the date, nothing held is used, only what the store holds now, with the rates its ancestors
++     *  hold now. Detached: never saved. */
++    public SheetState preview(Sheet sheet, LocalDate date) {
++        SheetState state = SheetState.restore(capture(sheet));
++        state.sheet.setToday(date);
++        state.sheet.setParent(sheet.getParent());
++        state.sheet.setClonedFrom(sheet.getClonedFrom());
++        state.rates.addAll(rates.findAncestorRates(sheet.getId()));
++        return state;
++    }
++
+     /** The rates the sheet inherits (see {@link RateRepository#findAncestorRates}) as each sheet up the
+      *  chain held them at the end of {@code date}. The chain is the one named now: a parent is not dated. */
+     public java.util.List<net.officefloor.hq.app.rate.Rate> ancestorRatesAsOf(String sheetId, LocalDate date) {
+diff --git a/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java b/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java
+index cbbab6c..09cf342 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java
++++ b/src/main/java/net/officefloor/hq/app/rate/PreviewRate.java
+@@ -25,16 +25,28 @@ public class PreviewRate {
+ 
+     public void preview(@PathVariable("sheetId") String sheetId, @Val RatePreviewInput input, SheetRepository sheets,
+             PersonRepository people, ClaimRepository claims, RateRepository rates,
++            net.officefloor.hq.app.history.SheetHistories histories, jakarta.servlet.http.HttpServletRequest http,
+             ObjectResponse<RatePreviewResponse> response) {
+         String id = sheetId.trim();
+         Sheet sheet = sheets.findById(id).orElse(null);
+         int count = 0;
+         BigDecimal diff = BigDecimal.ZERO;
+         if (sheet != null) {
+-            Map<Long, Person> byId = people.findBySheetIdOrderByPositionAscIdAsc(id).stream()
+-                    .collect(Collectors.toMap(Person::getId, Function.identity()));
++            java.time.LocalDate previewDate = net.officefloor.hq.app.sheet.PreviewDate.of(http);
++            List<Person> persons = people.findBySheetIdOrderByPositionAscIdAsc(id);
+             List<Rate> sheetRates = rates.findInForce(id);
+-            for (Claim claim : claims.findBySheetIdOrderByListedDescIdDesc(id)) {
++            List<Claim> listed = claims.findBySheetIdOrderByListedDescIdDesc(id);
++            if (previewDate != null) {
++                // the user's preview: the current records as if the sheet's today were that date
++                net.officefloor.hq.app.history.SheetState state = histories.preview(sheet, previewDate);
++                sheet = state.sheet;
++                persons = state.people;
++                sheetRates = state.rates;
++                listed = state.claims;
++            }
++            Map<Long, Person> byId = persons.stream()
++                    .collect(Collectors.toMap(Person::getId, Function.identity()));
++            for (Claim claim : listed) {
+                 ClaimStatus status = claim.getStatus();
+                 if ((status != ClaimStatus.OPEN && status != ClaimStatus.PENDING) || claim.isBound()) {
+                     continue;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/PreviewDate.java b/src/main/java/net/officefloor/hq/app/sheet/PreviewDate.java
+new file mode 100644
+index 0000000..1965528
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/PreviewDate.java
+@@ -0,0 +1,49 @@
++package net.officefloor.hq.app.sheet;
++
++import jakarta.servlet.http.HttpServletRequest;
++import java.time.LocalDate;
++import java.time.format.DateTimeFormatter;
++import java.time.format.DateTimeParseException;
++import java.time.format.ResolverStyle;
++
++/** The preview date of the signed-in user's screen, sent with each request in the {@value #HEADER}
++ *  header (yyyy-MM-dd). While set, what the screen is shown is worked out as if the sheet's today were
++ *  that date, over the sheet's current records; changes still use the sheet's real today. */
++public final class PreviewDate {
++
++    public static final String HEADER = "X-Preview-Date";
++
++    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
++            .withResolverStyle(ResolverStyle.STRICT);
++
++    private PreviewDate() {
++    }
++
++    /** The header's text, trimmed; '' when not sent. */
++    public static String text(HttpServletRequest http) {
++        String value = http == null ? null : http.getHeader(HEADER);
++        return value == null ? "" : value.trim();
++    }
++
++    /** The preview date, or null when none is set or it is not a real date. */
++    public static LocalDate of(HttpServletRequest http) {
++        String text = text(http);
++        if (text.isEmpty()) {
++            return null;
++        }
++        try {
++            return LocalDate.parse(text, ISO);
++        } catch (DateTimeParseException e) {
++            return null;
++        }
++    }
++
++    /** As {@link #of}, refusing a preview date that is sent but not a real date. */
++    public static LocalDate required(HttpServletRequest http) throws InvalidTodayException {
++        LocalDate date = of(http);
++        if (date == null && !text(http).isEmpty()) {
++            throw new InvalidTodayException("The preview date must be a real date (yyyy-mm-dd).");
++        }
++        return date;
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java
+index 8fdd8f0..ca6f6c3 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java
+@@ -48,7 +48,9 @@ public class RespondWithConsolidated {
+     public void respond(@PathVariable("sheetId") String sheetId, SheetRepository sheets, PersonRepository people,
+             ClaimRepository claims, RateRepository rates, StatementRepository statements, PeriodRepository periods,
+             PatronRepository patrons, @RequestParam(value = "asOf", required = false) String asOf,
+-            SheetHistories histories, ObjectResponse<ConsolidatedResponse> response) throws InvalidTodayException {
++            SheetHistories histories, jakarta.servlet.http.HttpServletRequest http,
++            ObjectResponse<ConsolidatedResponse> response) throws InvalidTodayException {
++        LocalDate preview = PreviewDate.of(http);
+         LocalDate date = null;
+         if (asOf != null && !asOf.isBlank()) {
+             try {
+@@ -79,6 +81,7 @@ public class RespondWithConsolidated {
+             }
+             String id = sheet.getId();
+             SheetResponse shown = date != null ? SheetResponse.of(histories.asOf(sheet, date), "")
++                    : preview != null ? SheetResponse.of(histories.preview(sheet, preview), "")
+                     : SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(id),
+                     claims.findBySheetIdOrderByListedDescIdDesc(id), rates.findInForce(id),
+                     statements.findBySheetIdOrderByIdAsc(id), periods.findBySheetIdOrderByFromAsc(id), List.of(),
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithCutHistory.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithCutHistory.java
+index 5109bd8..2b02cbb 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RespondWithCutHistory.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithCutHistory.java
+@@ -33,6 +33,7 @@ public class RespondWithCutHistory {
+     public void respond(@PathVariable("sheetId") String sheetId,
+             @RequestParam(value = "asOf", required = false) String asOf, SheetRepository sheets,
+             PersonRepository people, PeriodRepository periods, SheetHistories histories,
++            jakarta.servlet.http.HttpServletRequest http,
+             ObjectResponse<CutHistoryResponse> response) throws InvalidTodayException {
+         Sheet sheet = sheets.findById(sheetId.trim()).orElse(null);
+         if (sheet == null) {
+@@ -51,6 +52,11 @@ public class RespondWithCutHistory {
+             SheetState state = histories.asOf(sheet, today);
+             shown = SheetResponse.pools(state.sheet, state.people);
+             ended = state.periods;
++        } else if (PreviewDate.of(http) != null) {
++            today = PreviewDate.of(http);
++            SheetState state = histories.preview(sheet, today);
++            shown = SheetResponse.pools(state.sheet, state.people);
++            ended = state.periods;
+         } else {
+             shown = SheetResponse.pools(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()));
+             ended = periods.findBySheetIdOrderByFromAsc(sheet.getId());
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithGradeTotals.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithGradeTotals.java
+index f2e2e23..644490c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RespondWithGradeTotals.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithGradeTotals.java
+@@ -23,15 +23,18 @@ public class RespondWithGradeTotals {
+ 
+     public void respond(@PathVariable("sheetId") String sheetId, SheetRepository sheets, PersonRepository people,
+             ClaimRepository claims, RateRepository rates, StatementRepository statements, PeriodRepository periods,
+-            PatronRepository patrons, ObjectResponse<GradeTotalsResponse> response) {
++            PatronRepository patrons, net.officefloor.hq.app.history.SheetHistories histories,
++            jakarta.servlet.http.HttpServletRequest http, ObjectResponse<GradeTotalsResponse> response) {
+         String id = sheetId.trim();
+         Sheet sheet = id.isEmpty() ? null : sheets.findById(id).orElse(null);
+         if (sheet == null) {
+             response.send(new GradeTotalsResponse(false, Map.of()));
+             return;
+         }
++        java.time.LocalDate preview = PreviewDate.of(http);
+         List<Person> persons = people.findBySheetIdOrderByPositionAscIdAsc(id);
+-        SheetResponse shown = SheetResponse.from(sheet, persons, claims.findBySheetIdOrderByListedDescIdDesc(id),
++        SheetResponse shown = preview != null ? SheetResponse.of(histories.preview(sheet, preview), "")
++                : SheetResponse.from(sheet, persons, claims.findBySheetIdOrderByListedDescIdDesc(id),
+                 rates.findInForce(id), statements.findBySheetIdOrderByIdAsc(id),
+                 periods.findBySheetIdOrderByFromAsc(id), List.of(), patrons.findBySheetIdOrderByIdAsc(id));
+         Map<String, BigDecimal> sums = new LinkedHashMap<>();
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
+index e6ea93d..6e2dcca 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheet.java
+@@ -15,12 +15,21 @@ import net.officefloor.web.ObjectResponse;
+ 
+ /** Respond with the sheet as the store holds it now, its people in list order (by position) and
+  *  each person's claims newest first, with the sheet's rates and the dues they give, each person's patrons and backing,
+- *  and the people the signed-in user watches. */
++ *  and the people the signed-in user watches. With the user's preview date (see {@link PreviewDate}) every
++ *  figure is worked out as if the sheet's today were that date; nothing is written for it. */
+ public class RespondWithSheet {
+ 
+     public void respond(@Val Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates,
+             StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles, PatronRepository patrons,
+-            PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations, net.officefloor.hq.app.person.SheetTree tree, HttpServletRequest http, ObjectResponse<SheetResponse> response) {
++            PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations, net.officefloor.hq.app.person.SheetTree tree, net.officefloor.hq.app.history.SheetHistories histories, HttpServletRequest http, ObjectResponse<SheetResponse> response) {
++        java.time.LocalDate preview = PreviewDate.of(http);
++        if (preview != null) {
++            // the user's preview: the current records shown as if the sheet's today were that date
++            response.send(SheetResponse.of(histories.preview(sheet, preview), Audit.user(http))
++                    .withNotesOf(sheet, null).withClashing(tree.clashingOn(sheet.getId()))
++                    .withToday(sheet.getToday().toString()));
++            return;
++        }
+         response.send(SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()),
+                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
+                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheetAsOf.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheetAsOf.java
+index 6d4d62e..37ad82f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheetAsOf.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithSheetAsOf.java
+@@ -34,8 +34,9 @@ public class RespondWithSheetAsOf {
+             PatronRepository patrons, PersonWatchRepository watches, DelegationRepository delegations,
+             net.officefloor.hq.app.person.SheetTree tree, HttpServletRequest http, ObjectResponse<SheetResponse> response) throws InvalidTodayException {
+         if (asOf == null || asOf.isBlank()) {
++            PreviewDate.required(http); // a preview date sent must be a real one
+             new RespondWithSheet().respond(sheet, people, claims, rates, statements, periods, roles, patrons, watches,
+-                    delegations, tree, http, response);
++                    delegations, tree, histories, http, response);
+             return;
+         }
+         LocalDate date;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 73b290c..d4f77fd 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -75,6 +75,13 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades);
+     }
+ 
++    /** The sheet showing {@code shownToday} as its today (a preview keeps the sheet's real today on show). */
++    public SheetResponse withToday(String shownToday) {
++        return new SheetResponse(id, shownToday, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
++                floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
++                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades);
++    }
++
+     /** The sheet with the notes {@code sheet} holds that were added while its today was on or before
+      *  {@code asOf} (every note when null), newest first. */
+     public SheetResponse withNotesOf(Sheet sheet, LocalDate asOf) {
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index 6201d36..2532e94 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -48,6 +48,8 @@ public class TakeStatement {
+         List<Claim> basisClaims = theirs;
+         List<Rate> basisRates = rates.findInForce(sheet.getId());
+         List<Person> basisPeople = people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId());
++        List<Claim> basisAll = null; // every claim of the sheet, read only when a share needs it
++        List<Statement> basisStatements = null;
+         if (date.isBefore(today)) {
+             SheetHistory held = history.findFirstBySheetIdAndHeldOnLessThanEqualOrderByIdDesc(sheet.getId(), date)
+                     .orElseThrow(() -> new StatementRefusedException(
+@@ -61,6 +63,8 @@ public class TakeStatement {
+             basisPeople = state.people;
+             basisSheet.setToday(date); // the as-of date stands in for the sheet's today
+             basisClaims = state.claimsOf(person.getId());
++            basisAll = state.claims;
++            basisStatements = state.statements;
+             basisRates = new java.util.ArrayList<>(state.rates);
+             basisRates.addAll(histories.ancestorRatesAsOf(sheet.getId(), date));
+         }
+@@ -68,6 +72,17 @@ public class TakeStatement {
+         String dueTotal = PersonResponse.from(basisPerson, basisClaims, basisRates, basisSheet, List.of(), List.of())
+                 .withCap(basisSheet.getCap(), net.officefloor.hq.app.sheet.SheetResponse.cutTotals(basisSheet, basisPeople)
+                         .getOrDefault(basisPerson.getId(), BigDecimal.ZERO)).dueTotal();
++        if (basisAll == null) {
++            basisAll = claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId());
++            basisStatements = statements.findBySheetIdOrderByIdAsc(sheet.getId());
++        }
++        if (basisAll.stream().anyMatch(c -> !c.getShares().isEmpty())) {
++            // claim shares move due between people: record the due-total as the sheet shows it
++            long id = basisPerson.getId();
++            dueTotal = net.officefloor.hq.app.sheet.SheetResponse.from(basisSheet, basisPeople, basisAll, basisRates,
++                    basisStatements, List.of()).people().stream().filter(p -> p.id() == id)
++                    .map(PersonResponse::dueTotal).findFirst().orElse(dueTotal);
++        }
+         Map<Long, BigDecimal> figures = new HashMap<>();
+         for (Claim claim : basisClaims) {
+             if (claim.countsFor(basisPerson, date)) {
