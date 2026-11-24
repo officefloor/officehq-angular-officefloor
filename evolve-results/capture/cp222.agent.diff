@@ -1,0 +1,203 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index bf89514..6bb50fe 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -666,6 +666,8 @@ export interface ConsolidatedDto {
+   gradeDueTotals: Record<string, string>;
+   /** Per claim status: how many claims over the tree have it. */
+   statusCounts: Record<string, number>;
++  /** Each sheet's overdue count (the overdue claims that count, as that sheet shows it) added up over the tree. */
++  overdueCount: number;
+ }
+ 
+ // The active sheet. A sheet is chosen by id and re-read from the server each time it is loaded;
+diff --git a/src/main/frontend/src/app/features/dashboard/dashboard.ts b/src/main/frontend/src/app/features/dashboard/dashboard.ts
+index 3c478f8..490d652 100644
+--- a/src/main/frontend/src/app/features/dashboard/dashboard.ts
++++ b/src/main/frontend/src/app/features/dashboard/dashboard.ts
+@@ -1,13 +1,13 @@
+-import { Component, computed, inject } from '@angular/core';
++import { Component, computed, effect, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+-import { SheetStore } from '../../core/sheet-store';
+-import { statusCounts } from '../summary/summary';
++import { ConsolidatedDto, SheetStore } from '../../core/sheet-store';
+ 
+ // The steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue claims that
+-// count, over the sheet. The signed-in user's role is the one they hold on the sheet's today (a
++// count, over the sheet and all its descendants (the sheets naming it as their parent, and theirs),
++// read from the server's consolidated figures each time the sheet is shown afresh. The signed-in user's role is the one they hold on the sheet's today (a
+ // delegation covering it makes them a steward, else the role assigned); a user who is not a
+ // steward sees the three cells empty. Under an as-of date the sheet, its roles and delegations are
+-// as they stood then, so the counts and the role are those of that day.
++// as they stood then (every sheet of the tree likewise), so the counts and the role are those of that day.
+ @Component({
+   selector: 'app-dashboard',
+   template: `
+@@ -39,13 +39,36 @@ export class Dashboard {
+     return (sheet.roles ?? []).some((r) => r.user === user && r.role === 'steward');
+   });
+ 
++  /** The consolidated figures over the sheet's tree, as last read from the server. */
++  private readonly figures = signal<ConsolidatedDto | null>(null);
++  private seq = 0;
++
++  constructor() {
++    effect(() => {
++      const sheet = this.sheets.current();
++      const asOf = this.sheets.asOf();
++      if (!sheet) return;
++      void this.fetch(sheet.id, asOf);
++    });
++  }
++
+   protected readonly counts = computed(() => {
+-    const sheet = this.sheets.current();
+-    if (!sheet || !this.steward()) {
++    const figures = this.figures();
++    if (!figures || !this.steward()) {
+       return undefined;
+     }
+-    const statuses = statusCounts(sheet.people);
+-    const of = (s: string) => statuses.find((x) => x.status === s)?.count ?? 0;
+-    return { pending: of('PENDING'), review: of('REVIEW'), overdue: sheet.overdueCount };
++    const of = (s: string) => figures.statusCounts?.[s] ?? 0;
++    return { pending: of('PENDING'), review: of('REVIEW'), overdue: figures.overdueCount };
+   });
++
++  private async fetch(id: string, asOf: string): Promise<void> {
++    const mine = ++this.seq;
++    this.figures.set(null);
++    try {
++      const got = await this.sheets.consolidated(id, asOf);
++      if (mine === this.seq) this.figures.set(got);
++    } catch {
++      // left blank: the counts are read again when the sheet next changes
++    }
++  }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyPartSettle.java b/src/main/java/net/officefloor/hq/app/claim/ApplyPartSettle.java
+index 222a667..d228ef1 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyPartSettle.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyPartSettle.java
+@@ -32,9 +32,10 @@ public class ApplyPartSettle {
+ 
+         Claim split = ApplySplit.split(amount, claim, sheet, repository, people, rates, periods, numbering, user);
+         repository.flush();
++        String splitNumber = split.getNumber();
+         RollupSnapshot afterSplit = RollupSnapshot.of(sheet, people, repository, rates, statements);
+         ClaimNumber number = ApplyClaimAction.make(ClaimAction.SETTLE, split, sheet, repository, people, rates, user,
+                 periods, roles, numbering);
+-        midwayOut.set(new PartSettleMidway(split, number, afterSplit));
++        midwayOut.set(new PartSettleMidway(split, number, afterSplit, splitNumber));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AuditClaimSplit.java b/src/main/java/net/officefloor/hq/app/claim/AuditClaimSplit.java
+index 753c1d2..336daa0 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AuditClaimSplit.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AuditClaimSplit.java
+@@ -22,15 +22,22 @@ public class AuditClaimSplit {
+ 
+     /** Write the split's lines, by {@code user}. */
+     static void record(Claim claim, SplitClaim split, Sheet sheet, PersonRepository people, Audit audit, String user) {
++        record(claim, split, split.claim().getNumber(), sheet, people, audit, user);
++    }
++
++    /** Write the split's lines, by {@code user}, the new claim taken as numbered {@code into} (null when
++     *  none) at the split — a part-settle numbers it afterwards, on its settle. */
++    static void record(Claim claim, SplitClaim split, String into, Sheet sheet, PersonRepository people, Audit audit,
++            String user) {
+         String person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
+         List<String> fields = new ArrayList<>(List.of("person=" + person,
+                 "amount=" + claim.getAmount().setScale(2).toPlainString(), "date=" + claim.getDate()));
+         if (claim.getNumber() != null) {
+             fields.add("number=" + claim.getNumber());
+         }
+-        fields.add("into=" + (split.claim().getNumber() == null ? "" : split.claim().getNumber()));
++        fields.add("into=" + (into == null ? "" : into));
+         audit.change("CLAIM_SPLIT", sheet.getId(), user, fields.toArray(String[]::new));
+-        AuditClaimAction.record(ClaimAction.OPEN, split.claim(), new ClaimNumber(split.claim().getNumber()),
++        AuditClaimAction.record(ClaimAction.OPEN, split.claim(), new ClaimNumber(into),
+                 new ClaimReason(""), sheet, people, audit, user);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AuditPartSettle.java b/src/main/java/net/officefloor/hq/app/claim/AuditPartSettle.java
+index 25620f8..d89c879 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AuditPartSettle.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AuditPartSettle.java
+@@ -21,7 +21,7 @@ public class AuditPartSettle {
+             StatementRepository statements, Audit audit, HttpServletRequest http) {
+         repository.flush(); // a refused write fails here, before anything is audited
+         String user = Audit.user(http);
+-        AuditClaimSplit.record(claim, new SplitClaim(midway.claim()), sheet, people, audit, user);
++        AuditClaimSplit.record(claim, new SplitClaim(midway.claim()), midway.splitNumber(), sheet, people, audit, user);
+         RollupLines.record(before, midway.afterSplit(), sheet, audit, user);
+         AuditClaimAction.record(ClaimAction.SETTLE, midway.claim(), midway.number(), new ClaimReason(""), sheet,
+                 people, audit, user);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/PartSettleMidway.java b/src/main/java/net/officefloor/hq/app/claim/PartSettleMidway.java
+index 3ae8cd9..744e7ec 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/PartSettleMidway.java
++++ b/src/main/java/net/officefloor/hq/app/claim/PartSettleMidway.java
+@@ -2,6 +2,7 @@ package net.officefloor.hq.app.claim;
+ 
+ import net.officefloor.hq.app.rollup.RollupSnapshot;
+ 
+-/** A part-settle's new claim and the sheet's figures once it was split off, before it was settled. */
+-public record PartSettleMidway(Claim claim, ClaimNumber number, RollupSnapshot afterSplit) {
++/** A part-settle's new claim, the number it had once split off (before the settle numbered it; null
++ *  when none) and the sheet's figures once it was split off, before it was settled. */
++public record PartSettleMidway(Claim claim, ClaimNumber number, RollupSnapshot afterSplit, String splitNumber) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ConsolidatedResponse.java b/src/main/java/net/officefloor/hq/app/sheet/ConsolidatedResponse.java
+index 113a5ec..44f27a0 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ConsolidatedResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ConsolidatedResponse.java
+@@ -7,7 +7,7 @@ import java.util.Map;
+  *  dueTotal and overdueTotal (every person's figure over the tree, n/a skipped, added up leaving out the
+  *  single highest and lowest when three or more, two decimals), gradeDueTotals (per grade A, B, C: the due-totals of the people on that
+  *  grade, retired people left out, skipping n/a, added up, two decimals) and statusCounts (per claim
+- *  status: how many claims have it). */
++ *  status: how many claims have it) and overdueCount (each sheet's overdue count, as it shows it, added up). */
+ public record ConsolidatedResponse(int peopleCount, String dueTotal, String overdueTotal,
+-        Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts) {
++        Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts, int overdueCount) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java
+index ae2993f..8fdd8f0 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java
+@@ -38,7 +38,8 @@ import org.springframework.web.bind.annotation.RequestParam;
+  *  up once, leaving out the single highest and lowest when three or more. The people count counts each
+  *  person once across the tree: people whose names or aliases match (as names are compared) are one.
+  *  Per grade, the due-totals of the people on it (retired people left out, n/a adding nothing) added
+- *  up over the tree; per status, the count of claims in it over the tree. Reads only. */
++ *  up over the tree; per status, the count of claims in it over the tree; the overdue count, each
++ *  sheet's own overdue count (as that sheet shows it) added up over the tree. Reads only. */
+ public class RespondWithConsolidated {
+ 
+     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
+@@ -67,6 +68,7 @@ public class RespondWithConsolidated {
+         for (String status : STATUSES) {
+             statusCounts.put(status, 0);
+         }
++        int overdueCount = 0;
+         Set<String> seen = new HashSet<>();
+         Deque<Sheet> todo = new ArrayDeque<>();
+         sheets.findById(sheetId.trim()).ifPresent(todo::add);
+@@ -81,6 +83,7 @@ public class RespondWithConsolidated {
+                     claims.findBySheetIdOrderByListedDescIdDesc(id), rates.findInForce(id),
+                     statements.findBySheetIdOrderByIdAsc(id), periods.findBySheetIdOrderByFromAsc(id), List.of(),
+                     patrons.findBySheetIdOrderByIdAsc(id));
++            overdueCount += shown.overdueCount();
+             for (PersonResponse person : shown.people()) {
+                 if (person.dueTotal() != null && !"n/a".equals(person.dueTotal())) {
+                     dueFigures.add(amount(person.dueTotal()));
+@@ -101,7 +104,7 @@ public class RespondWithConsolidated {
+         BigDecimal due = SheetResponse.trimmedSum(dueFigures);
+         BigDecimal overdue = SheetResponse.trimmedSum(overdueFigures);
+         response.send(new ConsolidatedResponse(distinctPeople(persons), due.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+-                overdue.setScale(2, RoundingMode.HALF_UP).toPlainString(), gradeDueTotals, statusCounts));
++                overdue.setScale(2, RoundingMode.HALF_UP).toPlainString(), gradeDueTotals, statusCounts, overdueCount));
+     }
+ 
+     /** The keys a person is known by: their name and each alias, compared as names are. */

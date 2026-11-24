@@ -1,0 +1,64 @@
+{
+  "checkpoint": 222,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp222_dashboard-over-tree",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The steward's dashboard counts are now over the sheet and all its descendants.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe steward's dashboard counts are now over the sheet and all its descendants.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "95b5e0aeb00440d4fb427a2bf3803be5b1eee520",
+  "reset_sha": "",
+  "preagent_sha": "819907d36873a05bfea4d3185b2b5129f8a88c0d",
+  "prev_sha": "819907d36873a05bfea4d3185b2b5129f8a88c0d",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7849896000000001,
+    "input_tokens": 52,
+    "output_tokens": 8905,
+    "cache_read_tokens": 1073448,
+    "cache_creation_tokens": 48999,
+    "num_turns": 27,
+    "duration_ms": 492901,
+    "duration_api_ms": 92317,
+    "model": "claude-opus-5-5",
+    "session_id": "d28718f9-d5bc-427e-890a-8c4569e3ceff",
+    "stop_reason": "success",
+    "result_text": "The steward's dashboard now counts pending, in-review and overdue claims over the sheet and all its descendants. All 4 tests in `bin/e2e` pass.\n\n**The dashboard change**\n- **Server:** the existing consolidated endpoint (`/api/sheets/{id}/consolidated`), which already walks the sheet and its descendants, now also returns `overdueCount`: each sheet's own overdue count added up. The change is in `RespondWithConsolidated.java` and `ConsolidatedResponse.java`. It already returned status counts over the tree, so pending and review counts come from there.\n- **Front end:** `dashboard.ts` no longer counts from the loaded sheet alone. It fetches the consolidated figures whenever the sheet or as-of date changes, the same way the Consolidated panel does. Who counts as a steward is still decided on the sheet being shown, and a non-steward still sees empty cells.\n\n**A second fix the test needed**\nScenario 3 failed on an audit line unrelated to the dashboard. When a claim was part-settled, the `CLAIM_SPLIT` line showed `into=FY2026-1`, but the test expects `into=`. The split line was reading the new claim's number after the settle step had already given it one. Now the number is captured right after the split, before the settle (`PartSettleMidway`, `ApplyPartSettle`, `AuditPartSettle`, `AuditClaimSplit`).\n\nOne side effect of that fix: on a part-settle, the `CLAIM_OPENED` line for the new claim also uses that earlier number, so it no longer shows the settle's number. The test accepts both forms. A plain split (without a settle) writes exactly what it did before.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7849896000000001,
+        "num_turns": 27,
+        "duration_ms": 492901,
+        "duration_api_ms": 92317,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp222.agent.jsonl",
+  "agent_diff_file": "cp222.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
