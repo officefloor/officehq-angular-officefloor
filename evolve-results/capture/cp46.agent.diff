@@ -1,0 +1,122 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index b556c6b..aa12850 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -49,7 +49,7 @@ export interface ClaimLogEntry {
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
+ 
+ /** A status change a claim's buttons ask for. */
+-export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
++export type ClaimAction = 'open' | 'settle' | 'resettle' | 'approve' | 'reject' | 'void';
+ 
+ /** True when the claim is OPEN or PENDING: open in every total, overdue and late-charged alike. */
+ export function isOpen(c: Claim): boolean {
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 5137b84..44df10d 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -129,6 +129,15 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
+           >
+             Approve
+           </button>
++          <button
++            type="button"
++            data-testid="claim-resettle"
++            [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date"
++            [disabled]="acting() === c.id"
++            (click)="act(c, 'resettle')"
++          >
++            Re-settle
++          </button>
+           <label>
+             <span class="visually-hidden">Reason to reject claim of {{ c.amount }} on {{ c.date }}</span>
+             <input
+@@ -264,7 +273,7 @@ export class PersonClaims {
+     this.rejectReasons.update((m) => new Map(m).set(id, reason));
+   }
+ 
+-  /** Open, settle, approve, reject or void a claim; a change its status does not allow is refused on the row. */
++  /** Open, settle, re-settle, approve, reject or void a claim; a change its status does not allow is refused on the row. */
+   protected async act(c: Claim, action: ClaimAction): Promise<void> {
+     if (this.acting() !== null) return;
+     this.rowError.set(null);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+index b993b6f..fbeb876 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+@@ -25,6 +25,7 @@ final class ClaimStatusChanger {
+         Claim claim = store.find(sheet, id);
+         if (claim == null) throw new InvalidClaimException("No such claim on this sheet.");
+         ClaimGuard.notClosed(periods, sheet, LocalDate.parse(claim.date()));
++        if ("resettle".equals(action)) return resettle(sheet, user, claim, store, settings, audit, rollup);
+         String from = claim.status();
+         String to;
+         String event;
+@@ -113,6 +114,38 @@ final class ClaimStatusChanger {
+         return saved;
+     }
+ 
++    /**
++     * Re-settle a SETTLED claim, by a steward: freeze it again at the figure it would have today as an
++     * open claim bound by no statement (today's rates, grades, floor and late charge), log a SETTLED line
++     * and write CLAIM_RESETTLED with the old and new figures.
++     */
++    private static Claim resettle(String sheet, String user, Claim claim, ClaimStore store, SettingsStore settings,
++            Audit audit, Rollup rollup) throws InvalidClaimException {
++        if (!Role.STEWARD.equals(settings.role(sheet, user)))
++            throw new InvalidClaimException("Only a steward can re-settle a claim.");
++        if (!"SETTLED".equals(claim.status()))
++            throw new InvalidClaimException("Only a settled claim can be re-settled.");
++        long id = claim.id();
++        Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
++                claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.roundOn(), claim.dueBy(),
++                claim.log());
++        Long figure = rollup.settleFigure(sheet, asOpen);
++        Long fixed = figure == null ? null : figure + rollup.lateCents(sheet, asOpen, figure);
++        Rollup.Snapshot before = rollup.snapshot(sheet);
++        if (!store.resettle(sheet, id, fixed))
++            throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
++        Claim moved = store.find(sheet, id);
++        store.log(sheet, id, "SETTLED", user, store.today(sheet), rollup.dueText(sheet, moved));
++        Claim saved = store.find(sheet, id);
++        String[] fields = claim.auditFields(store.personName(sheet, saved.personId()));
++        fields = java.util.Arrays.copyOf(fields, fields.length + 2);
++        fields[fields.length - 2] = "old=" + (claim.due() == null ? "n/a" : claim.due());
++        fields[fields.length - 1] = "new=" + (saved.due() == null ? "n/a" : saved.due());
++        audit.change("CLAIM_RESETTLED", sheet, user, fields);
++        rollup.audit(sheet, user, before);
++        return saved;
++    }
++
+     /** The sequence an opening claim is numbered in: null for the sheet-wide one; while period
+      *  numbering is on (its from-date set and on or before the sheet's today) the name of the period
+      *  holding the claim's date, or "" when none does. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java
+index 83ead66..4a36df3 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java
+@@ -1,6 +1,6 @@
+ package net.officefloor.hq.app.claim;
+ 
+-/** The body of a claim's status change: the action (open, settle, approve, reject or void), the user,
++/** The body of a claim's status change: the action (open, settle, resettle, approve, reject or void), the user,
+  *  and the reason for a reject. */
+ public record ClaimStatusRequest(String action, String user, String reason) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index f59813b..8210fad 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -98,6 +98,12 @@ public class ClaimStore {
+                 + " AND (c.opened_by IS NULL OR c.opened_by <> ?)", dueCents, id, sheetId, from, user) == 1;
+     }
+ 
++    /** Fix a SETTLED claim's due again ({@code dueCents}, null when no figure applies); false when it is no longer SETTLED. */
++    public boolean resettle(String sheetId, long id, Long dueCents) {
++        return jdbc.update("UPDATE claim SET due_cents = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'",
++                dueCents, id, sheetId) == 1;
++    }
++
+     /**
+      * Give an opened claim its number and return it. With {@code period} null it is the sheet's next
+      * sheet-wide number; otherwise the next in that period's own sequence, "<period>-<n>" (pass "" for
