@@ -1,0 +1,29 @@
+# Assign a REVIEW claim to a user (body: user, not blank once trimmed; steward only): the claim shows
+# the user and REVIEW_ASSIGNED is audited. A blank user, any other status, or anyone but a steward is
+# refused (400) and writes nothing.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateReviewAssign
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: hold
+hold:
+  class: net.officefloor.hq.app.claim.HoldSheet
+  govern: [ transaction ]
+  next: loadClaim
+loadClaim:
+  class: net.officefloor.hq.app.claim.LoadClaim
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.claim.ApplyReviewAssign
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.claim.AuditReviewAssigned
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

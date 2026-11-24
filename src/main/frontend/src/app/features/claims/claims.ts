@@ -103,6 +103,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             — due <span data-testid="claim-due">{{ c.due }}</span>
             <span data-testid="claim-status">{{ c.status }}</span>
             — review late <span data-testid="claim-review-late">{{ c.reviewLate }}</span>
+            @if (c.reviewAssigned) {— review assigned to }<span data-testid="claim-review-assigned">{{ c.reviewAssigned }}</span>
             @if (c.batch) {in batch }<span data-testid="claim-batch">{{ c.batch }}</span>
             @if (c.openedBy) {opened by }<span data-testid="claim-opened-by">{{ c.openedBy }}</span>
             — stated <span data-testid="claim-stated">{{ c.stated }}</span>
@@ -180,6 +181,21 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               (click)="addComment(c)"
             >
               Add comment
+            </button>
+            <label [for]="'claim-review-user-' + c.id">Assign review to</label>
+            <input
+              [id]="'claim-review-user-' + c.id"
+              data-testid="claim-review-user"
+              [value]="reviewUsers()[c.id] ?? ''"
+              (input)="onReviewUser(c, $event)"
+            />
+            <button
+              type="button"
+              data-testid="claim-review-assign"
+              [attr.aria-label]="'Assign review of claim of ' + c.amount + ' on ' + c.date"
+              (click)="assignReview(c)"
+            >
+              Assign review
             </button>
             <label [for]="'claim-reject-reason-' + c.id">Reject reason</label>
             <input
@@ -468,6 +484,8 @@ export class Claims {
   /** Each claim row's typed line (label, quantity, unit amount), by claim id. */
   protected readonly lineFields = signal<Record<number, { label: string; qty: string; unit: string }>>({});
 
+  /** Each claim row's typed review assignee, by claim id. */
+  protected readonly reviewUsers = signal<Record<number, string>>({});
   /** Each claim row's typed comment, by claim id. */
   protected readonly commentTexts = signal<Record<number, string>>({});
   /** Each claim row's typed reason for rejecting it, by claim id. */
@@ -990,6 +1008,35 @@ export class Claims {
           ? err.error
           : '';
       this.setRowError(c.id, reason || 'The line could not be added.');
+    }
+  }
+
+  protected onReviewUser(c: ClaimDto, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.reviewUsers.update((users) => ({ ...users, [c.id]: value }));
+    this.setRowError(c.id, '');
+  }
+
+  protected async assignReview(c: ClaimDto): Promise<void> {
+    this.setRowError(c.id, '');
+    const user = (this.reviewUsers()[c.id] ?? '').trim();
+    if (!user) {
+      this.setRowError(c.id, 'Give the user the review is assigned to.');
+      return;
+    }
+    try {
+      await this.sheets.assignReview(c.id, user);
+      this.reviewUsers.update((users) => {
+        const next = { ...users };
+        delete next[c.id];
+        return next;
+      });
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(c.id, reason || 'The review could not be assigned.');
     }
   }
 

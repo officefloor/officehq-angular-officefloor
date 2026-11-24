@@ -7,7 +7,8 @@ import { statusCounts } from '../summary/summary';
 // status (the same figures as the summary) and the sheet's due- and overdue-totals; and the
 // signed-in user's own due- and overdue-totals when a person on the sheet has the user's name (by
 // name or alias, as names are compared), blank when none does; and, when that person leads a crew,
-// the due-totals of the crews they lead added up, blank otherwise.
+// the due-totals of the crews they lead added up, blank otherwise; and the count of REVIEW claims a
+// steward assigned to the signed-in user.
 @Component({
   selector: 'app-header',
   template: `
@@ -25,6 +26,7 @@ import { statusCounts } from '../summary/summary';
         <li>My due total: <strong data-testid="my-due-total">{{ me()?.dueTotal ?? '' }}</strong></li>
         <li>My overdue total: <strong data-testid="my-overdue-total">{{ me()?.overdueTotal ?? '' }}</strong></li>
         <li>My crew due total: <strong data-testid="my-crew-due-total">{{ myCrewDueTotal() }}</strong></li>
+        <li>My reviews: <strong data-testid="my-reviews-count">{{ myReviewsCount() }}</strong></li>
       </ul>
     </header>
   `,
@@ -46,6 +48,16 @@ export class Header {
     return this.people().find(
       (p) => nameKey(p.name) === key || (p.aliases !== '' && p.aliases.split(', ').some((a) => nameKey(a) === key)),
     );
+  });
+  /** The REVIEW claims assigned to the signed-in user (names compared trimmed and lower-cased). */
+  protected readonly myReviewsCount = computed(() => {
+    const key = nameKey(this.session.user());
+    if (key === '') {
+      return 0;
+    }
+    return this.people()
+      .flatMap((p) => p.claims)
+      .filter((c) => c.status === 'REVIEW' && nameKey(c.reviewAssigned ?? '') === key).length;
   });
   /** The due-totals of the crews the signed-in user's person leads, added up; '' when none. */
   protected readonly myCrewDueTotal = computed(() => {

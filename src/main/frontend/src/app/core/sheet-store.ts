@@ -70,6 +70,8 @@ export interface ClaimDto {
   waived: 'yes' | 'no';
   /** 'yes' while the claim is held (it still counts in every total); else 'no'. */
   held: 'yes' | 'no';
+  /** The user a steward assigned the claim's review to; '' when nobody. */
+  reviewAssigned: string;
 }
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
@@ -1140,6 +1142,18 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/proof`,
         { kind },
+      ),
+    );
+  }
+
+  /** Assign a REVIEW claim's review to a user (steward only; the user must not be blank). Rejects
+   *  (HTTP 400) when refused. */
+  async assignReview(claimId: number, user: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/review-assign`,
+        { user },
       ),
     );
   }

@@ -208,6 +208,18 @@ public class Claim {
         this.reviewDay = reviewDay;
     }
 
+    /** The user a steward assigned the REVIEW claim to (null: nobody). */
+    @Column(name = "review_assigned")
+    private String reviewAssigned;
+
+    public String getReviewAssigned() {
+        return reviewAssigned;
+    }
+
+    public void setReviewAssigned(String reviewAssigned) {
+        this.reviewAssigned = reviewAssigned;
+    }
+
     @Column(name = "reminded_on")
     private LocalDate remindedOn;
 
@@ -657,6 +669,7 @@ public class Claim {
         copy.waived = waived;
         copy.held = held;
         copy.reviewDay = reviewDay;
+        copy.reviewAssigned = reviewAssigned;
         copy.lateEntry = lateEntry;
         copy.splitFrom = splitFrom;
         copy.proofs = proofs;
