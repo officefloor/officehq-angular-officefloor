@@ -31,21 +31,31 @@ export function toBasisPoints(rate: string): number {
 }
 
 /** Cents times a rate (in hundredths of a percent) divided by 100, in cents rounded half to even
- *  (1.025 becomes 1.02, 1.035 becomes 1.04); negative cents round their size the same way. */
-export function dueCents(cents: number, bp: number): number {
-  if (cents < 0) return -dueCents(-cents, bp);
+ *  (1.025 becomes 1.02, 1.035 becomes 1.04), or half up when {@code halfUp} (1.025 becomes 1.03);
+ *  negative cents round their size the same way. */
+export function dueCents(cents: number, bp: number, halfUp = false): number {
+  if (cents < 0) return -dueCents(-cents, bp, halfUp);
   const n = BigInt(cents) * BigInt(bp);
   const q = n / 10000n;
   const r = n % 10000n;
+  if (halfUp) return Number(r >= 5000n ? q + 1n : q);
   return Number(r > 5000n || (r === 5000n && q % 2n === 1n) ? q + 1n : q);
 }
 
+/** True when the claim rounds half up: the date it rounds by (its own, or a correction's corrected
+ *  claim's) is before the policy date in force; else it rounds half to even. */
+export function roundsHalfUp(c: Claim, policy: string | null): boolean {
+  return policy !== null && policy !== '' && (c.roundOn ?? c.date) < policy;
+}
+
 /** What a late charge needs: the sheet's today, its terms in days and its late percent in
- *  hundredths of a percent. */
+ *  hundredths of a percent; and the policy date in force (the one set, else the sheet's today),
+ *  which decides how each claim's figures round. */
 export interface LateTerms {
   today: string | null;
   terms: number;
   bp: number;
+  policy: string | null;
 }
 
 /** Whole days from one yyyy-mm-dd date to a later one. */
@@ -58,33 +68,33 @@ function daysBetween(from: string, to: string): number {
 }
 
 /** The late charge in cents on an OPEN claim past its due-by whose figure is {@code figure}: the
- *  late percent of the figure for every full 30 days it is overdue, rounded half to even; else 0.
+ *  late percent of the figure for every full 30 days it is overdue, rounded as the policy date says; else 0.
  *  It is never bound by a statement: it follows the sheet's today. A correction carries none. */
 export function lateCents(c: Claim, figure: number, late: LateTerms): number {
   if (isCorrection(c) || late.bp === 0 || !overdue(c, late.terms, late.today) || late.today === null) return 0;
   const [y, m, d] = c.date.split('-').map(Number);
   const dueBy = new Date(Date.UTC(y, m - 1, d + late.terms)).toISOString().slice(0, 10);
   const periods = Math.floor(daysBetween(dueBy, late.today) / 30);
-  return dueCents(figure, late.bp * periods);
+  return dueCents(figure, late.bp * periods, roundsHalfUp(c, late.policy));
 }
 
 /** A claim's due figure in cents: a settled claim's frozen figure; else the figure its person's
  *  latest statement bound it to; otherwise its amount times its person's grade rate in force on the
- *  claim's date, rounded half to even and at least the sheet's floor (in cents); undefined when no
+ *  claim's date, rounded as the policy date says (see roundsHalfUp) and at least the sheet's floor (in cents); undefined when no
  *  figure applies. A settled or bound figure is never moved by the floor; a correction has no floor. */
-export function claimFigureCents(c: Claim, grade: string, rates: Rate[], floor: number): number | undefined {
+export function claimFigureCents(c: Claim, grade: string, rates: Rate[], floor: number, policy: string | null): number | undefined {
   if (c.status === 'SETTLED' && c.due !== null) return toCents(c.due);
   if (c.stated) return c.statedDue === null ? undefined : toCents(c.statedDue);
   const bp = rateOn(rates, grade, c.date);
   if (bp === undefined) return undefined;
-  const due = dueCents(toCents(c.amount), bp);
+  const due = dueCents(toCents(c.amount), bp, roundsHalfUp(c, policy));
   return isCorrection(c) ? due : Math.max(due, floor);
 }
 
 /** A claim's due in cents: its figure (see claimFigureCents) with its late charge on top (an
  *  overdue claim's; a settled claim's charge is frozen into its figure); undefined when no figure applies. */
 export function claimDueCents(c: Claim, grade: string, rates: Rate[], floor: number, late: LateTerms): number | undefined {
-  const figure = claimFigureCents(c, grade, rates, floor);
+  const figure = claimFigureCents(c, grade, rates, floor, late.policy);
   return figure === undefined ? undefined : figure + lateCents(c, figure, late);
 }
 

@@ -20,6 +20,9 @@ export interface SheetSettings {
   /** The late percent with two decimals: an overdue claim's due gains this share of its figure
    *  for every full 30 days it is overdue. */
   latePct: string;
+  /** The policy date (yyyy-mm-dd), blank when unset (the sheet's today then serves): a claim
+   *  dated before it rounds half up, one on or after it half to even. */
+  policyDate: string;
 }
 
 /** The terms a sheet starts with, in days. */
@@ -56,11 +59,15 @@ export class Settings {
   readonly termsDays = computed(() => this.terms() ?? DEFAULT_TERMS);
   /** The late percent with two decimals; null until read. */
   readonly latePct = signal<string | null>(null);
-  /** What a late charge needs: the sheet's today, the terms and the late percent (0.00 until read). */
+  /** The policy date as set; '' when unset, null until read. */
+  readonly policyDate = signal<string | null>(null);
+  /** What a late charge and rounding need: the sheet's today, the terms, the late percent (0.00
+   *  until read) and the policy date in force (the one set, else the sheet's today). */
   readonly late = computed(() => ({
     today: this.session.today(),
     terms: this.termsDays(),
     bp: cents(this.latePct() ?? '0.00'),
+    policy: this.policyDate() || this.session.today(),
   }));
   /** True while the settings are being read or saved. */
   readonly pending = signal(false);
@@ -83,6 +90,7 @@ export class Settings {
     this.floor.set(s.floor);
     this.terms.set(s.terms);
     this.latePct.set(s.latePct);
+    this.policyDate.set(s.policyDate ?? '');
   }
 
   private async reload(sheet: string | null): Promise<void> {
@@ -92,6 +100,7 @@ export class Settings {
     this.floor.set(null);
     this.terms.set(null);
     this.latePct.set(null);
+    this.policyDate.set(null);
     if (!sheet) return;
     this.pending.set(true);
     try {

@@ -1,12 +1,13 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, linkedSignal, signal } from '@angular/core';
 import { errorMessage } from '../../core/session';
 import { Settings } from './settings';
 
 const MONEY = /^\d+(\.\d{1,2})?$/;
 const DAYS = /^\d{1,4}$/;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ROLES = ['clerk', 'steward'];
 
-/** The sheet's settings (the clerk limit, the floor and the terms) and the roles of user names, with a form for each. */
+/** The sheet's settings (the clerk limit, the floor, the terms, the late percent and the policy date) and the roles of user names, with a form for each. */
 @Component({
   selector: 'app-settings-panel',
   template: `
@@ -45,6 +46,15 @@ const ROLES = ['clerk', 'steward'];
           [value]="latePct()"
           (input)="onLatePct($event)"
         />
+        <label for="setting-policy-date">Policy date (blank: the sheet's today; claims before it round half up)</label>
+        <input
+          id="setting-policy-date"
+          data-testid="setting-policy-date"
+          type="text"
+          placeholder="yyyy-mm-dd"
+          [value]="policyDate()"
+          (input)="onPolicyDate($event)"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
         @if (settingsError()) {
           <p role="alert" data-testid="settings-error">{{ settingsError() }}</p>
@@ -69,6 +79,13 @@ const ROLES = ['clerk', 'steward'];
       <p>
         Late percent in force:
         <span data-testid="setting-late-pct-current">{{ settings.pending() ? '' : (settings.latePct() ?? '') }}</span>
+      </p>
+
+      <p>
+        Policy date in force (blank: the sheet's today):
+        <span data-testid="setting-policy-date-current">{{
+          settings.pending() ? '' : (settings.policyDate() ?? '')
+        }}</span>
       </p>
 
       <h3 id="roles-heading">Roles</h3>
@@ -120,6 +137,8 @@ export class SettingsPanel {
   protected readonly floor = signal('');
   protected readonly terms = signal('');
   protected readonly latePct = signal('');
+  /** The policy date typed; shows the one in force until typed into. */
+  protected readonly policyDate = linkedSignal(() => this.settings.policyDate() ?? '');
   /** The settings typed into since the last save; only those are saved. */
   private readonly edited = new Set<string>();
   protected readonly roleUser = signal('');
@@ -152,6 +171,12 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected onPolicyDate(e: Event): void {
+    this.policyDate.set((e.target as HTMLInputElement).value);
+    this.edited.add('policy-date');
+    this.settingsError.set('');
+  }
+
   protected onRoleUser(e: Event): void {
     this.roleUser.set((e.target as HTMLInputElement).value);
     this.roleError.set('');
@@ -167,11 +192,12 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the clerk limit is saved as it stands.
-    const keys = this.edited.size === 0 ? ['clerk-limit'] : ['clerk-limit', 'floor', 'terms', 'late-pct'].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? ['clerk-limit'] : ['clerk-limit', 'floor', 'terms', 'late-pct', 'policy-date'].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const terms = this.terms().trim();
     const latePct = this.latePct().trim();
+    const policyDate = this.policyDate().trim();
     if (keys.includes('clerk-limit') && value && !MONEY.test(value)) {
       this.settingsError.set('Enter a clerk limit of 0.00 or more, with up to two decimals, or leave it blank.');
       return;
@@ -188,7 +214,11 @@ export class SettingsPanel {
       this.settingsError.set('Enter a late percent of 0.00 or more, with up to two decimals.');
       return;
     }
-    const values: Record<string, string> = { 'clerk-limit': value, floor, terms, 'late-pct': latePct };
+    if (keys.includes('policy-date') && policyDate && !ISO_DATE.test(policyDate)) {
+      this.settingsError.set('Enter a policy date as yyyy-mm-dd, or leave it blank.');
+      return;
+    }
+    const values: Record<string, string> = { 'clerk-limit': value, floor, terms, 'late-pct': latePct, 'policy-date': policyDate };
     this.busy.set(true);
     try {
       for (const key of keys) {

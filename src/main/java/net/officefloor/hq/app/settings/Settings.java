@@ -6,6 +6,9 @@ import java.util.List;
  *  no limit), the roles set for user names (a name not listed is a clerk), and the floor (two
  *  decimals): the least a claim's live due can be, and the terms in days: a claim's due-by is its
  *  date plus the terms, and the late percent (two decimals): an overdue claim's due gains this
- *  share of its figure for every full 30 days it is overdue. */
-public record Settings(String clerkLimit, List<Role> roles, String floor, int terms, String latePct) {
+ *  share of its figure for every full 30 days it is overdue, and the policy date (yyyy-mm-dd; blank
+ *  when unset, the sheet's today then serving): a claim dated before it rounds half up, one on or
+ *  after it half to even. */
+public record Settings(String clerkLimit, List<Role> roles, String floor, int terms, String latePct,
+        String policyDate) {
 }

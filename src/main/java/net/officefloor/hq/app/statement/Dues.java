@@ -18,39 +18,57 @@ final class Dues {
     }
 
     /** The claim's due in cents: a settled claim's frozen figure, else the figure a statement bound it
-     *  to, else its amount times its grade's rate in force on its date, rounded half to even; null
-     *  when no figure applies. A live figure is at least the sheet's floor (in cents); a correction's
-     *  (a negative amount) has no floor. */
-    static Long figure(Claim c, String grade, List<Rate> rates, long floor) {
+     *  to, else its amount times its grade's rate in force on its date, rounded as the policy date
+     *  says (see {@link #round}); null when no figure applies. A live figure is at least the sheet's
+     *  floor (in cents); a correction's (a negative amount) has no floor. */
+    static Long figure(Claim c, String grade, List<Rate> rates, long floor, LocalDate policy) {
         if ("SETTLED".equals(c.status()) && c.due() != null) return cents(c.due());
         if (c.stated()) return c.statedDue() == null ? null : cents(c.statedDue());
         Long bp = rateOn(rates, grade, c.date());
         if (bp == null) return null;
-        long due = halfEven(cents(c.amount()) * bp);
+        long due = round(c, policy, cents(c.amount()) * bp);
         return correction(c) ? due : Math.max(due, floor);
     }
 
     /** The late charge in cents on a claim whose figure is {@code figure}: when it is OPEN and past its
      *  due-by (its date plus the terms) on {@code today}, the late percent (hundredths of a percent)
-     *  of the figure for every full 30 days it is overdue, rounded half to even; else 0. */
-    static long late(Claim c, Long figure, LocalDate today, int terms, long lateBp) {
+     *  of the figure for every full 30 days it is overdue, rounded as the policy date says; else 0. */
+    static long late(Claim c, Long figure, LocalDate today, int terms, long lateBp, LocalDate policy) {
         if (correction(c)) return 0;
         if (figure == null || today == null || lateBp == 0 || !"OPEN".equals(c.status())) return 0;
         LocalDate dueBy = LocalDate.parse(c.date()).plusDays(terms);
         if (!dueBy.isBefore(today)) return 0;
         long periods = ChronoUnit.DAYS.between(dueBy, today) / 30;
-        return halfEven(figure * lateBp * periods);
+        return round(c, policy, figure * lateBp * periods);
     }
 
     /** The claim's due in cents with its late charge on top; null when no figure applies. */
-    static Long total(Claim c, String grade, List<Rate> rates, long floor, LocalDate today, int terms, long lateBp) {
-        Long f = figure(c, grade, rates, floor);
-        return f == null ? null : f + late(c, f, today, terms, lateBp);
+    static Long total(Claim c, String grade, List<Rate> rates, long floor, LocalDate today, int terms, long lateBp,
+            LocalDate policy) {
+        Long f = figure(c, grade, rates, floor, policy);
+        return f == null ? null : f + late(c, f, today, terms, lateBp, policy);
     }
 
     /** True when the claim is a correction: its amount is negative. A correction carries no late charge. */
     static boolean correction(Claim c) {
         return c.amount().startsWith("-");
+    }
+
+    /** n / 10000 rounded for the claim: half up when the date it rounds by (its own, or for a
+     *  correction the corrected claim's) is before the policy date in force, else half to even. */
+    static long round(Claim c, LocalDate policy, long n) {
+        return roundsHalfUp(c, policy) ? halfUp(n) : halfEven(n);
+    }
+
+    /** True when the claim rounds half up: the date it rounds by is before the policy date. */
+    static boolean roundsHalfUp(Claim c, LocalDate policy) {
+        return policy != null && LocalDate.parse(c.roundOn()).isBefore(policy);
+    }
+
+    /** n / 10000, rounded half up (a negative n rounds its size the same way and keeps its sign). */
+    static long halfUp(long n) {
+        if (n < 0) return -halfUp(-n);
+        return (n + 5000) / 10000;
     }
 
     /** n / 10000, rounded half to even (a negative n rounds its size the same way and keeps its sign). */

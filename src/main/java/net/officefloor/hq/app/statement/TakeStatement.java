@@ -49,6 +49,7 @@ public class TakeStatement {
             long floor = settings.floor(sheet);
             int terms = settings.terms(sheet);
             long lateBp = settings.latePct(sheet);
+            LocalDate policy = settings.policyDate(sheet);
             long sum = 0;
             int counted = 0;
             boolean figured = false;
@@ -60,10 +61,10 @@ public class TakeStatement {
                     continue;
                 }
                 counted++;
-                Long cents = Dues.figure(c, person.gradeOn(c.date()), rateList, floor);
+                Long cents = Dues.figure(c, person.gradeOn(c.date()), rateList, floor, policy);
                 if (cents != null) {
                     // The statement binds the figure; its late charge keeps following the sheet's today.
-                    sum += cents + Dues.late(c, cents, today, terms, lateBp);
+                    sum += cents + Dues.late(c, cents, today, terms, lateBp, policy);
                     figured = true;
                 }
                 claims.bind(sheet, c.id(), true, cents);

@@ -1,5 +1,6 @@
 package net.officefloor.hq.app.settings;
 
+import java.time.LocalDate;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -19,7 +20,7 @@ public class SettingsStore {
         List<Role> roles = jdbc.query("SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
                 (rs, i) -> new Role(rs.getString("user_name"), rs.getString("role")), sheetId);
         return new Settings(limit == null ? null : money(limit), roles, money(floor(sheetId)), terms(sheetId),
-                money(latePct(sheetId)));
+                money(latePct(sheetId)), policyDateSet(sheetId));
     }
 
     /** The sheet's floor in cents: the least a claim's live due can be (1.00 unless set). */
@@ -53,6 +54,25 @@ public class SettingsStore {
 
     public void setLatePct(String sheetId, long bp) {
         jdbc.update("UPDATE sheet SET late_bp = ? WHERE id = ?", bp, sheetId);
+    }
+
+    /** The policy date as set (yyyy-mm-dd), blank when unset. */
+    private String policyDateSet(String sheetId) {
+        List<java.sql.Date> found = jdbc.query("SELECT policy_date FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getDate("policy_date"), sheetId);
+        return found.isEmpty() || found.get(0) == null ? "" : found.get(0).toLocalDate().toString();
+    }
+
+    /** The policy date in force: the one set, else the sheet's today; null when the sheet was never loaded. */
+    public LocalDate policyDate(String sheetId) {
+        List<LocalDate> found = jdbc.query("SELECT COALESCE(policy_date, today) AS d FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getDate("d") == null ? null : rs.getDate("d").toLocalDate(), sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Set the policy date; null clears it (the sheet's today then serves). */
+    public void setPolicyDate(String sheetId, LocalDate date) {
+        jdbc.update("UPDATE sheet SET policy_date = ? WHERE id = ?", date == null ? null : java.sql.Date.valueOf(date), sheetId);
     }
 
     /** The sheet's clerk limit in cents; null when there is no limit. */

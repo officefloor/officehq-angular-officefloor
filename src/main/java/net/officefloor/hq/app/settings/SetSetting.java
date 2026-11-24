@@ -11,9 +11,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** PUT /api/sheets/{sheetId}/settings: change a setting (clerk-limit: an amount with up to two
  *  decimals, blank for no limit; floor: an amount with up to two decimals, the least a claim's live
  *  due can be; terms: a whole number of days, a claim's due-by being its date plus them; late-pct: a percent
- *  with up to two decimals, the share of an overdue claim's figure added per full 30 days overdue) and return the sheet's settings. A floor or late-pct change records the figures it moved. */
+ *  with up to two decimals, the share of an overdue claim's figure added per full 30 days overdue;
+ *  policy-date: yyyy-mm-dd, blank for the sheet's today, before which a claim's date rounds half up) and return the sheet's settings. A floor, late-pct or policy-date change records the figures it moved. */
 public class SetSetting {
 
+    private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
     private static final Pattern MONEY = Pattern.compile("\\d{1,9}(\\.\\d{1,2})?");
 
@@ -41,6 +43,21 @@ public class SetSetting {
             Rollup.Snapshot before = rollup.snapshot(sheet);
             store.setLatePct(sheet, bp);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + SettingsStore.money(bp));
+            rollup.audit(sheet, user, before);
+        } else if ("policy-date".equals(key)) {
+            java.time.LocalDate date = null;
+            if (!value.isEmpty()) {
+                if (!ISO_DATE.matcher(value).matches())
+                    throw new InvalidSettingException("Enter a policy date as yyyy-mm-dd, or leave it blank.");
+                try {
+                    date = java.time.LocalDate.parse(value);
+                } catch (java.time.format.DateTimeParseException e) {
+                    throw new InvalidSettingException("Enter a policy date as yyyy-mm-dd, or leave it blank.");
+                }
+            }
+            Rollup.Snapshot before = rollup.snapshot(sheet);
+            store.setPolicyDate(sheet, date);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (date == null ? "" : date.toString()));
             rollup.audit(sheet, user, before);
         } else if ("clerk-limit".equals(key)) {
             Long cents = null;

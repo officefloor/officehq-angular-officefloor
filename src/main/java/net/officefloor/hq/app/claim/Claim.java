@@ -6,10 +6,13 @@ package net.officefloor.hq.app.claim;
  * the due fixed when it was settled (two decimals; null when not settled or settled with no rate),
  * who opened it (null when it was never opened), whether it is bound by its person's latest
  * statement, the figure it is bound to (two decimals; null when unbound or bound with no rate), and
- * the number of the settled claim it corrects (null unless it is a correction: a negative amount).
+ * the number of the settled claim it corrects (null unless it is a correction: a negative amount),
+ * and the date its rounding goes by (ISO): its own date, or for a correction the date of the claim
+ * it corrects.
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
-        Long number, String due, String openedBy, boolean stated, String statedDue, Long corrects) {
+        Long number, String due, String openedBy, boolean stated, String statedDue, Long corrects,
+        String roundOn) {
 
     static String money(long cents) {
         long a = Math.abs(cents);

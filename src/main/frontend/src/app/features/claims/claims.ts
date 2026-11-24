@@ -26,6 +26,8 @@ export interface Claim {
   statedDue: string | null;
   /** The number of the settled claim this correction (a negative amount) corrects; null when it is not a correction. */
   corrects: number | null;
+  /** The date its rounding goes by (yyyy-mm-dd): its own date, or a correction's corrected claim's date. */
+  roundOn: string;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
