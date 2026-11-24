@@ -1,0 +1,303 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index d234c76..a888fe3 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -1028,6 +1028,18 @@ export class SheetStore {
+     );
+   }
+ 
++  /** Part-settle an OPEN claim: split the amount off and settle the new claim at once. Rejects (HTTP 400)
++   *  when the split or the settle is refused. */
++  async settlePartClaim(claimId: number, amount: string): Promise<void> {
++    const sheet = this.requireSheet();
++    await this.apply(
++      this.http.post<SheetDto>(
++        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/settle-part`,
++        { amount },
++      ),
++    );
++  }
++
+   /** Add a proof to a claim (not a SETTLED or VOID one). Rejects (HTTP 400) when refused. */
+   async addProof(claimId: number, kind = ''): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 3398c96..cc11e79 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -297,6 +297,22 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+             >
+               Split
+             </button>
++            <label [for]="'claim-settle-part-amount-' + c.id">Part-settle amount</label>
++            <input
++              [id]="'claim-settle-part-amount-' + c.id"
++              data-testid="claim-settle-part-amount"
++              inputmode="decimal"
++              [value]="partAmounts()[c.id] ?? ''"
++              (input)="onPartAmount(c, $event)"
++            />
++            <button
++              type="button"
++              data-testid="claim-settle-part"
++              [attr.aria-label]="'Part-settle claim of ' + c.amount + ' on ' + c.date"
++              (click)="settlePart(c)"
++            >
++              Part-settle
++            </button>
+             <label [for]="'claim-proof-kind-' + c.id">Proof kind</label>
+             <select
+               [id]="'claim-proof-kind-' + c.id"
+@@ -435,6 +451,8 @@ export class Claims {
+   protected readonly redates = signal<Record<number, string>>({});
+   /** Each claim row's typed amount to split off it, by claim id. */
+   protected readonly splitAmounts = signal<Record<number, string>>({});
++  /** Each claim row's typed amount to part-settle, by claim id. */
++  protected readonly partAmounts = signal<Record<number, string>>({});
+   /** The proof kind chosen on each claim's row ('' or absent: none, a receipt). */
+   protected readonly proofKinds = signal<Record<number, string>>({});
+   /** Each claim row's typed new amount, saved in the row itself, by claim id. */
+@@ -796,6 +814,35 @@ export class Claims {
+     }
+   }
+ 
++  protected onPartAmount(c: ClaimDto, e: Event): void {
++    const value = (e.target as HTMLInputElement).value;
++    this.partAmounts.update((amounts) => ({ ...amounts, [c.id]: value }));
++    this.setRowError(c.id, '');
++  }
++
++  protected async settlePart(c: ClaimDto): Promise<void> {
++    this.setRowError(c.id, '');
++    const amount = (this.partAmounts()[c.id] ?? '').trim();
++    if (!AMOUNT.test(amount) || amount.startsWith('-')) {
++      this.setRowError(c.id, 'The amount to part-settle must be a number with up to two decimals.');
++      return;
++    }
++    try {
++      await this.sheets.settlePartClaim(c.id, amount);
++      this.partAmounts.update((amounts) => {
++        const next = { ...amounts };
++        delete next[c.id];
++        return next;
++      });
++    } catch (err) {
++      const reason =
++        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
++          ? err.error
++          : '';
++      this.setRowError(c.id, reason || 'The claim could not be part-settled.');
++    }
++  }
++
+   protected onLineField(c: ClaimDto, key: 'label' | 'qty' | 'unit', e: Event): void {
+     const value = (e.target as HTMLInputElement).value;
+     this.lineFields.update((fields) => ({
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+index 3351b4b..8db8cd1 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+@@ -218,6 +218,13 @@ public class ApplyClaimAction {
+             PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
+             SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
+         refuse(action, claim, sheet, people, rates, user, periods, roles);
++        return make(action, claim, sheet, repository, people, rates, user, periods, roles, numbering);
++    }
++
++    /** Make the change to the claim by {@code user}, already checked by {@link #refuse}; the number to audit. */
++    static ClaimNumber make(ClaimAction action, Claim claim, Sheet sheet, ClaimRepository repository,
++            PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
++            SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
+         if (action == ClaimAction.OPEN || action == ClaimAction.REVIEW) {
+             ClosedPeriods.refuseIfOverCap(periods, repository, sheet, claim);
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyPartSettle.java b/src/main/java/net/officefloor/hq/app/claim/ApplyPartSettle.java
+new file mode 100644
+index 0000000..222a667
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyPartSettle.java
+@@ -0,0 +1,40 @@
++package net.officefloor.hq.app.claim;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.rollup.RollupSnapshot;
++import net.officefloor.hq.app.setting.SheetRoleRepository;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.statement.StatementRepository;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++
++/** Part-settle an OPEN claim: split the amount off it exactly as a split does, then settle the new claim
++ *  by the user exactly as a settle does (PENDING when the clerk limit says so). Everything either would
++ *  refuse refuses the whole action and writes nothing; the four-eyes rules and the proof rule are judged
++ *  on the original claim (the new claim's opener is the user, who may still settle it). */
++public class ApplyPartSettle {
++
++    public void apply(@Val SplitAmount amount, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
++            PersonRepository people, RateRepository rates, PeriodRepository periods, SheetRoleRepository roles,
++            StatementRepository statements, ClaimNumbering numbering, HttpServletRequest http,
++            Out<PartSettleMidway> midwayOut) throws InvalidClaimException {
++        String user = Audit.user(http);
++        ApplySplit.refuse(amount, claim, sheet, periods, roles, user);
++        ApplyClaimAction.refuse(ClaimAction.SETTLE, claim, sheet, people, rates, user, periods, roles);
++        Person person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).orElse(null);
++        ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "settled",
++                ClosedPeriods.dueByFor(person, sheet, claim.getDate()));
++
++        Claim split = ApplySplit.split(amount, claim, sheet, repository, people, rates, periods, numbering, user);
++        repository.flush();
++        RollupSnapshot afterSplit = RollupSnapshot.of(sheet, people, repository, rates, statements);
++        ClaimNumber number = ApplyClaimAction.make(ClaimAction.SETTLE, split, sheet, repository, people, rates, user,
++                periods, roles, numbering);
++        midwayOut.set(new PartSettleMidway(split, number, afterSplit));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplySplit.java b/src/main/java/net/officefloor/hq/app/claim/ApplySplit.java
+index a9db157..2d1c577 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplySplit.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplySplit.java
+@@ -25,6 +25,13 @@ public class ApplySplit {
+             PersonRepository people, RateRepository rates, PeriodRepository periods, SheetRoleRepository roles,
+             ClaimNumbering numbering, HttpServletRequest http, Out<SplitClaim> splitOut) throws InvalidClaimException {
+         String user = Audit.user(http);
++        refuse(amount, claim, sheet, periods, roles, user);
++        splitOut.set(new SplitClaim(split(amount, claim, sheet, repository, people, rates, periods, numbering, user)));
++    }
++
++    /** Refuse the split by {@code user}, changing nothing. */
++    static void refuse(SplitAmount amount, Claim claim, Sheet sheet, PeriodRepository periods,
++            SheetRoleRepository roles, String user) throws InvalidClaimException {
+         ClaimStatus status = claim.getStatus();
+         if (status != ClaimStatus.OPEN) {
+             throw new InvalidClaimException("A " + status + " claim cannot be split.");
+@@ -42,6 +49,12 @@ public class ApplySplit {
+             throw new InvalidClaimException("The amount split off must be less than the claim's amount ("
+                     + claim.getAmount().setScale(2).toPlainString() + ").");
+         }
++    }
++
++    /** Make the (already checked) split by {@code user}: the new claim. */
++    static Claim split(SplitAmount amount, Claim claim, Sheet sheet, ClaimRepository repository,
++            PersonRepository people, RateRepository rates, PeriodRepository periods, ClaimNumbering numbering,
++            String user) {
+         Person person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).orElse(null);
+         claim.setAmount(claim.getAmount().subtract(amount.value()).setScale(2));
+         claim.unbind();
+@@ -59,6 +72,6 @@ public class ApplySplit {
+         split.setTags(claim.getTags());
+         ClaimLog.record(split, sheet, person, rates, user);
+         repository.save(split);
+-        splitOut.set(new SplitClaim(split));
++        return split;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AuditClaimSplit.java b/src/main/java/net/officefloor/hq/app/claim/AuditClaimSplit.java
+index a52362c..9c560fe 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AuditClaimSplit.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AuditClaimSplit.java
+@@ -17,7 +17,11 @@ public class AuditClaimSplit {
+     public void audit(@Val Claim claim, @Val SplitClaim split, @Val Sheet sheet, ClaimRepository repository,
+             PersonRepository people, Audit audit, HttpServletRequest http) {
+         repository.flush(); // a refused write fails here, before anything is audited
+-        String user = Audit.user(http);
++        record(claim, split, sheet, people, audit, Audit.user(http));
++    }
++
++    /** Write the split's lines, by {@code user}. */
++    static void record(Claim claim, SplitClaim split, Sheet sheet, PersonRepository people, Audit audit, String user) {
+         String person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
+         List<String> fields = new ArrayList<>(List.of("person=" + person,
+                 "amount=" + claim.getAmount().setScale(2).toPlainString(), "date=" + claim.getDate()));
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AuditPartSettle.java b/src/main/java/net/officefloor/hq/app/claim/AuditPartSettle.java
+new file mode 100644
+index 0000000..25620f8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/AuditPartSettle.java
+@@ -0,0 +1,33 @@
++package net.officefloor.hq.app.claim;
++
++import jakarta.servlet.http.HttpServletRequest;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonWatchRepository;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.rollup.RollupLines;
++import net.officefloor.hq.app.rollup.RollupSnapshot;
++import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.statement.StatementRepository;
++import net.officefloor.plugin.variable.Val;
++
++/** Record a part-settle in the audit file (once the change is written) as its split and its settle
++ *  would: the split's lines and the figures the split moved, then the settle's lines and the figures
++ *  the settle moved. */
++public class AuditPartSettle {
++
++    public void audit(@Val Claim claim, @Val PartSettleMidway midway, @Val RollupSnapshot before, @Val Sheet sheet,
++            ClaimRepository repository, PersonRepository people, PersonWatchRepository watches, RateRepository rates,
++            StatementRepository statements, Audit audit, HttpServletRequest http) {
++        repository.flush(); // a refused write fails here, before anything is audited
++        String user = Audit.user(http);
++        AuditClaimSplit.record(claim, new SplitClaim(midway.claim()), sheet, people, audit, user);
++        RollupLines.record(before, midway.afterSplit(), sheet, audit, user);
++        AuditClaimAction.record(ClaimAction.SETTLE, midway.claim(), midway.number(), new ClaimReason(""), sheet,
++                people, audit, user);
++        AuditClaimAction.notifyWatchers(ClaimAction.SETTLE, midway.claim(), midway.number(), sheet, people, watches,
++                audit, user);
++        RollupLines.record(midway.afterSplit(), RollupSnapshot.of(sheet, people, repository, rates, statements),
++                sheet, audit, user);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/PartSettleMidway.java b/src/main/java/net/officefloor/hq/app/claim/PartSettleMidway.java
+new file mode 100644
+index 0000000..3ae8cd9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/PartSettleMidway.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.rollup.RollupSnapshot;
++
++/** A part-settle's new claim and the sheet's figures once it was split off, before it was settled. */
++public record PartSettleMidway(Claim claim, ClaimNumber number, RollupSnapshot afterSplit) {
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle-part.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle-part.POST.yml
+new file mode 100644
+index 0000000..a05b65a
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/settle-part.POST.yml
+@@ -0,0 +1,30 @@
++# Part-settle an OPEN claim (body: amount, more than 0.00 and less than the claim's amount): split the
++# amount off into a new claim as split does, then settle the new claim by the user as a settle does
++# (PENDING above the clerk limit). Anything the split or the settle would refuse is refused (400) and
++# writes nothing; the four-eyes and proof rules are judged on the original claim.
++validate:
++  class: net.officefloor.hq.app.claim.ValidateSplit
++  next: load
++load:
++  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
++  govern: [ transaction ]
++  next: rollupBefore
++rollupBefore:
++  class: net.officefloor.hq.app.rollup.SnapshotRollup
++  govern: [ transaction ]
++  next: loadClaim
++loadClaim:
++  class: net.officefloor.hq.app.claim.LoadClaim
++  govern: [ transaction ]
++  next: apply
++apply:
++  class: net.officefloor.hq.app.claim.ApplyPartSettle
++  govern: [ transaction ]
++  next: audit
++audit:
++  class: net.officefloor.hq.app.claim.AuditPartSettle
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
++  govern: [ transaction ]
