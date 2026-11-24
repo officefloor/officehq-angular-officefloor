@@ -38,7 +38,8 @@ import org.springframework.web.bind.annotation.RequestParam;
  *  up once, leaving out the single highest and lowest when three or more. The people count counts each
  *  person once across the tree: people whose names or aliases match (as names are compared) are one.
  *  Per grade, the due-totals of the people on it (retired people left out, n/a adding nothing) added
- *  up over the tree; per status, the count of claims in it over the tree. Reads only. */
+ *  up over the tree; per status, the count of claims in it over the tree; the overdue count, each
+ *  sheet's own overdue count (as that sheet shows it) added up over the tree. Reads only. */
 public class RespondWithConsolidated {
 
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
@@ -67,6 +68,7 @@ public class RespondWithConsolidated {
         for (String status : STATUSES) {
             statusCounts.put(status, 0);
         }
+        int overdueCount = 0;
         Set<String> seen = new HashSet<>();
         Deque<Sheet> todo = new ArrayDeque<>();
         sheets.findById(sheetId.trim()).ifPresent(todo::add);
@@ -81,6 +83,7 @@ public class RespondWithConsolidated {
                     claims.findBySheetIdOrderByListedDescIdDesc(id), rates.findInForce(id),
                     statements.findBySheetIdOrderByIdAsc(id), periods.findBySheetIdOrderByFromAsc(id), List.of(),
                     patrons.findBySheetIdOrderByIdAsc(id));
+            overdueCount += shown.overdueCount();
             for (PersonResponse person : shown.people()) {
                 if (person.dueTotal() != null && !"n/a".equals(person.dueTotal())) {
                     dueFigures.add(amount(person.dueTotal()));
@@ -101,7 +104,7 @@ public class RespondWithConsolidated {
         BigDecimal due = SheetResponse.trimmedSum(dueFigures);
         BigDecimal overdue = SheetResponse.trimmedSum(overdueFigures);
         response.send(new ConsolidatedResponse(distinctPeople(persons), due.setScale(2, RoundingMode.HALF_UP).toPlainString(),
-                overdue.setScale(2, RoundingMode.HALF_UP).toPlainString(), gradeDueTotals, statusCounts));
+                overdue.setScale(2, RoundingMode.HALF_UP).toPlainString(), gradeDueTotals, statusCounts, overdueCount));
     }
 
     /** The keys a person is known by: their name and each alias, compared as names are. */

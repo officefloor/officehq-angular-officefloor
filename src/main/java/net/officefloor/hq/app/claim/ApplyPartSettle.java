@@ -32,9 +32,10 @@ public class ApplyPartSettle {
 
         Claim split = ApplySplit.split(amount, claim, sheet, repository, people, rates, periods, numbering, user);
         repository.flush();
+        String splitNumber = split.getNumber();
         RollupSnapshot afterSplit = RollupSnapshot.of(sheet, people, repository, rates, statements);
         ClaimNumber number = ApplyClaimAction.make(ClaimAction.SETTLE, split, sheet, repository, people, rates, user,
                 periods, roles, numbering);
-        midwayOut.set(new PartSettleMidway(split, number, afterSplit));
+        midwayOut.set(new PartSettleMidway(split, number, afterSplit, splitNumber));
     }
 }

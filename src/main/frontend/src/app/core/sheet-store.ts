@@ -666,6 +666,8 @@ export interface ConsolidatedDto {
   gradeDueTotals: Record<string, string>;
   /** Per claim status: how many claims over the tree have it. */
   statusCounts: Record<string, number>;
+  /** Each sheet's overdue count (the overdue claims that count, as that sheet shows it) added up over the tree. */
+  overdueCount: number;
 }
 
 // The active sheet. A sheet is chosen by id and re-read from the server each time it is loaded;

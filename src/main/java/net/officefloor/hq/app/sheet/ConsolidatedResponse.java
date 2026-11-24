@@ -7,7 +7,7 @@ import java.util.Map;
  *  dueTotal and overdueTotal (every person's figure over the tree, n/a skipped, added up leaving out the
  *  single highest and lowest when three or more, two decimals), gradeDueTotals (per grade A, B, C: the due-totals of the people on that
  *  grade, retired people left out, skipping n/a, added up, two decimals) and statusCounts (per claim
- *  status: how many claims have it). */
+ *  status: how many claims have it) and overdueCount (each sheet's overdue count, as it shows it, added up). */
 public record ConsolidatedResponse(int peopleCount, String dueTotal, String overdueTotal,
-        Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts) {
+        Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts, int overdueCount) {
 }

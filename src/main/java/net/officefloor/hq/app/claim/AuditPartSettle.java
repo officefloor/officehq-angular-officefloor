@@ -21,7 +21,7 @@ public class AuditPartSettle {
             StatementRepository statements, Audit audit, HttpServletRequest http) {
         repository.flush(); // a refused write fails here, before anything is audited
         String user = Audit.user(http);
-        AuditClaimSplit.record(claim, new SplitClaim(midway.claim()), sheet, people, audit, user);
+        AuditClaimSplit.record(claim, new SplitClaim(midway.claim()), midway.splitNumber(), sheet, people, audit, user);
         RollupLines.record(before, midway.afterSplit(), sheet, audit, user);
         AuditClaimAction.record(ClaimAction.SETTLE, midway.claim(), midway.number(), new ClaimReason(""), sheet,
                 people, audit, user);

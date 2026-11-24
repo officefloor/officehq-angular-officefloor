@@ -22,15 +22,22 @@ public class AuditClaimSplit {
 
     /** Write the split's lines, by {@code user}. */
     static void record(Claim claim, SplitClaim split, Sheet sheet, PersonRepository people, Audit audit, String user) {
+        record(claim, split, split.claim().getNumber(), sheet, people, audit, user);
+    }
+
+    /** Write the split's lines, by {@code user}, the new claim taken as numbered {@code into} (null when
+     *  none) at the split — a part-settle numbers it afterwards, on its settle. */
+    static void record(Claim claim, SplitClaim split, String into, Sheet sheet, PersonRepository people, Audit audit,
+            String user) {
         String person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
         List<String> fields = new ArrayList<>(List.of("person=" + person,
                 "amount=" + claim.getAmount().setScale(2).toPlainString(), "date=" + claim.getDate()));
         if (claim.getNumber() != null) {
             fields.add("number=" + claim.getNumber());
         }
-        fields.add("into=" + (split.claim().getNumber() == null ? "" : split.claim().getNumber()));
+        fields.add("into=" + (into == null ? "" : into));
         audit.change("CLAIM_SPLIT", sheet.getId(), user, fields.toArray(String[]::new));
-        AuditClaimAction.record(ClaimAction.OPEN, split.claim(), new ClaimNumber(split.claim().getNumber()),
+        AuditClaimAction.record(ClaimAction.OPEN, split.claim(), new ClaimNumber(into),
                 new ClaimReason(""), sheet, people, audit, user);
     }
 }
