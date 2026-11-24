@@ -1,0 +1,64 @@
+{
+  "checkpoint": 66,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp66_redate-claim",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can re-date an OPEN or PENDING claim (a date entry and a button on the claim;\nCLAIM_REDATED naming the claim with its new date and ending old=<old date> new=<new date>). A\ndate after the person's retirement, a claim in a closed period or a new date inside one, or anyone\nbut a steward, is refused with an error on the claim. The due-by stays as it was fixed; a figure\nbound by a statement stays bound; the claim's period follows the new date, and when per-period\nnumbering is on and the period changes, the claim receives the next number of its new period's\nsequence and its old number is never used again.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can re-date an OPEN or PENDING claim (a date entry and a button on the claim;\nCLAIM_REDATED naming the claim with its new date and ending old=<old date> new=<new date>). A\ndate after the person's retirement, a claim in a closed period or a new date inside one, or anyone\nbut a steward, is refused with an error on the claim. The due-by stays as it was fixed; a figure\nbound by a statement stays bound; the claim's period follows the new date, and when per-period\nnumbering is on and the period changes, the claim receives the next number of its new period's\nsequence and its old number is never used again.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e190f14ac6387d44d73a7eb666a2d356ef85d071",
+  "reset_sha": "",
+  "preagent_sha": "0e312b6255c0b57c1c1974011e1b71b021da4161",
+  "prev_sha": "0e312b6255c0b57c1c1974011e1b71b021da4161",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.06276,
+    "input_tokens": 6,
+    "output_tokens": 770,
+    "cache_read_tokens": 179705,
+    "cache_creation_tokens": 1040,
+    "num_turns": 2,
+    "duration_ms": 9002,
+    "duration_api_ms": 93158,
+    "model": "claude-opus-5-5",
+    "session_id": "d981a12d-ea49-43e1-b4ec-6459b05aceab",
+    "stop_reason": "success",
+    "result_text": "A steward can now re-date an OPEN or PENDING claim, and all 4 tests pass in `bin/e2e`. The first run got cut off partway through; the rerun finished cleanly.\n\n**How it behaves:**\n- **Who and which claims:** only a steward can do it, and only on an OPEN or PENDING claim. Anyone else, or a claim at another status, gets an error on the claim and nothing changes. Viewers and archived sheets are refused too, the same way the other claim actions refuse them.\n- **Dates refused:** a claim already in a closed period, a new date inside a closed period, a new date after the person's retirement, or a blank or badly formed date.\n- **What stays the same:** the due-by and any figure a statement bound the claim to are left alone. The claim only changes if it still has the status and date it had when the request started, so another user's change in between is refused rather than overwritten.\n- **Numbering:** when per-period numbering is on and the new date falls in a different period, the claim takes the next number in the new period's sequence. The old number isn't reused, because that sequence's counter has already moved past it.\n- **Audit:** it writes `CLAIM_REDATED` with the claim's fields as re-dated (including the new number), then `old=<old date> new=<new date>`. Changes to the figures are logged the usual way, and only if they actually moved.\n\n**What I changed:**\n- **Server:** a new endpoint `PUT /api/sheets/{sheetId}/claims/{claimId}/date` (`claims/{claimId}/date.PUT.yml`, `RedateClaim`, `ClaimRedateRequest`) and a `redate` method in `ClaimStore`. No database migration was needed.\n- **Front end:** a `redate` call in `claims.ts`, and on each claim row in `person-claims.ts` a date input (`claim-date-new`) and a Re-date button (`claim-redate`). Errors show in the existing `claim-error` and clear as soon as you change the date.\n\nThe claim's status log doesn't get a line for a re-date. The request didn't ask for one, so I left it out.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.06276,
+        "num_turns": 2,
+        "duration_ms": 9002,
+        "duration_api_ms": 93158,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp66.agent.jsonl",
+  "agent_diff_file": "cp66.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
