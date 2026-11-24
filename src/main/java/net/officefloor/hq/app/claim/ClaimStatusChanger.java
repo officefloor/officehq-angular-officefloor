@@ -22,13 +22,28 @@ final class ClaimStatusChanger {
 
     static Claim change(String sheet, String user, String action, String reason, long id, ClaimStore store,
             PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup) throws InvalidClaimException {
+        return change(sheet, user, action, reason, id, store, periods, settings, audit, rollup, false);
+    }
+
+    /** Throw the refusal the change would give, writing nothing; the claim as it stands when it would go through. */
+    static Claim check(String sheet, String user, String action, long id, ClaimStore store, PeriodStore periods,
+            SettingsStore settings, Rollup rollup) throws InvalidClaimException {
+        return change(sheet, user, action, null, id, store, periods, settings, null, rollup, true);
+    }
+
+    private static Claim change(String sheet, String user, String action, String reason, long id, ClaimStore store,
+            PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup, boolean checkOnly)
+            throws InvalidClaimException {
         // A viewer changes nothing: a single change shows the error, a bulk one counts it as refused.
         if (settings.viewer(sheet, user)) throw new InvalidClaimException(Role.VIEWER_REFUSED);
         if (settings.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
         Claim claim = store.find(sheet, id);
         if (claim == null) throw new InvalidClaimException("No such claim on this sheet.");
         ClaimGuard.notClosed(periods, sheet, claim);
-        if ("resettle".equals(action)) return resettle(sheet, user, claim, store, settings, audit, rollup);
+        if ("resettle".equals(action)) {
+            if (checkOnly) throw new InvalidClaimException("Unknown claim action.");
+            return resettle(sheet, user, claim, store, settings, audit, rollup);
+        }
         String from = claim.status();
         String to;
         String event;
@@ -105,6 +120,7 @@ final class ClaimStatusChanger {
             }
             default -> throw new InvalidClaimException("Unknown claim action.");
         }
+        if (checkOnly) return claim;
         Rollup.Snapshot before = rollup.snapshot(sheet);
         // Only move from the status read, so a concurrent change by another user is refused.
         // Settling fixes the claim's due as it stands now; later rate changes do not alter it.
