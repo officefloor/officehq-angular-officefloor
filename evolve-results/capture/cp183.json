@@ -1,0 +1,64 @@
+{
+  "checkpoint": 183,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp183_period-lock",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can lock and unlock a period (buttons on the period; PERIOD_LOCKED and PERIOD_UNLOCKED\nperiod=<name>; anyone else, or locking a locked period, is refused with an error on the period).\nA locked period cannot be reopened. Show locked yes/no.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can lock and unlock a period (buttons on the period; PERIOD_LOCKED and PERIOD_UNLOCKED\nperiod=<name>; anyone else, or locking a locked period, is refused with an error on the period).\nA locked period cannot be reopened. Show locked yes/no.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d95fe120ed1456dc1469741ea946f98479609aa0",
+  "reset_sha": "",
+  "preagent_sha": "8443729a2c8baa994d21e1f43b7c960a649758bc",
+  "prev_sha": "8443729a2c8baa994d21e1f43b7c960a649758bc",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5964246000000001,
+    "input_tokens": 34,
+    "output_tokens": 8551,
+    "cache_read_tokens": 555183,
+    "cache_creation_tokens": 39279,
+    "num_turns": 17,
+    "duration_ms": 309916,
+    "duration_api_ms": 76659,
+    "model": "claude-opus-5-5",
+    "session_id": "8b76278c-2def-4c61-8a21-3a27f1ada918",
+    "stop_reason": "success",
+    "result_text": "Stewards can now lock and unlock a period, and each period shows whether it is locked. All 4 tests in `bin/e2e` pass.\n\n**How it behaves**\n- Each period row has **Lock** and **Unlock** buttons and a \"Locked\" column (`period-locked`) showing `yes` or `no`.\n- Only a steward can lock or unlock. The action is refused, with the error shown on that period's row, when someone else tries it, when the period is already locked, or when it isn't locked and someone tries to unlock it. A refused action writes nothing to the store or the audit file.\n- A locked period can't be reopened; trying shows the error on the row.\n- A successful lock writes `PERIOD_LOCKED sheet=<id> by=<user> period=<name>` to the audit file, and an unlock writes `PERIOD_UNLOCKED` in the same form.\n\n**What changed**\n- **Data:** a new migration, `V95__period_locked.sql`, adds a `locked` column to the period table, defaulting to false.\n- **Server:**\n  - `Period` gets a `locked` field.\n  - Two new endpoints, `periods/{name}/lock.POST.yml` and `unlock.POST.yml`, run through `LockPeriod`, `UnlockPeriod` and the shared `PeriodLocking` rules, then the `AuditPeriodLocked` / `AuditPeriodUnlocked` steps.\n  - `ReopenPeriod` now refuses a locked period.\n  - `SheetResponse` sends `locked` for each period.\n- **Front end:** `sheet-store.ts` gets `lockPeriod` and `unlockPeriod`, and `periods.ts` gets the new column and buttons.\n\n**Choices I made where the request was silent:**\n- An open period can be locked too, not only a closed one.\n- The steward check compares the role to \"steward\" directly. Reopen instead goes through the sheet's permission matrix, so lock and unlock can't be given to another role through settings.\n- Cloning a sheet doesn't copy the locked flag. I didn't look at clone, so the clone may start every period unlocked.\n\nTell me if you want any of these changed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5964246000000001,
+        "num_turns": 17,
+        "duration_ms": 309916,
+        "duration_api_ms": 76659,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp183.agent.jsonl",
+  "agent_diff_file": "cp183.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
