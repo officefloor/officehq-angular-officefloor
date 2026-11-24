@@ -1,0 +1,177 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 67bc084..8a974c6 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -634,6 +634,10 @@ export interface ConsolidatedDto {
+   dueTotal: string;
+   /** Two decimals. */
+   overdueTotal: string;
++  /** Per grade (A, B, C): the due-totals of the people on it, retired people left out, two decimals. */
++  gradeDueTotals: Record<string, string>;
++  /** Per claim status: how many claims over the tree have it. */
++  statusCounts: Record<string, number>;
+ }
+ 
+ // The active sheet. A sheet is chosen by id and re-read from the server each time it is loaded;
+diff --git a/src/main/frontend/src/app/features/consolidated/consolidated.ts b/src/main/frontend/src/app/features/consolidated/consolidated.ts
+index b784c89..1fccdef 100644
+--- a/src/main/frontend/src/app/features/consolidated/consolidated.ts
++++ b/src/main/frontend/src/app/features/consolidated/consolidated.ts
+@@ -1,5 +1,6 @@
+ import { Component, effect, inject, signal } from '@angular/core';
+ import { ConsolidatedDto, SheetStore } from '../../core/sheet-store';
++import { STATUSES } from '../summary/summary';
+ 
+ // The active sheet's consolidated figures over itself and all its descendants (a sheet with no
+ // children shows its own figures). Re-read from the server each time the sheet is shown afresh; while an
+@@ -14,11 +15,47 @@ import { ConsolidatedDto, SheetStore } from '../../core/sheet-store';
+         <li>Due total: <strong data-testid="consolidated-due-total">{{ figures()?.dueTotal ?? '' }}</strong></li>
+         <li>Overdue total: <strong data-testid="consolidated-overdue-total">{{ figures()?.overdueTotal ?? '' }}</strong></li>
+       </ul>
++      <table>
++        <caption>By grade (retired people excluded)</caption>
++        <thead>
++          <tr>
++            <th scope="col">Grade</th>
++            <th scope="col">Due-total</th>
++          </tr>
++        </thead>
++        <tbody>
++          @for (g of grades; track g) {
++            <tr>
++              <th scope="row">{{ g }}</th>
++              <td [attr.data-testid]="'consolidated-grade-' + g + '-due-total'">{{ figures()?.gradeDueTotals?.[g] ?? '' }}</td>
++            </tr>
++          }
++        </tbody>
++      </table>
++      <table>
++        <caption>By status</caption>
++        <thead>
++          <tr>
++            <th scope="col">Status</th>
++            <th scope="col">Claims</th>
++          </tr>
++        </thead>
++        <tbody>
++          @for (s of statuses; track s) {
++            <tr>
++              <th scope="row">{{ s }}</th>
++              <td [attr.data-testid]="'consolidated-status-' + s + '-count'">{{ figures()?.statusCounts?.[s] ?? '' }}</td>
++            </tr>
++          }
++        </tbody>
++      </table>
+     </section>
+   `,
+ })
+ export class Consolidated {
+   private readonly sheets = inject(SheetStore);
++  protected readonly grades = ['A', 'B', 'C'];
++  protected readonly statuses = STATUSES;
+   protected readonly figures = signal<ConsolidatedDto | null>(null);
+   private seq = 0;
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ConsolidatedResponse.java b/src/main/java/net/officefloor/hq/app/sheet/ConsolidatedResponse.java
+index add34e2..83ba443 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ConsolidatedResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ConsolidatedResponse.java
+@@ -1,7 +1,12 @@
+ package net.officefloor.hq.app.sheet;
+ 
++import java.util.Map;
++
+ /** A sheet's consolidated figures over itself and all its descendants: peopleCount (everyone on
+  *  them, retired included), dueTotal and overdueTotal (each sheet's figure as that sheet shows it,
+- *  added up, two decimals). */
+-public record ConsolidatedResponse(int peopleCount, String dueTotal, String overdueTotal) {
++ *  added up, two decimals), gradeDueTotals (per grade A, B, C: the due-totals of the people on that
++ *  grade, retired people left out, skipping n/a, added up, two decimals) and statusCounts (per claim
++ *  status: how many claims have it). */
++public record ConsolidatedResponse(int peopleCount, String dueTotal, String overdueTotal,
++        Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java
+index a645e0b..8c3b8d1 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java
+@@ -9,9 +9,13 @@ import java.time.format.ResolverStyle;
+ import java.util.ArrayDeque;
+ import java.util.Deque;
+ import java.util.HashSet;
++import java.util.LinkedHashMap;
++import java.util.Map;
+ import java.util.List;
+ import java.util.Set;
+ import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.claim.ClaimResponse;
++import net.officefloor.hq.app.person.PersonResponse;
+ import net.officefloor.hq.app.history.SheetHistories;
+ import net.officefloor.hq.app.period.PeriodRepository;
+ import net.officefloor.hq.app.person.PatronRepository;
+@@ -27,7 +31,8 @@ import org.springframework.web.bind.annotation.RequestParam;
+  *  and as that sheet shows it. With an as-of date ({@code asOf}, yyyy-MM-dd): every sheet of the tree
+  *  as it stood at the end of that day, the date standing in for its today (see
+  *  {@link SheetHistories#asOf}); the tree is the one named now. A sheet never loaded has nothing on it.
+- *  Reads only. */
++ *  Per grade, the due-totals of the people on it (retired people left out, n/a adding nothing) added
++ *  up over the tree; per status, the count of claims in it over the tree. Reads only. */
+ public class RespondWithConsolidated {
+ 
+     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
+@@ -48,6 +53,14 @@ public class RespondWithConsolidated {
+         int count = 0;
+         BigDecimal due = BigDecimal.ZERO;
+         BigDecimal overdue = BigDecimal.ZERO;
++        Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
++        for (String grade : GRADES) {
++            gradeDue.put(grade, BigDecimal.ZERO);
++        }
++        Map<String, Integer> statusCounts = new LinkedHashMap<>();
++        for (String status : STATUSES) {
++            statusCounts.put(status, 0);
++        }
+         Set<String> seen = new HashSet<>();
+         Deque<Sheet> todo = new ArrayDeque<>();
+         sheets.findById(sheetId.trim()).ifPresent(todo::add);
+@@ -65,12 +78,26 @@ public class RespondWithConsolidated {
+             count += shown.people().size();
+             due = due.add(amount(shown.dueTotal()));
+             overdue = overdue.add(amount(shown.overdueTotal()));
++            for (PersonResponse person : shown.people()) {
++                if (!"yes".equals(person.retired()) && gradeDue.containsKey(person.grade())) {
++                    gradeDue.merge(person.grade(), amount(person.dueTotal()), BigDecimal::add);
++                }
++                for (ClaimResponse claim : person.claims()) {
++                    statusCounts.merge(claim.status(), 1, Integer::sum);
++                }
++            }
+             todo.addAll(sheets.findByParentOrderByIdAsc(id));
+         }
++        Map<String, String> gradeDueTotals = new LinkedHashMap<>();
++        gradeDue.forEach((grade, total) -> gradeDueTotals.put(grade, total.setScale(2, RoundingMode.HALF_UP).toPlainString()));
+         response.send(new ConsolidatedResponse(count, due.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+-                overdue.setScale(2, RoundingMode.HALF_UP).toPlainString()));
++                overdue.setScale(2, RoundingMode.HALF_UP).toPlainString(), gradeDueTotals, statusCounts));
+     }
+ 
++    private static final List<String> GRADES = List.of("A", "B", "C");
++
++    private static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
++
+     private static BigDecimal amount(String shown) {
+         try {
+             return shown == null || shown.isBlank() ? BigDecimal.ZERO : new BigDecimal(shown.trim());
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/consolidated.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/consolidated.GET.yml
+index b66441c..303ff2d 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/consolidated.GET.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/consolidated.GET.yml
+@@ -1,6 +1,7 @@
+ # The sheet's consolidated figures over itself and all its descendants (the sheets naming it as their
+ # parent, and theirs, and so on): the number of people, the due-total and the overdue-total, each
+-# sheet's figure as that sheet shows it, added up. A read: nothing is saved and nothing is audited.
++# sheet's figure as that sheet shows it, added up; per grade the due-totals of its non-retired people and
++# per status the count of claims, over the tree. A read: nothing is saved and nothing is audited.
+ respond:
+   class: net.officefloor.hq.app.sheet.RespondWithConsolidated
+   govern: [ readonly-transaction ]
