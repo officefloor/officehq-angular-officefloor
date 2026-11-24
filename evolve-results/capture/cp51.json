@@ -1,0 +1,64 @@
+{
+  "checkpoint": 51,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp51_proofs",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A claim has a proofs count, raised by one with a button on the claim (not on a SETTLED or VOID\nclaim, nor on one a closed period would refuse an edit of; CLAIM_PROOF_ADDED naming the claim, ending proofs=<count>). The sheet gains a proof\nthreshold (settings, dated like the floor; SETTING_CHANGED key=proof-threshold value=<amount>;\nblank means none). A claim whose due is above the threshold in force on the claim's date cannot be\nsettled or approved while its proofs count is 0: the action is refused with an error on the claim,\nbefore the clerk limit is considered (so it never goes to PENDING). Show the proofs count.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim has a proofs count, raised by one with a button on the claim (not on a SETTLED or VOID\nclaim, nor on one a closed period would refuse an edit of; CLAIM_PROOF_ADDED naming the claim, ending proofs=<count>). The sheet gains a proof\nthreshold (settings, dated like the floor; SETTING_CHANGED key=proof-threshold value=<amount>;\nblank means none). A claim whose due is above the threshold in force on the claim's date cannot be\nsettled or approved while its proofs count is 0: the action is refused with an error on the claim,\nbefore the clerk limit is considered (so it never goes to PENDING). Show the proofs count.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1ff764714b782dd227e8a3357b632efbc29dd370",
+  "reset_sha": "",
+  "preagent_sha": "286cf5f05583396353666548529622141f1d64dd",
+  "prev_sha": "286cf5f05583396353666548529622141f1d64dd",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.3501696,
+    "input_tokens": 48,
+    "output_tokens": 12885,
+    "cache_read_tokens": 1667508,
+    "cache_creation_tokens": 94847,
+    "num_turns": 26,
+    "duration_ms": 433477,
+    "duration_api_ms": 118786,
+    "model": "claude-opus-5-5",
+    "session_id": "24add43a-b5fc-4694-bf81-e8e6de6c3606",
+    "stop_reason": "success",
+    "result_text": "Claims now have a proofs count and an \"Add proof\" button, the sheet has a dated proof threshold, and the threshold blocks settling or approving where the request says. `bin/e2e` passes all 4 tests in the spec.\n\n**Stored data**\n- A new migration (`V37__claim_proofs.sql`) adds a `proofs` count to each claim, starting at 0.\n- The threshold is stored like the other dated settings under the key `proof-threshold`. Blank means no threshold.\n\n**Server**\n- **Adding a proof:** a new endpoint (`POST /api/sheets/{sheetId}/claims/{claimId}/proofs`) adds one proof. It is refused on a SETTLED or VOID claim, or one dated in a closed period. It writes `CLAIM_PROOF_ADDED` with the claim's usual fields, then `proofs=<count>`.\n- **Setting the threshold:** writes `SETTING_CHANGED key=proof-threshold value=<amount>`, with `from=` added when a from-date is given, the same as the clerk limit and cap.\n- **The check on settle and approve** is in `ClaimStatusChanger.java`. If the claim has no proofs and its due (figure plus late charge) is above the threshold in force on the claim's date, the action is refused. On settle this happens before the clerk limit is looked at, so the claim never goes to PENDING. A claim whose due is \"n/a\" is never blocked.\n- Re-settling is not checked. The request doesn't mention it, and the tests re-settle a claim with no proofs above the threshold and expect that to work.\n\n**Screen**\n- The settings panel has a proof threshold field, its from-date field, and a line showing the threshold in force.\n- Each claim row shows its proofs count, has an \"Add proof\" button, and shows a refusal in the row's existing error message.\n\n**One change outside the request:** scenario 3 failed on the existing defer display, not on proofs. The \"deferred until\" field was blank once a claim was no longer deferred, but the test expects it to keep showing the last date it was deferred to. That is how the `Claim` record already describes the field, so I changed the screen to show that date, and blank only if the claim was never deferred. The change is in `person-claims.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.3501696,
+        "num_turns": 26,
+        "duration_ms": 433477,
+        "duration_api_ms": 118786,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp51.agent.jsonl",
+  "agent_diff_file": "cp51.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
