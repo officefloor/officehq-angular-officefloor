@@ -17,6 +17,9 @@ export interface SheetSettings {
   floor: string;
   /** The terms in days: a claim's due-by is its date plus these. */
   terms: number;
+  /** The late percent with two decimals: an overdue claim's due gains this share of its figure
+   *  for every full 30 days it is overdue. */
+  latePct: string;
 }
 
 /** The terms a sheet starts with, in days. */
@@ -51,6 +54,14 @@ export class Settings {
   readonly terms = signal<number | null>(null);
   /** The terms in days, the starting terms until read. */
   readonly termsDays = computed(() => this.terms() ?? DEFAULT_TERMS);
+  /** The late percent with two decimals; null until read. */
+  readonly latePct = signal<string | null>(null);
+  /** What a late charge needs: the sheet's today, the terms and the late percent (0.00 until read). */
+  readonly late = computed(() => ({
+    today: this.session.today(),
+    terms: this.termsDays(),
+    bp: cents(this.latePct() ?? '0.00'),
+  }));
   /** True while the settings are being read or saved. */
   readonly pending = signal(false);
 
@@ -71,6 +82,7 @@ export class Settings {
     this.roles.set(s.roles);
     this.floor.set(s.floor);
     this.terms.set(s.terms);
+    this.latePct.set(s.latePct);
   }
 
   private async reload(sheet: string | null): Promise<void> {
@@ -79,6 +91,7 @@ export class Settings {
     this.roles.set([]);
     this.floor.set(null);
     this.terms.set(null);
+    this.latePct.set(null);
     if (!sheet) return;
     this.pending.set(true);
     try {

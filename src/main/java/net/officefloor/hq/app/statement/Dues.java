@@ -1,5 +1,7 @@
 package net.officefloor.hq.app.statement;
 
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.rate.Rate;
@@ -28,6 +30,30 @@ final class Dues {
         long r = n % 10000;
         long due = r > 5000 || (r == 5000 && q % 2 == 1) ? q + 1 : q;
         return Math.max(due, floor);
+    }
+
+    /** The late charge in cents on a claim whose figure is {@code figure}: when it is OPEN and past its
+     *  due-by (its date plus the terms) on {@code today}, the late percent (hundredths of a percent)
+     *  of the figure for every full 30 days it is overdue, rounded half to even; else 0. */
+    static long late(Claim c, Long figure, LocalDate today, int terms, long lateBp) {
+        if (figure == null || today == null || lateBp == 0 || !"OPEN".equals(c.status())) return 0;
+        LocalDate dueBy = LocalDate.parse(c.date()).plusDays(terms);
+        if (!dueBy.isBefore(today)) return 0;
+        long periods = ChronoUnit.DAYS.between(dueBy, today) / 30;
+        return halfEven(figure * lateBp * periods);
+    }
+
+    /** The claim's due in cents with its late charge on top; null when no figure applies. */
+    static Long total(Claim c, String grade, List<Rate> rates, long floor, LocalDate today, int terms, long lateBp) {
+        Long f = figure(c, grade, rates, floor);
+        return f == null ? null : f + late(c, f, today, terms, lateBp);
+    }
+
+    /** n / 10000, rounded half to even. */
+    static long halfEven(long n) {
+        long q = n / 10000;
+        long r = n % 10000;
+        return r > 5000 || (r == 5000 && q % 2 == 1) ? q + 1 : q;
     }
 
     /** The grade's rate on a date in hundredths of a percent: the latest from-date on or before it. */

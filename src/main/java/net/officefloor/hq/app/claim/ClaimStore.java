@@ -57,15 +57,17 @@ public class ClaimStore {
      * Settle an OPEN claim, fixing its due in the same update: its amount times its person's grade
      * rate in force on the claim's date (the latest from-date on or before it) / 100, in cents rounded
      * half to even and at least the sheet's floor (NULL when no rate applies); a claim bound by a statement freezes its bound figure. False when it is no
-     * longer OPEN, or when {@code user} is the one who opened it.
+     * longer OPEN, or when {@code user} is the one who opened it. The late charge {@code lateCents}
+     * is frozen in on top of the figure.
      */
-    public boolean settle(String sheetId, long id, String user) {
-        return jdbc.update("UPDATE claim c SET status = 'SETTLED', due_cents = " + SETTLE_DUE
+    public boolean settle(String sheetId, long id, String user, long lateCents) {
+        return jdbc.update("UPDATE claim c SET status = 'SETTLED', due_cents = (" + SETTLE_DUE + ") + ?"
                 + " WHERE c.id = ? AND c.sheet_id = ? AND c.status = 'OPEN'"
-                + " AND (c.opened_by IS NULL OR c.opened_by <> ?)", id, sheetId, user) == 1;
+                + " AND (c.opened_by IS NULL OR c.opened_by <> ?)", lateCents, id, sheetId, user) == 1;
     }
 
-    /** The due, in cents, that settling the claim now would fix; null when no figure applies (n/a). */
+    /** The claim's figure, in cents, that settling it now would fix before its late charge; null when
+     *  no figure applies (n/a). */
     public Long settleDue(String sheetId, long id) {
         List<Long> found = jdbc.query("SELECT " + SETTLE_DUE + " AS due FROM claim c WHERE c.id = ? AND c.sheet_id = ?",
                 (rs, i) -> rs.getObject("due", Long.class), id, sheetId);

@@ -58,6 +58,8 @@ public class Rollup {
         LocalDate today = sheets.today(sheetId);
         List<Rate> rateList = rates.list(sheetId);
         long floor = settings.floor(sheetId);
+        int terms = settings.terms(sheetId);
+        long lateBp = settings.latePct(sheetId);
         Map<Long, List<Claim>> byPerson = new HashMap<>();
         for (Claim c : claims.list(sheetId)) byPerson.computeIfAbsent(c.personId(), k -> new ArrayList<>()).add(c);
         Map<Long, Figures> out = new LinkedHashMap<>();
@@ -70,7 +72,7 @@ public class Rollup {
             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
                 if (!counts(c, p.held())) continue;
                 claimed += Dues.cents(c.amount());
-                Long cents = Dues.figure(c, p.grade(), rateList, floor);
+                Long cents = Dues.total(c, p.grade(), rateList, floor, today, terms, lateBp);
                 if (cents == null) continue;
                 due += cents;
                 if (Dues.fixed(c)) fixed = true;
@@ -92,6 +94,9 @@ public class Rollup {
     public long dueCentsBetween(String sheetId, String from, String to) {
         List<Rate> rateList = rates.list(sheetId);
         long floor = settings.floor(sheetId);
+        LocalDate today = sheets.today(sheetId);
+        int terms = settings.terms(sheetId);
+        long lateBp = settings.latePct(sheetId);
         Map<Long, String> grades = new HashMap<>();
         Map<Long, Boolean> held = new HashMap<>();
         for (Person p : people.list(sheetId)) {
@@ -104,10 +109,16 @@ public class Rollup {
             if (c.date().compareTo(from) < 0 || c.date().compareTo(to) > 0) continue;
             String grade = grades.get(c.personId());
             if (grade == null) continue;
-            Long cents = Dues.figure(c, grade, rateList, floor);
+            Long cents = Dues.total(c, grade, rateList, floor, today, terms, lateBp);
             if (cents != null) total += cents;
         }
         return total;
+    }
+
+    /** The late charge in cents a claim whose figure is {@code figure} carries on the sheet's today
+     *  (0 when it is not overdue or there is no figure). */
+    public long lateCents(String sheetId, Claim c, Long figure) {
+        return Dues.late(c, figure, sheets.today(sheetId), settings.terms(sheetId), settings.latePct(sheetId));
     }
 
     /** True when the claim counts in live totals: OPEN or SETTLED, but not OPEN while its person is held. */

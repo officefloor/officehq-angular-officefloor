@@ -158,7 +158,7 @@ export class PersonClaims {
   /** A settled claim's due as fixed when it was settled; otherwise the claim's amount times its
    *  person's grade rate in force on the claim's date / 100, rounded half to even; n/a when none applies. */
   protected due(c: Claim): string {
-    const cents = claimDueCents(c, this.grade(), this.rates.list(), this.settings.floorCents());
+    const cents = claimDueCents(c, this.grade(), this.rates.list(), this.settings.floorCents(), this.settings.late());
     return cents === undefined ? 'n/a' : money(cents);
   }
 

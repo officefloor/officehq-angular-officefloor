@@ -37,6 +37,14 @@ const ROLES = ['clerk', 'steward'];
           [value]="terms()"
           (input)="onTerms($event)"
         />
+        <label for="setting-late-pct">Late percent (added per full 30 days overdue)</label>
+        <input
+          id="setting-late-pct"
+          data-testid="setting-late-pct"
+          inputmode="decimal"
+          [value]="latePct()"
+          (input)="onLatePct($event)"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
         @if (settingsError()) {
           <p role="alert" data-testid="settings-error">{{ settingsError() }}</p>
@@ -56,6 +64,11 @@ const ROLES = ['clerk', 'steward'];
       <p>
         Terms in force (days):
         <span data-testid="setting-terms-current">{{ settings.pending() ? '' : (settings.terms() ?? '') }}</span>
+      </p>
+
+      <p>
+        Late percent in force:
+        <span data-testid="setting-late-pct-current">{{ settings.pending() ? '' : (settings.latePct() ?? '') }}</span>
       </p>
 
       <h3 id="roles-heading">Roles</h3>
@@ -106,6 +119,7 @@ export class SettingsPanel {
   protected readonly limit = signal('');
   protected readonly floor = signal('');
   protected readonly terms = signal('');
+  protected readonly latePct = signal('');
   /** The settings typed into since the last save; only those are saved. */
   private readonly edited = new Set<string>();
   protected readonly roleUser = signal('');
@@ -132,6 +146,12 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected onLatePct(e: Event): void {
+    this.latePct.set((e.target as HTMLInputElement).value);
+    this.edited.add('late-pct');
+    this.settingsError.set('');
+  }
+
   protected onRoleUser(e: Event): void {
     this.roleUser.set((e.target as HTMLInputElement).value);
     this.roleError.set('');
@@ -147,10 +167,11 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the clerk limit is saved as it stands.
-    const keys = this.edited.size === 0 ? ['clerk-limit'] : ['clerk-limit', 'floor', 'terms'].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? ['clerk-limit'] : ['clerk-limit', 'floor', 'terms', 'late-pct'].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const terms = this.terms().trim();
+    const latePct = this.latePct().trim();
     if (keys.includes('clerk-limit') && value && !MONEY.test(value)) {
       this.settingsError.set('Enter a clerk limit of 0.00 or more, with up to two decimals, or leave it blank.');
       return;
@@ -163,10 +184,15 @@ export class SettingsPanel {
       this.settingsError.set('Enter terms as a whole number of days, 0 or more.');
       return;
     }
+    if (keys.includes('late-pct') && !MONEY.test(latePct)) {
+      this.settingsError.set('Enter a late percent of 0.00 or more, with up to two decimals.');
+      return;
+    }
+    const values: Record<string, string> = { 'clerk-limit': value, floor, terms, 'late-pct': latePct };
     this.busy.set(true);
     try {
       for (const key of keys) {
-        await this.settings.setSetting(key, key === 'floor' ? floor : key === 'terms' ? terms : value);
+        await this.settings.setSetting(key, values[key]);
         this.edited.delete(key);
       }
     } catch (err) {

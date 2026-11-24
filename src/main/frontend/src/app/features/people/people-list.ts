@@ -197,6 +197,7 @@ export class PeopleList {
   private readonly dueTotals = computed(() => {
     const rates = this.rates.list();
     const floor = this.settings.floorCents();
+    const late = this.settings.late();
     const current = this.rates.current();
     const byPerson = this.claims.byPerson();
     const out = new Map<number, number | null>();
@@ -206,7 +207,7 @@ export class PeopleList {
       let frozen = false;
       for (const c of byPerson.get(p.id) ?? []) {
         if (!counts(c, held)) continue;
-        const cents = claimDueCents(c, p.grade, rates, floor);
+        const cents = claimDueCents(c, p.grade, rates, floor, late);
         if (cents === undefined) continue;
         sum += cents;
         if ((c.status === 'SETTLED' && c.due !== null) || (c.stated && c.statedDue !== null)) frozen = true;
@@ -225,6 +226,7 @@ export class PeopleList {
     const rates = this.rates.list();
     const floor = this.settings.floorCents();
     const terms = this.settings.termsDays();
+    const late = this.settings.late();
     const today = this.session.today();
     const byPerson = this.claims.byPerson();
     const held = this.people.heldIds();
@@ -235,7 +237,7 @@ export class PeopleList {
       for (const c of byPerson.get(p.id) ?? []) {
         if (!counts(c, held) || !overdue(c, terms, today)) continue;
         count++;
-        sum += claimDueCents(c, p.grade, rates, floor) ?? 0;
+        sum += claimDueCents(c, p.grade, rates, floor, late) ?? 0;
       }
       out.set(p.id, { count, cents: sum });
     }

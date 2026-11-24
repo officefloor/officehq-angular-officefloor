@@ -10,7 +10,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /** PUT /api/sheets/{sheetId}/settings: change a setting (clerk-limit: an amount with up to two
  *  decimals, blank for no limit; floor: an amount with up to two decimals, the least a claim's live
- *  due can be; terms: a whole number of days, a claim's due-by being its date plus them) and return the sheet's settings. A floor change records the figures it moved. */
+ *  due can be; terms: a whole number of days, a claim's due-by being its date plus them; late-pct: a percent
+ *  with up to two decimals, the share of an overdue claim's figure added per full 30 days overdue) and return the sheet's settings. A floor or late-pct change records the figures it moved. */
 public class SetSetting {
 
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
@@ -32,6 +33,14 @@ public class SetSetting {
             Rollup.Snapshot before = rollup.snapshot(sheet);
             store.setFloor(sheet, cents);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + SettingsStore.money(cents));
+            rollup.audit(sheet, user, before);
+        } else if ("late-pct".equals(key)) {
+            if (!MONEY.matcher(value).matches())
+                throw new InvalidSettingException("Enter a late percent of 0.00 or more, with up to two decimals.");
+            long bp = cents(value);
+            Rollup.Snapshot before = rollup.snapshot(sheet);
+            store.setLatePct(sheet, bp);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + SettingsStore.money(bp));
             rollup.audit(sheet, user, before);
         } else if ("clerk-limit".equals(key)) {
             Long cents = null;

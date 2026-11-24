@@ -18,7 +18,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * POST /api/sheets/{sheetId}/people/{personId}/statement: take the person's statement. Records
- * their due-total as it stands, binds every claim of theirs that counts (OPEN or SETTLED) to the
+ * their due-total as it stands, binds every claim of theirs that counts (OPEN or SETTLED, but not
+ * a held person's OPEN ones) to the
  * due figure it shows now, and unbinds those that do not count.
  */
 public class TakeStatement {
@@ -46,11 +47,14 @@ public class TakeStatement {
             Rollup.Snapshot before = rollup.snapshot(sheet);
             List<Rate> rateList = rates.list(sheet);
             long floor = settings.floor(sheet);
+            int terms = settings.terms(sheet);
+            long lateBp = settings.latePct(sheet);
             long sum = 0;
             int counted = 0;
             boolean fixed = false;
             for (Claim c : claims.listOf(sheet, id)) {
-                boolean counts = "OPEN".equals(c.status()) || "SETTLED".equals(c.status());
+                // A held person's OPEN claims count in nothing, so a statement neither counts nor binds them.
+                boolean counts = Rollup.counts(c, person.held());
                 if (!counts) {
                     if (c.stated()) claims.bind(sheet, c.id(), false, null);
                     continue;
@@ -58,7 +62,8 @@ public class TakeStatement {
                 counted++;
                 Long cents = Dues.figure(c, person.grade(), rateList, floor);
                 if (cents != null) {
-                    sum += cents;
+                    // The statement binds the figure; its late charge keeps following the sheet's today.
+                    sum += cents + Dues.late(c, cents, today, terms, lateBp);
                     if (Dues.fixed(c)) fixed = true;
                 }
                 claims.bind(sheet, c.id(), true, cents);

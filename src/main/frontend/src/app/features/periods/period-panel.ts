@@ -87,6 +87,7 @@ export class PeriodPanel {
     const periods = this.periods.list();
     const rates = this.rates.list();
     const floor = this.settings.floorCents();
+    const late = this.settings.late();
     const grades = new Map(this.people.list().map((p) => [p.id, p.grade]));
     const out = new Map<string, number>(periods.map((p) => [p.name, 0]));
     const held = this.people.heldIds();
@@ -95,7 +96,7 @@ export class PeriodPanel {
       const period = periodOf(periods, c.date);
       const grade = grades.get(c.personId);
       if (!period || grade === undefined) continue;
-      const cents = claimDueCents(c, grade, rates, floor);
+      const cents = claimDueCents(c, grade, rates, floor, late);
       if (cents !== undefined) out.set(period.name, (out.get(period.name) ?? 0) + cents);
     }
     return out;

@@ -18,7 +18,8 @@ public class SettingsStore {
         Long limit = clerkLimit(sheetId);
         List<Role> roles = jdbc.query("SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
                 (rs, i) -> new Role(rs.getString("user_name"), rs.getString("role")), sheetId);
-        return new Settings(limit == null ? null : money(limit), roles, money(floor(sheetId)), terms(sheetId));
+        return new Settings(limit == null ? null : money(limit), roles, money(floor(sheetId)), terms(sheetId),
+                money(latePct(sheetId)));
     }
 
     /** The sheet's floor in cents: the least a claim's live due can be (1.00 unless set). */
@@ -41,6 +42,17 @@ public class SettingsStore {
 
     public void setTerms(String sheetId, int days) {
         jdbc.update("UPDATE sheet SET terms_days = ? WHERE id = ?", days, sheetId);
+    }
+
+    /** The sheet's late percent in hundredths of a percent (0.00 unless set). */
+    public long latePct(String sheetId) {
+        List<Long> found = jdbc.query("SELECT late_bp FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getLong("late_bp"), sheetId);
+        return found.isEmpty() ? 0 : found.get(0);
+    }
+
+    public void setLatePct(String sheetId, long bp) {
+        jdbc.update("UPDATE sheet SET late_bp = ? WHERE id = ?", bp, sheetId);
     }
 
     /** The sheet's clerk limit in cents; null when there is no limit. */

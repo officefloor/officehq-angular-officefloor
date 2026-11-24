@@ -48,7 +48,8 @@ public class ChangeClaimStatus {
                 // A clerk settles only within the sheet's clerk limit; a due of n/a is within any limit.
                 if (!Role.STEWARD.equals(settings.role(sheet, user))) {
                     Long limit = settings.clerkLimit(sheet);
-                    Long due = limit == null ? null : store.settleDue(sheet, id);
+                    Long figure = limit == null ? null : store.settleDue(sheet, id);
+                    Long due = figure == null ? null : figure + rollup.lateCents(sheet, claim, figure);
                     if (due != null && due > limit)
                         throw new InvalidClaimException("The due is above the clerk limit; a steward must settle it.");
                 }
@@ -66,7 +67,9 @@ public class ChangeClaimStatus {
         Rollup.Snapshot before = rollup.snapshot(sheet);
         // Only move from the status read, so a concurrent change by another user is refused.
         // Settling fixes the claim's due as it stands now; later rate changes do not alter it.
-        boolean changed = "SETTLED".equals(to) ? store.settle(sheet, id, user)
+        // The late charge on the figure, as it stands on the sheet's today, is frozen in with it.
+        long late = "SETTLED".equals(to) ? rollup.lateCents(sheet, claim, store.settleDue(sheet, id)) : 0;
+        boolean changed = "SETTLED".equals(to) ? store.settle(sheet, id, user, late)
                 : "OPEN".equals(to) ? store.open(sheet, id, user)
                 : store.changeStatus(sheet, id, from, to);
         if (!changed)
