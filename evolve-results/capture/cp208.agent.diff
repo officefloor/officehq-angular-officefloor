@@ -1,0 +1,165 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+index 58932ba..8f8ec63 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+@@ -268,6 +268,14 @@ public class ApplyClaimAction {
+         return ClaimResponse.shownDue(then, pct, state.sheet, grade);
+     }
+ 
++    /** Give the claim, as it is settled, the next number in its sequence (by the date that places it now),
++     *  unless it already has one (a claim numbered before numbering moved to settlement keeps it). */
++    static void numberAtSettlement(Claim claim, Sheet sheet, ClaimNumbering numbering) {
++        if (claim.getNumber() == null) {
++            claim.setNumber(numbering.next(sheet, ClaimResponse.dueBy(claim, sheet)));
++        }
++    }
++
+     /** Make the change to the claim by {@code user}, already checked by {@link #refuse}; the number to audit. */
+     static ClaimNumber make(ClaimAction action, Claim claim, Sheet sheet, ClaimRepository repository,
+             PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
+@@ -297,22 +305,23 @@ public class ApplyClaimAction {
+         boolean pending = clerkLimit != null && due.compareTo(clerkLimit) > 0;
+         boolean review = action == ClaimAction.OPEN && needsReview(claim, sheet, people, rates);
+         switch (action) {
+-            case OPEN -> {
+-                if (!review) {
+-                    claim.setNumber(numbering.next(sheet, ClaimResponse.dueBy(claim, sheet)));
+-                }
+-                claim.setOpenedBy(user);
++            case OPEN -> claim.setOpenedBy(user);
++            case REVIEW -> {
++                // it is numbered when settled
+             }
+-            case REVIEW -> claim.setNumber(numbering.next(sheet, ClaimResponse.dueBy(claim, sheet)));
+             case VOID -> {
+-                // its number and who opened it are kept
++                // its number (if settled) and who opened it are kept
+             }
+             case SETTLE -> {
+                 if (!pending) {
+                     claim.setSettledDue(due);
++                    numberAtSettlement(claim, sheet, numbering);
+                 }
+             }
+-            case APPROVE -> claim.setSettledDue(due);
++            case APPROVE -> {
++                claim.setSettledDue(due);
++                numberAtSettlement(claim, sheet, numbering);
++            }
+             case DELETE, RESTORE -> {
+                 // only its status changes
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplySplit.java b/src/main/java/net/officefloor/hq/app/claim/ApplySplit.java
+index 2d1c577..1b9c16f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplySplit.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplySplit.java
+@@ -65,7 +65,6 @@ public class ApplySplit {
+         split.setDueBy(ClosedPeriods.dueByFor(person, sheet, date));
+         split.setDueTerms(ClosedPeriods.termsFor(person, sheet, date));
+         split.setLateEntry(ClosedPeriods.isLateEntry(periods, sheet.getId(), split.getDueBy()));
+-        split.setNumber(numbering.next(sheet, split.getDueBy()));
+         split.setOpenedBy(user);
+         split.setStatus(ClaimStatus.OPEN);
+         split.setSplitFrom(claim.getNumber());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
+index 32577f4..1310d0b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
+@@ -54,8 +54,12 @@ public class AuditClaimAction {
+             String[] base = { "person=" + person, "amount=" + claim.getAmount().setScale(2).toPlainString(),
+                     "date=" + claim.getDate() };
+             audit.change(ClaimAction.REVIEW.event(), sheet.getId(), user, base);
+-            audit.change(ClaimAction.OPEN.event(), sheet.getId(), user, base[0], base[1], base[2],
+-                    "number=" + number.value());
++            if (number.value() == null) {
++                audit.change(ClaimAction.OPEN.event(), sheet.getId(), user, base);
++            } else {
++                audit.change(ClaimAction.OPEN.event(), sheet.getId(), user, base[0], base[1], base[2],
++                        "number=" + number.value());
++            }
+             return;
+         }
+         List<String> fields = new ArrayList<>(List.of("person=" + person,
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AuditClaimSplit.java b/src/main/java/net/officefloor/hq/app/claim/AuditClaimSplit.java
+index 9c560fe..753c1d2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AuditClaimSplit.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AuditClaimSplit.java
+@@ -28,7 +28,7 @@ public class AuditClaimSplit {
+         if (claim.getNumber() != null) {
+             fields.add("number=" + claim.getNumber());
+         }
+-        fields.add("into=" + split.claim().getNumber());
++        fields.add("into=" + (split.claim().getNumber() == null ? "" : split.claim().getNumber()));
+         audit.change("CLAIM_SPLIT", sheet.getId(), user, fields.toArray(String[]::new));
+         AuditClaimAction.record(ClaimAction.OPEN, split.claim(), new ClaimNumber(split.claim().getNumber()),
+                 new ClaimReason(""), sheet, people, audit, user);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+index 9f9fe6a..882c588 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+@@ -68,9 +68,6 @@ public class BulkOpenClaims {
+             }
+             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
+             boolean review = ApplyClaimAction.needsReview(claim, sheet, people, rates);
+-            if (!review) {
+-                claim.setNumber(numbering.next(sheet, ClaimResponse.dueBy(claim, sheet)));
+-            }
+             claim.setOpenedBy(user);
+             claim.setStatus(review ? ClaimStatus.REVIEW : ClaimAction.OPEN.to());
+             if (review) {
+@@ -86,8 +83,7 @@ public class BulkOpenClaims {
+             } else {
+                 audit.change(ClaimAction.OPEN.event(), sheet.getId(), user,
+                         "person=" + names.getOrDefault(claim.getPersonId(), ""),
+-                        "amount=" + claim.getAmount().setScale(2).toPlainString(), "date=" + claim.getDate(),
+-                        "number=" + claim.getNumber());
++                        "amount=" + claim.getAmount().setScale(2).toPlainString(), "date=" + claim.getDate());
+             }
+             RollupLines.record(before, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit, user);
+             opened++;
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 1337db7..e7053b0 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -40,7 +40,7 @@ public class Claim {
+     @Column(nullable = false)
+     private String status;
+ 
+-    /** Given when the claim is opened (the tree's next number in its fiscal year, <FY>-<n> (earlier ones a plain n), or under period numbering <period>-<n> / X-<n>); null for a draft (a voided claim keeps it). */
++    /** Given when the claim is settled or approved (the tree's next number in its fiscal year, <FY>-<n> (earlier ones a plain n), or under period numbering <period>-<n> / X-<n>); null for a draft (a voided claim keeps it). */
+     @Column(name = "claim_number")
+     private String number;
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/ClaimAction.java
+index cf0b6ce..5ada406 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimAction.java
+@@ -11,7 +11,7 @@ public enum ClaimAction {
+     APPROVE(Set.of(ClaimStatus.PENDING), ClaimStatus.SETTLED, "CLAIM_APPROVED"),
+     REJECT(Set.of(ClaimStatus.PENDING), ClaimStatus.OPEN, "CLAIM_REJECTED"),
+     VOID(Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING, ClaimStatus.SETTLED, ClaimStatus.REVIEW), ClaimStatus.VOID, "CLAIM_VOIDED"),
+-    /** A steward's review of a REVIEW claim: it becomes OPEN and takes its number (CLAIM_REVIEWED, then CLAIM_OPENED). */
++    /** A steward's review of a REVIEW claim: it becomes OPEN and is numbered later, at settlement (CLAIM_REVIEWED, then CLAIM_OPENED). */
+     REVIEW(Set.of(ClaimStatus.REVIEW), ClaimStatus.OPEN, "CLAIM_REVIEWED"),
+     DELETE(Set.of(ClaimStatus.DRAFT), ClaimStatus.DELETED, "CLAIM_DELETED"),
+     RESTORE(Set.of(ClaimStatus.DELETED), ClaimStatus.DRAFT, "CLAIM_RESTORED");
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimNumbering.java b/src/main/java/net/officefloor/hq/app/claim/ClaimNumbering.java
+index a6ccbac..6c7dd60 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimNumbering.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimNumbering.java
+@@ -14,13 +14,13 @@ import net.officefloor.hq.app.sheet.Sheet;
+ import net.officefloor.hq.app.sheet.SheetRepository;
+ import org.springframework.stereotype.Service;
+ 
+-/** The number a claim takes when it is opened. While the sheet's period numbering is on (a from-date
++/** The number a claim takes when it is settled or approved. While the sheet's period numbering is on (a from-date
+  *  on or before the sheet's today) it is {@code <period name>-<n>}, counting from 1 in the period the
+  *  claim's date falls in, or {@code X-<n>} in a sequence of its own for a claim in no period; else
+  *  {@code <FY>-<n>}, the next sheet-wide number of the sheet's tree (its root and every sheet below it) within
+  *  the fiscal year (by the sheet's fiscal start month) of the date: one after the last number given in
+  *  that fiscal year on any sheet of the tree, counting from 1 in each fiscal year. Each sequence is taken
+- *  under the sheet row's lock, so concurrent openings take their numbers one after the other. */
++ *  under the sheet row's lock, so concurrent settlements take their numbers one after the other. */
+ @Service
+ public class ClaimNumbering {
+ 
