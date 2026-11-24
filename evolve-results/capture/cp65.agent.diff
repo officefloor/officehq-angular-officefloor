@@ -1,0 +1,119 @@
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 4eab83c..93a559f 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -91,12 +91,13 @@ export function lateCents(c: Claim, figure: number, late: LateTerms): number {
+   return sum;
+ }
+ 
+-/** A claim's figure in cents before its late charge and floor: a settled claim's frozen due; else
++/** A claim's figure in cents before its late charge and floor: a settled claim's frozen due (kept
++ *  by a settled claim since voided); else
+  *  the rate figure its person's latest statement bound it to; otherwise its amount times its person's
+  *  grade rate in force on the claim's date, rounded as the policy date says (see roundsHalfUp);
+  *  undefined when no figure applies. */
+ export function claimFigureCents(c: Claim, grade: string, rates: Rate[], policy: string | null): number | undefined {
+-  if (c.status === 'SETTLED' && c.due !== null) return toCents(c.due);
++  if ((c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null) return toCents(c.due);
+   if (bound(c)) return c.statedDue === null ? undefined : toCents(c.statedDue);
+   const bp = rateOn(rates, grade, c.date);
+   if (bp === undefined) return undefined;
+@@ -109,7 +110,7 @@ export function claimFigureCents(c: Claim, grade: string, rates: Rate[], policy:
+ export function claimDueCents(c: Claim, grade: string, rates: Rate[], floorOn: (date: string) => number, late: LateTerms): number | undefined {
+   const figure = claimFigureCents(c, grade, rates, late.policy);
+   if (figure === undefined) return undefined;
+-  if ((c.status === 'SETTLED' && c.due !== null) || isCorrection(c)) return figure;
++  if (((c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null) || isCorrection(c)) return figure;
+   return Math.max(floorOn(c.date), figure + lateCents(c, figure, late));
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index 1d257a6..84e2108 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -10,7 +10,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+  * PUT /api/sheets/{sheetId}/claims/{claimId}/status: open a DRAFT claim, settle an OPEN claim, or
+- * void a DRAFT, OPEN or PENDING claim. SETTLED and VOID claims cannot change status. A clerk's settle of
++ * void a DRAFT, OPEN or PENDING claim, or (a steward, within 7 days of its settlement) a SETTLED one. VOID
++ * claims cannot change status. A clerk's settle of
+  * a claim whose due is above the sheet's clerk limit leaves it PENDING; a steward (not its opener)
+  * approves it (SETTLED) or rejects it with a reason (back to OPEN).
+  */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+index 2072b94..9e4008b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+@@ -78,9 +78,13 @@ final class ClaimStatusChanger {
+                 event = "CLAIM_REJECTED";
+             }
+             case "void" -> {
+-                permitted(sheet, user, "void", "void a claim", settings);
+-                if (!"DRAFT".equals(from) && !"OPEN".equals(from) && !"PENDING".equals(from))
+-                    throw new InvalidClaimException("Only a draft, open or pending claim can be voided.");
++                if ("SETTLED".equals(from)) {
++                    settledVoidable(sheet, user, claim, store, settings);
++                } else {
++                    permitted(sheet, user, "void", "void a claim", settings);
++                    if (!"DRAFT".equals(from) && !"OPEN".equals(from) && !"PENDING".equals(from))
++                        throw new InvalidClaimException("Only a draft, open, pending or settled claim can be voided.");
++                }
+                 to = "VOID";
+                 event = "CLAIM_VOIDED";
+             }
+@@ -113,6 +117,10 @@ final class ClaimStatusChanger {
+         if ("SETTLED".equals(to)) {
+             fields = java.util.Arrays.copyOf(fields, fields.length + 1);
+             fields[fields.length - 1] = "due=" + (due == null ? "n/a" : due);
++        } else if ("VOID".equals(to) && "SETTLED".equals(from)) {
++            // The frozen figure leaves every total; the line says how much was reversed.
++            fields = java.util.Arrays.copyOf(fields, fields.length + 1);
++            fields[fields.length - 1] = "reversed=" + (claim.due() == null ? "n/a" : claim.due());
+         } else if ("reject".equals(action)) {
+             fields = java.util.Arrays.copyOf(fields, fields.length + 1);
+             fields[fields.length - 1] = "reason=" + reason;
+@@ -131,6 +139,26 @@ final class ClaimStatusChanger {
+             audit.change("NOTIFY", sheet, user, "user=" + watcher, "person=" + person, "number=" + number);
+     }
+ 
++    /** Days after its settlement within which a steward may still void a settled claim. */
++    static final int VOID_SETTLED_DAYS = 7;
++
++    /** Refuse voiding a SETTLED claim unless the user is a steward and the sheet's today is no more than
++     *  {@link #VOID_SETTLED_DAYS} days after the claim's settlement (its status log's last SETTLED date).
++     *  A claim dated in a closed period is refused before this. */
++    private static void settledVoidable(String sheet, String user, Claim claim, ClaimStore store,
++            SettingsStore settings) throws InvalidClaimException {
++        if (!Role.STEWARD.equals(settings.role(sheet, user)))
++            throw new InvalidClaimException("Only a steward can void a settled claim.");
++        String settledOn = null;
++        if (claim.log() != null)
++            for (ClaimLogEntry e : claim.log()) if ("SETTLED".equals(e.status())) settledOn = e.on();
++        LocalDate today = store.today(sheet);
++        if (settledOn == null || today == null
++                || java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(settledOn), today) > VOID_SETTLED_DAYS)
++            throw new InvalidClaimException("A settled claim can be voided only within " + VOID_SETTLED_DAYS
++                    + " days of its settlement.");
++    }
++
+     /** Refuse the action when the user's role is not allowed it by the sheet's permission matrix. */
+     private static void permitted(String sheet, String user, String action, String what, SettingsStore settings)
+             throws InvalidClaimException {
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Dues.java b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+index cf388f4..7fff022 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+@@ -34,9 +34,10 @@ final class Dues {
+         return round(c, policy, cents(c.amount()) * bp);
+     }
+ 
+-    /** True when the claim is settled with a frozen figure. */
++    /** True when the claim is settled with a frozen figure, or was and has since been voided (it keeps
++     *  the frozen figure it shows; a void claim counts in no total). */
+     static boolean settled(Claim c) {
+-        return "SETTLED".equals(c.status()) && c.due() != null;
++        return ("SETTLED".equals(c.status()) || "VOID".equals(c.status())) && c.due() != null;
+     }
+ 
+     /** The late charge in cents on a claim whose figure is {@code figure}: when it is OPEN or PENDING and past its
