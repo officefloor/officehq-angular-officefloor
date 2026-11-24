@@ -1,0 +1,115 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index a8e03f4f..cdd52cb3 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -74,10 +74,10 @@ export interface ClaimLogEntry {
+   due: string;
+ }
+ 
+-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
++export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
+ 
+ /** A status change a claim's buttons ask for. */
+-export type ClaimAction = 'open' | 'settle' | 'resettle' | 'approve' | 'reject' | 'void';
++export type ClaimAction = 'open' | 'settle' | 'resettle' | 'approve' | 'reject' | 'void' | 'delete' | 'restore';
+ 
+ /** True when the claim is OPEN or PENDING: open in every total, overdue and late-charged alike. */
+ export function isOpen(c: Claim): boolean {
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 44cf6a4d..ab5169dd 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -333,6 +333,24 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
+           >
+             Void
+           </button>
++          <button
++            type="button"
++            data-testid="claim-delete"
++            [attr.aria-label]="'Delete claim of ' + c.amount + ' on ' + c.date"
++            [disabled]="acting() === c.id"
++            (click)="act(c, 'delete')"
++          >
++            Delete
++          </button>
++          <button
++            type="button"
++            data-testid="claim-restore"
++            [attr.aria-label]="'Restore deleted claim of ' + c.amount + ' on ' + c.date"
++            [disabled]="acting() === c.id"
++            (click)="act(c, 'restore')"
++          >
++            Restore
++          </button>
+           <label>
+             <span class="visually-hidden">Person to move claim of {{ c.amount }} on {{ c.date }} to</span>
+             <select
+@@ -674,7 +692,7 @@ export class PersonClaims {
+     this.rejectReasons.update((m) => new Map(m).set(id, reason));
+   }
+ 
+-  /** Open, settle, re-settle, approve, reject or void a claim; a change its status does not allow is refused on the row. */
++  /** Open, settle, re-settle, approve, reject, void, delete or restore a claim; a change its status does not allow is refused on the row. */
+   protected async act(c: Claim, action: ClaimAction): Promise<void> {
+     if (this.acting() !== null) return;
+     this.rowError.set(null);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 30629e3e..a77ae13d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -2,7 +2,7 @@ package net.officefloor.hq.app.claim;
+ 
+ /**
+  * A claim as the screen shows it: its id, its person, amount (two decimals), date (ISO), note and
+- * status (DRAFT, OPEN, PENDING, SETTLED or VOID), its number on the sheet (null while a draft; a voided claim keeps it),
++ * status (DRAFT, OPEN, PENDING, SETTLED, VOID or DELETED: a deleted draft, counted nowhere), its number on the sheet (null while a draft; a voided claim keeps it),
+  * the due fixed when it was settled (two decimals; null when not settled or settled with no rate),
+  * who opened it (null when it was never opened), whether it is bound by its person's latest
+  * statement, the figure it is bound to (two decimals; null when unbound or bound with no rate), and
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+index 9e04bcdb..9271ef24 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+@@ -8,7 +8,7 @@ import net.officefloor.hq.app.settings.SettingsStore;
+ import net.officefloor.hq.app.statement.Rollup;
+ 
+ /**
+- * Moves one claim's status (open, settle, approve, reject or void) and writes its audit records; shared by the
++ * Moves one claim's status (open, settle, approve, reject, void, delete or restore) and writes its audit records; shared by the
+  * single status change, the bulk open and the bulk settle. A refusal throws before anything is written.
+  */
+ final class ClaimStatusChanger {
+@@ -118,6 +118,23 @@ final class ClaimStatusChanger {
+                 to = "VOID";
+                 event = "CLAIM_VOIDED";
+             }
++            case "delete" -> {
++                if (!"DRAFT".equals(from)) throw new InvalidClaimException("Only a draft claim can be deleted.");
++                ClaimGuard.notLockedByOther(claim, user);
++                to = "DELETED";
++                event = "CLAIM_DELETED";
++            }
++            case "restore" -> {
++                if (!"DELETED".equals(from)) throw new InvalidClaimException("Only a deleted claim can be restored.");
++                String deletedOn = null;
++                if (claim.log() != null)
++                    for (ClaimLogEntry e : claim.log()) if ("DELETED".equals(e.status())) deletedOn = e.on();
++                LocalDate today = store.today(sheet);
++                if (deletedOn == null || today == null || !LocalDate.parse(deletedOn).equals(today))
++                    throw new InvalidClaimException("A deleted claim can be restored only on the day it was deleted.");
++                to = "DRAFT";
++                event = "CLAIM_RESTORED";
++            }
+             default -> throw new InvalidClaimException("Unknown claim action.");
+         }
+         if (checkOnly) return claim;
+diff --git a/src/main/resources/db/migration/V66__claim_deleted.sql b/src/main/resources/db/migration/V66__claim_deleted.sql
+new file mode 100644
+index 00000000..ce1de8e4
+--- /dev/null
++++ b/src/main/resources/db/migration/V66__claim_deleted.sql
+@@ -0,0 +1,4 @@
++-- A DRAFT claim can be deleted (DELETED): it counts nowhere and can only be restored to DRAFT on the
++-- same sheet-today it was deleted.
++ALTER TABLE claim DROP CONSTRAINT claim_status_check;
++ALTER TABLE claim ADD CONSTRAINT claim_status_check CHECK (status IN ('DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'DELETED'));
