@@ -1,0 +1,64 @@
+{
+  "checkpoint": 177,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp177_proof-kinds",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A proof has a kind, receipt or photo, chosen when it is added (receipt when none is chosen);\nCLAIM_PROOF_ADDED gains kind=<kind> at its end when a kind was chosen, and the claim shows a count\nper kind beside the total. The sheet gains proof kinds (settings, a comma separated list of kinds, not dated;\nSETTING_CHANGED key=proof-kinds value=<list>): while set, a claim above the proof threshold needs\nat least one proof of each listed kind before it can be settled or approved.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA proof has a kind, receipt or photo, chosen when it is added (receipt when none is chosen);\nCLAIM_PROOF_ADDED gains kind=<kind> at its end when a kind was chosen, and the claim shows a count\nper kind beside the total. The sheet gains proof kinds (settings, a comma separated list of kinds, not dated;\nSETTING_CHANGED key=proof-kinds value=<list>): while set, a claim above the proof threshold needs\nat least one proof of each listed kind before it can be settled or approved.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "3cc0a329cf0dc83f37824c4f46e56c51df9e67ae",
+  "reset_sha": "",
+  "preagent_sha": "70e523e18ac246acd6874773f2c9f9865b140d5b",
+  "prev_sha": "70e523e18ac246acd6874773f2c9f9865b140d5b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2711812000000005,
+    "input_tokens": 56,
+    "output_tokens": 15581,
+    "cache_read_tokens": 1718366,
+    "cache_creation_tokens": 76958,
+    "num_turns": 29,
+    "duration_ms": 676677,
+    "duration_api_ms": 148205,
+    "model": "claude-opus-5-5",
+    "session_id": "5e55b098-c904-433e-a4d0-81e092ee8136",
+    "stop_reason": "success",
+    "result_text": "Proof kinds are in, and all 4 acceptance tests pass. `bin/e2e` itself still fails on this machine, though, and not because of the change: the app takes about 80\u201390 seconds to start here, and `bin/e2e` only waits 60, so every test got \"connection refused\". To get a result I ran the same steps by hand: `bin/build` (already done by the earlier `bin/e2e` run), then `bin/start`, then waited until the app was up (about 80 seconds), then ran `npx playwright test`.\n\n**What changed**\n- **Stored data** (`V90__proof_kinds.sql`): each claim now keeps a receipt count and a photo count, and the sheet keeps its list of proof kinds. Proofs added before this change are counted as receipts.\n- **Adding a proof**: the add-proof endpoint now takes a `kind` and checks it first (`ValidateProof`). Receipt or photo is accepted; anything else is refused with a 400 and nothing is written. If no kind is chosen, the proof counts as a receipt. `CLAIM_PROOF_ADDED` gets `kind=<kind>` at the end only when a kind was chosen.\n- **Settling and approving**: the existing proof-threshold check also refuses a claim above the threshold that lacks a proof of any listed kind.\n- **`proof-kinds` setting**: undated, a comma-separated list of receipt and/or photo, blank for none. It is checked in the browser and on the server, and repeats are dropped. Saving it writes `SETTING_CHANGED key=proof-kinds value=<list>`.\n- **Screen**: each claim row has a kind dropdown (`claim-proof-kind`, offering none/receipt/photo) and shows `claim-proofs-receipt` and `claim-proofs-photo` beside the total. The dropdown goes back to \"none\" after a proof is added. The settings panel has `setting-proof-kinds` and `setting-proof-kinds-current`.\n\nTo make `bin/e2e` work here, its readiness wait (or the startup time) would need changing. I left it alone because `bin/*` is off-limits.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2711812000000005,
+        "num_turns": 29,
+        "duration_ms": 676677,
+        "duration_api_ms": 148205,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp177.agent.jsonl",
+  "agent_diff_file": "cp177.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
