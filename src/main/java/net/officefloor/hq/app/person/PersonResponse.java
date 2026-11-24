@@ -43,13 +43,14 @@ import net.officefloor.hq.app.statement.Statement;
  *  each was made, then in the order kept; those a merge or transfer brought over fall in among them by
  *  that day). flag is the reason of the person's flag while it is in force on the sheet's today (on or
  *  before its until-date), else "". approver is the user who may approve or reject the person's PENDING
- *  claims as a steward may ("" when none). */
+ *  claims as a steward may ("" when none). scoreSettledTotal is the settled figure the score uses: the due of
+ *  their SETTLED claims that count and correct nothing (corrections left out), skipping n/a (two decimals). */
 public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
         String dueTotal, int statementCount, String statedTotal, String statementDate,
         String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal,
         String patrons, String backing, List<HoldRow> holds, String excess, List<PeriodTotal> periodTotals, String terms, String active,
         String aged0to30, String aged31to60, String aged61, String settledTotal, String openTotal, String contact, String aliases,
-        String origin, List<String> retirements, String tags, List<String> snapshots, List<String> statementLines, String flag, String approver) {
+        String origin, List<String> retirements, String tags, List<String> snapshots, List<String> statementLines, String flag, String approver, String scoreSettledTotal) {
 
     /** The person's due-total for one of the sheet's periods: the period's name and the due of their
      *  claims that count whose due-by falls in it, skipping n/a (two decimals; the figure fixed when the period was
@@ -62,7 +63,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
     public PersonResponse withPeriodTotals(List<PeriodTotal> totals) {
         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, patrons, backing, holds, excess,
-                totals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver);
+                totals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal);
     }
 
     /** One of the person's holds: from (yyyy-MM-dd, "" for the beginning of time) to (yyyy-MM-dd,
@@ -167,7 +168,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
         BigDecimal backingTotal = backingSum.setScale(2, java.math.RoundingMode.HALF_EVEN);
         return new PersonResponse(id, name, grade, version, claimed, claims, dueTotal, statementCount, statedTotal,
                 statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal, names,
-                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver);
+                backingTotal.toPlainString(), holds, excess, periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal);
     }
 
     /** Shares of 100.00 among {@code n} patrons in the order they were named: each the equal split
@@ -200,7 +201,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
         }
         return new PersonResponse(id, name, grade, version, claimed, claims, cap.setScale(2).toPlainString(),
                 statementCount, statedTotal, statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal,
-                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver);
+                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal);
     }
 
     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
@@ -242,7 +243,8 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 person.getPastRetirements().stream().map(PastRetirement::line).toList(),
                 net.officefloor.hq.app.claim.ClaimTags.shown(person.getTags()), person.snapshotLines(),
                 statementLines(statements), person.flagShownOn(today),
-                person.getApprover() == null ? "" : person.getApprover());
+                person.getApprover() == null ? "" : person.getApprover(),
+                scoreSettledTotal(person, claims, rates, sheet));
     }
 
     /** The person's statements as "<statement date> <due-total>" lines, oldest made first: by the day
@@ -281,6 +283,18 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 .filter(c -> c.countsFor(person, sheet.getToday()))
                 .filter(c -> open ? c.getStatus().isOpen()
                         : c.getStatus() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED)
+                .map(c -> ClaimResponse.shownDue(c, Rate.pctFor(rates, person.gradeOn(c.getDate()), c), sheet,
+                        person.gradeOn(c.getDate())))
+                .filter(java.util.Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
+    }
+
+    /** The due (skipping n/a, two decimals) of the person's SETTLED claims that count and correct
+     *  nothing: the settled figure the person's score uses. */
+    public static String scoreSettledTotal(Person person, List<Claim> claims, List<Rate> rates, Sheet sheet) {
+        return claims.stream()
+                .filter(c -> c.countsFor(person, sheet.getToday()))
+                .filter(c -> c.getStatus() == net.officefloor.hq.app.claim.ClaimStatus.SETTLED && c.getCorrects() == null)
                 .map(c -> ClaimResponse.shownDue(c, Rate.pctFor(rates, person.gradeOn(c.getDate()), c), sheet,
                         person.gradeOn(c.getDate())))
                 .filter(java.util.Objects::nonNull)

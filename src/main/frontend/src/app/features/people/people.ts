@@ -209,8 +209,8 @@ import { Session } from '../../core/session';
               @if (col('claimed')) {— claimed <span data-testid="person-claimed">{{ p.claimed }}</span>}
               @if (col('due-total')) {— due <span data-testid="person-due-total">{{ p.dueTotal }}</span>}
               — settled <span data-testid="person-settled-total">{{ p.settledTotal }}</span>
-              — score <span data-testid="person-score">{{ scoreOf(p.settledTotal, p.overdueCount) }}</span>
-              <span data-testid="person-band">{{ bandOf(scoreOf(p.settledTotal, p.overdueCount)) }}</span>
+              — score <span data-testid="person-score">{{ scoreOf(p.scoreSettledTotal, p.overdueCount) }}</span>
+              <span data-testid="person-band">{{ bandOf(scoreOf(p.scoreSettledTotal, p.overdueCount)) }}</span>
               — open <span data-testid="person-open-total">{{ p.openTotal }}</span>
               — cut <span data-testid="person-cut-total">{{ cutOf(p.id) }}</span>
               @if (col('excess')) {— excess over cap <span data-testid="person-excess">{{ p.excess }}</span>}
@@ -601,7 +601,7 @@ export class People {
     (Array.from(this.cutCents().values()).reduce((a, b) => a + b, 0) / 100).toFixed(2),
   );
   /** A person's cut total, two decimals. */
-  /** The person's score: settled figures / 100, minus 5 per overdue counting claim, rounded half to
+  /** The person's score: settled figures of claims that correct nothing / 100, minus 5 per overdue counting claim, rounded half to
    *  even to a whole number. Worked in exact integer hundredths of a cent-hundred (1/10000). */
   protected scoreOf(settledTotal: string, overdueCount: number): string {
     const m = /^(-?)(\d+)(?:\.(\d{0,2}))?$/.exec((settledTotal ?? '').trim());

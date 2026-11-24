@@ -165,6 +165,9 @@ export interface PersonDto {
   aged61: string;
   /** The due of their SETTLED claims that count, at their frozen figures (two decimals). */
   settledTotal: string;
+  /** The settled figure their score uses: the due of their SETTLED claims that count and correct
+   *  nothing (two decimals). */
+  scoreSettledTotal: string;
   /** The due of their OPEN and PENDING claims that count (two decimals). */
   openTotal: string;
   /** The late percent with two decimals: an overdue claim's due gains, for each full 30 days it is overdue, the

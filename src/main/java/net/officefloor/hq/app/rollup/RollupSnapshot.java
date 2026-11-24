@@ -37,12 +37,12 @@ public record RollupSnapshot(Map<Long, Figures> people, String claimedTotal, Str
                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), List.of());
         Map<Long, Figures> figures = new LinkedHashMap<>();
         for (PersonResponse p : shown.people()) {
-            figures.put(p.id(), new Figures(p.name(), p.claimed(), p.dueTotal(), p.overdueTotal(), scoreOf(p.settledTotal(), p.overdueCount())));
+            figures.put(p.id(), new Figures(p.name(), p.claimed(), p.dueTotal(), p.overdueTotal(), scoreOf(p.scoreSettledTotal(), p.overdueCount())));
         }
         return new RollupSnapshot(figures, shown.claimedTotal(), shown.dueTotal(), shown.overdueTotal());
     }
 
-    /** A person's score, as shown: settled-total / 100, minus 5 per overdue counting claim, rounded half
+    /** A person's score, as shown: settled figures of SETTLED claims that correct nothing / 100, minus 5 per overdue counting claim, rounded half
      *  to even to a whole number ("" when the settled-total is not a number). */
     public static String scoreOf(String settledTotal, int overdueCount) {
         java.math.BigDecimal settled;
