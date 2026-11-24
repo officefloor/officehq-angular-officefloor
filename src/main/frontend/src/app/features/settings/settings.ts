@@ -33,7 +33,13 @@ export interface SheetSettings {
   /** Every value recorded for each dated key (floor, late-pct, terms, terms-<grade>, clerk-limit,
    *  cap, proof-threshold), in from-date order: two decimals, or days for terms; null for none. */
   dated: Record<string, DatedValue[]>;
+  /** The permission matrix: per action, the comma separated roles that may take it; an action not
+   *  listed keeps the standing rule. */
+  permissions: Record<string, string>;
 }
+
+/** The actions the permission matrix covers. */
+export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
 
 /** A dated setting's value recorded from a date (yyyy-mm-dd); null for none. */
 export interface DatedValue {
@@ -75,6 +81,8 @@ export class Settings {
   /** Every value recorded per dated key; null until read. */
   readonly dated = signal<Record<string, DatedValue[]> | null>(null);
   readonly roles = signal<Role[]>([]);
+  /** The permission matrix entries set, by action; null until read. */
+  readonly permissions = signal<Record<string, string> | null>(null);
 
   /** The value of a dated key shown for the sheet's today: the one in force, else the key's
    *  starting value (none for a key without one); null until read or when none. */
@@ -163,6 +171,7 @@ export class Settings {
   private apply(s: SheetSettings): void {
     this.dated.set(s.dated ?? {});
     this.roles.set(s.roles);
+    this.permissions.set(s.permissions ?? {});
     this.policyDate.set(s.policyDate ?? '');
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
   }
@@ -171,6 +180,7 @@ export class Settings {
     const seq = ++this.seq;
     this.dated.set(null);
     this.roles.set([]);
+    this.permissions.set(null);
     this.policyDate.set(null);
     this.periodNumberingFrom.set(null);
     if (!sheet) return;

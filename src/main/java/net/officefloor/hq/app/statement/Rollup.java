@@ -137,10 +137,12 @@ public class Rollup {
             Person p = grades.get(c.personId());
             if (p == null) continue;
             if (c.date().compareTo(from) < 0 || c.date().compareTo(to) > 0) continue;
-            // counted by the status it had at the end of the period's last day; its figure as shown now
+            // counted by the status it had at the end of the period's last day; its figure as shown now;
+            // the live rules for deferred and held claims leave out only a claim OPEN or PENDING now
             String asOf = c.statusAsOf(to);
-            if (asOf == null) continue;
-            if (!counts(asOf.equals(c.status()) ? c : c.withStatus(asOf), p, today)) continue;
+            if (!"OPEN".equals(asOf) && !"PENDING".equals(asOf) && !"SETTLED".equals(asOf)) continue;
+            boolean openNow = "OPEN".equals(c.status()) || "PENDING".equals(c.status());
+            if (openNow && !counts(c, p, today)) continue;
             Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
             if (cents != null) out.merge(p.id(), cents, Long::sum);
         }

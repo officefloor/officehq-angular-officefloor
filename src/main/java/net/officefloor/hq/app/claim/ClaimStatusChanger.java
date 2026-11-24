@@ -31,11 +31,13 @@ final class ClaimStatusChanger {
         String event;
         switch (action) {
             case "open" -> {
+                permitted(sheet, user, "open", "open a claim", settings);
                 if (!"DRAFT".equals(from)) throw new InvalidClaimException("Only a draft claim can be opened.");
                 to = "OPEN";
                 event = "CLAIM_OPENED";
             }
             case "settle" -> {
+                permitted(sheet, user, "settle", "settle a claim", settings);
                 if (!"OPEN".equals(from)) throw new InvalidClaimException("Only an open claim can be settled.");
                 if (claim.deferredOn(store.today(sheet)))
                     throw new InvalidClaimException("The claim is deferred until " + claim.deferredUntil() + "; it cannot be settled yet.");
@@ -74,6 +76,7 @@ final class ClaimStatusChanger {
                 event = "CLAIM_REJECTED";
             }
             case "void" -> {
+                permitted(sheet, user, "void", "void a claim", settings);
                 if (!"DRAFT".equals(from) && !"OPEN".equals(from) && !"PENDING".equals(from))
                     throw new InvalidClaimException("Only a draft, open or pending claim can be voided.");
                 to = "VOID";
@@ -116,6 +119,13 @@ final class ClaimStatusChanger {
         audit.change(event, sheet, user, fields);
         rollup.audit(sheet, user, before);
         return saved;
+    }
+
+    /** Refuse the action when the user's role is not allowed it by the sheet's permission matrix. */
+    private static void permitted(String sheet, String user, String action, String what, SettingsStore settings)
+            throws InvalidClaimException {
+        String refusal = settings.refusal(sheet, user, action, what);
+        if (refusal != null) throw new InvalidClaimException(refusal);
     }
 
     /** Refuse settling or approving a claim with no proof while its due is above the proof threshold

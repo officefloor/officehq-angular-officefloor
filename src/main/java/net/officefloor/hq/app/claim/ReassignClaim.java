@@ -5,7 +5,6 @@ import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.period.PeriodStore;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonStore;
-import net.officefloor.hq.app.settings.Role;
 import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.statement.Rollup;
 import net.officefloor.web.ObjectResponse;
@@ -13,7 +12,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * PUT /api/sheets/{sheetId}/claims/{claimId}/person: a steward moves a DRAFT, OPEN or PENDING claim
+ * PUT /api/sheets/{sheetId}/claims/{claimId}/person: a user whose role may reassign (by the permission
+ * matrix; a steward by default) moves a DRAFT, OPEN or PENDING claim
  * to another person on the sheet. It keeps its number and date, loses any figure a statement bound
  * it to (live again until its new person's next statement) and is listed as its new person's newest
  * claim. SETTLED and VOID claims cannot move.
@@ -32,8 +32,8 @@ public class ReassignClaim {
         } catch (NumberFormatException e) {
             throw new InvalidClaimException("No such claim on this sheet.");
         }
-        if (!Role.STEWARD.equals(settings.role(sheet, user)))
-            throw new InvalidClaimException("Only a steward can move a claim to another person.");
+        String refusal = settings.refusal(sheet, user, "reassign", "move a claim to another person");
+        if (refusal != null) throw new InvalidClaimException(refusal);
         Claim claim = store.find(sheet, id);
         if (claim == null) throw new InvalidClaimException("No such claim on this sheet.");
         String status = claim.status();

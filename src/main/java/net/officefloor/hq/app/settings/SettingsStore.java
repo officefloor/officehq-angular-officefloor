@@ -37,7 +37,47 @@ public class SettingsStore {
         }
         return new Settings(limit == null ? null : money(limit), roles, money(dated.floorOn(on)), dated.termsOn(on),
                 money(dated.latePctOn(on)), policyDateSet(sheetId), periodNumberingFromSet(sheetId), gradeTerms,
-                cap == null ? null : money(cap), history);
+                cap == null ? null : money(cap), history, permissions(sheetId));
+    }
+
+    /** The actions the permission matrix covers, and the roles allowed each when its entry is blank. */
+    public static final java.util.Map<String, List<String>> STANDING_PERMISSIONS = java.util.Map.of(
+            "open", List.of(Role.CLERK, Role.STEWARD),
+            "settle", List.of(Role.CLERK, Role.STEWARD),
+            "void", List.of(Role.CLERK, Role.STEWARD),
+            "close", List.of(Role.CLERK, Role.STEWARD),
+            "reassign", List.of(Role.STEWARD),
+            "reopen", List.of(Role.STEWARD));
+
+    /** The permission matrix entries set on the sheet: action to its comma separated roles; a blank entry is absent. */
+    public java.util.Map<String, String> permissions(String sheetId) {
+        java.util.Map<String, String> out = new java.util.TreeMap<>();
+        jdbc.query("SELECT action, roles FROM sheet_permission WHERE sheet_id = ?",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out.put(rs.getString("action"), rs.getString("roles")),
+                sheetId);
+        return out;
+    }
+
+    /** Set an action's entry in the permission matrix: its comma separated roles; blank keeps the standing rule. */
+    public synchronized void setPermission(String sheetId, String action, String roles) {
+        jdbc.update("DELETE FROM sheet_permission WHERE sheet_id = ? AND action = ?", sheetId, action);
+        if (!roles.isEmpty())
+            jdbc.update("INSERT INTO sheet_permission (sheet_id, action, roles) VALUES (?, ?, ?)", sheetId, action, roles);
+    }
+
+    /** The roles that may take the action on the sheet: its matrix entry, else the standing rule. */
+    public List<String> allowedRoles(String sheetId, String action) {
+        List<String> found = jdbc.queryForList("SELECT roles FROM sheet_permission WHERE sheet_id = ? AND action = ?",
+                String.class, sheetId, action);
+        if (found.isEmpty() || found.get(0).isBlank()) return STANDING_PERMISSIONS.getOrDefault(action, List.of());
+        return java.util.Arrays.stream(found.get(0).split(",")).map(String::trim).filter(r -> !r.isEmpty()).toList();
+    }
+
+    /** Null when the user's role may take the action on the sheet; else the refusal, naming who may. */
+    public String refusal(String sheetId, String user, String action, String what) {
+        List<String> allowed = allowedRoles(sheetId, action);
+        if (allowed.contains(role(sheetId, user))) return null;
+        return "Only a " + String.join(" or ", allowed) + " can " + what + ".";
     }
 
     /** The grades whose terms can be set. */

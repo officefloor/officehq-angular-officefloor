@@ -1,6 +1,6 @@
 import { Component, inject, linkedSignal, signal } from '@angular/core';
 import { errorMessage } from '../../core/session';
-import { Settings } from './settings';
+import { PERM_ACTIONS, Settings } from './settings';
 import { GRADES } from '../people/people';
 
 const MONEY = /^\d+(\.\d{1,2})?$/;
@@ -174,6 +174,20 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRA
           [value]="periodNumberingFrom()"
           (input)="onPeriodNumberingFrom($event)"
         />
+        <fieldset>
+          <legend>Permissions: which roles may take each action (comma separated; blank: the standing rule)</legend>
+          @for (a of permActions; track a) {
+            <label [for]="'setting-perm-' + a">Who may {{ a }} (standing: {{ standing[a] }})</label>
+            <input
+              [id]="'setting-perm-' + a"
+              [attr.data-testid]="'setting-perm-' + a"
+              (focus)="focused = 'perm-' + a"
+              type="text"
+              [value]="perms()[a] ?? ''"
+              (input)="onPerm(a, $event)"
+            />
+          }
+        </fieldset>
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
         @if (settingsError()) {
           <p role="alert" data-testid="settings-error">{{ settingsError() }}</p>
@@ -233,6 +247,15 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRA
         }}</span>
       </p>
 
+      @for (a of permActions; track a) {
+        <p>
+          Who may {{ a }} (blank: the standing rule, {{ standing[a] }}):
+          <span [attr.data-testid]="'setting-perm-' + a + '-current'">{{
+            settings.pending() ? '' : (settings.permissions()?.[a] ?? '')
+          }}</span>
+        </p>
+      }
+
       <h3 id="roles-heading">Roles</h3>
       <form (submit)="saveRole($event)" aria-label="Set role">
         <label for="role-form-user">User name</label>
@@ -287,6 +310,13 @@ export class SettingsPanel {
   /** The terms typed per grade. */
   protected readonly gradeTerms = signal<Record<string, string>>({});
   protected readonly latePct = signal('');
+  protected readonly permActions = PERM_ACTIONS;
+  protected readonly standing: Record<string, string> = {
+    open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
+    reassign: 'steward', reopen: 'steward',
+  };
+  /** The roles typed per action of the permission matrix. */
+  protected readonly perms = signal<Record<string, string>>({});
   /** The from-date typed per dated setting (blank: the sheet's today). */
   protected readonly froms = signal<Record<string, string>>({});
   /** The policy date typed; shows the one in force until typed into. */
@@ -346,6 +376,13 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected onPerm(action: string, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.perms.update((p) => ({ ...p, [action]: value }));
+    this.edited.add('perm-' + action);
+    this.settingsError.set('');
+  }
+
   protected onPolicyDate(e: Event): void {
     this.policyDate.set((e.target as HTMLInputElement).value);
     this.edited.add('policy-date');
@@ -384,7 +421,7 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct', 'policy-date', 'period-numbering-from'].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct', 'policy-date', 'period-numbering-from', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const cap = this.cap().trim();
@@ -432,6 +469,13 @@ export class SettingsPanel {
       this.settingsError.set('Enter a period numbering date as yyyy-mm-dd, or leave it blank.');
       return;
     }
+    for (const a of PERM_ACTIONS) {
+      const roles = (this.perms()[a] ?? '').split(',').map((r) => r.trim()).filter((r) => r);
+      if (keys.includes('perm-' + a) && roles.some((r) => !ROLES.includes(r))) {
+        this.settingsError.set(`Enter who may ${a} as a comma separated list of roles (clerk, steward), or leave it blank.`);
+        return;
+      }
+    }
     for (const key of keys) {
       const from = (this.froms()[key] ?? '').trim();
       if (DATED.includes(key) && from && !ISO_DATE.test(from)) {
@@ -450,6 +494,7 @@ export class SettingsPanel {
       'period-numbering-from': periodNumberingFrom,
     };
     for (const g of GRADES) values['terms-' + g] = (this.gradeTerms()[g] ?? '').trim();
+    for (const a of PERM_ACTIONS) values['perm-' + a] = (this.perms()[a] ?? '').trim();
     this.busy.set(true);
     try {
       for (const key of keys) {

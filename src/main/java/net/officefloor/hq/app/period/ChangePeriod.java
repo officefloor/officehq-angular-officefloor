@@ -1,7 +1,6 @@
 package net.officefloor.hq.app.period;
 
 import net.officefloor.hq.app.Audit;
-import net.officefloor.hq.app.settings.Role;
 import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.sheet.SheetStore;
 import net.officefloor.hq.app.statement.Rollup;
@@ -11,7 +10,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * PUT /api/sheets/{sheetId}/periods/{name}: act on a period and return it. "close" fixes its
- * due-total; "reopen" (a steward only) makes a closed period's due-total live again.
+ * due-total; "reopen" makes a closed period's due-total live again. Each is allowed
+ * only to the roles the sheet's permission matrix gives it (by default: close any role, reopen a steward).
  */
 public class ChangePeriod {
     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("name") String name,
@@ -27,6 +27,8 @@ public class ChangePeriod {
         if (sheets.today(sheet) == null) throw new InvalidPeriodException("Load the sheet first.");
         Period p = store.find(sheet, period);
         if (p == null) throw new InvalidPeriodException("No such period on this sheet.");
+        String refusal = settings.refusal(sheet, user, action, action + " a period");
+        if (refusal != null) throw new InvalidPeriodException(refusal);
         if ("close".equals(action)) {
             if (p.closed()) throw new InvalidPeriodException("The period is already closed.");
             java.util.Map<Long, Long> byPerson = rollup.dueCentsByPersonBetween(sheet, p.from(), p.to());
@@ -36,8 +38,6 @@ public class ChangePeriod {
             audit.change("PERIOD_CLOSED", sheet, user, "period=" + saved.name(), "total=" + saved.closedTotal());
             response.send(saved);
         } else {
-            if (!Role.STEWARD.equals(settings.role(sheet, user)))
-                throw new InvalidPeriodException("Only a steward can reopen a period.");
             if (!p.closed()) throw new InvalidPeriodException("The period is not closed.");
             if (!store.reopen(sheet, period))
                 throw new InvalidPeriodException("The period was changed by someone else; reload the sheet.");

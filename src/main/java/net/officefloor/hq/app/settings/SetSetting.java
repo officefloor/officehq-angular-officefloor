@@ -15,7 +15,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  with up to two decimals, the share of an overdue claim's figure added per full 30 days overdue;
  *  policy-date: yyyy-mm-dd, blank for the sheet's today, before which a claim's date rounds half up; cap: an amount with up to two decimals, blank for no cap, the most a person's due-total can be;
  *  proof-threshold: an amount with up to two decimals, blank for none, above which a claim's due needs a proof to be settled or approved;
- *  period-numbering-from: yyyy-mm-dd, blank for off, from which opened claims are numbered within their period) and return the sheet's settings.
+ *  period-numbering-from: yyyy-mm-dd, blank for off, from which opened claims are numbered within their period;
+ *  perm-<action> for open, settle, void, reassign, close and reopen: a comma separated list of roles that may take it,
+ *  blank for the standing rule, not dated) and return the sheet's settings.
  *  The floor, late-pct, terms, terms-<grade>, clerk-limit, cap and proof-threshold are dated: the value is recorded from
  *  the request's from-date (blank: the sheet's today), replacing one already recorded from that date. A floor, late-pct, policy-date or cap change records the figures it moved. */
 public class SetSetting {
@@ -135,6 +137,21 @@ public class SetSetting {
             java.time.LocalDate from = from(fromText, sheets.today(sheet));
             store.setDated(sheet, key, from, days == null ? null : (long) days);
             audit.change("SETTING_CHANGED", sheet, user, fields(key, days == null ? "" : days.toString(), fromText));
+        } else if (key.startsWith("perm-")
+                && SettingsStore.STANDING_PERMISSIONS.containsKey(key.substring("perm-".length()))) {
+            String action = key.substring("perm-".length());
+            java.util.LinkedHashSet<String> roles = new java.util.LinkedHashSet<>();
+            for (String part : value.split(",")) {
+                String r = part.trim();
+                if (r.isEmpty()) continue;
+                if (!Role.CLERK.equals(r) && !Role.STEWARD.equals(r))
+                    throw new InvalidSettingException("Enter who may " + action
+                            + " as a comma separated list of roles (clerk, steward), or leave it blank.");
+                roles.add(r);
+            }
+            String joined = String.join(",", roles);
+            store.setPermission(sheet, action, joined);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + joined);
         } else {
             throw new InvalidSettingException("Unknown setting.");
         }

@@ -13,10 +13,12 @@ import java.util.List;
  *  days set for each grade (a grade not listed uses the sheet's terms), and the cap (two decimals;
  *  null when there is none): the most a person's due-total can be. Each figure is the one in force on
  *  the sheet's today; {@code dated} lists every value recorded per key (floor, late-pct, terms,
- *  terms-<grade>, clerk-limit, cap) with its from-date, in from-date order. */
+ *  terms-<grade>, clerk-limit, cap) with its from-date, in from-date order; {@code permissions} is the
+ *  permission matrix: per action (open, settle, void, reassign, close, reopen) the comma separated
+ *  roles that may take it, an action not listed keeping the standing rule. */
 public record Settings(String clerkLimit, List<Role> roles, String floor, int terms, String latePct,
         String policyDate, String periodNumberingFrom, java.util.Map<String, Integer> gradeTerms,
-        String cap, java.util.Map<String, List<Dated>> dated) {
+        String cap, java.util.Map<String, List<Dated>> dated, java.util.Map<String, String> permissions) {
 
     /** A value recorded from a date (yyyy-mm-dd): two decimals, or days for terms; null for none. */
     public record Dated(String from, String value) {

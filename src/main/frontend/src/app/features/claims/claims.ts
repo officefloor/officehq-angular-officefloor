@@ -88,7 +88,8 @@ export function statusAsOf(c: Claim, end: string): ClaimStatus | null {
 }
 
 /** True when the claim counts in a period ending on {@code end}: by the status it had at the end of
- *  that day (see {@link statusAsOf}), with the live rules for deferred and held claims. */
+ *  that day (see {@link statusAsOf}), with the live rules for deferred and held claims applied to
+ *  the claim as it is now (they leave out only a claim that is OPEN or PENDING now). */
 export function countsAsOf(
   c: Claim,
   end: string,
@@ -96,8 +97,8 @@ export function countsAsOf(
   today: string | null,
 ): boolean {
   const status = statusAsOf(c, end);
-  if (status === null) return false;
-  return counts(status === c.status ? c : { ...c, status }, holds, today);
+  if (status !== 'OPEN' && status !== 'PENDING' && status !== 'SETTLED') return false;
+  return !isOpen(c) || counts(c, holds, today);
 }
 
 /** True when the claim is bound by its person's latest statement: stated and not PENDING (a pending
