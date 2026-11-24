@@ -1,5 +1,6 @@
 import { Component, effect, inject, signal } from '@angular/core';
 import { ConsolidatedDto, SheetStore } from '../../core/sheet-store';
+import { STATUSES } from '../summary/summary';
 
 // The active sheet's consolidated figures over itself and all its descendants (a sheet with no
 // children shows its own figures). Re-read from the server each time the sheet is shown afresh; while an
@@ -14,11 +15,47 @@ import { ConsolidatedDto, SheetStore } from '../../core/sheet-store';
         <li>Due total: <strong data-testid="consolidated-due-total">{{ figures()?.dueTotal ?? '' }}</strong></li>
         <li>Overdue total: <strong data-testid="consolidated-overdue-total">{{ figures()?.overdueTotal ?? '' }}</strong></li>
       </ul>
+      <table>
+        <caption>By grade (retired people excluded)</caption>
+        <thead>
+          <tr>
+            <th scope="col">Grade</th>
+            <th scope="col">Due-total</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (g of grades; track g) {
+            <tr>
+              <th scope="row">{{ g }}</th>
+              <td [attr.data-testid]="'consolidated-grade-' + g + '-due-total'">{{ figures()?.gradeDueTotals?.[g] ?? '' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <table>
+        <caption>By status</caption>
+        <thead>
+          <tr>
+            <th scope="col">Status</th>
+            <th scope="col">Claims</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (s of statuses; track s) {
+            <tr>
+              <th scope="row">{{ s }}</th>
+              <td [attr.data-testid]="'consolidated-status-' + s + '-count'">{{ figures()?.statusCounts?.[s] ?? '' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
     </section>
   `,
 })
 export class Consolidated {
   private readonly sheets = inject(SheetStore);
+  protected readonly grades = ['A', 'B', 'C'];
+  protected readonly statuses = STATUSES;
   protected readonly figures = signal<ConsolidatedDto | null>(null);
   private seq = 0;
 

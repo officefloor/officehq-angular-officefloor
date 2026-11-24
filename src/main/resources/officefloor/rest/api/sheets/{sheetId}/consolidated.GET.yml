@@ -1,6 +1,7 @@
 # The sheet's consolidated figures over itself and all its descendants (the sheets naming it as their
 # parent, and theirs, and so on): the number of people, the due-total and the overdue-total, each
-# sheet's figure as that sheet shows it, added up. A read: nothing is saved and nothing is audited.
+# sheet's figure as that sheet shows it, added up; per grade the due-totals of its non-retired people and
+# per status the count of claims, over the tree. A read: nothing is saved and nothing is audited.
 respond:
   class: net.officefloor.hq.app.sheet.RespondWithConsolidated
   govern: [ readonly-transaction ]

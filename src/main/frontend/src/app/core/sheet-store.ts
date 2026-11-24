@@ -634,6 +634,10 @@ export interface ConsolidatedDto {
   dueTotal: string;
   /** Two decimals. */
   overdueTotal: string;
+  /** Per grade (A, B, C): the due-totals of the people on it, retired people left out, two decimals. */
+  gradeDueTotals: Record<string, string>;
+  /** Per claim status: how many claims over the tree have it. */
+  statusCounts: Record<string, number>;
 }
 
 // The active sheet. A sheet is chosen by id and re-read from the server each time it is loaded;
