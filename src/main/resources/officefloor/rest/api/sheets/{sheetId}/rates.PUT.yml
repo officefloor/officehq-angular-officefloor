@@ -1,0 +1,4 @@
+# PUT /api/sheets/{sheetId}/rates: set the rate (a percent, two decimals) for a grade.
+set:
+  class: net.officefloor.hq.app.rate.SetRate
+  govern: [ transaction ]

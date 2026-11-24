@@ -1,6 +1,7 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { errorMessage } from '../../core/session';
-import { Claim, Claims } from './claims';
+import { Rates, dueCents } from '../rates/rates';
+import { Claim, Claims, money, toCents } from './claims';
 
 const AMOUNT = /^\d+(\.\d{1,2})?$/;
 
@@ -51,6 +52,7 @@ const AMOUNT = /^\d+(\.\d{1,2})?$/;
         <li [attr.data-testid]="'claim-row-' + c.id">
           <span data-testid="claim-amount">{{ c.amount }}</span>
           <span data-testid="claim-date">{{ c.date }}</span>
+          <span data-testid="claim-due">{{ due(c) }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           <button
             type="button"
@@ -72,6 +74,8 @@ export class PersonClaims {
   private readonly claims = inject(Claims);
   readonly personId = input.required<number>();
   readonly personName = input.required<string>();
+  readonly grade = input.required<string>();
+  private readonly rates = inject(Rates);
 
   protected readonly list = computed(() => this.claims.byPerson().get(this.personId()) ?? []);
   protected readonly amount = signal('');
@@ -80,6 +84,12 @@ export class PersonClaims {
   protected readonly editing = signal<number | null>(null);
   protected readonly error = signal('');
   protected readonly busy = signal(false);
+
+  /** The claim's amount times its person's grade rate / 100, rounded half up; n/a with no rate. */
+  protected due(c: Claim): string {
+    const bp = this.rates.byGrade().get(this.grade());
+    return bp === undefined ? 'n/a' : money(dueCents(toCents(c.amount), bp));
+  }
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;

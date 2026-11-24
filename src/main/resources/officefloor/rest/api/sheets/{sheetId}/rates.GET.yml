@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/rates: the sheet's rate for each grade that has one.
+list:
+  class: net.officefloor.hq.app.rate.ListRates
+  govern: [ readonly-transaction ]
