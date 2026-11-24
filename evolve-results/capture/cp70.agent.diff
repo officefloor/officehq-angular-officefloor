@@ -1,0 +1,522 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index a722b02..abf07cb 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -42,6 +42,8 @@ export interface Claim {
+   splitFrom: string | null;
+   /** Who holds the claim's editor open, locking it for every other user; null when no one does. */
+   lockedBy: string | null;
++  /** Added while its period was soft-closed. */
++  lateEntry: boolean;
+ }
+ 
+ /** One line of a claim's status log. */
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index e777a6c..106e2c5 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -108,6 +108,9 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
+             [attr.aria-label]="c.splitFrom === null ? 'Not split off a claim' : 'Split from claim ' + c.splitFrom"
+             >{{ c.splitFrom ?? '' }}</span
+           >
++          <span data-testid="claim-late-entry" [attr.aria-label]="c.lateEntry ? 'Late entry' : 'Not a late entry'">{{
++            c.lateEntry ? 'yes' : 'no'
++          }}</span>
+           <span data-testid="claim-opened-by" [attr.aria-label]="c.openedBy ? 'Opened by ' + c.openedBy : 'Not opened'">{{
+             c.openedBy ?? ''
+           }}</span>
+diff --git a/src/main/frontend/src/app/features/periods/period-panel.ts b/src/main/frontend/src/app/features/periods/period-panel.ts
+index 3b75391..2b6b4dd 100644
+--- a/src/main/frontend/src/app/features/periods/period-panel.ts
++++ b/src/main/frontend/src/app/features/periods/period-panel.ts
+@@ -53,7 +53,7 @@ import { Periods } from './periods';
+               <td data-testid="period-from">{{ p.from }}</td>
+               <td data-testid="period-to">{{ p.to }}</td>
+               <td data-testid="period-due-total">{{ dueTotals.periodShown(p) }}</td>
+-              <td data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</td>
++              <td data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</td>
+               <td>
+                 @if (!p.closed) {
+                   <button
+@@ -65,6 +65,15 @@ import { Periods } from './periods';
+                   >
+                     Close
+                   </button>
++                  <button
++                    type="button"
++                    data-testid="period-soft-close"
++                    [attr.aria-label]="'Soft-close period ' + p.name"
++                    [disabled]="closing() === p.name"
++                    (click)="softClose(p.name)"
++                  >
++                    Soft close
++                  </button>
+                 }
+                 <button
+                   type="button"
+@@ -115,6 +124,19 @@ export class PeriodPanel {
+     }
+   }
+ 
++  protected async softClose(name: string): Promise<void> {
++    if (this.closing()) return;
++    this.rowError.set(null);
++    this.closing.set(name);
++    try {
++      await this.periods.softClose(name);
++    } catch (err) {
++      this.rowError.set({ name, message: errorMessage(err, 'Could not soft-close the period.') });
++    } finally {
++      this.closing.set(null);
++    }
++  }
++
+   protected async reopen(name: string): Promise<void> {
+     if (this.closing()) return;
+     this.rowError.set(null);
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index 36f120e..d477d29 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -14,6 +14,13 @@ export interface Period {
+   closedTotal: string | null;
+   /** Each person's due-total for the period fixed when it was closed, by person id; empty while open. */
+   closedPeople: Record<string, string>;
++  /** Soft-closed: its figures are fixed while its claims can still change. */
++  soft: boolean;
++}
++
++/** Whether a period's figures are fixed: closed or soft-closed. */
++export function fixed(p: Period): boolean {
++  return p.closed || p.soft;
+ }
+ 
+ /** The period whose dates contain the date; undefined when none does. */
+@@ -83,12 +90,17 @@ export class Periods {
+     return this.act(name, 'close');
+   }
+ 
++  /** Soft-close a period, fixing its figures while its claims can still change. */
++  softClose(name: string): Promise<void> {
++    return this.act(name, 'soft-close');
++  }
++
+   /** Reopen a closed period, making its due-total live again; a steward only. */
+   reopen(name: string): Promise<void> {
+     return this.act(name, 'reopen');
+   }
+ 
+-  private async act(name: string, action: 'close' | 'reopen'): Promise<void> {
++  private async act(name: string, action: 'close' | 'soft-close' | 'reopen'): Promise<void> {
+     const sheet = this.session.sheetId();
+     if (!sheet) throw new Error('No sheet loaded.');
+     const p = await firstValueFrom(
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index c77692e..04a1356 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -2,7 +2,7 @@ import { Injectable, computed, inject } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { Claims, counts, countsAsOf, isOpen, money, overdue } from '../claims/claims';
+ import { People, gradeOn } from '../people/people';
+-import { Period, Periods, periodOf } from '../periods/periods';
++import { Period, Periods, fixed, periodOf } from '../periods/periods';
+ import { Rates, addDays, claimDueCents } from '../rates/rates';
+ import { Settings } from '../settings/settings';
+ 
+@@ -105,15 +105,15 @@ export class DueTotals {
+     return out;
+   });
+ 
+-  /** The due-total a period shows: the total fixed when it was closed, else its live total. */
++  /** The due-total a period shows: the total fixed when it was closed or soft-closed, else its live total. */
+   periodShown(p: Period): string {
+-    return p.closed && p.closedTotal !== null ? p.closedTotal : money(this.byPeriodLive().get(p.name) ?? 0);
++    return fixed(p) && p.closedTotal !== null ? p.closedTotal : money(this.byPeriodLive().get(p.name) ?? 0);
+   }
+ 
+-  /** A person's due-total for a period: fixed at closing while it is closed (0.00 for a person
+-   *  added after), else live. */
++  /** A person's due-total for a period: fixed at closing while it is closed or soft-closed (0.00
++   *  for a person added after), else live. */
+   personPeriodShown(p: Period, personId: number): string {
+-    if (p.closed) return p.closedPeople?.[String(personId)] ?? '0.00';
++    if (fixed(p)) return p.closedPeople?.[String(personId)] ?? '0.00';
+     return money(this.byPeriodPersonLive().get(p.name)?.get(personId) ?? 0);
+   }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AddClaim.java b/src/main/java/net/officefloor/hq/app/claim/AddClaim.java
+index bc55ce6..2af489b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AddClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AddClaim.java
+@@ -37,8 +37,10 @@ public class AddClaim {
+         Claim added = store.add(sheet, person, in);
+         store.log(sheet, added.id(), added.status(), in.user(), today, rollup.dueText(sheet, added));
+         Claim saved = store.find(sheet, added.id());
+-        audit.change("CLAIM_ADDED", sheet, in.user(), "person=" + store.personName(sheet, person),
++        String name = store.personName(sheet, person);
++        audit.change("CLAIM_ADDED", sheet, in.user(), "person=" + name,
+                 "amount=" + saved.amount(), "date=" + saved.date());
++        saved = LateEntry.record(periods, store, audit, sheet, in.user(), name, saved);
+         rollup.audit(sheet, in.user(), before);
+         response.send(saved);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 4b2dc3b..580339b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -13,17 +13,18 @@ package net.officefloor.hq.app.claim;
+  * deferred until (ISO; null when never deferred): an OPEN claim is deferred while the sheet's today
+  * is before that date (see {@link #deferredOn}), its proofs count, and the number of the claim it
+  * was split from (null unless it was split off another claim), and who holds its editor open
+- * (its lock; null when no one does).
++ * (its lock; null when no one does), and whether it is a late entry (added while its period was
++ * soft-closed).
+  */
+ public record Claim(long id, long personId, String amount, String date, String note, String status,
+         String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
+         String roundOn, String dueBy, java.util.List<ClaimLogEntry> log, String deferredUntil, int proofs,
+-        String splitFrom, String lockedBy) {
++        String splitFrom, String lockedBy, boolean lateEntry) {
+ 
+     /** This claim with its status log, oldest first. */
+     Claim withLog(java.util.List<ClaimLogEntry> entries) {
+         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
+-                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs, splitFrom, lockedBy);
++                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs, splitFrom, lockedBy, lateEntry);
+     }
+ 
+     /** The claim's status at the end of the day {@code end} (ISO), as its status log records it: the
+@@ -39,7 +40,7 @@ public record Claim(long id, long personId, String amount, String date, String n
+     /** This claim as it stood with another status (everything else as now). */
+     public Claim withStatus(String other) {
+         return new Claim(id, personId, amount, date, note, other, number, due, openedBy, stated, statedDue,
+-                corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy);
++                corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry);
+     }
+ 
+     /** True when the claim is OPEN and deferred until a date after {@code today}: it then counts in no
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+index b73eb54..fe2d549 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+@@ -109,7 +109,7 @@ final class ClaimStatusChanger {
+         if ("open".equals(action)) number = store.number(sheet, id, numberingSequence(sheet, claim, periods, settings));
+         String openedBy = "open".equals(action) ? user : claim.openedBy();
+         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
+-                number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy());
++                number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry());
+         Claim moved = store.find(sheet, id);
+         store.log(sheet, id, to, user, store.today(sheet), rollup.dueText(sheet, moved));
+         Claim saved = store.find(sheet, id);
+@@ -192,7 +192,7 @@ final class ClaimStatusChanger {
+         long id = claim.id();
+         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
+                 claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.roundOn(), claim.dueBy(),
+-                claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy());
++                claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry());
+         Long fixed = rollup.settleCents(sheet, asOpen);
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+         if (!store.resettle(sheet, id, fixed))
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 25a8507..92ccb8d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -19,7 +19,7 @@ public class ClaimStore {
+         this.jdbc = jdbc;
+     }
+ 
+-    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from, c.locked_by,"
++    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from, c.locked_by, c.late_entry,"
+             // the date the claim rounds by: a correction's is the date of the claim it corrects
+             + " COALESCE((SELECT o.claim_date FROM claim o WHERE o.sheet_id = c.sheet_id AND o.person_id = c.person_id"
+             + " AND o.number = c.corrects_number FETCH FIRST 1 ROW ONLY), c.claim_date) AS round_on";
+@@ -31,7 +31,7 @@ public class ClaimStore {
+             rs.getString("corrects_number"), rs.getDate("round_on").toLocalDate().toString(),
+             rs.getDate("due_by").toLocalDate().toString(), List.of(),
+             rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate().toString(), rs.getInt("proofs"),
+-            rs.getString("split_from"), rs.getString("locked_by"));
++            rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry"));
+ 
+     private static String due(Long cents) {
+         return cents == null ? null : Claim.money(cents);
+@@ -213,6 +213,11 @@ public class ClaimStore {
+         return sheet.isEmpty() || sheet.get(0) == null ? 14 : sheet.get(0).intValue();
+     }
+ 
++    /** Mark a claim as a late entry: added while its period was soft-closed. */
++    public void markLateEntry(String sheetId, long id) {
++        jdbc.update("UPDATE claim SET late_entry = TRUE WHERE sheet_id = ? AND id = ?", sheetId, id);
++    }
++
+     /** Add a claim, fixing its due-by: its date plus the terms for its person in force on that date. */
+     public synchronized Claim add(String sheetId, long personId, ClaimInput in) {
+         java.time.LocalDate dueBy = in.date().plusDays(termsFor(sheetId, personId, in.date()));
+diff --git a/src/main/java/net/officefloor/hq/app/claim/LateEntry.java b/src/main/java/net/officefloor/hq/app/claim/LateEntry.java
+new file mode 100644
+index 0000000..4c474d4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/LateEntry.java
+@@ -0,0 +1,22 @@
++package net.officefloor.hq.app.claim;
++
++import java.time.LocalDate;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.period.PeriodStore;
++
++/** A claim added while its period is soft-closed is a late entry: it is marked so and LATE_ENTRY is
++ *  written after its CLAIM_ADDED line. */
++public final class LateEntry {
++
++    private LateEntry() {
++    }
++
++    /** Mark the just-added claim a late entry when its period is soft-closed and audit it; the claim as stored now. */
++    public static Claim record(PeriodStore periods, ClaimStore store, Audit audit, String sheet, String user,
++            String person, Claim added) {
++        if (periods.softClosedOn(sheet, LocalDate.parse(added.date())) == null) return added;
++        store.markLateEntry(sheet, added.id());
++        audit.change("LATE_ENTRY", sheet, user, "person=" + person, "amount=" + added.amount(), "date=" + added.date());
++        return store.find(sheet, added.id());
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java b/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
+index a44ac76..1c7f50a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
+@@ -56,6 +56,7 @@ public class PasteClaims {
+             Claim saved = store.find(sheet, created.id());
+             audit.change("CLAIM_ADDED", sheet, in.user(), "person=" + line.person().name(),
+                     "amount=" + saved.amount(), "date=" + saved.date());
++            saved = LateEntry.record(periods, store, audit, sheet, in.user(), line.person().name(), saved);
+             rollup.audit(sheet, in.user(), before);
+             added.add(saved);
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/period/ChangePeriod.java b/src/main/java/net/officefloor/hq/app/period/ChangePeriod.java
+index 49d8c2f..2608bd2 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ChangePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ChangePeriod.java
+@@ -10,7 +10,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+  * PUT /api/sheets/{sheetId}/periods/{name}: act on a period and return it. "close" fixes its
+- * due-total; "reopen" makes a closed period's due-total live again. Each is allowed
++ * due-total; "soft-close" fixes its due-total and each person's figure while its claims can still
++ * change (allowed to whoever may close); "reopen" makes a closed or soft-closed a closed period's due-total live again. Each is allowed
+  * only to the roles the sheet's permission matrix gives it (by default: close any role, reopen a steward).
+  */
+ public class ChangePeriod {
+@@ -24,12 +25,13 @@ public class ChangePeriod {
+         if (user.isEmpty()) throw new InvalidPeriodException("Sign in first.");
+         if (settings.viewer(sheet, user)) throw new InvalidPeriodException(Role.VIEWER_REFUSED);
+         if (settings.archived(sheet)) throw new InvalidPeriodException(Role.ARCHIVED_REFUSED);
+-        if (!"close".equals(action) && !"reopen".equals(action))
++        if (!"close".equals(action) && !"soft-close".equals(action) && !"reopen".equals(action))
+             throw new InvalidPeriodException("Unknown period action.");
+         if (sheets.today(sheet) == null) throw new InvalidPeriodException("Load the sheet first.");
+         Period p = store.find(sheet, period);
+         if (p == null) throw new InvalidPeriodException("No such period on this sheet.");
+-        String refusal = settings.refusal(sheet, user, action, action + " a period");
++        String permission = "soft-close".equals(action) ? "close" : action;
++        String refusal = settings.refusal(sheet, user, permission, action + " a period");
+         if (refusal != null) throw new InvalidPeriodException(refusal);
+         if ("close".equals(action)) {
+             if (p.closed()) throw new InvalidPeriodException("The period is already closed.");
+@@ -37,8 +39,14 @@ public class ChangePeriod {
+             if (saved == null)
+                 throw new InvalidPeriodException("The period was changed by someone else; reload the sheet.");
+             response.send(saved);
++        } else if ("soft-close".equals(action)) {
++            if (p.closed() || p.soft()) throw new InvalidPeriodException("The period is already closed.");
++            Period saved = closer.softClose(sheet, p, user);
++            if (saved == null)
++                throw new InvalidPeriodException("The period was changed by someone else; reload the sheet.");
++            response.send(saved);
+         } else {
+-            if (!p.closed()) throw new InvalidPeriodException("The period is not closed.");
++            if (!p.closed() && !p.soft()) throw new InvalidPeriodException("The period is not closed.");
+             if (!store.reopen(sheet, period))
+                 throw new InvalidPeriodException("The period was changed by someone else; reload the sheet.");
+             Period saved = store.find(sheet, period);
+diff --git a/src/main/java/net/officefloor/hq/app/period/Period.java b/src/main/java/net/officefloor/hq/app/period/Period.java
+index 8577615..c859a82 100644
+--- a/src/main/java/net/officefloor/hq/app/period/Period.java
++++ b/src/main/java/net/officefloor/hq/app/period/Period.java
+@@ -2,8 +2,10 @@ package net.officefloor.hq.app.period;
+ 
+ /**
+  * A period of a sheet as the screen shows it: its name, its from and to dates (yyyy-mm-dd, both
+- * inclusive), whether it is closed and, once closed, the due-total fixed at closing (else null).
++ * inclusive), whether it is closed and, once closed or soft-closed, the due-total fixed at closing
++ * (else null) and each person's figure, and whether it is soft-closed (its figures fixed while its
++ * claims can still change).
+  */
+ public record Period(String name, String from, String to, boolean closed, String closedTotal,
+-        java.util.Map<Long, String> closedPeople) {
++        java.util.Map<Long, String> closedPeople, boolean soft) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java b/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
+index fb35a72..e6e2e69 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
+@@ -30,7 +30,7 @@ public class PeriodCloser {
+      *  closed meanwhile. */
+     public Period close(String sheet, Period p, String user, boolean auto) {
+         Map<Long, Long> byPerson = rollup.dueCentsByPersonBetween(sheet, p.from(), p.to());
+-        if (!store.close(sheet, p.name(), byPerson, user)) return null;
++        if (!store.close(sheet, p.name(), byPerson, user, false)) return null;
+         Period saved = store.find(sheet, p.name());
+         if (auto)
+             audit.change("PERIOD_CLOSED", sheet, user, "period=" + saved.name(), "total=" + saved.closedTotal(), "auto=yes");
+@@ -39,6 +39,16 @@ public class PeriodCloser {
+         return saved;
+     }
+ 
++    /** Soft-close the open period, fixing its figures while its claims can still change, and record
++     *  PERIOD_SOFT_CLOSED; null when it was closed meanwhile. */
++    public Period softClose(String sheet, Period p, String user) {
++        Map<Long, Long> byPerson = rollup.dueCentsByPersonBetween(sheet, p.from(), p.to());
++        if (!store.close(sheet, p.name(), byPerson, user, true)) return null;
++        Period saved = store.find(sheet, p.name());
++        audit.change("PERIOD_SOFT_CLOSED", sheet, user, "period=" + saved.name(), "total=" + saved.closedTotal());
++        return saved;
++    }
++
+     /** With grace days set, close every open period whose to-date plus the grace days is before
+      *  today, in order of their to-dates. */
+     public void closeLapsed(String sheet, String user, LocalDate today) {
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodStore.java b/src/main/java/net/officefloor/hq/app/period/PeriodStore.java
+index 537114f..0f47ec0 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodStore.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodStore.java
+@@ -25,20 +25,21 @@ public class PeriodStore {
+ 
+     private static final RowMapper<Row> ROW = (rs, i) -> new Row(rs.getLong("id"), new Period(rs.getString("name"),
+             rs.getDate("from_date").toLocalDate().toString(), rs.getDate("to_date").toLocalDate().toString(),
+-            rs.getBoolean("closed"), money(rs.getObject("closed_cents", Long.class)), Map.of()));
++            rs.getBoolean("closed"), money(rs.getObject("closed_cents", Long.class)), Map.of(),
++            rs.getBoolean("soft")));
+ 
+     /** The periods with each closed one's per-person due-totals filled in. */
+     private List<Period> withPeople(List<Row> rows) {
+         List<Period> out = new ArrayList<>();
+         for (Row r : rows) {
+             Period p = r.period();
+-            if (p.closed()) {
++            if (p.closed() || p.soft()) {
+                 Map<Long, String> people = new LinkedHashMap<>();
+                 jdbc.query("SELECT person_id, cents FROM period_person_total WHERE period_id = ? ORDER BY person_id",
+                         rs -> {
+                             people.put(rs.getLong("person_id"), money(rs.getLong("cents")));
+                         }, r.id());
+-                p = new Period(p.name(), p.from(), p.to(), true, p.closedTotal(), people);
++                p = new Period(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), people, p.soft());
+             }
+             out.add(p);
+         }
+@@ -53,39 +54,49 @@ public class PeriodStore {
+ 
+     /** The sheet's periods, by from-date. */
+     public List<Period> list(String sheetId) {
+-        return withPeople(jdbc.query("SELECT id, name, from_date, to_date, closed, closed_cents FROM period"
++        return withPeople(jdbc.query("SELECT id, name, from_date, to_date, closed, closed_cents, soft FROM period"
+                 + " WHERE sheet_id = ? ORDER BY from_date, id", ROW, sheetId));
+     }
+ 
+     /** The named period of the sheet; null when none. */
+     public Period find(String sheetId, String name) {
+-        List<Period> found = withPeople(jdbc.query("SELECT id, name, from_date, to_date, closed, closed_cents"
++        List<Period> found = withPeople(jdbc.query("SELECT id, name, from_date, to_date, closed, closed_cents, soft"
+                 + " FROM period WHERE sheet_id = ? AND name = ?", ROW, sheetId, name));
+         return found.isEmpty() ? null : found.get(0);
+     }
+ 
+-    /** Close an open period, fixing each person's due-total for it (cents by person id) and its
+-     *  due-total, their sum; false when it is already closed. */
+-    public boolean close(String sheetId, String name, Map<Long, Long> byPerson, String user) {
++    /** Close (hard, or soft when {@code soft}) a period, fixing each person's due-total for it (cents
++     *  by person id) and its due-total, their sum. A hard close may follow a soft one (fixing the
++     *  figures afresh); a soft close needs an open period. False when it is not in a state to close. */
++    public boolean close(String sheetId, String name, Map<Long, Long> byPerson, String user, boolean soft) {
+         long cents = 0;
+         for (long c : byPerson.values()) cents += c;
+-        if (jdbc.update("UPDATE period SET closed = TRUE, closed_cents = ?, closed_by = ?"
+-                + " WHERE sheet_id = ? AND name = ? AND closed = FALSE", cents, user, sheetId, name) != 1)
++        String guard = soft ? " AND closed = FALSE AND soft = FALSE" : " AND closed = FALSE";
++        if (jdbc.update("UPDATE period SET closed = ?, soft = ?, closed_cents = ?, closed_by = ?"
++                + " WHERE sheet_id = ? AND name = ?" + guard, !soft, soft, cents, user, sheetId, name) != 1)
+             return false;
+         Long periodId = jdbc.queryForObject("SELECT id FROM period WHERE sheet_id = ? AND name = ?", Long.class,
+                 sheetId, name);
++        jdbc.update("DELETE FROM period_person_total WHERE period_id = ?", periodId);
+         for (Map.Entry<Long, Long> e : byPerson.entrySet())
+             jdbc.update("INSERT INTO period_person_total (period_id, person_id, cents) VALUES (?, ?, ?)", periodId,
+                     e.getKey(), e.getValue());
+         return true;
+     }
+ 
+-    /** Reopen a closed period, dropping its fixed due-total; false when it is not closed. */
++    /** Reopen a closed or soft-closed period, dropping its fixed due-total; false when it is neither. */
+     public boolean reopen(String sheetId, String name) {
+         jdbc.update("DELETE FROM period_person_total WHERE period_id IN"
+-                + " (SELECT id FROM period WHERE sheet_id = ? AND name = ? AND closed = TRUE)", sheetId, name);
+-        return jdbc.update("UPDATE period SET closed = FALSE, closed_cents = NULL, closed_by = NULL"
+-                + " WHERE sheet_id = ? AND name = ? AND closed = TRUE", sheetId, name) == 1;
++                + " (SELECT id FROM period WHERE sheet_id = ? AND name = ? AND (closed = TRUE OR soft = TRUE))", sheetId, name);
++        return jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_cents = NULL, closed_by = NULL"
++                + " WHERE sheet_id = ? AND name = ? AND (closed = TRUE OR soft = TRUE)", sheetId, name) == 1;
++    }
++
++    /** The name of the soft-closed period whose dates contain the date; null when none does. */
++    public String softClosedOn(String sheetId, LocalDate date) {
++        List<String> found = jdbc.queryForList("SELECT name FROM period WHERE sheet_id = ? AND soft = TRUE"
++                + " AND from_date <= ? AND to_date >= ?", String.class, sheetId, Date.valueOf(date), Date.valueOf(date));
++        return found.isEmpty() ? null : found.get(0);
+     }
+ 
+     /** The name of the closed period whose dates contain the date; null when none does. */
+@@ -115,7 +126,7 @@ public class PeriodStore {
+             throw new InvalidPeriodException("The dates overlap period " + overlapping.get(0) + ".");
+         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, added_by) VALUES (?, ?, ?, ?, ?)",
+                 sheetId, in.name(), Date.valueOf(in.from()), Date.valueOf(in.to()), in.user());
+-        return new Period(in.name(), in.from().toString(), in.to().toString(), false, null, Map.of());
++        return new Period(in.name(), in.from().toString(), in.to().toString(), false, null, Map.of(), false);
+     }
+ 
+     /** Add one period per month from the first to the last month (each its first to last day,
+diff --git a/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java b/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
+index af75867..8bda906 100644
+--- a/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
++++ b/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
+@@ -62,6 +62,7 @@ public class QuickAdd {
+         Claim saved = claims.find(sheet, created.id());
+         audit.change("CLAIM_ADDED", sheet, claim.user(), "person=" + p.name(),
+                 "amount=" + saved.amount(), "date=" + saved.date());
++        saved = net.officefloor.hq.app.claim.LateEntry.record(periods, claims, audit, sheet, claim.user(), p.name(), saved);
+         rollup.audit(sheet, claim.user(), before);
+         response.send(new QuickAdded(p, added, saved));
+     }
+diff --git a/src/main/resources/db/migration/V47__soft_close.sql b/src/main/resources/db/migration/V47__soft_close.sql
+new file mode 100644
+index 0000000..b05eba0
+--- /dev/null
++++ b/src/main/resources/db/migration/V47__soft_close.sql
+@@ -0,0 +1,5 @@
++-- A period can be soft-closed: its due-total (closed_cents) and every person's figure for it
++-- (period_person_total) are fixed, yet its claims can still change. A hard close clears it.
++ALTER TABLE period ADD COLUMN soft BOOLEAN DEFAULT FALSE NOT NULL;
++-- A claim added while its period was soft-closed is a late entry.
++ALTER TABLE claim ADD COLUMN late_entry BOOLEAN DEFAULT FALSE NOT NULL;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{name}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{name}.PUT.yml
+index 37934d9..0957be2 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{name}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{name}.PUT.yml
+@@ -1,5 +1,6 @@
+-# PUT /api/sheets/{sheetId}/periods/{name}: close a period, fixing its due-total at that moment, or
+-# (a steward only) reopen a closed one, making its due-total live again.
++# PUT /api/sheets/{sheetId}/periods/{name}: close a period, fixing its due-total at that moment;
++# soft-close it, fixing its figures while its claims can still change; or (a steward only) reopen a
++# closed or soft-closed one, making its due-total live again.
+ change:
+   class: net.officefloor.hq.app.period.ChangePeriod
+   govern: [ transaction ]
