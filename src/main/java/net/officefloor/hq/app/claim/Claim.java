@@ -2,7 +2,7 @@ package net.officefloor.hq.app.claim;
 
 /**
  * A claim as the screen shows it: its id, its person, amount (two decimals), date (ISO), note and
- * status (DRAFT, OPEN, SETTLED or VOID), its number on the sheet (null while a draft; a voided claim keeps it),
+ * status (DRAFT, OPEN, PENDING, SETTLED or VOID), its number on the sheet (null while a draft; a voided claim keeps it),
  * the due fixed when it was settled (two decimals; null when not settled or settled with no rate),
  * who opened it (null when it was never opened), whether it is bound by its person's latest
  * statement, the figure it is bound to (two decimals; null when unbound or bound with no rate), and

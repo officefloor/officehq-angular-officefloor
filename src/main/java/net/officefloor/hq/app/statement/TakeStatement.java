@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * POST /api/sheets/{sheetId}/people/{personId}/statement: take the person's statement. Records
- * their due-total as it stands, binds every claim of theirs that counts (OPEN or SETTLED, but not
+ * their due-total as it stands, binds every claim of theirs that counts (OPEN, PENDING or SETTLED, but not
  * a held person's OPEN ones) to the
  * due figure it shows now, and unbinds those that do not count.
  */

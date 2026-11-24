@@ -58,13 +58,13 @@ public class ClaimStore {
     }
 
     /**
-     * Settle an OPEN claim, fixing {@code dueCents} as its due (null when no figure applies). False when
-     * it is no longer OPEN, or when {@code user} is the one who opened it.
+     * Settle an OPEN or PENDING claim, fixing {@code dueCents} as its due (null when no figure applies).
+     * False when it is no longer at {@code from}, or when {@code user} is the one who opened it.
      */
-    public boolean settle(String sheetId, long id, String user, Long dueCents) {
+    public boolean settle(String sheetId, long id, String from, String user, Long dueCents) {
         return jdbc.update("UPDATE claim c SET status = 'SETTLED', due_cents = ?"
-                + " WHERE c.id = ? AND c.sheet_id = ? AND c.status = 'OPEN'"
-                + " AND (c.opened_by IS NULL OR c.opened_by <> ?)", dueCents, id, sheetId, user) == 1;
+                + " WHERE c.id = ? AND c.sheet_id = ? AND c.status = ?"
+                + " AND (c.opened_by IS NULL OR c.opened_by <> ?)", dueCents, id, sheetId, from, user) == 1;
     }
 
     /**

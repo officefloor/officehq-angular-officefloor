@@ -117,6 +117,33 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
           </button>
           <button
             type="button"
+            data-testid="claim-approve"
+            [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="act(c, 'approve')"
+          >
+            Approve
+          </button>
+          <label>
+            <span class="visually-hidden">Reason to reject claim of {{ c.amount }} on {{ c.date }}</span>
+            <input
+              data-testid="claim-reject-reason"
+              placeholder="Reject reason"
+              [value]="rejectReasons().get(c.id) ?? ''"
+              (input)="setRejectReason(c.id, value($event))"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="claim-reject"
+            [attr.aria-label]="'Reject claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="act(c, 'reject')"
+          >
+            Reject
+          </button>
+          <button
+            type="button"
             data-testid="claim-void"
             [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date"
             [disabled]="acting() === c.id"
@@ -165,14 +192,22 @@ export class PersonClaims {
   /** The refusal of the last action taken on a claim's row, shown on that row. */
   protected readonly rowError = signal<{ id: number; message: string } | null>(null);
   protected readonly acting = signal<number | null>(null);
+  /** The reason typed for rejecting each pending claim, by claim id. */
+  protected readonly rejectReasons = signal<ReadonlyMap<number, string>>(new Map());
 
-  /** Open, settle or void a claim; a change its status does not allow is refused on the row. */
+  protected setRejectReason(id: number, reason: string): void {
+    this.rejectReasons.update((m) => new Map(m).set(id, reason));
+  }
+
+  /** Open, settle, approve, reject or void a claim; a change its status does not allow is refused on the row. */
   protected async act(c: Claim, action: ClaimAction): Promise<void> {
     if (this.acting() !== null) return;
     this.rowError.set(null);
     this.acting.set(c.id);
     try {
-      await this.claims.changeStatus(c.id, action);
+      const reason = action === 'reject' ? (this.rejectReasons().get(c.id) ?? '').trim() : '';
+      await this.claims.changeStatus(c.id, action, reason);
+      if (action === 'reject') this.setRejectReason(c.id, '');
     } catch (err) {
       this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not change the claim.') });
     } finally {
@@ -187,7 +222,7 @@ export class PersonClaims {
     return cents === undefined ? 'n/a' : money(cents);
   }
 
-  /** True when the claim is OPEN and past its due-by on the sheet's today. */
+  /** True when the claim is OPEN or PENDING and past its due-by on the sheet's today. */
   protected isOverdue(c: Claim): boolean {
     return overdue(c, this.settings.termsDays(), this.session.today());
   }

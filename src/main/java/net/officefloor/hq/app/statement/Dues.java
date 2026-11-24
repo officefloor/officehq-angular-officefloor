@@ -14,7 +14,12 @@ final class Dues {
 
     /** True when the claim's figure is fixed rather than live: a settled figure or a bound one. */
     static boolean fixed(Claim c) {
-        return ("SETTLED".equals(c.status()) && c.due() != null) || (c.stated() && c.statedDue() != null);
+        return ("SETTLED".equals(c.status()) && c.due() != null) || (bound(c) && c.statedDue() != null);
+    }
+
+    /** True when the claim is bound by its statement: stated, and not PENDING (a pending claim shows its live figure). */
+    static boolean bound(Claim c) {
+        return c.stated() && !"PENDING".equals(c.status());
     }
 
     /** The claim's due in cents: a settled claim's frozen figure, else the figure a statement bound it
@@ -23,19 +28,19 @@ final class Dues {
      *  floor (in cents); a correction's (a negative amount) has no floor. */
     static Long figure(Claim c, String grade, List<Rate> rates, long floor, LocalDate policy) {
         if ("SETTLED".equals(c.status()) && c.due() != null) return cents(c.due());
-        if (c.stated()) return c.statedDue() == null ? null : cents(c.statedDue());
+        if (bound(c)) return c.statedDue() == null ? null : cents(c.statedDue());
         Long bp = rateOn(rates, grade, c.date());
         if (bp == null) return null;
         long due = round(c, policy, cents(c.amount()) * bp);
         return correction(c) ? due : Math.max(due, floor);
     }
 
-    /** The late charge in cents on a claim whose figure is {@code figure}: when it is OPEN and past its
+    /** The late charge in cents on a claim whose figure is {@code figure}: when it is OPEN or PENDING and past its
      *  due-by (its date plus the terms) on {@code today}, the late percent (hundredths of a percent)
      *  of the figure for every full 30 days it is overdue, rounded as the policy date says; else 0. */
     static long late(Claim c, Long figure, LocalDate today, int terms, long lateBp, LocalDate policy) {
         if (correction(c)) return 0;
-        if (figure == null || today == null || lateBp == 0 || !"OPEN".equals(c.status())) return 0;
+        if (figure == null || today == null || lateBp == 0 || !("OPEN".equals(c.status()) || "PENDING".equals(c.status()))) return 0;
         LocalDate dueBy = LocalDate.parse(c.date()).plusDays(terms);
         if (!dueBy.isBefore(today)) return 0;
         long periods = ChronoUnit.DAYS.between(dueBy, today) / 30;

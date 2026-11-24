@@ -10,8 +10,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * PUT /api/sheets/{sheetId}/claims/{claimId}/status: open a DRAFT claim, settle an OPEN claim, or
- * void a DRAFT or OPEN claim. SETTLED and VOID claims cannot change status. A clerk settles only a
- * claim whose due is within the sheet's clerk limit; a steward settles any.
+ * void a DRAFT, OPEN or PENDING claim. SETTLED and VOID claims cannot change status. A clerk's settle of
+ * a claim whose due is above the sheet's clerk limit leaves it PENDING; a steward (not its opener)
+ * approves it (SETTLED) or rejects it with a reason (back to OPEN).
  */
 public class ChangeClaimStatus {
     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
@@ -27,6 +28,7 @@ public class ChangeClaimStatus {
         } catch (NumberFormatException e) {
             throw new InvalidClaimException("No such claim on this sheet.");
         }
-        response.send(ClaimStatusChanger.change(sheet, user, action, id, store, periods, settings, audit, rollup));
+        String reason = request == null ? null : request.reason();
+        response.send(ClaimStatusChanger.change(sheet, user, action, reason, id, store, periods, settings, audit, rollup));
     }
 }

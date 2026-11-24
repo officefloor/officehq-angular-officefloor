@@ -30,15 +30,26 @@ export interface Claim {
   roundOn: string;
 }
 
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
 /** A status change a claim's buttons ask for. */
-export type ClaimAction = 'open' | 'settle' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
 
-/** Only OPEN and SETTLED claims count toward claimed, due-total and every total; a held person's
- *  OPEN claims count in none. */
+/** True when the claim is OPEN or PENDING: open in every total, overdue and late-charged alike. */
+export function isOpen(c: Claim): boolean {
+  return c.status === 'OPEN' || c.status === 'PENDING';
+}
+
+/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; a held
+ *  person's OPEN and PENDING claims count in none. */
 export function counts(c: Claim, held: ReadonlySet<number>): boolean {
-  return c.status === 'SETTLED' || (c.status === 'OPEN' && !held.has(c.personId));
+  return c.status === 'SETTLED' || (isOpen(c) && !held.has(c.personId));
+}
+
+/** True when the claim is bound by its person's latest statement: stated and not PENDING (a pending
+ *  claim shows and totals its live figure). */
+export function bound(c: Claim): boolean {
+  return c.stated && c.status !== 'PENDING';
 }
 
 export interface ClaimValues {
@@ -60,9 +71,9 @@ export function dueBy(date: string, terms: number): string {
   return new Date(Date.UTC(y, m - 1, d + terms)).toISOString().slice(0, 10);
 }
 
-/** True when the claim is OPEN and its due-by is before the sheet's today. */
+/** True when the claim is OPEN or PENDING and its due-by is before the sheet's today. */
 export function overdue(c: Claim, terms: number, today: string | null): boolean {
-  return c.status === 'OPEN' && today !== null && dueBy(c.date, terms) < today;
+  return isOpen(c) && today !== null && dueBy(c.date, terms) < today;
 }
 
 /** A shown amount ("12.34", "-1.50") in whole cents. */
@@ -102,7 +113,7 @@ export class Claims {
     return out;
   });
 
-  /** Each person's claimed, in cents (OPEN and SETTLED claims only). */
+  /** Each person's claimed, in cents (OPEN, PENDING and SETTLED claims only). */
   readonly claimedCents = computed(() => {
     const out = new Map<number, number>();
     const held = this.people.heldIds();
@@ -168,10 +179,14 @@ export class Claims {
     }
   }
 
-  async changeStatus(id: number, action: ClaimAction): Promise<void> {
+  async changeStatus(id: number, action: ClaimAction, reason = ''): Promise<void> {
     const sheet = this.requireSheet();
     const c = await firstValueFrom(
-      this.http.put<Claim>(`${this.url(sheet)}/claims/${id}/status`, { action, user: this.session.user() ?? '' }),
+      this.http.put<Claim>(`${this.url(sheet)}/claims/${id}/status`, {
+        action,
+        reason,
+        user: this.session.user() ?? '',
+      }),
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));

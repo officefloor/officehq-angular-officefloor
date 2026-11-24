@@ -18,6 +18,7 @@ const ROLES = ['clerk', 'steward'];
         <input
           id="setting-clerk-limit"
           data-testid="setting-clerk-limit"
+          (focus)="focused = 'clerk-limit'"
           inputmode="decimal"
           [value]="limit()"
           (input)="onLimit($event)"
@@ -26,6 +27,7 @@ const ROLES = ['clerk', 'steward'];
         <input
           id="setting-floor"
           data-testid="setting-floor"
+          (focus)="focused = 'floor'"
           inputmode="decimal"
           [value]="floor()"
           (input)="onFloor($event)"
@@ -34,6 +36,7 @@ const ROLES = ['clerk', 'steward'];
         <input
           id="setting-terms"
           data-testid="setting-terms"
+          (focus)="focused = 'terms'"
           inputmode="numeric"
           [value]="terms()"
           (input)="onTerms($event)"
@@ -42,6 +45,7 @@ const ROLES = ['clerk', 'steward'];
         <input
           id="setting-late-pct"
           data-testid="setting-late-pct"
+          (focus)="focused = 'late-pct'"
           inputmode="decimal"
           [value]="latePct()"
           (input)="onLatePct($event)"
@@ -50,6 +54,7 @@ const ROLES = ['clerk', 'steward'];
         <input
           id="setting-policy-date"
           data-testid="setting-policy-date"
+          (focus)="focused = 'policy-date'"
           type="text"
           placeholder="yyyy-mm-dd"
           [value]="policyDate()"
@@ -59,6 +64,7 @@ const ROLES = ['clerk', 'steward'];
         <input
           id="setting-period-numbering-from"
           data-testid="setting-period-numbering-from"
+          (focus)="focused = 'period-numbering-from'"
           type="text"
           placeholder="yyyy-mm-dd"
           [value]="periodNumberingFrom()"
@@ -159,6 +165,8 @@ export class SettingsPanel {
   protected readonly periodNumberingFrom = linkedSignal(() => this.settings.periodNumberingFrom() ?? '');
   /** The settings typed into since the last save; only those are saved. */
   private readonly edited = new Set<string>();
+  /** The setting field last focused: saved as it stands when nothing was typed into. */
+  protected focused = 'clerk-limit';
   protected readonly roleUser = signal('');
   protected readonly role = signal('');
   protected readonly settingsError = signal('');
@@ -215,8 +223,8 @@ export class SettingsPanel {
     e.preventDefault();
     if (this.busy()) return;
     this.settingsError.set('');
-    // With nothing typed into, the clerk limit is saved as it stands.
-    const keys = this.edited.size === 0 ? ['clerk-limit'] : ['clerk-limit', 'floor', 'terms', 'late-pct', 'policy-date', 'period-numbering-from'].filter((k) => this.edited.has(k));
+    // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'floor', 'terms', 'late-pct', 'policy-date', 'period-numbering-from'].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const terms = this.terms().trim();

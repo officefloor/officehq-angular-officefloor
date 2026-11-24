@@ -8,7 +8,7 @@ import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.statement.Rollup;
 
 /**
- * Moves one claim's status (open, settle or void) and writes its audit records; shared by the
+ * Moves one claim's status (open, settle, approve, reject or void) and writes its audit records; shared by the
  * single status change and the bulk open. A refusal throws before anything is written.
  */
 final class ClaimStatusChanger {
@@ -17,6 +17,11 @@ final class ClaimStatusChanger {
 
     static Claim change(String sheet, String user, String action, long id, ClaimStore store, PeriodStore periods,
             SettingsStore settings, Audit audit, Rollup rollup) throws InvalidClaimException {
+        return change(sheet, user, action, null, id, store, periods, settings, audit, rollup);
+    }
+
+    static Claim change(String sheet, String user, String action, String reason, long id, ClaimStore store,
+            PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup) throws InvalidClaimException {
         Claim claim = store.find(sheet, id);
         if (claim == null) throw new InvalidClaimException("No such claim on this sheet.");
         ClaimGuard.notClosed(periods, sheet, LocalDate.parse(claim.date()));
@@ -34,19 +39,38 @@ final class ClaimStatusChanger {
                 if (user.equals(claim.openedBy()))
                     throw new InvalidClaimException("You opened this claim; someone else must settle it.");
                 // A clerk settles only within the sheet's clerk limit; a due of n/a is within any limit.
+                // Above it the claim goes PENDING, for a steward to approve or reject.
+                boolean pending = false;
                 if (!Role.STEWARD.equals(settings.role(sheet, user))) {
                     Long limit = settings.clerkLimit(sheet);
                     Long figure = limit == null ? null : rollup.settleFigure(sheet, claim);
                     Long due = figure == null ? null : figure + rollup.lateCents(sheet, claim, figure);
-                    if (due != null && due > limit)
-                        throw new InvalidClaimException("The due is above the clerk limit; a steward must settle it.");
+                    pending = due != null && due > limit;
                 }
+                to = pending ? "PENDING" : "SETTLED";
+                event = pending ? "CLAIM_PENDING" : "CLAIM_SETTLED";
+            }
+            case "approve" -> {
+                if (!"PENDING".equals(from)) throw new InvalidClaimException("Only a pending claim can be approved.");
+                if (!Role.STEWARD.equals(settings.role(sheet, user)))
+                    throw new InvalidClaimException("Only a steward can approve a pending claim.");
+                if (user.equals(claim.openedBy()))
+                    throw new InvalidClaimException("You opened this claim; someone else must approve it.");
                 to = "SETTLED";
-                event = "CLAIM_SETTLED";
+                event = "CLAIM_APPROVED";
+            }
+            case "reject" -> {
+                if (!"PENDING".equals(from)) throw new InvalidClaimException("Only a pending claim can be rejected.");
+                if (!Role.STEWARD.equals(settings.role(sheet, user)))
+                    throw new InvalidClaimException("Only a steward can reject a pending claim.");
+                reason = reason == null ? "" : reason.trim();
+                if (reason.isEmpty()) throw new InvalidClaimException("Give a reason for the rejection.");
+                to = "OPEN";
+                event = "CLAIM_REJECTED";
             }
             case "void" -> {
-                if (!"DRAFT".equals(from) && !"OPEN".equals(from))
-                    throw new InvalidClaimException("Only a draft or open claim can be voided.");
+                if (!"DRAFT".equals(from) && !"OPEN".equals(from) && !"PENDING".equals(from))
+                    throw new InvalidClaimException("Only a draft, open or pending claim can be voided.");
                 to = "VOID";
                 event = "CLAIM_VOIDED";
             }
@@ -61,16 +85,16 @@ final class ClaimStatusChanger {
             Long figure = rollup.settleFigure(sheet, claim);
             fixed = figure == null ? null : figure + rollup.lateCents(sheet, claim, figure);
         }
-        boolean changed = "SETTLED".equals(to) ? store.settle(sheet, id, user, fixed)
-                : "OPEN".equals(to) ? store.open(sheet, id, user)
+        boolean changed = "SETTLED".equals(to) ? store.settle(sheet, id, from, user, fixed)
+                : "open".equals(action) ? store.open(sheet, id, user)
                 : store.changeStatus(sheet, id, from, to);
         if (!changed)
             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
         // Opening numbers the claim; voiding keeps its number (never reused), carried on its audit line.
         String due = "SETTLED".equals(to) ? store.find(sheet, id).due() : claim.due();
         String number = claim.number();
-        if ("OPEN".equals(to)) number = store.number(sheet, id, numberingSequence(sheet, claim, periods, settings));
-        String openedBy = "OPEN".equals(to) ? user : claim.openedBy();
+        if ("open".equals(action)) number = store.number(sheet, id, numberingSequence(sheet, claim, periods, settings));
+        String openedBy = "open".equals(action) ? user : claim.openedBy();
         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
                 number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn());
         Claim saved = store.find(sheet, id);
@@ -78,6 +102,9 @@ final class ClaimStatusChanger {
         if ("SETTLED".equals(to)) {
             fields = java.util.Arrays.copyOf(fields, fields.length + 1);
             fields[fields.length - 1] = "due=" + (due == null ? "n/a" : due);
+        } else if ("reject".equals(action)) {
+            fields = java.util.Arrays.copyOf(fields, fields.length + 1);
+            fields[fields.length - 1] = "reason=" + reason;
         }
         audit.change(event, sheet, user, fields);
         rollup.audit(sheet, user, before);

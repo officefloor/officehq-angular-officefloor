@@ -134,9 +134,10 @@ public class Rollup {
                 settings.policyDate(sheetId));
     }
 
-    /** True when the claim counts in live totals: OPEN or SETTLED, but not OPEN while its person is held. */
+    /** True when the claim counts in live totals: OPEN, PENDING or SETTLED, but not OPEN or PENDING while its person is held. */
     static boolean counts(Claim c, boolean held) {
-        return "SETTLED".equals(c.status()) || ("OPEN".equals(c.status()) && !held);
+        return "SETTLED".equals(c.status())
+                || (("OPEN".equals(c.status()) || "PENDING".equals(c.status())) && !held);
     }
 
     /** Record the figures that moved since {@code before}; nothing when none did. */

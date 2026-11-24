@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, isCorrection, overdue, toCents } from '../claims/claims';
+import { Claim, bound, isCorrection, overdue, toCents } from '../claims/claims';
 
 export interface Rate {
   grade: string;
@@ -67,7 +67,7 @@ function daysBetween(from: string, to: string): number {
   return Math.round((utc(to) - utc(from)) / 86_400_000);
 }
 
-/** The late charge in cents on an OPEN claim past its due-by whose figure is {@code figure}: the
+/** The late charge in cents on an OPEN or PENDING claim past its due-by whose figure is {@code figure}: the
  *  late percent of the figure for every full 30 days it is overdue, rounded as the policy date says; else 0.
  *  It is never bound by a statement: it follows the sheet's today. A correction carries none. */
 export function lateCents(c: Claim, figure: number, late: LateTerms): number {
@@ -84,7 +84,7 @@ export function lateCents(c: Claim, figure: number, late: LateTerms): number {
  *  figure applies. A settled or bound figure is never moved by the floor; a correction has no floor. */
 export function claimFigureCents(c: Claim, grade: string, rates: Rate[], floor: number, policy: string | null): number | undefined {
   if (c.status === 'SETTLED' && c.due !== null) return toCents(c.due);
-  if (c.stated) return c.statedDue === null ? undefined : toCents(c.statedDue);
+  if (bound(c)) return c.statedDue === null ? undefined : toCents(c.statedDue);
   const bp = rateOn(rates, grade, c.date);
   if (bp === undefined) return undefined;
   const due = dueCents(toCents(c.amount), bp, roundsHalfUp(c, policy));
