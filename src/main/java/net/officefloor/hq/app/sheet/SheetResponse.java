@@ -278,7 +278,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public record CrewMemberRow(long personId, String name) {
     }
 
-    /** One of the sheet's crews: its name, its lead's id and name ("" when the lead is no longer on the
+    /** One of the sheet's crews: its name, its lead's id and shown name, "<name> (<grade>)" ("" when the lead is no longer on the
      *  sheet), its members in the order added and its due-total (the lead's and the members' due-totals
      *  added up, n/a skipped, two decimals). */
     public record CrewRow(String name, long leadId, String lead, List<CrewMemberRow> members, String dueTotal) {
@@ -303,7 +303,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
             }
             BigDecimal due = in.stream().map(PersonResponse::dueTotal).filter(d -> d != null && !"n/a".equals(d))
                     .map(BigDecimal::new).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
-            return new CrewRow(c.getName(), c.getLeadId(), lead == null ? "" : lead.name(), members,
+            return new CrewRow(c.getName(), c.getLeadId(), lead == null ? "" : lead.shownName(), members,
                     due.toPlainString());
         }).toList();
     }

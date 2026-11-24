@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 /** Respond with every person of the sheet's tree whose name or an alias contains the text (case
  *  ignored): this sheet's people first in list order, then the other sheets' by sheet id, each line
- *  "sheet-id name due-total" with the due-total as that sheet shows it. Reads only. */
+ *  "sheet-id name (grade) due-total" (the grade in force on that sheet's today) with the due-total as that sheet shows it. Reads only. */
 public class RespondWithTreeSearch {
 
     public void respond(@PathVariable("sheetId") String sheetId,
@@ -51,7 +51,7 @@ public class RespondWithTreeSearch {
                 Person person = byId.get(p.id());
                 if (matches(p.name(), needle) || (person != null
                         && person.getAliases().stream().anyMatch(a -> matches(a.getAlias(), needle)))) {
-                    lines.add(sid + " " + p.name() + " " + p.dueTotal());
+                    lines.add(sid + " " + p.shownName() + " " + p.dueTotal());
                 }
             }
         }

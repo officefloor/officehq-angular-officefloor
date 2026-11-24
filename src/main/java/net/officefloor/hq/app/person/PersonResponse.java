@@ -132,20 +132,25 @@ public record PersonResponse(long id, String name, String grade, long version, S
 
     /** The person with their {@code patrons} (in the order they were named) and backing. Each patron
      *  carries a share: 100.00 split equally, each rounded half to even to two decimals, with the
-     *  remainder given to the first-named. The patrons show as "<name> <share>", sorted by name, comma
+     *  remainder given to the first-named. The patrons show as "<name> (<grade>) <share>", sorted by name, comma
      *  and space separated. Backing is the sum over the patrons of the patron's figure (their SETTLED
      *  claims dated within the 90 days up to and including the sheet's {@code today}, each at its
      *  frozen (settled) figure, skipping n/a) times their share / 100, rounded half to even. */
+    /** The name as the screen shows it: "<name> (<grade in force on the sheet's today>)". */
+    public String shownName() {
+        return name + " (" + grade + ")";
+    }
+
     public PersonResponse withPatrons(List<PersonResponse> patronsOf, LocalDate today) {
         List<BigDecimal> shares = shares(patronsOf.size());
         List<String[]> entries = new java.util.ArrayList<>();
         for (int i = 0; i < patronsOf.size(); i++) {
-            entries.add(new String[] { patronsOf.get(i).name(), shares.get(i).toPlainString() });
+            entries.add(new String[] { patronsOf.get(i).name(), shares.get(i).toPlainString(), patronsOf.get(i).shownName() });
         }
         String names = entries.stream()
                 .sorted(java.util.Comparator.comparing((String[] e) -> e[0].toLowerCase(java.util.Locale.ROOT))
                         .thenComparing(e -> e[0]))
-                .map(e -> e[0] + " " + e[1])
+                .map(e -> e[2] + " " + e[1])
                 .collect(java.util.stream.Collectors.joining(", "));
         LocalDate from = today == null ? null : today.minusDays(89);
         BigDecimal backingSum = BigDecimal.ZERO;

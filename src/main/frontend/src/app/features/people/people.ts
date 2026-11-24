@@ -168,7 +168,7 @@ import { ColumnPrefs, PERSON_COLUMNS, PersonColumn } from '../../core/column-pre
                 [checked]="isSelected(p)"
                 (change)="onSelect(p, $event)"
               />
-              <span data-testid="person-name">{{ p.name }}</span>
+              <span data-testid="person-name">{{ p.name }} ({{ p.grade }})</span>
               — grade <span data-testid="person-grade">{{ p.grade }}</span>
               @if (col('terms')) {— own terms <span data-testid="person-terms">{{ p.terms }}</span>}
               <label [for]="'person-inline-grade-' + p.id">Grade from today</label>
