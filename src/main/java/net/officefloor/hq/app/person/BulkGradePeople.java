@@ -23,7 +23,7 @@ public class BulkGradePeople {
     public void grade(@Val BulkGradeRequest selected, @Val Sheet sheet, PersonRepository people,
             ClaimRepository claims, RateRepository rates, StatementRepository statements, Audit audit,
             net.officefloor.hq.app.setting.SheetRoleRepository roles,
-            HttpServletRequest http, Out<BulkGradeResult> resultOut) {
+            HttpServletRequest http, Out<BulkGradeResult> resultOut) throws InvalidPersonException {
         String user = Audit.user(http);
         if (sheet.isArchived() || net.officefloor.hq.app.setting.SheetRole.VIEWER.equals(roles.roleOf(sheet.getId(), user))) {
             resultOut.set(new BulkGradeResult(0));
@@ -32,6 +32,15 @@ public class BulkGradePeople {
         Set<Long> ids = new HashSet<>(selected.personIds());
         LocalDate today = sheet.getToday();
         int graded = 0;
+        // a retired grade cannot be chosen: refused when it would be recorded for anyone selected
+        if (sheet.isGradeRetired(selected.grade())) {
+            for (Person person : people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId())) {
+                if (ids.contains(person.getId())
+                        && (selected.fromDate() != null || !selected.grade().equals(person.gradeOn(today)))) {
+                    throw new InvalidPersonException(PersonChecks.retiredGrade(selected.grade()));
+                }
+            }
+        }
         for (Person person : people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId())) {
             if (!ids.contains(person.getId())) {
                 continue;

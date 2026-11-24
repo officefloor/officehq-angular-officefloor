@@ -35,7 +35,11 @@ public class ImportPeople {
             PersonRequest request = line.person();
             Person person = people.findBySheetIdAndNameOrAlias(sheet.getId(), request.name()).orElse(null);
             String reason = null;
-            if (person != null) {
+            String lineGrade = line.gradeBlank() ? sheet.defaultGradeOrA() : request.grade();
+            boolean gradeChosen = person == null || !lineGrade.equals(person.gradeOn(sheet.getToday()));
+            if (gradeChosen && sheet.isGradeRetired(lineGrade)) {
+                reason = PersonChecks.retiredGrade(lineGrade);
+            } else if (person != null) {
                 if (!seen.add(person.getId())) {
                     reason = person.getName() + " is already in this paste.";
                 } else if (tree.takenInTree(sheet.getId(), person.getName()) || tree.aliasClashes(person)) {

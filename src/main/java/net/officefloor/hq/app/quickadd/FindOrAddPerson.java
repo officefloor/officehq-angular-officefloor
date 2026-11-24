@@ -31,6 +31,10 @@ public class FindOrAddPerson {
         if (found == null) {
             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
             String grade = sheet.defaultGradeOrA();
+            if (sheet.isGradeRetired(grade)) {
+                throw new net.officefloor.hq.app.person.InvalidPersonException(
+                        net.officefloor.hq.app.person.PersonChecks.retiredGrade(grade));
+            }
             Person added = new Person(sheet.getId(), request.name(), grade);
             added.setPosition(people.nextPosition(sheet.getId()));
             found = people.save(added);

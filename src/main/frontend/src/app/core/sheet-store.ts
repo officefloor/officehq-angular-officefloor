@@ -402,6 +402,8 @@ export interface SheetDto {
   reviewSla: string;
   /** The most OPEN or PENDING claims a person may have, a whole number ('' when none). Not dated. */
   maxOpen: string;
+  /** The sheet's retired grades, sorted: none of them can be chosen for a person. */
+  retiredGrades: Grade[];
   /** The score thresholds, whole numbers ('' when blank). Not dated. */
   scoreMid: string;
   scoreHigh: string;
@@ -1776,6 +1778,14 @@ export class SheetStore {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/void-reasons`, { reason }),
+    );
+  }
+
+  /** Retire a grade on the sheet: it can no longer be chosen for a person. */
+  async retireGrade(grade: Grade): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/grades/retire`, { grade }),
     );
   }
 

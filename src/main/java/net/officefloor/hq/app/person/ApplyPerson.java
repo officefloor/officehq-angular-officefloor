@@ -26,6 +26,11 @@ public class ApplyPerson {
         if (request.version() == null || request.version() != person.getVersion()) {
             throw new PersonConflictException(STALE);
         }
+        // a retired grade cannot be chosen; leaving it as the row showed it, with no from-date, is no choice
+        boolean gradeChosen = request.from() != null || !request.grade().equals(person.gradeOn(sheet.getToday()));
+        if (gradeChosen && sheet.isGradeRetired(request.grade())) {
+            throw new InvalidPersonException(PersonChecks.retiredGrade(request.grade()));
+        }
         boolean taken = repository.findBySheetIdAndNameKey(person.getSheetId(), Person.nameKey(request.name()))
                 .filter(other -> !other.getId().equals(person.getId()))
                 .isPresent()

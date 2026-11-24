@@ -12,6 +12,7 @@ import { GeneratePlans } from '../plans/generate-plans';
 import { Delegations } from '../delegations/delegations';
 import { Holidays } from '../holidays/holidays';
 import { VoidReasons } from '../void-reasons/void-reasons';
+import { Grades } from '../grades/grades';
 import { Notes } from '../notes/notes';
 import { Templates } from '../templates/templates';
 import { Pools } from '../pools/pools';
@@ -36,7 +37,7 @@ import { SheetCompare } from '../summary/sheet-compare';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [Dashboard, DuplicateClaims, AuditViewer, ActivityViewer, ImportRates, ImportOpenings, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkVoid, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Notes, Templates, Pools, Crews, Header, People, Periods, Rates, Settings, Summary, SnapshotCompare, SheetCompare],
+  imports: [Dashboard, DuplicateClaims, AuditViewer, ActivityViewer, ImportRates, ImportOpenings, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkVoid, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Grades, Notes, Templates, Pools, Crews, Header, People, Periods, Rates, Settings, Summary, SnapshotCompare, SheetCompare],
   template: `
     @if (session.user(); as user) {
       <app-header />
@@ -129,6 +130,7 @@ import { SheetCompare } from '../summary/sheet-compare';
           <app-templates />
           <app-pools />
           <app-crews />
+          <app-grades />
           <app-rates />
           <app-import-rates />
           <app-periods />

@@ -12,6 +12,11 @@ public final class PersonChecks {
     private PersonChecks() {
     }
 
+    /** The refusal of choosing {@code grade} when it is retired on the sheet. */
+    public static String retiredGrade(String grade) {
+        return "Grade " + grade + " is retired: it cannot be chosen.";
+    }
+
     /** The person's checked values (name trimmed); refuses an empty name or an unknown grade. */
     public static PersonRequest check(PersonRequest request) throws InvalidPersonException {
         String name = request == null || request.name() == null ? "" : request.name().trim();

@@ -49,6 +49,12 @@ public class Sheet {
     @Column(name = "reason", nullable = false)
     private java.util.Set<String> voidReasons = new java.util.HashSet<>();
 
+    /** The sheet's retired grades: none of them can be chosen for a person. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "sheet_retired_grade", joinColumns = @JoinColumn(name = "sheet_id"))
+    @Column(name = "grade", nullable = false)
+    private java.util.Set<String> retiredGrades = new java.util.HashSet<>();
+
     /** The sheet's notes, in the order they were added. */
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "sheet_note", joinColumns = @JoinColumn(name = "sheet_id"))
@@ -390,6 +396,24 @@ public class Sheet {
         return voidReasons == null ? List.of() : voidReasons.stream().sorted().toList();
     }
 
+    /** The sheet's retired grades, sorted. */
+    public List<String> getRetiredGrades() {
+        return retiredGrades == null ? List.of() : retiredGrades.stream().sorted().toList();
+    }
+
+    /** Whether {@code grade} is retired on the sheet. */
+    public boolean isGradeRetired(String grade) {
+        return retiredGrades != null && retiredGrades.contains(grade);
+    }
+
+    /** Retire {@code grade}; false when it already is. */
+    public boolean retireGrade(String grade) {
+        if (retiredGrades == null) {
+            retiredGrades = new java.util.HashSet<>();
+        }
+        return retiredGrades.add(grade);
+    }
+
     /** Put {@code reason} on the list of void reasons; false when it is already there. */
     public boolean addVoidReason(String reason) {
         if (voidReasons == null) {
@@ -663,9 +687,9 @@ public class Sheet {
         this.defaultGrade = defaultGrade;
     }
 
-    /** The grade a new person takes when none is given: the default grade, or A when blank. */
+    /** The grade a new person takes when none is given: the default grade, or A when blank or retired. */
     public String defaultGradeOrA() {
-        return defaultGrade == null || defaultGrade.isEmpty() ? "A" : defaultGrade;
+        return defaultGrade == null || defaultGrade.isEmpty() || isGradeRetired(defaultGrade) ? "A" : defaultGrade;
     }
 
     /** The review SLA in whole days (null: none): a REVIEW claim whose review day plus this many days
@@ -1032,6 +1056,9 @@ public class Sheet {
         }
         if (voidReasons != null) {
             copy.voidReasons.addAll(voidReasons);
+        }
+        if (retiredGrades != null) {
+            copy.retiredGrades.addAll(retiredGrades);
         }
         getTemplates().forEach(t -> copy.templates.add(new ClaimTemplate(t.getName(), t.getAmount(), t.getNote())));
         getPools().forEach(p -> copy.pools.add(new Pool(p.getName(), p.getSeq())));

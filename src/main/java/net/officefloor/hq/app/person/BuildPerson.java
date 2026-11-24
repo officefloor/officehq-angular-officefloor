@@ -8,6 +8,9 @@ public class BuildPerson {
 
     public void build(@Val PersonRequest request, @Val Sheet sheet, PersonRepository repository, SheetTree tree)
             throws InvalidPersonException {
+        if (sheet.isGradeRetired(request.grade())) {
+            throw new InvalidPersonException(PersonChecks.retiredGrade(request.grade()));
+        }
         if (repository.nameOrAliasTaken(sheet.getId(), request.name())) {
             throw new InvalidPersonException(ApplyPerson.NAME_IN_USE);
         }

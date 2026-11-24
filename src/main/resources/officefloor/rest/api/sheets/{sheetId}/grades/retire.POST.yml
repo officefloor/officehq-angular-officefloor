@@ -1,0 +1,20 @@
+# Retire a grade on the sheet: it can no longer be chosen for a person (people on it keep it). Validate
+# first so an unknown grade is refused (400) and nothing is written; a grade already retired is refused too.
+validate:
+  class: net.officefloor.hq.app.setting.ValidateGradeRetire
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.setting.ApplyGradeRetire
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.setting.AuditGradeRetired
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]
