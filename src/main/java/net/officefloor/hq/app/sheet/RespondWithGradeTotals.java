@@ -23,15 +23,18 @@ public class RespondWithGradeTotals {
 
     public void respond(@PathVariable("sheetId") String sheetId, SheetRepository sheets, PersonRepository people,
             ClaimRepository claims, RateRepository rates, StatementRepository statements, PeriodRepository periods,
-            PatronRepository patrons, ObjectResponse<GradeTotalsResponse> response) {
+            PatronRepository patrons, net.officefloor.hq.app.history.SheetHistories histories,
+            jakarta.servlet.http.HttpServletRequest http, ObjectResponse<GradeTotalsResponse> response) {
         String id = sheetId.trim();
         Sheet sheet = id.isEmpty() ? null : sheets.findById(id).orElse(null);
         if (sheet == null) {
             response.send(new GradeTotalsResponse(false, Map.of()));
             return;
         }
+        java.time.LocalDate preview = PreviewDate.of(http);
         List<Person> persons = people.findBySheetIdOrderByPositionAscIdAsc(id);
-        SheetResponse shown = SheetResponse.from(sheet, persons, claims.findBySheetIdOrderByListedDescIdDesc(id),
+        SheetResponse shown = preview != null ? SheetResponse.of(histories.preview(sheet, preview), "")
+                : SheetResponse.from(sheet, persons, claims.findBySheetIdOrderByListedDescIdDesc(id),
                 rates.findInForce(id), statements.findBySheetIdOrderByIdAsc(id),
                 periods.findBySheetIdOrderByFromAsc(id), List.of(), patrons.findBySheetIdOrderByIdAsc(id));
         Map<String, BigDecimal> sums = new LinkedHashMap<>();

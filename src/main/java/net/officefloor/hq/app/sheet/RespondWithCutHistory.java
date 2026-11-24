@@ -33,6 +33,7 @@ public class RespondWithCutHistory {
     public void respond(@PathVariable("sheetId") String sheetId,
             @RequestParam(value = "asOf", required = false) String asOf, SheetRepository sheets,
             PersonRepository people, PeriodRepository periods, SheetHistories histories,
+            jakarta.servlet.http.HttpServletRequest http,
             ObjectResponse<CutHistoryResponse> response) throws InvalidTodayException {
         Sheet sheet = sheets.findById(sheetId.trim()).orElse(null);
         if (sheet == null) {
@@ -49,6 +50,11 @@ public class RespondWithCutHistory {
                 throw new InvalidTodayException("The as-of date must be a real date (yyyy-mm-dd).");
             }
             SheetState state = histories.asOf(sheet, today);
+            shown = SheetResponse.pools(state.sheet, state.people);
+            ended = state.periods;
+        } else if (PreviewDate.of(http) != null) {
+            today = PreviewDate.of(http);
+            SheetState state = histories.preview(sheet, today);
             shown = SheetResponse.pools(state.sheet, state.people);
             ended = state.periods;
         } else {

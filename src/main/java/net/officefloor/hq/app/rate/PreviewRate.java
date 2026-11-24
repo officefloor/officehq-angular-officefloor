@@ -25,16 +25,28 @@ public class PreviewRate {
 
     public void preview(@PathVariable("sheetId") String sheetId, @Val RatePreviewInput input, SheetRepository sheets,
             PersonRepository people, ClaimRepository claims, RateRepository rates,
+            net.officefloor.hq.app.history.SheetHistories histories, jakarta.servlet.http.HttpServletRequest http,
             ObjectResponse<RatePreviewResponse> response) {
         String id = sheetId.trim();
         Sheet sheet = sheets.findById(id).orElse(null);
         int count = 0;
         BigDecimal diff = BigDecimal.ZERO;
         if (sheet != null) {
-            Map<Long, Person> byId = people.findBySheetIdOrderByPositionAscIdAsc(id).stream()
-                    .collect(Collectors.toMap(Person::getId, Function.identity()));
+            java.time.LocalDate previewDate = net.officefloor.hq.app.sheet.PreviewDate.of(http);
+            List<Person> persons = people.findBySheetIdOrderByPositionAscIdAsc(id);
             List<Rate> sheetRates = rates.findInForce(id);
-            for (Claim claim : claims.findBySheetIdOrderByListedDescIdDesc(id)) {
+            List<Claim> listed = claims.findBySheetIdOrderByListedDescIdDesc(id);
+            if (previewDate != null) {
+                // the user's preview: the current records as if the sheet's today were that date
+                net.officefloor.hq.app.history.SheetState state = histories.preview(sheet, previewDate);
+                sheet = state.sheet;
+                persons = state.people;
+                sheetRates = state.rates;
+                listed = state.claims;
+            }
+            Map<Long, Person> byId = persons.stream()
+                    .collect(Collectors.toMap(Person::getId, Function.identity()));
+            for (Claim claim : listed) {
                 ClaimStatus status = claim.getStatus();
                 if ((status != ClaimStatus.OPEN && status != ClaimStatus.PENDING) || claim.isBound()) {
                     continue;

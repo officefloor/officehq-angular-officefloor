@@ -119,6 +119,22 @@ import { SheetCompare } from '../summary/sheet-compare';
           @if (asOfError()) {
             <p role="alert" data-testid="asof-error">{{ asOfError() }}</p>
           }
+          <form (submit)="setPreview($event)" aria-label="Preview date">
+            <label for="preview-date">Preview as if today were</label>
+            <input
+              id="preview-date"
+              type="date"
+              data-testid="preview-date"
+              [value]="previewInput()"
+              (input)="onPreviewInput($event)"
+            />
+            <button type="submit" data-testid="preview-set">Set preview</button>
+            <button type="button" data-testid="preview-clear" (click)="clearPreview()">Clear preview</button>
+          </form>
+          <p>Preview: <strong data-testid="sheet-preview">{{ sheets.shownPreview() }}</strong></p>
+          @if (previewError()) {
+            <p role="alert" data-testid="preview-error">{{ previewError() }}</p>
+          }
           <app-summary />
           <app-sheet-compare />
           <app-snapshot-compare />
@@ -183,6 +199,8 @@ export class Home {
   protected readonly todayInput = signal('');
   protected readonly asOfInput = signal('');
   protected readonly asOfError = signal('');
+  protected readonly previewInput = signal('');
+  protected readonly previewError = signal('');
   protected readonly cloneTo = signal('');
   /** The id the sheet was last cloned to ('' while a clone runs or after a refused one). */
   protected readonly clonedTo = signal('');
@@ -215,6 +233,38 @@ export class Home {
       await this.sheets.setAsOf(date);
     } catch {
       this.asOfError.set('The sheet could not be shown as of that date: it must be a real date.');
+    }
+  }
+
+  protected onPreviewInput(e: Event): void {
+    this.previewInput.set((e.target as HTMLInputElement).value);
+    this.previewError.set('');
+  }
+
+  /** Preview every figure as if the sheet's today were the date typed (this user's screen only). */
+  protected async setPreview(e: Event): Promise<void> {
+    e.preventDefault();
+    this.previewError.set('');
+    const date = this.previewInput().trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      this.previewError.set('Type a date (yyyy-mm-dd) to preview the sheet on.');
+      return;
+    }
+    try {
+      await this.sheets.setPreview(date);
+    } catch {
+      this.previewError.set('The sheet could not be previewed on that date: it must be a real date.');
+    }
+  }
+
+  /** Stop previewing: show the figures on the sheet's real today again. */
+  protected async clearPreview(): Promise<void> {
+    this.previewError.set('');
+    this.previewInput.set('');
+    try {
+      await this.sheets.setPreview('');
+    } catch {
+      this.previewError.set('The sheet could not be re-read.');
     }
   }
 

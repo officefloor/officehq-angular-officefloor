@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
+import { PreviewDate } from './preview-date';
 
 export type Grade = 'A' | 'B' | 'C';
 
@@ -693,7 +694,31 @@ export class SheetStore {
   /** The as-of date the sheet now in {@link current} was read at ('' when read as it is now): it follows
    *  {@link asOf} once the re-read sheet has arrived, so what is shown (and exported) is the as-of sheet. */
   readonly shownAsOf = signal('');
+  private readonly previewDate = inject(PreviewDate);
+  /** The preview date of this user's screen (yyyy-MM-dd; '' when off): while set, every figure is shown
+   *  as if the sheet's today were that date, over the sheet's current records; changes still use the
+   *  sheet's real today. Sent with every request (see {@link PreviewDate}). */
+  readonly preview = this.previewDate.date.asReadonly();
+  /** The preview date the sheet now in {@link current} was read under ('' when none). */
+  readonly shownPreview = signal('');
   private seq = 0;
+
+  /** Preview the sheet as if its today were a date ('' to stop), re-reading the active sheet. */
+  async setPreview(date: string): Promise<void> {
+    const was = this.previewDate.date();
+    this.previewDate.date.set(date);
+    const sheet = this.current();
+    if (!sheet) {
+      this.shownPreview.set(date);
+      return;
+    }
+    try {
+      await this.load(sheet.id);
+    } catch (e) {
+      this.previewDate.date.set(was);
+      throw e;
+    }
+  }
 
   /** Show the sheet as of a date ('' to show it as it is now), re-reading the active sheet. */
   async setAsOf(date: string): Promise<void> {
@@ -734,6 +759,7 @@ export class SheetStore {
     this.selectedClaims.set(new Set());
     this.selectedPeople.set(new Set());
     const asOf = this.asOf();
+    const preview = this.previewDate.date();
     const sheet = await firstValueFrom(
       this.http.put<SheetDto>(
         `/api/sheets/${encodeURIComponent(id)}`,
@@ -745,6 +771,7 @@ export class SheetStore {
       this.current.set(sheet);
       this.addedHere.set(new Set());
       this.shownAsOf.set(asOf);
+      this.shownPreview.set(preview);
     }
   }
 

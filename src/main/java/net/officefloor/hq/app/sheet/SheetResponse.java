@@ -75,6 +75,13 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades);
     }
 
+    /** The sheet showing {@code shownToday} as its today (a preview keeps the sheet's real today on show). */
+    public SheetResponse withToday(String shownToday) {
+        return new SheetResponse(id, shownToday, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
+                floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades);
+    }
+
     /** The sheet with the notes {@code sheet} holds that were added while its today was on or before
      *  {@code asOf} (every note when null), newest first. */
     public SheetResponse withNotesOf(Sheet sheet, LocalDate asOf) {

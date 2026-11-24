@@ -34,8 +34,9 @@ public class RespondWithSheetAsOf {
             PatronRepository patrons, PersonWatchRepository watches, DelegationRepository delegations,
             net.officefloor.hq.app.person.SheetTree tree, HttpServletRequest http, ObjectResponse<SheetResponse> response) throws InvalidTodayException {
         if (asOf == null || asOf.isBlank()) {
+            PreviewDate.required(http); // a preview date sent must be a real one
             new RespondWithSheet().respond(sheet, people, claims, rates, statements, periods, roles, patrons, watches,
-                    delegations, tree, http, response);
+                    delegations, tree, histories, http, response);
             return;
         }
         LocalDate date;

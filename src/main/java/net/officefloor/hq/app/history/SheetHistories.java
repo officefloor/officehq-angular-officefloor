@@ -102,6 +102,18 @@ public class SheetHistories {
         return state;
     }
 
+    /** The sheet's current records with {@code date} standing in for its today (a user's preview date):
+     *  whatever the date, nothing held is used, only what the store holds now, with the rates its ancestors
+     *  hold now. Detached: never saved. */
+    public SheetState preview(Sheet sheet, LocalDate date) {
+        SheetState state = SheetState.restore(capture(sheet));
+        state.sheet.setToday(date);
+        state.sheet.setParent(sheet.getParent());
+        state.sheet.setClonedFrom(sheet.getClonedFrom());
+        state.rates.addAll(rates.findAncestorRates(sheet.getId()));
+        return state;
+    }
+
     /** The rates the sheet inherits (see {@link RateRepository#findAncestorRates}) as each sheet up the
      *  chain held them at the end of {@code date}. The chain is the one named now: a parent is not dated. */
     public java.util.List<net.officefloor.hq.app.rate.Rate> ancestorRatesAsOf(String sheetId, LocalDate date) {

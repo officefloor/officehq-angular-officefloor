@@ -48,7 +48,9 @@ public class RespondWithConsolidated {
     public void respond(@PathVariable("sheetId") String sheetId, SheetRepository sheets, PersonRepository people,
             ClaimRepository claims, RateRepository rates, StatementRepository statements, PeriodRepository periods,
             PatronRepository patrons, @RequestParam(value = "asOf", required = false) String asOf,
-            SheetHistories histories, ObjectResponse<ConsolidatedResponse> response) throws InvalidTodayException {
+            SheetHistories histories, jakarta.servlet.http.HttpServletRequest http,
+            ObjectResponse<ConsolidatedResponse> response) throws InvalidTodayException {
+        LocalDate preview = PreviewDate.of(http);
         LocalDate date = null;
         if (asOf != null && !asOf.isBlank()) {
             try {
@@ -79,6 +81,7 @@ public class RespondWithConsolidated {
             }
             String id = sheet.getId();
             SheetResponse shown = date != null ? SheetResponse.of(histories.asOf(sheet, date), "")
+                    : preview != null ? SheetResponse.of(histories.preview(sheet, preview), "")
                     : SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(id),
                     claims.findBySheetIdOrderByListedDescIdDesc(id), rates.findInForce(id),
                     statements.findBySheetIdOrderByIdAsc(id), periods.findBySheetIdOrderByFromAsc(id), List.of(),

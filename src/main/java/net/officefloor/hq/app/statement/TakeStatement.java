@@ -48,6 +48,8 @@ public class TakeStatement {
         List<Claim> basisClaims = theirs;
         List<Rate> basisRates = rates.findInForce(sheet.getId());
         List<Person> basisPeople = people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId());
+        List<Claim> basisAll = null; // every claim of the sheet, read only when a share needs it
+        List<Statement> basisStatements = null;
         if (date.isBefore(today)) {
             SheetHistory held = history.findFirstBySheetIdAndHeldOnLessThanEqualOrderByIdDesc(sheet.getId(), date)
                     .orElseThrow(() -> new StatementRefusedException(
@@ -61,6 +63,8 @@ public class TakeStatement {
             basisPeople = state.people;
             basisSheet.setToday(date); // the as-of date stands in for the sheet's today
             basisClaims = state.claimsOf(person.getId());
+            basisAll = state.claims;
+            basisStatements = state.statements;
             basisRates = new java.util.ArrayList<>(state.rates);
             basisRates.addAll(histories.ancestorRatesAsOf(sheet.getId(), date));
         }
@@ -68,6 +72,17 @@ public class TakeStatement {
         String dueTotal = PersonResponse.from(basisPerson, basisClaims, basisRates, basisSheet, List.of(), List.of())
                 .withCap(basisSheet.getCap(), net.officefloor.hq.app.sheet.SheetResponse.cutTotals(basisSheet, basisPeople)
                         .getOrDefault(basisPerson.getId(), BigDecimal.ZERO)).dueTotal();
+        if (basisAll == null) {
+            basisAll = claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId());
+            basisStatements = statements.findBySheetIdOrderByIdAsc(sheet.getId());
+        }
+        if (basisAll.stream().anyMatch(c -> !c.getShares().isEmpty())) {
+            // claim shares move due between people: record the due-total as the sheet shows it
+            long id = basisPerson.getId();
+            dueTotal = net.officefloor.hq.app.sheet.SheetResponse.from(basisSheet, basisPeople, basisAll, basisRates,
+                    basisStatements, List.of()).people().stream().filter(p -> p.id() == id)
+                    .map(PersonResponse::dueTotal).findFirst().orElse(dueTotal);
+        }
         Map<Long, BigDecimal> figures = new HashMap<>();
         for (Claim claim : basisClaims) {
             if (claim.countsFor(basisPerson, date)) {

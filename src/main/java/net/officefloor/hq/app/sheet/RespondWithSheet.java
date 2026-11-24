@@ -15,12 +15,21 @@ import net.officefloor.web.ObjectResponse;
 
 /** Respond with the sheet as the store holds it now, its people in list order (by position) and
  *  each person's claims newest first, with the sheet's rates and the dues they give, each person's patrons and backing,
- *  and the people the signed-in user watches. */
+ *  and the people the signed-in user watches. With the user's preview date (see {@link PreviewDate}) every
+ *  figure is worked out as if the sheet's today were that date; nothing is written for it. */
 public class RespondWithSheet {
 
     public void respond(@Val Sheet sheet, PersonRepository people, ClaimRepository claims, RateRepository rates,
             StatementRepository statements, PeriodRepository periods, SheetRoleRepository roles, PatronRepository patrons,
-            PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations, net.officefloor.hq.app.person.SheetTree tree, HttpServletRequest http, ObjectResponse<SheetResponse> response) {
+            PersonWatchRepository watches, net.officefloor.hq.app.setting.DelegationRepository delegations, net.officefloor.hq.app.person.SheetTree tree, net.officefloor.hq.app.history.SheetHistories histories, HttpServletRequest http, ObjectResponse<SheetResponse> response) {
+        java.time.LocalDate preview = PreviewDate.of(http);
+        if (preview != null) {
+            // the user's preview: the current records shown as if the sheet's today were that date
+            response.send(SheetResponse.of(histories.preview(sheet, preview), Audit.user(http))
+                    .withNotesOf(sheet, null).withClashing(tree.clashingOn(sheet.getId()))
+                    .withToday(sheet.getToday().toString()));
+            return;
+        }
         response.send(SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()),
                 claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId()), rates.findInForce(sheet.getId()),
                 statements.findBySheetIdOrderByIdAsc(sheet.getId()), periods.findBySheetIdOrderByFromAsc(sheet.getId()),
