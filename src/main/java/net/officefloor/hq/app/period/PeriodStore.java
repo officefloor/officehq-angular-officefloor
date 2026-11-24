@@ -22,7 +22,9 @@ public class PeriodStore {
             rs.getBoolean("closed"), money(rs.getObject("closed_cents", Long.class)));
 
     private static String money(Long cents) {
-        return cents == null ? null : String.format("%d.%02d", cents / 100, Math.abs(cents % 100));
+        if (cents == null) return null;
+        long a = Math.abs(cents);
+        return (cents < 0 ? "-" : "") + String.format("%d.%02d", a / 100, a % 100);
     }
 
     /** The sheet's periods, by from-date. */

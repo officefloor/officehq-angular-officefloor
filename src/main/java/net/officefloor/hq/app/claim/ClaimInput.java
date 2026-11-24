@@ -4,10 +4,11 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.regex.Pattern;
 
-/** A validated claim body: amount in cents, date, trimmed note and user. */
-public record ClaimInput(long cents, LocalDate date, String note, String user) {
+/** A validated claim body: amount in cents (negative for a correction), date, trimmed note, user,
+ *  and the number of the claim a correction corrects (null when not a correction). */
+public record ClaimInput(long cents, LocalDate date, String note, String user, Long corrects) {
 
-    private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
+    private static final Pattern AMOUNT = Pattern.compile("-?\\d{1,10}(\\.\\d{1,2})?");
 
     /** Validate the body; a blank date takes {@code today} (the sheet's today). */
     public static ClaimInput of(ClaimRequest request, LocalDate today) throws InvalidClaimException {
@@ -15,13 +16,26 @@ public record ClaimInput(long cents, LocalDate date, String note, String user) {
         String date = request == null || request.date() == null ? "" : request.date().trim();
         String note = request == null || request.note() == null ? "" : request.note().trim();
         String user = request == null || request.user() == null ? "" : request.user().trim();
+        String corrects = request == null || request.corrects() == null ? "" : request.corrects().trim();
         if (user.isEmpty()) throw new InvalidClaimException("Sign in first.");
         if (amount.isEmpty()) throw new InvalidClaimException("Enter an amount.");
         if (!AMOUNT.matcher(amount).matches())
-            throw new InvalidClaimException("Enter an amount of 0.00 or more, with up to two decimals.");
-        String[] parts = amount.split("\\.");
+            throw new InvalidClaimException("Enter an amount with up to two decimals.");
+        boolean negative = amount.startsWith("-");
+        String[] parts = (negative ? amount.substring(1) : amount).split("\\.");
         long cents = Long.parseLong(parts[0]) * 100;
         if (parts.length > 1) cents += Long.parseLong(parts[1].length() == 1 ? parts[1] + "0" : parts[1]);
+        if (negative) cents = -cents;
+        Long corrected = null;
+        if (cents < 0) {
+            if (corrects.isEmpty())
+                throw new InvalidClaimException("A negative amount is a correction; name the settled claim it corrects.");
+            if (!corrects.matches("\\d{1,18}"))
+                throw new InvalidClaimException("Name the claim corrected by its number.");
+            corrected = Long.parseLong(corrects);
+        } else if (!corrects.isEmpty()) {
+            throw new InvalidClaimException("Only a negative amount can correct a claim.");
+        }
         LocalDate d;
         if (date.isEmpty()) {
             d = today;
@@ -33,6 +47,6 @@ public record ClaimInput(long cents, LocalDate date, String note, String user) {
             }
         }
         if (note.length() > 1000) throw new InvalidClaimException("The note is too long.");
-        return new ClaimInput(cents, d, note, user);
+        return new ClaimInput(cents, d, note, user, corrected);
     }
 }

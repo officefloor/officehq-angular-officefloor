@@ -24,6 +24,8 @@ export interface Claim {
   stated: boolean;
   /** The figure the statement bound it to (two decimals); null when unbound or bound with no rate. */
   statedDue: string | null;
+  /** The number of the settled claim this correction (a negative amount) corrects; null when it is not a correction. */
+  corrects: number | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -41,6 +43,13 @@ export interface ClaimValues {
   amount: string;
   date: string;
   note: string;
+  /** The number of the settled claim a correction corrects; blank when not a correction. */
+  corrects: string;
+}
+
+/** True when the claim is a correction: its amount is negative. */
+export function isCorrection(c: Claim): boolean {
+  return c.amount.startsWith('-');
 }
 
 /** The claim's due-by (yyyy-mm-dd): its date plus the terms in days. */
@@ -54,15 +63,17 @@ export function overdue(c: Claim, terms: number, today: string | null): boolean 
   return c.status === 'OPEN' && today !== null && dueBy(c.date, terms) < today;
 }
 
-/** A shown amount ("12.34") in whole cents. */
+/** A shown amount ("12.34", "-1.50") in whole cents. */
 export function toCents(amount: string): number {
+  if (amount.startsWith('-')) return -toCents(amount.slice(1));
   const [whole, frac = ''] = amount.split('.');
   return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
 }
 
 /** Whole cents as an amount with two decimals. */
 export function money(cents: number): string {
-  return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
+  const a = Math.abs(cents);
+  return `${cents < 0 ? '-' : ''}${Math.floor(a / 100)}.${String(a % 100).padStart(2, '0')}`;
 }
 
 /** The active sheet's claims, newest first; re-read on every sheet load. */

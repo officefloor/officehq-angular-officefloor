@@ -79,6 +79,7 @@ public class TakeStatement {
     }
 
     static String money(long cents) {
-        return String.format("%d.%02d", cents / 100, cents % 100);
+        long a = Math.abs(cents);
+        return (cents < 0 ? "-" : "") + String.format("%d.%02d", a / 100, a % 100);
     }
 }

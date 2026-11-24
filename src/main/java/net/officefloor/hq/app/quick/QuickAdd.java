@@ -36,7 +36,7 @@ public class QuickAdd {
         String amount = request == null ? null : request.amount();
         String user = request == null ? null : request.user();
         PersonInput person = PersonInput.of(new PersonRequest(name, "A", user, null, null));
-        ClaimInput claim = ClaimInput.of(new ClaimRequest(amount, "", "", user), today);
+        ClaimInput claim = ClaimInput.of(new ClaimRequest(amount, "", "", user, null), today);
         String closed = periods.closedOn(sheet, claim.date());
         if (closed != null)
             throw new InvalidClaimException("Period " + closed + " is closed; its claims cannot change.");

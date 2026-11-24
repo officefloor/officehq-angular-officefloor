@@ -6,7 +6,7 @@ import { Person, gradeOn } from '../people/people';
 import { Periods, periodOf } from '../periods/periods';
 import { Claim, ClaimAction, Claims, dueBy, money, overdue } from './claims';
 
-const AMOUNT = /^\d+(\.\d{1,2})?$/;
+const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
 
 /** A person's claims, newest first, and the form that adds a claim or edits the one opened. */
 @Component({
@@ -43,6 +43,15 @@ const AMOUNT = /^\d+(\.\d{1,2})?$/;
           (input)="note.set(value($event)); error.set('')"
         />
       </label>
+      <label>
+        Corrects claim no.
+        <input
+          data-testid="claim-form-corrects"
+          inputmode="numeric"
+          [value]="corrects()"
+          (input)="corrects.set(value($event)); error.set('')"
+        />
+      </label>
       <button type="submit" data-testid="claim-form-submit" [disabled]="busy()">
         {{ editing() ? 'Save claim' : 'Add claim' }}
       </button>
@@ -71,6 +80,11 @@ const AMOUNT = /^\d+(\.\d{1,2})?$/;
           <span data-testid="claim-number" [attr.aria-label]="c.number === null ? 'No number' : 'Number ' + c.number">{{
             c.number ?? ''
           }}</span>
+          <span
+            data-testid="claim-corrects"
+            [attr.aria-label]="c.corrects === null ? 'Not a correction' : 'Corrects claim ' + c.corrects"
+            >{{ c.corrects ?? '' }}</span
+          >
           <span data-testid="claim-opened-by" [attr.aria-label]="c.openedBy ? 'Opened by ' + c.openedBy : 'Not opened'">{{
             c.openedBy ?? ''
           }}</span>
@@ -135,6 +149,7 @@ export class PersonClaims {
   protected readonly amount = signal('');
   protected readonly date = signal('');
   protected readonly note = signal('');
+  protected readonly corrects = signal('');
   protected readonly editing = signal<number | null>(null);
   protected readonly error = signal('');
   protected readonly busy = signal(false);
@@ -188,6 +203,7 @@ export class PersonClaims {
     this.amount.set(c.amount);
     this.date.set(c.date);
     this.note.set(c.note);
+    this.corrects.set(c.corrects === null ? '' : String(c.corrects));
     this.error.set('');
   }
 
@@ -196,6 +212,7 @@ export class PersonClaims {
     this.amount.set('');
     this.date.set('');
     this.note.set('');
+    this.corrects.set('');
     this.error.set('');
   }
 
@@ -209,10 +226,10 @@ export class PersonClaims {
       return;
     }
     if (!AMOUNT.test(amount)) {
-      this.error.set('Enter an amount of 0.00 or more, with up to two decimals.');
+      this.error.set('Enter an amount with up to two decimals.');
       return;
     }
-    const values = { amount, date: this.date().trim(), note: this.note().trim() };
+    const values = { amount, date: this.date().trim(), note: this.note().trim(), corrects: this.corrects().trim() };
     const id = this.editing();
     this.busy.set(true);
     try {

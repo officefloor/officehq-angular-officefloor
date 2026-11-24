@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { Claim, overdue, toCents } from '../claims/claims';
+import { Claim, isCorrection, overdue, toCents } from '../claims/claims';
 
 export interface Rate {
   grade: string;
@@ -31,8 +31,9 @@ export function toBasisPoints(rate: string): number {
 }
 
 /** Cents times a rate (in hundredths of a percent) divided by 100, in cents rounded half to even
- *  (1.025 becomes 1.02, 1.035 becomes 1.04). */
+ *  (1.025 becomes 1.02, 1.035 becomes 1.04); negative cents round their size the same way. */
 export function dueCents(cents: number, bp: number): number {
+  if (cents < 0) return -dueCents(-cents, bp);
   const n = BigInt(cents) * BigInt(bp);
   const q = n / 10000n;
   const r = n % 10000n;
@@ -58,9 +59,9 @@ function daysBetween(from: string, to: string): number {
 
 /** The late charge in cents on an OPEN claim past its due-by whose figure is {@code figure}: the
  *  late percent of the figure for every full 30 days it is overdue, rounded half to even; else 0.
- *  It is never bound by a statement: it follows the sheet's today. */
+ *  It is never bound by a statement: it follows the sheet's today. A correction carries none. */
 export function lateCents(c: Claim, figure: number, late: LateTerms): number {
-  if (late.bp === 0 || !overdue(c, late.terms, late.today) || late.today === null) return 0;
+  if (isCorrection(c) || late.bp === 0 || !overdue(c, late.terms, late.today) || late.today === null) return 0;
   const [y, m, d] = c.date.split('-').map(Number);
   const dueBy = new Date(Date.UTC(y, m - 1, d + late.terms)).toISOString().slice(0, 10);
   const periods = Math.floor(daysBetween(dueBy, late.today) / 30);
@@ -70,12 +71,14 @@ export function lateCents(c: Claim, figure: number, late: LateTerms): number {
 /** A claim's due figure in cents: a settled claim's frozen figure; else the figure its person's
  *  latest statement bound it to; otherwise its amount times its person's grade rate in force on the
  *  claim's date, rounded half to even and at least the sheet's floor (in cents); undefined when no
- *  figure applies. A settled or bound figure is never moved by the floor. */
+ *  figure applies. A settled or bound figure is never moved by the floor; a correction has no floor. */
 export function claimFigureCents(c: Claim, grade: string, rates: Rate[], floor: number): number | undefined {
   if (c.status === 'SETTLED' && c.due !== null) return toCents(c.due);
   if (c.stated) return c.statedDue === null ? undefined : toCents(c.statedDue);
   const bp = rateOn(rates, grade, c.date);
-  return bp === undefined ? undefined : Math.max(dueCents(toCents(c.amount), bp), floor);
+  if (bp === undefined) return undefined;
+  const due = dueCents(toCents(c.amount), bp);
+  return isCorrection(c) ? due : Math.max(due, floor);
 }
 
 /** A claim's due in cents: its figure (see claimFigureCents) with its late charge on top (an

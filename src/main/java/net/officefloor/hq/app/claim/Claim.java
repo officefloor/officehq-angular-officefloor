@@ -5,13 +5,15 @@ package net.officefloor.hq.app.claim;
  * status (DRAFT, OPEN, SETTLED or VOID), its number on the sheet (null while a draft; a voided claim keeps it),
  * the due fixed when it was settled (two decimals; null when not settled or settled with no rate),
  * who opened it (null when it was never opened), whether it is bound by its person's latest
- * statement, and the figure it is bound to (two decimals; null when unbound or bound with no rate).
+ * statement, the figure it is bound to (two decimals; null when unbound or bound with no rate), and
+ * the number of the settled claim it corrects (null unless it is a correction: a negative amount).
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
-        Long number, String due, String openedBy, boolean stated, String statedDue) {
+        Long number, String due, String openedBy, boolean stated, String statedDue, Long corrects) {
 
     static String money(long cents) {
-        return String.format("%d.%02d", cents / 100, cents % 100);
+        long a = Math.abs(cents);
+        return (cents < 0 ? "-" : "") + String.format("%d.%02d", a / 100, a % 100);
     }
 
     /** The claim's audit fields: person, amount, date, then number=<n> when it has a number. */

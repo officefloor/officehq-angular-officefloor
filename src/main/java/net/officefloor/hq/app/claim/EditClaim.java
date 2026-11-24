@@ -33,6 +33,7 @@ public class EditClaim {
         ClaimGuard.notClosed(periods, sheet, in.date());
         if (!in.date().toString().equals(was.date()))
             ClaimGuard.notAfterRetirement(people, sheet, was.personId(), in.date());
+        ClaimGuard.corrects(store, sheet, was.personId(), in);
         Rollup.Snapshot before = rollup.snapshot(sheet);
         Claim saved = store.update(sheet, id, in);
         if (saved == null)

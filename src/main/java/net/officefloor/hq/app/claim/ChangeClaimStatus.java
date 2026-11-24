@@ -80,7 +80,7 @@ public class ChangeClaimStatus {
         if ("OPEN".equals(to)) number = store.number(sheet, id);
         String openedBy = "OPEN".equals(to) ? user : claim.openedBy();
         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
-                number, due, openedBy, claim.stated(), claim.statedDue());
+                number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects());
         Claim saved = store.find(sheet, id);
         String[] fields = audited.auditFields(store.personName(sheet, saved.personId()));
         if ("SETTLED".equals(to)) {

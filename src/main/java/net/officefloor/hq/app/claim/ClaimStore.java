@@ -19,12 +19,13 @@ public class ClaimStore {
         this.jdbc = jdbc;
     }
 
-    private static final String COLUMNS = "id, person_id, amount_cents, claim_date, note, status, number, due_cents, opened_by, stated, stated_cents";
+    private static final String COLUMNS = "id, person_id, amount_cents, claim_date, note, status, number, due_cents, opened_by, stated, stated_cents, corrects_number";
 
     private static final RowMapper<Claim> ROW = (rs, i) -> new Claim(rs.getLong("id"), rs.getLong("person_id"),
             Claim.money(rs.getLong("amount_cents")), rs.getDate("claim_date").toLocalDate().toString(),
             rs.getString("note"), rs.getString("status"), rs.getObject("number", Long.class), due(rs.getObject("due_cents", Long.class)),
-            rs.getString("opened_by"), rs.getBoolean("stated"), due(rs.getObject("stated_cents", Long.class)));
+            rs.getString("opened_by"), rs.getBoolean("stated"), due(rs.getObject("stated_cents", Long.class)),
+            rs.getObject("corrects_number", Long.class));
 
     private static String due(Long cents) {
         return cents == null ? null : Claim.money(cents);
@@ -56,7 +57,8 @@ public class ClaimStore {
     /**
      * Settle an OPEN claim, fixing its due in the same update: its amount times its person's grade (the one in force on its date)
      * rate in force on the claim's date (the latest from-date on or before it) / 100, in cents rounded
-     * half to even and at least the sheet's floor (NULL when no rate applies); a claim bound by a statement freezes its bound figure. False when it is no
+     * half to even and at least the sheet's floor (a correction: no floor, its size rounded the same way;
+     * NULL when no rate applies); a claim bound by a statement freezes its bound figure. False when it is no
      * longer OPEN, or when {@code user} is the one who opened it. The late charge {@code lateCents}
      * is frozen in on top of the figure.
      */
@@ -76,9 +78,8 @@ public class ClaimStore {
 
     /** The due a settle fixes, over the claim aliased {@code c}. */
     private static final String SETTLE_DUE = "CASE WHEN c.stated THEN c.stated_cents ELSE ("
-                + "SELECT GREATEST(s.floor_cents, CASE WHEN MOD(c.amount_cents * r.rate_bp, 10000) > 5000"
-                + " OR (MOD(c.amount_cents * r.rate_bp, 10000) = 5000 AND MOD(c.amount_cents * r.rate_bp / 10000, 2) = 1)"
-                + " THEN c.amount_cents * r.rate_bp / 10000 + 1 ELSE c.amount_cents * r.rate_bp / 10000 END) FROM person p"
+                + "SELECT CASE WHEN c.amount_cents < 0 THEN -(" + rounded("-c.amount_cents") + ")"
+                + " ELSE GREATEST(s.floor_cents, " + rounded("c.amount_cents") + ") END FROM person p"
                 + " JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = (SELECT g.grade FROM person_grade g"
                 + " WHERE g.person_id = p.id AND (g.from_date IS NULL OR g.from_date <= c.claim_date)"
                 + " ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY)"
@@ -86,6 +87,15 @@ public class ClaimStore {
                 + " WHERE p.id = c.person_id AND p.sheet_id = c.sheet_id"
                 + " AND (r.from_date IS NULL OR r.from_date <= c.claim_date)"
                 + " ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) END";
+
+    /** {@code amount} (0 or more cents) times the rate r.rate_bp / 10000, rounded half to even.
+     *  A correction rounds its size the same way and keeps its sign, with no floor. */
+    private static String rounded(String amount) {
+        String n = "(" + amount + ") * r.rate_bp";
+        return "CASE WHEN MOD(" + n + ", 10000) > 5000"
+                + " OR (MOD(" + n + ", 10000) = 5000 AND MOD(" + n + " / 10000, 2) = 1)"
+                + " THEN " + n + " / 10000 + 1 ELSE " + n + " / 10000 END";
+    }
 
     /**
      * Give an opened claim the sheet's next number and return it. The sheet's counter row is
@@ -111,6 +121,13 @@ public class ClaimStore {
                 stated, stated ? cents : null, id, sheetId);
     }
 
+    /** True when the person has a SETTLED claim numbered {@code number} on the sheet. */
+    public boolean settledOf(String sheetId, long personId, long number) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " AND number = ? AND status = 'SETTLED'", Integer.class, sheetId, personId, number);
+        return n != null && n > 0;
+    }
+
     /** True when the person is on the sheet. */
     public boolean personOnSheet(String sheetId, long personId) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND id = ?",
@@ -128,8 +145,8 @@ public class ClaimStore {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by)"
-                            + " VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, corrects_number)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?)",
                     new String[] {"ID"});
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -137,16 +154,17 @@ public class ClaimStore {
             ps.setDate(4, Date.valueOf(in.date()));
             ps.setString(5, in.note());
             ps.setString(6, in.user());
+            ps.setObject(7, in.corrects());
             return ps;
         }, keys);
         long id = Objects.requireNonNull(keys.getKey()).longValue();
-        return new Claim(id, personId, Claim.money(in.cents()), in.date().toString(), in.note(), "DRAFT", null, null, null, false, null);
+        return new Claim(id, personId, Claim.money(in.cents()), in.date().toString(), in.note(), "DRAFT", null, null, null, false, null, in.corrects());
     }
 
     /** Update a DRAFT claim on the sheet; null when no such draft is on it. */
     public Claim update(String sheetId, long id, ClaimInput in) {
-        int n = jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?"
-                + " AND status = 'DRAFT'", in.cents(), Date.valueOf(in.date()), in.note(), id, sheetId);
+        int n = jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ?, corrects_number = ? WHERE id = ? AND sheet_id = ?"
+                + " AND status = 'DRAFT'", in.cents(), Date.valueOf(in.date()), in.note(), in.corrects(), id, sheetId);
         return n == 1 ? find(sheetId, id) : null;
     }
 }

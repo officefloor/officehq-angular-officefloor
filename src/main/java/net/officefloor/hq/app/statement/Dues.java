@@ -19,23 +19,22 @@ final class Dues {
 
     /** The claim's due in cents: a settled claim's frozen figure, else the figure a statement bound it
      *  to, else its amount times its grade's rate in force on its date, rounded half to even; null
-     *  when no figure applies. A live figure is at least the sheet's floor (in cents). */
+     *  when no figure applies. A live figure is at least the sheet's floor (in cents); a correction's
+     *  (a negative amount) has no floor. */
     static Long figure(Claim c, String grade, List<Rate> rates, long floor) {
         if ("SETTLED".equals(c.status()) && c.due() != null) return cents(c.due());
         if (c.stated()) return c.statedDue() == null ? null : cents(c.statedDue());
         Long bp = rateOn(rates, grade, c.date());
         if (bp == null) return null;
-        long n = cents(c.amount()) * bp;
-        long q = n / 10000;
-        long r = n % 10000;
-        long due = r > 5000 || (r == 5000 && q % 2 == 1) ? q + 1 : q;
-        return Math.max(due, floor);
+        long due = halfEven(cents(c.amount()) * bp);
+        return correction(c) ? due : Math.max(due, floor);
     }
 
     /** The late charge in cents on a claim whose figure is {@code figure}: when it is OPEN and past its
      *  due-by (its date plus the terms) on {@code today}, the late percent (hundredths of a percent)
      *  of the figure for every full 30 days it is overdue, rounded half to even; else 0. */
     static long late(Claim c, Long figure, LocalDate today, int terms, long lateBp) {
+        if (correction(c)) return 0;
         if (figure == null || today == null || lateBp == 0 || !"OPEN".equals(c.status())) return 0;
         LocalDate dueBy = LocalDate.parse(c.date()).plusDays(terms);
         if (!dueBy.isBefore(today)) return 0;
@@ -49,8 +48,14 @@ final class Dues {
         return f == null ? null : f + late(c, f, today, terms, lateBp);
     }
 
-    /** n / 10000, rounded half to even. */
+    /** True when the claim is a correction: its amount is negative. A correction carries no late charge. */
+    static boolean correction(Claim c) {
+        return c.amount().startsWith("-");
+    }
+
+    /** n / 10000, rounded half to even (a negative n rounds its size the same way and keeps its sign). */
     static long halfEven(long n) {
+        if (n < 0) return -halfEven(-n);
         long q = n / 10000;
         long r = n % 10000;
         return r > 5000 || (r == 5000 && q % 2 == 1) ? q + 1 : q;
@@ -67,8 +72,9 @@ final class Dues {
         return best == null ? null : cents(best.rate());
     }
 
-    /** "12.34" as 1234. */
+    /** "12.34" as 1234; "-12.34" as -1234. */
     static long cents(String two) {
+        if (two.startsWith("-")) return -cents(two.substring(1));
         String[] parts = two.split("\\.");
         String frac = ((parts.length > 1 ? parts[1] : "") + "00").substring(0, 2);
         return Long.parseLong(parts[0]) * 100 + Long.parseLong(frac);

@@ -28,6 +28,7 @@ public class AddClaim {
         if (!store.personOnSheet(sheet, person)) throw new InvalidClaimException("No such person on this sheet.");
         ClaimGuard.notClosed(periods, sheet, in.date());
         ClaimGuard.notAfterRetirement(people, sheet, person, in.date());
+        ClaimGuard.corrects(store, sheet, person, in);
         Rollup.Snapshot before = rollup.snapshot(sheet);
         Claim saved = store.add(sheet, person, in);
         audit.change("CLAIM_ADDED", sheet, in.user(), "person=" + store.personName(sheet, person),
