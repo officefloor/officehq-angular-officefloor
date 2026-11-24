@@ -5,8 +5,9 @@ import java.time.format.DateTimeParseException;
 import java.util.regex.Pattern;
 
 /** A validated claim body: amount in cents (negative for a correction), date, trimmed note, user,
- *  and the number of the claim a correction corrects (null when not a correction), and its trimmed external reference (null when none). */
-public record ClaimInput(long cents, LocalDate date, String note, String user, String corrects, String ref) {
+ *  and the number of the claim a correction corrects (null when not a correction), and its trimmed external reference (null when none),
+ *  and its tags: trimmed, lower-cased, without repeats, sorted and comma joined (null when none). */
+public record ClaimInput(long cents, LocalDate date, String note, String user, String corrects, String ref, String tags) {
 
     private static final Pattern AMOUNT = Pattern.compile("-?\\d{1,10}(\\.\\d{1,2})?");
 
@@ -49,6 +50,22 @@ public record ClaimInput(long cents, LocalDate date, String note, String user, S
         }
         if (note.length() > 1000) throw new InvalidClaimException("The note is too long.");
         if (ref.length() > 255) throw new InvalidClaimException("The reference is too long.");
-        return new ClaimInput(cents, d, note, user, corrected, ref.isEmpty() ? null : ref);
+        String tags = tags(request == null ? null : request.tags());
+        if (tags != null && tags.length() > 1000) throw new InvalidClaimException("The tags are too long.");
+        return new ClaimInput(cents, d, note, user, corrected, ref.isEmpty() ? null : ref, tags);
+    }
+
+    /** Comma separated tags, each trimmed and lower-cased, repeats and blanks dropped, sorted and
+     *  joined by commas; null when none is given. */
+    static String tags(String raw) throws InvalidClaimException {
+        if (raw == null) return null;
+        java.util.TreeSet<String> out = new java.util.TreeSet<>();
+        for (String t : raw.split(",")) {
+            String tag = t.trim().toLowerCase(java.util.Locale.ROOT);
+            if (tag.isEmpty()) continue;
+            if (tag.length() > 100) throw new InvalidClaimException("A tag is too long.");
+            out.add(tag);
+        }
+        return out.isEmpty() ? null : String.join(",", out);
     }
 }

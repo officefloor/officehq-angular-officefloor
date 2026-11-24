@@ -48,6 +48,8 @@ export interface Claim {
   remindedOn: string | null;
   /** The claim's external reference (trimmed), unique on the sheet without regard to case; null when it has none. */
   ref: string | null;
+  /** The claim's tags: trimmed, lower-cased, without repeats, sorted; empty when it has none. */
+  tags: string[];
 }
 
 /** One line of a claim's status log. */
@@ -134,6 +136,8 @@ export interface ClaimValues {
   corrects: string;
   /** The claim's external reference; blank for none. */
   ref: string;
+  /** The claim's tags, comma separated; blank for none. */
+  tags: string;
 }
 
 /** True when the claim is a correction: its amount is negative. */
@@ -169,6 +173,8 @@ export class Claims {
   private seq = 0;
 
   readonly list = signal<Claim[]>([]);
+  /** Every tag ever used on the sheet's claims, sorted. */
+  readonly tagsUsed = signal<string[]>([]);
   /** Bumped each time the list is re-read from the store, so an editor its user holds open can be shown again. */
   readonly loaded = signal(0);
 
@@ -214,12 +220,17 @@ export class Claims {
   private async reload(sheet: string | null): Promise<void> {
     const seq = ++this.seq;
     this.list.set([]);
+    this.tagsUsed.set([]);
     this.selected.set(new Set());
     if (!sheet) return;
     try {
-      const claims = await firstValueFrom(this.http.get<Claim[]>(`${this.url(sheet)}/claims`));
+      const [claims, tags] = await Promise.all([
+        firstValueFrom(this.http.get<Claim[]>(`${this.url(sheet)}/claims`)),
+        firstValueFrom(this.http.get<string[]>(`${this.url(sheet)}/tags`)),
+      ]);
       if (seq === this.seq) {
         this.list.set(claims);
+        this.tagsUsed.set(tags);
         this.loaded.update((n) => n + 1);
       }
     } catch {
@@ -237,7 +248,14 @@ export class Claims {
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => (l.some((x) => x.id === c.id) ? l : [c, ...l]));
+      this.useTags(c.tags);
     }
+  }
+
+  /** Remember tags as used on the sheet (the store keeps them too). */
+  private useTags(tags: readonly string[] | undefined): void {
+    if (!tags || tags.every((t) => this.tagsUsed().includes(t))) return;
+    this.tagsUsed.update((l) => [...new Set([...l, ...tags])].sort());
   }
 
   /** Show a claim the server has just added (e.g. by a quick-add) on the sheet it was added to. */
@@ -253,6 +271,7 @@ export class Claims {
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
+      this.useTags(c.tags);
     }
   }
 

@@ -260,6 +260,27 @@ export class DueTotals {
     return out;
   });
 
+  /** For every tag ever used on the sheet (sorted), the due figures in cents of the claims that
+   *  count and carry it; a claim with two tags counts in both, one with no figure adds nothing. */
+  readonly byTag = computed(() => {
+    const rates = this.rates.list();
+    const floor = this.settings.floorOn();
+    const late = this.settings.late();
+    const today = this.session.today();
+    const held = this.people.holdsById();
+    const retired = this.people.retiredById();
+    const people = new Map(this.people.list().map((p) => [p.id, p]));
+    const sums = new Map<string, number>(this.claims.tagsUsed().map((t) => [t, 0]));
+    for (const c of this.claims.list()) {
+      if (!c.tags?.length) continue;
+      const p = people.get(c.personId);
+      if (!p || !counts(c, held, today, retired)) continue;
+      const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
+      for (const t of c.tags) sums.set(t, (sums.get(t) ?? 0) + cents);
+    }
+    return [...sums.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([tag, cents]) => ({ tag, cents }));
+  });
+
   /** How many of the sheet's claims have each status. */
   readonly byStatus = computed(() => {
     const n = new Map<string, number>();

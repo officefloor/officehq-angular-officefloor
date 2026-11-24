@@ -52,6 +52,23 @@ import { DueTotals } from './due-totals';
         </tbody>
       </table>
       <table>
+        <caption>By tag (claims that count)</caption>
+        <thead>
+          <tr>
+            <th scope="col">Tag</th>
+            <th scope="col">Due total</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (t of dueTotals.byTag(); track t.tag) {
+            <tr>
+              <th scope="row">{{ t.tag }}</th>
+              <td [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ money(t.cents) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <table>
         <caption>By claim status</caption>
         <thead>
           <tr>

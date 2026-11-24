@@ -19,7 +19,7 @@ public class ClaimStore {
         this.jdbc = jdbc;
     }
 
-    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from, c.locked_by, c.late_entry, c.reminded_on, c.ref,"
+    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from, c.locked_by, c.late_entry, c.reminded_on, c.ref, c.tags,"
             // the date the claim rounds by: a correction's is the date of the claim it corrects
             + " COALESCE((SELECT o.claim_date FROM claim o WHERE o.sheet_id = c.sheet_id AND o.person_id = c.person_id"
             + " AND o.number = c.corrects_number FETCH FIRST 1 ROW ONLY), c.claim_date) AS round_on";
@@ -33,7 +33,7 @@ public class ClaimStore {
             rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate().toString(), rs.getInt("proofs"),
             rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry"),
             rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate().toString(),
-            rs.getString("ref"));
+            rs.getString("ref"), Claim.tagList(rs.getString("tags")));
 
     private static String due(Long cents) {
         return cents == null ? null : Claim.money(cents);
@@ -263,8 +263,8 @@ public class ClaimStore {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, corrects_number, due_by, ref, list_seq)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
+                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, corrects_number, due_by, ref, tags, list_seq)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
                     new String[] {"ID"});
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -275,18 +275,21 @@ public class ClaimStore {
             ps.setObject(7, in.corrects());
             ps.setDate(8, Date.valueOf(dueBy));
             ps.setString(9, in.ref());
-            ps.setString(10, sheetId);
+            ps.setString(10, in.tags());
+            ps.setString(11, sheetId);
             return ps;
         }, keys);
         long id = Objects.requireNonNull(keys.getKey()).longValue();
+        recordTags(sheetId, in.tags());
         return find(sheetId, id);
     }
 
     /** Update a DRAFT claim on the sheet; null when no such draft is on it. */
     public Claim update(String sheetId, long id, ClaimInput in) {
-        int n = jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ?, corrects_number = ?, ref = ?, locked_by = NULL"
+        int n = jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ?, corrects_number = ?, ref = ?, tags = ?, locked_by = NULL"
                 + " WHERE id = ? AND sheet_id = ? AND status = 'DRAFT' AND (locked_by IS NULL OR locked_by = ?)",
-                in.cents(), Date.valueOf(in.date()), in.note(), in.corrects(), in.ref(), id, sheetId, in.user());
+                in.cents(), Date.valueOf(in.date()), in.note(), in.corrects(), in.ref(), in.tags(), id, sheetId, in.user());
+        if (n == 1) recordTags(sheetId, in.tags());
         return n == 1 ? find(sheetId, id) : null;
     }
 
@@ -314,7 +317,7 @@ public class ClaimStore {
     /**
      * Add the OPEN claim split off {@code original}: {@code cents}, the original's person, date and
      * note, opened by {@code user}, its due-by fixed now from the terms in force on its date, listed
-     * as the newest claim, recording the original's number as split-from and, as a split is judged by
+     * as the newest claim, carrying the original's tags, recording the original's number as split-from and, as a split is judged by
      * the original alone, a late entry when the original is one.
      */
     public synchronized Claim addSplit(String sheetId, Claim original, long cents, String user) {
@@ -323,8 +326,8 @@ public class ClaimStore {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, status, opened_by, due_by, split_from, late_entry, list_seq)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
+                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, status, opened_by, due_by, split_from, late_entry, tags, list_seq)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
                     new String[] {"ID"});
             ps.setString(1, sheetId);
             ps.setLong(2, original.personId());
@@ -336,11 +339,23 @@ public class ClaimStore {
             ps.setDate(8, Date.valueOf(dueBy));
             ps.setString(9, original.number());
             ps.setBoolean(10, original.lateEntry());
-            ps.setString(11, sheetId);
+            ps.setString(11, original.tags().isEmpty() ? null : String.join(",", original.tags()));
+            ps.setString(12, sheetId);
             return ps;
         }, keys);
         long id = Objects.requireNonNull(keys.getKey()).longValue();
         return find(sheetId, id);
+    }
+
+    /** Every tag ever used on the sheet, sorted. */
+    public List<String> tags(String sheetId) {
+        return jdbc.queryForList("SELECT tag FROM sheet_tag WHERE sheet_id = ? ORDER BY tag", String.class, sheetId);
+    }
+
+    /** Remember each of {@code tags} (stored form, "a,b"; null for none) as used on the sheet. */
+    private void recordTags(String sheetId, String tags) {
+        for (String t : Claim.tagList(tags))
+            jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", sheetId, t);
     }
 
     /** Lock a DRAFT claim's editor for {@code user}; false when it is no longer a draft or another user holds it. */

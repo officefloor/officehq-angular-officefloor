@@ -40,7 +40,7 @@ public class QuickAdd {
         if (roles.viewer(sheet, (user == null ? "" : user.trim()))) throw new InvalidPersonException(Role.VIEWER_REFUSED);
         if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
         PersonInput person = PersonInput.of(new PersonRequest(name, "A", user, null, null, null));
-        ClaimInput claim = ClaimInput.of(new ClaimRequest(amount, "", "", user, null, null), roles.claimDefaultDate(sheet, today));
+        ClaimInput claim = ClaimInput.of(new ClaimRequest(amount, "", "", user, null, null, null), roles.claimDefaultDate(sheet, today));
         Person p = people.findByName(sheet, person.name());
         // the claim's period is the one containing the due-by it would be fixed with
         LocalDate dueBy = p != null ? claims.dueByFor(sheet, p.id(), claim.date())

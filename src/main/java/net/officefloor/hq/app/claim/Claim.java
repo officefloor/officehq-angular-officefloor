@@ -15,17 +15,18 @@ package net.officefloor.hq.app.claim;
  * was split from (null unless it was split off another claim), and who holds its editor open
  * (its lock; null when no one does), and whether it is a late entry (added while its period was
  * soft-closed), and the last day (the sheet's today, ISO) a reminder was written for it (null when
- * never reminded), and its external reference (null when it has none).
+ * never reminded), and its external reference (null when it has none), and its tags (sorted; empty when none).
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
         String roundOn, String dueBy, java.util.List<ClaimLogEntry> log, String deferredUntil, int proofs,
-        String splitFrom, String lockedBy, boolean lateEntry, String remindedOn, String ref) implements java.io.Serializable {
+        String splitFrom, String lockedBy, boolean lateEntry, String remindedOn, String ref,
+        java.util.List<String> tags) implements java.io.Serializable {
 
     /** This claim with its status log, oldest first. */
     Claim withLog(java.util.List<ClaimLogEntry> entries) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
-                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref);
+                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags);
     }
 
     /** The claim's status at the end of the day {@code end} (ISO), as its status log records it: the
@@ -41,7 +42,7 @@ public record Claim(long id, long personId, String amount, String date, String n
     /** This claim as it stood with another status (everything else as now). */
     public Claim withStatus(String other) {
         return new Claim(id, personId, amount, date, note, other, number, due, openedBy, stated, statedDue,
-                corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref);
+                corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags);
     }
 
     /** True when the claim is OPEN and deferred until a date after {@code today}: it then counts in no
@@ -65,9 +66,18 @@ public record Claim(long id, long personId, String amount, String date, String n
         return out;
     }
 
-    /** The fields of its CLAIM_ADDED line: person, amount, date, then ref=<reference> when it has one. */
+    /** The fields of its CLAIM_ADDED line: person, amount, date, then ref=<reference> when it has one,
+     *  then tags=<comma separated, sorted> when it has any. */
     String[] addedFields(String person) {
-        return ref == null ? new String[] {"person=" + person, "amount=" + amount, "date=" + date}
-                : new String[] {"person=" + person, "amount=" + amount, "date=" + date, "ref=" + ref};
+        java.util.List<String> out = new java.util.ArrayList<>(java.util.List.of("person=" + person, "amount=" + amount, "date=" + date));
+        if (ref != null) out.add("ref=" + ref);
+        if (tags != null && !tags.isEmpty()) out.add("tags=" + String.join(",", tags));
+        return out.toArray(new String[0]);
+    }
+
+    /** Stored tags ("a,b"; null or blank for none) as a sorted list. */
+    static java.util.List<String> tagList(String stored) {
+        if (stored == null || stored.isBlank()) return java.util.List.of();
+        return java.util.List.of(stored.split(","));
     }
 }
