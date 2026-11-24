@@ -1,0 +1,64 @@
+{
+  "checkpoint": 246,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp246_claim-counts-per-person",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Show on each person the count of their OPEN claims and of their SETTLED claims.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nShow on each person the count of their OPEN claims and of their SETTLED claims.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "31381edc6161bafe4081337595a1d60af59d30e6",
+  "reset_sha": "",
+  "preagent_sha": "ca4591826c688606969ac0babfcc10bb6ee70f1d",
+  "prev_sha": "ca4591826c688606969ac0babfcc10bb6ee70f1d",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.956673,
+    "input_tokens": 68,
+    "output_tokens": 10937,
+    "cache_read_tokens": 1510945,
+    "cache_creation_tokens": 54434,
+    "num_turns": 36,
+    "duration_ms": 1172618,
+    "duration_api_ms": 123021,
+    "model": "claude-opus-5-5",
+    "session_id": "ca4506fb-9441-4e78-85c5-470264e968c3",
+    "stop_reason": "success",
+    "result_text": "Each person's row now shows how many OPEN and how many SETTLED claims they have. `bin/e2e` passes all 4 tests, and an earlier run of each test twice passed 8 of 8.\n\n**The change** (`src/main/frontend/src/app/features/people/people.ts`): the row shows \"open claims N, settled claims N\" after the grade, under the test IDs `person-claims-OPEN-count` and `person-claims-SETTLED-count`. The counts come from the claims already sent with each person, so the server and stored data didn't need to change. They update whenever the sheet is reloaded.\n\n**A second fix you should know about** (`src/main/frontend/src/app/features/settings/settings.ts`): scenario 1 failed on every run until I fixed a timing bug in the settings form. My change didn't cause it, but it blocked the test.\n- **The bug:** when a settings save finished, the form cleared every field marked as edited, including any edited while the save was in progress. The test saves `entry-date` and then quickly edits `policy-date`. That edit was lost, so the next save fell back to the default and recorded `key=clerk-limit` in the audit file instead of `key=policy-date`.\n- **The fix:** edits made while a save is running are now kept after it finishes. Pressing Save again during a save now queues that save to run next; before, the press was silently ignored.\n\n**About `bin/e2e` on this machine:** the app took about 80 seconds to start on my first run, longer than the 60 seconds `bin/e2e` waits. The tests started before the server was up and failed to connect. While iterating I started the app and ran the tests myself; the final `bin/e2e` run started in 57 seconds and passed. If startup is slow again it may fail the same way. That's a timing limit in `bin/e2e`, which I'm not allowed to edit.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.956673,
+        "num_turns": 36,
+        "duration_ms": 1172618,
+        "duration_api_ms": 123021,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp246.agent.jsonl",
+  "agent_diff_file": "cp246.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
