@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
@@ -10,6 +10,18 @@ export interface Person {
   id: number;
   name: string;
   grade: Grade;
+  /** The stored version, raised by one on every saved edit. */
+  version: number;
+}
+
+/** An edit refused because someone else saved the person since the editor loaded it. */
+export class PersonConflict extends Error {
+  constructor(
+    message: string,
+    readonly current: Person,
+  ) {
+    super(message);
+  }
 }
 
 /** The active sheet's people, in the order they were added; re-read on every sheet load. */
@@ -55,18 +67,36 @@ export class People {
     }
   }
 
-  async edit(id: number, name: string, grade: string): Promise<void> {
+  /** Save the edit of the person at the version its editor loaded; a stale version is refused
+   *  with a PersonConflict carrying the person as now stored, which the list then shows. */
+  async edit(id: number, version: number, name: string, grade: string): Promise<void> {
     const sheet = this.requireSheet();
-    const p = await firstValueFrom(
-      this.http.put<Person>(`${this.url(sheet)}/${id}`, {
-        name,
-        grade,
-        user: this.session.user() ?? '',
-      }),
-    );
-    if (this.session.sheetId() === sheet) {
-      this.list.update((l) => l.map((x) => (x.id === p.id ? p : x)));
+    let p: Person;
+    try {
+      p = await firstValueFrom(
+        this.http.put<Person>(`${this.url(sheet)}/${id}`, {
+          name,
+          grade,
+          version,
+          user: this.session.user() ?? '',
+        }),
+      );
+    } catch (err) {
+      const body = err instanceof HttpErrorResponse && err.status === 409
+        ? (err.error as { error?: string; current?: Person } | null)
+        : null;
+      if (body?.current) {
+        const current = body.current;
+        if (this.session.sheetId() === sheet) this.replace(current);
+        throw new PersonConflict(body.error ?? 'Someone else has changed this person.', current);
+      }
+      throw err;
     }
+    if (this.session.sheetId() === sheet) this.replace(p);
+  }
+
+  private replace(p: Person): void {
+    this.list.update((l) => l.map((x) => (x.id === p.id ? p : x)));
   }
 
   private requireSheet(): string {

@@ -34,6 +34,7 @@ export class SheetPicker {
 
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.busy()) return;
     this.error.set('');
     const id = this.id().trim();
     if (!id) {

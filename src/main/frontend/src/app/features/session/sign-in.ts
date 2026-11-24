@@ -34,6 +34,7 @@ export class SignIn {
 
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.busy()) return;
     this.error.set('');
     const name = this.name().trim();
     if (!name) {

@@ -19,9 +19,20 @@ public class PersonStore {
     }
 
     public List<Person> list(String sheetId) {
-        return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id",
-                (rs, i) -> new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade")),
-                sheetId);
+        return jdbc.query("SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id",
+                PersonStore::row, sheetId);
+    }
+
+    private static Person row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
+        return new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"));
+    }
+
+    /** The person as stored on the sheet; null when no such person is on it. */
+    public Person find(String sheetId, long id) {
+        List<Person> found = jdbc.query(
+                "SELECT id, name, grade, version FROM person WHERE sheet_id = ? AND id = ?",
+                PersonStore::row, sheetId, id);
+        return found.isEmpty() ? null : found.get(0);
     }
 
     static final String NAME_IN_USE = "That name is already in use on this sheet.";
@@ -52,19 +63,30 @@ public class PersonStore {
             throw new InvalidPersonException(NAME_IN_USE);
         }
         long id = Objects.requireNonNull(keys.getKey()).longValue();
-        return new Person(id, in.name(), in.grade());
+        return new Person(id, in.name(), in.grade(), 0);
     }
 
-    /** Update a person on the sheet; null when no such person is on it. */
-    public Person update(String sheetId, long id, PersonInput in) throws InvalidPersonException {
+    /** Update a person on the sheet if it is still at {@code version}, raising its version by one;
+     *  null when no such person is on it. Refused, writing nothing, when someone else saved it since. */
+    public Person update(String sheetId, long id, long version, PersonInput in)
+            throws InvalidPersonException, PersonConflictException {
+        Person current = find(sheetId, id);
+        if (current == null) return null;
+        if (current.version() != version) throw new PersonConflictException(current);
         if (nameInUse(sheetId, in.name(), id)) throw new InvalidPersonException(NAME_IN_USE);
         int n;
         try {
-            n = jdbc.update("UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?",
-                    in.name(), in.grade(), id, sheetId);
+            n = jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
+                    + " WHERE id = ? AND sheet_id = ? AND version = ?",
+                    in.name(), in.grade(), id, sheetId, version);
         } catch (DuplicateKeyException e) {
             throw new InvalidPersonException(NAME_IN_USE);
         }
-        return n == 0 ? null : new Person(id, in.name(), in.grade());
+        if (n == 0) {
+            Person now = find(sheetId, id);
+            if (now == null) return null;
+            throw new PersonConflictException(now);
+        }
+        return new Person(id, in.name(), in.grade(), version + 1);
     }
 }

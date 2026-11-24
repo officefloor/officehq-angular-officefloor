@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { errorMessage } from '../../core/session';
-import { GRADES, People, Person } from './people';
+import { GRADES, People, Person, PersonConflict } from './people';
 
 /** Adds a person, or edits the one whose editor was opened (the form is filled with their values). */
 @Component({
@@ -43,12 +43,15 @@ export class PersonForm {
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
   protected readonly editing = signal<number | null>(null);
+  /** The version of the person the editor loaded; a save is refused if it is no longer current. */
+  private version = 0;
   protected readonly error = signal('');
   protected readonly busy = signal(false);
 
   /** Open a person's editor: fill the form with their values. */
   open(p: Person): void {
     this.editing.set(p.id);
+    this.version = p.version;
     this.name.set(p.name);
     this.grade.set(p.grade);
     this.error.set('');
@@ -73,6 +76,7 @@ export class PersonForm {
 
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.busy()) return;
     this.error.set('');
     const name = this.name().trim();
     if (!name) {
@@ -83,9 +87,17 @@ export class PersonForm {
     this.busy.set(true);
     try {
       if (id === null) await this.people.add(name, this.grade());
-      else await this.people.edit(id, name, this.grade());
+      else await this.people.edit(id, this.version, name, this.grade());
       this.reset();
     } catch (err) {
+      if (err instanceof PersonConflict && this.editing() === err.current.id) {
+        // show the person as now stored; the editor stays open on that version
+        this.version = err.current.version;
+        this.name.set(err.current.name);
+        this.grade.set(err.current.grade);
+        this.error.set(err.message);
+        return;
+      }
       this.error.set(errorMessage(err, 'Could not save the person.'));
     } finally {
       this.busy.set(false);
