@@ -1,0 +1,24 @@
+# Flag a person with a reason until a date (inclusive). Only a steward flags; a blank reason, or an
+# until-date that is not real, is refused (400) and writes nothing. Writes PERSON_FLAGGED.
+validate:
+  class: net.officefloor.hq.app.person.ValidateFlag
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: loadPerson
+loadPerson:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: flag
+flag:
+  class: net.officefloor.hq.app.person.FlagPerson
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.person.AuditPersonFlagged
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

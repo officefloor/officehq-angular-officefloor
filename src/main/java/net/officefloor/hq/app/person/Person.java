@@ -123,7 +123,33 @@ public class Person {
     @org.hibernate.annotations.OptimisticLock(excluded = true)
     private java.time.LocalDate arrivedOn;
 
+    /** The reason the person is flagged; null when never flagged. Not an edit, so the version is not raised. */
+    @Column(name = "flag_reason")
+    @org.hibernate.annotations.OptimisticLock(excluded = true)
+    private String flagReason;
+
+    /** The last day (inclusive) the flag is in force; null when never flagged. */
+    @Column(name = "flag_until")
+    @org.hibernate.annotations.OptimisticLock(excluded = true)
+    private LocalDate flagUntil;
+
     protected Person() {
+    }
+
+    /** Flag the person with {@code reason} until {@code until} (inclusive), replacing any flag. */
+    public void flag(String reason, LocalDate until) {
+        this.flagReason = reason;
+        this.flagUntil = until;
+    }
+
+    /** Whether the person's flag is in force on {@code today} (on or before its until-date). */
+    public boolean flaggedOn(LocalDate today) {
+        return flagReason != null && flagUntil != null && today != null && !today.isAfter(flagUntil);
+    }
+
+    /** The flag's reason while it is in force on {@code today}, else "". */
+    public String flagShownOn(LocalDate today) {
+        return flaggedOn(today) ? flagReason : "";
     }
 
     /** The sheet's today on which the person arrived on this sheet by transfer; null when they did not. */

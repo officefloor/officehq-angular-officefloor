@@ -347,6 +347,32 @@ import { ColumnPrefs, PERSON_COLUMNS, PersonColumn } from '../../core/column-pre
               >
                 Hold
               </button>
+              — flagged <span data-testid="person-flag-shown">{{ p.flag }}</span>
+              <label [for]="'person-flag-reason-' + p.id">Flag reason</label>
+              <input
+                type="text"
+                [id]="'person-flag-reason-' + p.id"
+                data-testid="person-flag-reason"
+                [value]="flagReasons()[p.id] ?? ''"
+                (input)="onFlagReason(p.id, $event)"
+              />
+              <label [for]="'person-flag-until-' + p.id">Flag until</label>
+              <input
+                type="text"
+                placeholder="yyyy-mm-dd"
+                [id]="'person-flag-until-' + p.id"
+                data-testid="person-flag-until"
+                [value]="flagUntils()[p.id] ?? ''"
+                (input)="onFlagUntil(p.id, $event)"
+              />
+              <button
+                type="button"
+                data-testid="person-flag"
+                [attr.aria-label]="'Flag ' + p.name"
+                (click)="addFlag(p)"
+              >
+                Flag
+              </button>
               — watched <span data-testid="person-watched">{{ isWatched(p) ? 'yes' : 'no' }}</span>
               <button
                 type="button"
@@ -483,6 +509,9 @@ export class People {
   /** The hold from- and to-dates typed per person row, by person id. */
   protected readonly holdFroms = signal<Record<number, string>>({});
   protected readonly holdTos = signal<Record<number, string>>({});
+  /** The flag reason and until-date typed per person row, by person id. */
+  protected readonly flagReasons = signal<Record<number, string>>({});
+  protected readonly flagUntils = signal<Record<number, string>>({});
   protected readonly claimedTotal = computed(() => this.sheets.current()?.claimedTotal ?? '0.00');
   protected readonly tagTotals = computed(() =>
     Object.entries(this.sheets.current()?.tagTotals ?? {}).map(([tag, due]) => ({ tag, due })),
@@ -857,6 +886,49 @@ export class People {
           ? err.error
           : '';
       this.setRowError(p.id, reason || 'The person could not be put on hold.');
+    }
+  }
+
+  protected onFlagReason(id: number, event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.flagReasons.update((v) => ({ ...v, [id]: value }));
+    this.setRowError(id, '');
+  }
+
+  protected onFlagUntil(id: number, event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.flagUntils.update((v) => ({ ...v, [id]: value }));
+    this.setRowError(id, '');
+  }
+
+  protected async addFlag(p: PersonDto): Promise<void> {
+    this.setRowError(p.id, '');
+    this.setPatronError(p.id, '');
+    const reason = (this.flagReasons()[p.id] ?? '').trim();
+    const until = (this.flagUntils()[p.id] ?? '').trim();
+    if (reason === '') {
+      this.setRowError(p.id, 'Give the reason the person is flagged.');
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) {
+      this.setRowError(p.id, "The flag's until-date must be a real date (yyyy-mm-dd).");
+      return;
+    }
+    try {
+      await this.sheets.flag(p.id, reason, until);
+      const drop = (values: Record<number, string>) => {
+        const next = { ...values };
+        delete next[p.id];
+        return next;
+      };
+      this.flagReasons.update(drop);
+      this.flagUntils.update(drop);
+    } catch (err) {
+      const message =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(p.id, message || 'The person could not be flagged.');
     }
   }
 

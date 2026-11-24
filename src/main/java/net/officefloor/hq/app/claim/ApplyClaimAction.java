@@ -68,6 +68,20 @@ public class ApplyClaimAction {
         }
     }
 
+    /** Refuse opening a claim of a person whose flag is in force on the sheet's today, unless the user
+     *  is a steward. */
+    static void refuseIfFlagged(Claim claim, Sheet sheet, PersonRepository people, boolean steward)
+            throws InvalidClaimException {
+        if (steward) {
+            return;
+        }
+        Person person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).orElse(null);
+        if (person != null && person.flaggedOn(sheet.getToday())) {
+            throw new InvalidClaimException(person.getName() + " is flagged (" + person.flagShownOn(sheet.getToday())
+                    + "): only a steward may open their claims.");
+        }
+    }
+
     /** Refuse opening a claim with an empty note whose live due is above the sheet's note threshold in
      *  force on its date (no threshold: any; a due of n/a is within any). */
     static void refuseIfNoteRequired(Claim claim, Sheet sheet, PersonRepository people, RateRepository rates)
@@ -175,6 +189,7 @@ public class ApplyClaimAction {
             throw new InvalidClaimException("The user who opened a claim cannot approve it.");
         }
         if (action == ClaimAction.OPEN) {
+            refuseIfFlagged(claim, sheet, people, steward);
             refuseIfNoteRequired(claim, sheet, people, rates);
         }
         boolean fixes = action == ClaimAction.SETTLE || action == ClaimAction.APPROVE;

@@ -147,6 +147,8 @@ export interface PersonDto {
   snapshots: string[];
   /** The person's standing statements, "<statement date> <due-total>", oldest first. */
   statementLines: string[];
+  /** The reason of the person's flag while it is in force on the sheet's today; '' otherwise. */
+  flag: string;
   /** 'yes' when they have an OPEN or PENDING claim that counts dated within the 30 days up to and
    *  including the sheet's today. */
   active: 'yes' | 'no';
@@ -784,6 +786,17 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/hold`,
         { from, to },
+      ),
+    );
+  }
+
+  /** Flag the person with a reason until a date (yyyy-MM-dd); only a steward may. */
+  async flag(personId: number, reason: string, until: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/flag`,
+        { reason, until },
       ),
     );
   }
