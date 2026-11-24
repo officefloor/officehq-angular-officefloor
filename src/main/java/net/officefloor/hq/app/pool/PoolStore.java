@@ -35,19 +35,30 @@ public class PoolStore {
                 }, sheetId);
         Map<Long, List<PoolMember>> members = new LinkedHashMap<>();
         Map<Long, Long> parent = new HashMap<>();
-        jdbc.query("SELECT m.pool_id, p.id, p.name, m.share, p.retired_from, m.member_pool_id, s.name"
+        List<java.time.LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getObject(1, java.time.LocalDate.class), sheetId);
+        java.time.LocalDate today = todays.isEmpty() ? null : todays.get(0);
+        jdbc.query("SELECT m.pool_id, p.id, p.name, m.share, p.retired_from, m.member_pool_id, s.name,"
+                + " m.from_date, m.to_date"
                 + " FROM pool_member m JOIN pool o ON o.id = m.pool_id"
                 + " LEFT JOIN person p ON p.id = m.person_id LEFT JOIN pool s ON s.id = m.member_pool_id"
                 + " WHERE o.sheet_id = ? ORDER BY m.id", rs -> {
                     long poolId = rs.getLong(1);
                     String share = rs.getBigDecimal(4).setScale(2, RoundingMode.UNNECESSARY).toPlainString();
+                    java.time.LocalDate from = rs.getObject(8, java.time.LocalDate.class);
+                    java.time.LocalDate to = rs.getObject(9, java.time.LocalDate.class);
+                    boolean current = today == null
+                            || ((from == null || !from.isAfter(today)) && (to == null || !to.isBefore(today)));
+                    String f = from == null ? null : from.toString();
+                    String t = to == null ? null : to.toString();
                     long sub = rs.getLong(6);
                     PoolMember m;
                     if (rs.wasNull()) {
-                        m = new PoolMember(rs.getLong(2), rs.getString(3), share, rs.getDate(5) != null, "", null);
+                        m = new PoolMember(rs.getLong(2), rs.getString(3), share, rs.getDate(5) != null, "", null,
+                                f, t, current);
                     } else {
                         parent.put(sub, poolId);
-                        m = new PoolMember(0, rs.getString(7), share, false, "", rs.getString(7));
+                        m = new PoolMember(0, rs.getString(7), share, false, "", rs.getString(7), f, t, current);
                     }
                     members.computeIfAbsent(poolId, k -> new ArrayList<>()).add(m);
                 }, sheetId);
@@ -58,7 +69,7 @@ public class PoolStore {
         for (Long id : names.keySet()) {
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             for (PoolMember m : members.getOrDefault(id, List.of())) {
-                if (!m.retired()) total = total.add(new BigDecimal(m.share()));
+                if (!m.retired() && m.current()) total = total.add(new BigDecimal(m.share()));
             }
             totals.put(id, total.toPlainString());
         }
@@ -111,14 +122,15 @@ public class PoolStore {
                 + " AND (h.to_date IS NULL OR h.to_date >= s.today)", Long.class, sheetId));
     }
 
-    /** Whether the member gets a cut: a pool, or a person neither retired nor on a hold in force. */
+    /** Whether the member gets a cut: a current member that is a pool, or a person neither retired nor
+     *  on a hold in force. */
     private static boolean getsCut(PoolMember m, Set<Long> held) {
-        return !m.retired() && (m.pool() != null || !held.contains(m.personId()));
+        return m.current() && !m.retired() && (m.pool() != null || !held.contains(m.personId()));
     }
 
     /** The members of a balanced pool, each with their cut of the pot: the pot times their share over
      *  the shares of the members with a cut added up, rounded half to even to two decimals (a retired
-     *  or held member's 0.00); the remainder (the pot less the cuts) goes to the member with a cut with
+     *  or held member's 0.00; a member that is not current has no cut at all); the remainder (the pot less the cuts) goes to the member with a cut with
      *  the largest share, the earliest added on a tie. With no member left with a cut, each has 0.00. */
     private static List<PoolMember> cuts(List<PoolMember> list, BigDecimal pot, Set<Long> held) {
         BigDecimal shares = BigDecimal.ZERO;
@@ -139,7 +151,10 @@ public class PoolStore {
         }
         if (largest >= 0) cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)));
         List<PoolMember> out = new ArrayList<>();
-        for (int i = 0; i < list.size(); i++) out.add(list.get(i).withCut(cuts.get(i).toPlainString()));
+        for (int i = 0; i < list.size(); i++) {
+            PoolMember m = list.get(i);
+            out.add(m.current() ? m.withCut(cuts.get(i).toPlainString()) : m);
+        }
         return out;
     }
 
@@ -158,19 +173,21 @@ public class PoolStore {
     }
 
     /** Add a person to a pool; false when the person is already in it. */
-    public synchronized boolean addMember(long poolId, long personId, BigDecimal share, String user) {
+    public synchronized boolean addMember(long poolId, long personId, BigDecimal share, java.time.LocalDate from,
+            java.time.LocalDate to, String user) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM pool_member WHERE pool_id = ? AND person_id = ?",
                 Integer.class, poolId, personId);
         if (n != null && n > 0) return false;
-        jdbc.update("INSERT INTO pool_member (pool_id, person_id, share, added_by) VALUES (?, ?, ?, ?)", poolId,
-                personId, share, user);
+        jdbc.update("INSERT INTO pool_member (pool_id, person_id, share, from_date, to_date, added_by)"
+                + " VALUES (?, ?, ?, ?, ?, ?)", poolId, personId, share, from, to, user);
         return true;
     }
 
     /** Add a pool to a pool; refused when the member is the pool itself, already a member of a pool,
      *  contains the pool through a chain, or the chain would be more than three pools deep. */
     public synchronized void addPoolMember(long poolId, String poolName, long memberId, String memberName,
-            BigDecimal share, String user) throws InvalidPoolException {
+            BigDecimal share, java.time.LocalDate from, java.time.LocalDate to, String user)
+            throws InvalidPoolException {
         if (poolId == memberId) throw new InvalidPoolException("A pool cannot be a member of itself.");
         Map<Long, Long> parent = new HashMap<>();
         Map<Long, List<Long>> children = new HashMap<>();
@@ -189,8 +206,8 @@ public class PoolStore {
         }
         if (above + height(memberId, children, 0) > 3)
             throw new InvalidPoolException("A chain of pools is at most three deep.");
-        jdbc.update("INSERT INTO pool_member (pool_id, member_pool_id, share, added_by) VALUES (?, ?, ?, ?)",
-                poolId, memberId, share, user);
+        jdbc.update("INSERT INTO pool_member (pool_id, member_pool_id, share, from_date, to_date, added_by)"
+                + " VALUES (?, ?, ?, ?, ?, ?)", poolId, memberId, share, from, to, user);
     }
 
     /** How many pools deep the chain below and including this pool goes. */

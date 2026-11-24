@@ -14,6 +14,11 @@ export interface PoolMember {
   cut: string;
   /** When the member is another pool, its name (personId is then 0); null for a person. */
   pool: string | null;
+  /** The membership's from-date and to-date (yyyy-mm-dd); null when open. */
+  from: string | null;
+  to: string | null;
+  /** Whether the dates include the sheet's today; a member that is not current is left out of the pool. */
+  current: boolean;
 }
 
 /** A pool: its name, members in the order added, the total of their shares, and whether that total
@@ -64,9 +69,15 @@ export class Pools {
   }
 
   /** Add a person, or another pool (by name), to a pool with a share; throws with the refusal. */
-  async addMember(pool: string, member: { personId: number } | { pool: string }, share: string): Promise<void> {
+  async addMember(
+    pool: string,
+    member: { personId: number } | { pool: string },
+    share: string,
+    from = '',
+    to = '',
+  ): Promise<void> {
     const sheet = this.requireSheet();
-    await this.post(`${this.url(sheet)}/${encodeURIComponent(pool)}/members`, { ...member, share });
+    await this.post(`${this.url(sheet)}/${encodeURIComponent(pool)}/members`, { ...member, share, from, to });
   }
 
   private requireSheet(): string {
