@@ -22,6 +22,7 @@ public class EditClaim {
         if (today == null) throw new InvalidClaimException("Load the sheet first.");
         ClaimInput in = ClaimInput.of(request, today);
         if (roles.viewer(sheet, in.user())) throw new InvalidClaimException(Role.VIEWER_REFUSED);
+        if (roles.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
         long id;
         try {
             id = Long.parseLong(claimId == null ? "" : claimId.trim());

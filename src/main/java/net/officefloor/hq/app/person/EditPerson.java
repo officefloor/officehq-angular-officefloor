@@ -25,6 +25,7 @@ public class EditPerson {
         if (request.version() == null) throw new InvalidPersonException("Open the person's editor first.");
         String sheet = sheetId == null ? "" : sheetId.trim();
         if (roles.viewer(sheet, in.user())) throw new InvalidPersonException(Role.VIEWER_REFUSED);
+        if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
         java.time.LocalDate today = sheets.today(sheet);
         if (today == null) throw new InvalidPersonException("Load the sheet first.");
         Rollup.Snapshot before = rollup.snapshot(sheet);

@@ -18,6 +18,7 @@ public class AddPatron {
         String user = request == null || request.user() == null ? "" : request.user().trim();
         if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
         if (roles.viewer(sheet, user)) throw new InvalidPersonException(Role.VIEWER_REFUSED);
+        if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
         if (sheets.today(sheet) == null) throw new InvalidPersonException("Load the sheet first.");
         long id;
         try {

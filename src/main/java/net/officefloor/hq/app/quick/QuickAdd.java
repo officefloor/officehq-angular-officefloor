@@ -38,6 +38,7 @@ public class QuickAdd {
         String amount = request == null ? null : request.amount();
         String user = request == null ? null : request.user();
         if (roles.viewer(sheet, (user == null ? "" : user.trim()))) throw new InvalidPersonException(Role.VIEWER_REFUSED);
+        if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
         PersonInput person = PersonInput.of(new PersonRequest(name, "A", user, null, null));
         ClaimInput claim = ClaimInput.of(new ClaimRequest(amount, "", "", user, null), today);
         String closed = periods.closedOn(sheet, claim.date());

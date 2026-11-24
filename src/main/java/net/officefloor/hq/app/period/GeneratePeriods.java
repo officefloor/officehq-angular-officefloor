@@ -27,6 +27,7 @@ public class GeneratePeriods {
         LocalDate today = sheets.today(sheet);
         if (today == null) throw new InvalidPeriodException("Load the sheet first.");
         if (roles.viewer(sheet, user)) throw new InvalidPeriodException(Role.VIEWER_REFUSED);
+        if (roles.archived(sheet)) throw new InvalidPeriodException(Role.ARCHIVED_REFUSED);
         LocalDate from = date(request.from(), "from", today);
         LocalDate to = date(request.to(), "to", from);
         if (to.isBefore(from)) throw new InvalidPeriodException("The to-date must be on or after the from-date.");

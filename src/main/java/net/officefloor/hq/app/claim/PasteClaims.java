@@ -36,6 +36,7 @@ public class PasteClaims {
         String text = request == null || request.text() == null ? "" : request.text();
         String user = request == null || request.user() == null ? "" : request.user();
         if (roles.viewer(sheet, user.trim())) throw new InvalidClaimException(Role.VIEWER_REFUSED);
+        if (roles.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
 
         List<Line> lines = new ArrayList<>();
         String[] raw = text.split("\\r?\\n|\\r");

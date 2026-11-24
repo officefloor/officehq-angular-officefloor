@@ -18,6 +18,7 @@ public class SetRate {
         String sheet = sheetId == null ? "" : sheetId.trim();
         if (sheets.today(sheet) == null) throw new InvalidRateException("Load the sheet first.");
         if (roles.viewer(sheet, in.user())) throw new InvalidRateException(Role.VIEWER_REFUSED);
+        if (roles.archived(sheet)) throw new InvalidRateException(Role.ARCHIVED_REFUSED);
         Rollup.Snapshot before = rollup.snapshot(sheet);
         Rate saved = store.set(sheet, in);
         java.util.List<String> fields = new java.util.ArrayList<>();

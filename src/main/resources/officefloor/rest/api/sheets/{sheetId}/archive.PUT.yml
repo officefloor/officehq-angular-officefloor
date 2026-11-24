@@ -1,0 +1,4 @@
+# PUT /api/sheets/{sheetId}/archive: a steward archives the sheet; every change is refused after.
+archive:
+  class: net.officefloor.hq.app.sheet.ArchiveSheet
+  govern: [ transaction ]

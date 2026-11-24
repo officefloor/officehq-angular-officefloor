@@ -23,6 +23,7 @@ public class ChangePeriod {
         String action = request == null || request.action() == null ? "" : request.action().trim();
         if (user.isEmpty()) throw new InvalidPeriodException("Sign in first.");
         if (settings.viewer(sheet, user)) throw new InvalidPeriodException(Role.VIEWER_REFUSED);
+        if (settings.archived(sheet)) throw new InvalidPeriodException(Role.ARCHIVED_REFUSED);
         if (!"close".equals(action) && !"reopen".equals(action))
             throw new InvalidPeriodException("Unknown period action.");
         if (sheets.today(sheet) == null) throw new InvalidPeriodException("Load the sheet first.");

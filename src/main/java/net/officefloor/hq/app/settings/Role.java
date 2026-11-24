@@ -9,6 +9,9 @@ public record Role(String user, String role) {
     /** The refusal shown to a viewer for any change. */
     public static final String VIEWER_REFUSED = "A viewer cannot change anything on this sheet.";
 
+    /** The refusal shown for any change on an archived sheet. */
+    public static final String ARCHIVED_REFUSED = "This sheet is archived; nothing on it can change.";
+
     /** Whether the name may be given as a role. */
     public static boolean known(String role) {
         return CLERK.equals(role) || STEWARD.equals(role) || VIEWER.equals(role);

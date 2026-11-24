@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  watched (or unwatching one not watched) changes nothing and writes nothing. */
 public class WatchPerson {
     public void watch(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
-            @RequestBody WatchRequest request, PersonStore people, WatchStore store, Audit audit,
+            @RequestBody WatchRequest request, PersonStore people, WatchStore store, net.officefloor.hq.app.settings.SettingsStore roles, Audit audit,
             ObjectResponse<List<Long>> response) throws InvalidPersonException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String user = request == null || request.user() == null ? "" : request.user().trim();
@@ -25,6 +25,7 @@ public class WatchPerson {
         }
         Person person = people.find(sheet, id);
         if (person == null) throw new InvalidPersonException("No such person on this sheet.");
+        if (roles.archived(sheet)) throw new InvalidPersonException(net.officefloor.hq.app.settings.Role.ARCHIVED_REFUSED);
         if (request.on()) {
             if (store.watch(sheet, id, user)) audit.change("PERSON_WATCHED", sheet, user, "name=" + person.name());
         } else {

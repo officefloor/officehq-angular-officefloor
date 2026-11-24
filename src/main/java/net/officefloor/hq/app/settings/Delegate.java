@@ -23,6 +23,7 @@ public class Delegate {
         if (user.isEmpty()) throw new InvalidSettingException("Sign in first.");
         LocalDate today = sheets.today(sheet);
         if (today == null) throw new InvalidSettingException("Load the sheet first.");
+        if (store.archived(sheet)) throw new InvalidSettingException(Role.ARCHIVED_REFUSED);
         if (!Role.STEWARD.equals(store.roleSet(sheet, user)))
             throw new InvalidSettingException("Only a steward can delegate the steward role.");
         if (name.isEmpty()) throw new InvalidSettingException("Enter a user name.");

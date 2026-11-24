@@ -23,6 +23,7 @@ public class HoldPerson {
         String rawTo = request == null || request.to() == null ? "" : request.to().trim();
         if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
         if (roles.viewer(sheet, user)) throw new InvalidPersonException(Role.VIEWER_REFUSED);
+        if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
         LocalDate today = sheets.today(sheet);
         if (today == null) throw new InvalidPersonException("Load the sheet first.");
         long id;

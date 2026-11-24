@@ -37,6 +37,7 @@ public class SetSetting {
         String user = request == null || request.user() == null ? "" : request.user().trim();
         if (user.isEmpty()) throw new InvalidSettingException("Sign in first.");
         if (store.viewer(sheet, user)) throw new InvalidSettingException(Role.VIEWER_REFUSED);
+        if (store.archived(sheet)) throw new InvalidSettingException(Role.ARCHIVED_REFUSED);
         if (sheets.today(sheet) == null) throw new InvalidSettingException("Load the sheet first.");
         String fromText = request == null || request.from() == null ? "" : request.from().trim();
         if ("floor".equals(key)) {

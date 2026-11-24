@@ -17,6 +17,7 @@ public class AddPeriod {
         String sheet = sheetId == null ? "" : sheetId.trim();
         if (sheets.today(sheet) == null) throw new InvalidPeriodException("Load the sheet first.");
         if (roles.viewer(sheet, in.user())) throw new InvalidPeriodException(Role.VIEWER_REFUSED);
+        if (roles.archived(sheet)) throw new InvalidPeriodException(Role.ARCHIVED_REFUSED);
         Period saved = store.add(sheet, in);
         audit.change("PERIOD_ADDED", sheet, in.user(), "period=" + saved.name(), "from=" + saved.from(),
                 "to=" + saved.to());

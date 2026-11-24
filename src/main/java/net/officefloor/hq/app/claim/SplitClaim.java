@@ -33,6 +33,7 @@ public class SplitClaim {
         String raw = request == null || request.amount() == null ? "" : request.amount().trim();
         if (user.isEmpty()) throw new InvalidClaimException("Sign in first.");
         if (settings.viewer(sheet, user)) throw new InvalidClaimException(Role.VIEWER_REFUSED);
+        if (settings.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
         long id;
         try {
             id = Long.parseLong(claimId == null ? "" : claimId.trim());

@@ -11,6 +11,8 @@ export class Session {
   readonly sheetId = signal<string | null>(null);
   /** The active sheet's today (yyyy-mm-dd): the only date the app uses, never the real clock. */
   readonly today = signal<string | null>(null);
+  /** Whether the active sheet is archived: everything stays visible and every change is refused. */
+  readonly archived = signal(false);
   /** Bumped on every sheet load, so per-sheet data is re-read even when the same id is loaded. */
   readonly loads = signal(0);
 
@@ -27,6 +29,7 @@ export class Session {
     );
     this.sheetId.set(res.id);
     this.today.set(res.today);
+    this.archived.set(res.archived);
     this.loads.update((n) => n + 1);
   }
 
@@ -39,13 +42,29 @@ export class Session {
         user: this.user() ?? '',
       }),
     );
-    if (this.sheetId() === res.id) this.today.set(res.today);
+    if (this.sheetId() === res.id) {
+      this.today.set(res.today);
+      this.archived.set(res.archived);
+    }
+  }
+
+  /** Archive the active sheet (a steward only). */
+  async archive(): Promise<void> {
+    const id = this.sheetId();
+    if (!id) throw new Error('No sheet loaded.');
+    const res = await firstValueFrom(
+      this.http.put<SheetResponse>(`/api/sheets/${encodeURIComponent(id)}/archive`, {
+        user: this.user() ?? '',
+      }),
+    );
+    if (this.sheetId() === res.id) this.archived.set(res.archived);
   }
 }
 
 interface SheetResponse {
   id: string;
   today: string;
+  archived: boolean;
 }
 
 /** The message to show for a failed request. */

@@ -18,6 +18,7 @@ public class AddPerson {
         String id = sheetId == null ? "" : sheetId.trim();
         if (sheets.today(id) == null) throw new InvalidPersonException("Load the sheet first.");
         if (roles.viewer(id, in.user())) throw new InvalidPersonException(Role.VIEWER_REFUSED);
+        if (roles.archived(id)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
         Rollup.Snapshot before = rollup.snapshot(id);
         Person saved = store.add(id, in);
         audit.change("PERSON_ADDED", id, in.user(), "name=" + saved.name(), "grade=" + saved.grade());

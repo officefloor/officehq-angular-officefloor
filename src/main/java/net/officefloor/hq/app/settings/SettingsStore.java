@@ -196,6 +196,12 @@ public class SettingsStore {
         return found.isEmpty() ? Role.CLERK : found.get(0);
     }
 
+    /** Whether the sheet is archived: everything stays visible and every change is refused. */
+    public boolean archived(String sheetId) {
+        List<Boolean> found = jdbc.queryForList("SELECT archived FROM sheet WHERE id = ?", Boolean.class, sheetId);
+        return !found.isEmpty() && Boolean.TRUE.equals(found.get(0));
+    }
+
     /** Whether the user name is a viewer on the sheet: one who sees everything and changes nothing. */
     public boolean viewer(String sheetId, String user) {
         return Role.VIEWER.equals(role(sheetId, user));

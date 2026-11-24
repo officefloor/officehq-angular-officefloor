@@ -28,7 +28,7 @@ public class SheetStore {
             jdbc.update("INSERT INTO sheet (id, created_by, today) VALUES (?, ?, ?)", id, user,
                     Date.valueOf(today));
         }
-        return new Sheet(id, today.toString());
+        return new Sheet(id, today.toString(), archived(id));
     }
 
     /** The sheet's today, or null when the sheet was never loaded. */
@@ -40,6 +40,17 @@ public class SheetStore {
     /** Change the sheet's today; null when the sheet was never loaded. */
     public synchronized Sheet setToday(String id, LocalDate today) {
         int n = jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id);
-        return n == 0 ? null : new Sheet(id, today.toString());
+        return n == 0 ? null : new Sheet(id, today.toString(), archived(id));
+    }
+
+    /** Whether the sheet is archived. */
+    public boolean archived(String id) {
+        List<Boolean> found = jdbc.queryForList("SELECT archived FROM sheet WHERE id = ?", Boolean.class, id);
+        return !found.isEmpty() && Boolean.TRUE.equals(found.get(0));
+    }
+
+    /** Archive the sheet; false when it was never loaded or is archived already. */
+    public synchronized boolean archive(String id) {
+        return jdbc.update("UPDATE sheet SET archived = TRUE WHERE id = ? AND archived = FALSE", id) == 1;
     }
 }

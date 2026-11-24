@@ -21,6 +21,7 @@ public class SetSheetToday {
         if (id.isEmpty() || id.length() > 200) throw new InvalidSheetException("Enter a sheet id.");
         if (by.isEmpty()) throw new InvalidSheetException("Sign in first.");
         if (roles.viewer(id, by)) throw new InvalidSheetException(Role.VIEWER_REFUSED);
+        if (roles.archived(id)) throw new InvalidSheetException(Role.ARCHIVED_REFUSED);
         LocalDate date;
         try {
             date = LocalDate.parse(raw);

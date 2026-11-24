@@ -21,6 +21,7 @@ public class SetRole {
         if (name.isEmpty()) throw new InvalidSettingException("Enter a user name.");
         if (name.length() > 200) throw new InvalidSettingException("A user name is at most 200 characters.");
         if (store.viewer(sheet, user)) throw new InvalidSettingException(Role.VIEWER_REFUSED);
+        if (store.archived(sheet)) throw new InvalidSettingException(Role.ARCHIVED_REFUSED);
         if (!Role.known(role))
             throw new InvalidSettingException("Choose a role: clerk, steward or viewer.");
         store.setRole(sheet, name, role, user);

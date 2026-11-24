@@ -26,6 +26,7 @@ public class DeferClaim {
         String raw = request == null || request.until() == null ? "" : request.until().trim();
         if (user.isEmpty()) throw new InvalidClaimException("Sign in first.");
         if (roles.viewer(sheet, user)) throw new InvalidClaimException(Role.VIEWER_REFUSED);
+        if (roles.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
         long id;
         try {
             id = Long.parseLong(claimId == null ? "" : claimId.trim());

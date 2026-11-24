@@ -1,7 +1,8 @@
 import { Component, inject, signal } from '@angular/core';
 import { Session, errorMessage } from '../../core/session';
 
-/** Shows the active sheet's today and lets it be changed. */
+/** Shows the active sheet's today and lets it be changed; shows whether the sheet is archived and
+ *  lets a steward archive it. */
 @Component({
   selector: 'app-sheet-today',
   template: `
@@ -17,6 +18,12 @@ import { Session, errorMessage } from '../../core/session';
       />
       <button type="submit" data-testid="sheet-today-save" [disabled]="busy()">Set today</button>
     </form>
+    <p>
+      Archived: <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong>
+      <button type="button" data-testid="sheet-archive" [disabled]="busy()" (click)="archive()">
+        Archive sheet
+      </button>
+    </p>
     @if (error()) {
       <p role="alert" data-testid="sheet-error">{{ error() }}</p>
     }
@@ -47,6 +54,19 @@ export class SheetToday {
       await this.session.setToday(date);
     } catch (err) {
       this.error.set(errorMessage(err, 'Could not change the sheet today.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected async archive(): Promise<void> {
+    if (this.busy()) return;
+    this.error.set('');
+    this.busy.set(true);
+    try {
+      await this.session.archive();
+    } catch (err) {
+      this.error.set(errorMessage(err, 'Could not archive the sheet.'));
     } finally {
       this.busy.set(false);
     }
