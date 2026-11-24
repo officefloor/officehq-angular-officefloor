@@ -23,6 +23,22 @@ public record Claim(long id, long personId, String amount, String date, String n
                 corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs);
     }
 
+    /** The claim's status at the end of the day {@code end} (ISO), as its status log records it: the
+     *  last status set on or before that day; null when the claim was added after it. A claim with
+     *  no log keeps its status now. */
+    public String statusAsOf(String end) {
+        if (log == null || log.isEmpty()) return status;
+        String at = null;
+        for (ClaimLogEntry e : log) if (e.on().compareTo(end) <= 0) at = e.status();
+        return at;
+    }
+
+    /** This claim as it stood with another status (everything else as now). */
+    public Claim withStatus(String other) {
+        return new Claim(id, personId, amount, date, note, other, number, due, openedBy, stated, statedDue,
+                corrects, roundOn, dueBy, log, deferredUntil, proofs);
+    }
+
     /** True when the claim is OPEN and deferred until a date after {@code today}: it then counts in no
      *  total, is not overdue, cannot be settled and is left unbound by a statement. */
     public boolean deferredOn(java.time.LocalDate today) {

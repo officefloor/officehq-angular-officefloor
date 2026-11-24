@@ -112,7 +112,7 @@ public class Rollup {
         return cap != null && due > cap ? cap : due;
     }
 
-    /** The due-total of the claims that count (OPEN and SETTLED, but not OPEN ones held on their date) dated from {@code from} to {@code to}
+    /** The due-total of the claims that counted at the end of {@code to} (by their status log; OPEN, PENDING and SETTLED, but not OPEN ones held on their date) dated from {@code from} to {@code to}
      *  (yyyy-mm-dd, inclusive), in cents; a claim with no figure adds nothing. */
     public long dueCentsBetween(String sheetId, String from, String to) {
         long total = 0;
@@ -136,8 +136,11 @@ public class Rollup {
         for (Claim c : claims.list(sheetId)) {
             Person p = grades.get(c.personId());
             if (p == null) continue;
-            if (!counts(c, p, today)) continue;
             if (c.date().compareTo(from) < 0 || c.date().compareTo(to) > 0) continue;
+            // counted by the status it had at the end of the period's last day; its figure as shown now
+            String asOf = c.statusAsOf(to);
+            if (asOf == null) continue;
+            if (!counts(asOf.equals(c.status()) ? c : c.withStatus(asOf), p, today)) continue;
             Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
             if (cents != null) out.merge(p.id(), cents, Long::sum);
         }

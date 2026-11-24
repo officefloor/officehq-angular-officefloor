@@ -77,6 +77,29 @@ export function counts(c: Claim, holds: ReadonlyMap<number, readonly Hold[]>, to
   return bound(c) || !heldOn(holds.get(c.personId), c.date);
 }
 
+/** The claim's status at the end of the given day (yyyy-mm-dd), as its status log records it: the
+ *  last status set on or before that day; null when the claim was added after it. A claim with no
+ *  log keeps its status now. */
+export function statusAsOf(c: Claim, end: string): ClaimStatus | null {
+  if (!c.log || c.log.length === 0) return c.status;
+  let status: ClaimStatus | null = null;
+  for (const e of c.log) if (e.on <= end) status = e.status;
+  return status;
+}
+
+/** True when the claim counts in a period ending on {@code end}: by the status it had at the end of
+ *  that day (see {@link statusAsOf}), with the live rules for deferred and held claims. */
+export function countsAsOf(
+  c: Claim,
+  end: string,
+  holds: ReadonlyMap<number, readonly Hold[]>,
+  today: string | null,
+): boolean {
+  const status = statusAsOf(c, end);
+  if (status === null) return false;
+  return counts(status === c.status ? c : { ...c, status }, holds, today);
+}
+
 /** True when the claim is bound by its person's latest statement: stated and not PENDING (a pending
  *  claim shows and totals its live figure). */
 export function bound(c: Claim): boolean {

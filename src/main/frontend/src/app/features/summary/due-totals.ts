@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { Claims, counts, money, overdue } from '../claims/claims';
+import { Claims, counts, countsAsOf, money, overdue } from '../claims/claims';
 import { People, gradeOn } from '../people/people';
 import { Period, Periods, periodOf } from '../periods/periods';
 import { Rates, claimDueCents } from '../rates/rates';
@@ -65,8 +65,9 @@ export class DueTotals {
     return out;
   });
 
-  /** Each period's live due-total per person in cents: the due figures of the person's claims that
-   *  count (OPEN and SETTLED) whose date falls in it; a claim with no figure adds nothing. Every
+  /** Each period's live due-total per person in cents: the due figures (as shown now) of the
+   *  person's claims whose date falls in it and that counted (OPEN, PENDING or SETTLED, by their
+   *  status log) at the end of its last day; a claim with no figure adds nothing. Every
    *  person has an entry (0 with none) for every period. */
   readonly byPeriodPersonLive = computed(() => {
     const periods = this.periods.list();
@@ -81,10 +82,11 @@ export class DueTotals {
     const held = this.people.holdsById();
     const today = this.session.today();
     for (const c of this.claims.list()) {
-      if (!counts(c, held, today)) continue;
       const period = periodOf(periods, c.date);
       const person = people.get(c.personId);
       if (!period || person === undefined) continue;
+      // counted by the status it had at the end of the period's last day, its figure as shown now
+      if (!countsAsOf(c, period.to, held, today)) continue;
       const cents = claimDueCents(c, gradeOn(person, c.date), rates, floor, late);
       const byPerson = out.get(period.name);
       if (cents !== undefined && byPerson) byPerson.set(person.id, (byPerson.get(person.id) ?? 0) + cents);
