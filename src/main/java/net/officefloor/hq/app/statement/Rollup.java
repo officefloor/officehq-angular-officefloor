@@ -68,19 +68,20 @@ public class Rollup {
         for (Person p : people.list(sheetId)) {
             long claimed = 0;
             long due = 0;
-            boolean fixed = false;
+            boolean figured = false;
             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
                 if (!counts(c, p.held())) continue;
                 claimed += Dues.cents(c.amount());
-                Long cents = Dues.total(c, p.grade(), rateList, floor, today, terms, lateBp);
+                Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, floor, today, terms, lateBp);
                 if (cents == null) continue;
                 due += cents;
-                if (Dues.fixed(c)) fixed = true;
+                // a claim with a figure (its grade on its date had a rate, or it is fixed) shows the total
+                figured = true;
             }
             boolean rated = today != null && Dues.rateOn(rateList, p.grade(), today.toString()) != null;
             claimedTotal += claimed;
             String shownDue = "n/a";
-            if (rated || fixed) {
+            if (rated || figured) {
                 dueTotal += due;
                 shownDue = TakeStatement.money(due);
             }
@@ -97,19 +98,19 @@ public class Rollup {
         LocalDate today = sheets.today(sheetId);
         int terms = settings.terms(sheetId);
         long lateBp = settings.latePct(sheetId);
-        Map<Long, String> grades = new HashMap<>();
+        Map<Long, Person> grades = new HashMap<>();
         Map<Long, Boolean> held = new HashMap<>();
         for (Person p : people.list(sheetId)) {
-            grades.put(p.id(), p.grade());
+            grades.put(p.id(), p);
             held.put(p.id(), p.held());
         }
         long total = 0;
         for (Claim c : claims.list(sheetId)) {
             if (!counts(c, Boolean.TRUE.equals(held.get(c.personId())))) continue;
             if (c.date().compareTo(from) < 0 || c.date().compareTo(to) > 0) continue;
-            String grade = grades.get(c.personId());
-            if (grade == null) continue;
-            Long cents = Dues.total(c, grade, rateList, floor, today, terms, lateBp);
+            Person p = grades.get(c.personId());
+            if (p == null) continue;
+            Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, floor, today, terms, lateBp);
             if (cents != null) total += cents;
         }
         return total;

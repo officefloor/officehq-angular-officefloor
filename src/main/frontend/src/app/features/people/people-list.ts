@@ -5,7 +5,7 @@ import { PersonForm } from './person-form';
 import { QuickAdd } from './quick-add';
 import { Rates, claimDueCents } from '../rates/rates';
 import { Settings } from '../settings/settings';
-import { People, Person } from './people';
+import { People, Person, gradeOn } from './people';
 import { Statements } from './statements';
 import { Session, errorMessage } from '../../core/session';
 
@@ -53,7 +53,7 @@ import { Session, errorMessage } from '../../core/session';
           @for (p of shown(); track p.id) {
             <tr [attr.data-testid]="'person-row-' + p.id">
               <td data-testid="person-name">{{ p.name }}</td>
-              <td data-testid="person-grade">{{ p.grade }}</td>
+              <td data-testid="person-grade">{{ gradeToday(p) }}</td>
               <td data-testid="person-claimed">{{ claimed(p.id) }}</td>
               <td data-testid="person-due-total">{{ dueTotal(p.id) }}</td>
               <td data-testid="person-statement-count">{{ statements.byPerson().get(p.id)?.count ?? 0 }}</td>
@@ -66,7 +66,7 @@ import { Session, errorMessage } from '../../core/session';
               <td data-testid="person-overdue-total">{{ money(overdueOf(p.id).cents) }}</td>
               <td data-testid="person-patrons">{{ patronNames(p) }}</td>
               <td data-testid="person-backing">{{ backing(p) }}</td>
-              <td><app-person-claims [personId]="p.id" [personName]="p.name" [grade]="p.grade" /></td>
+              <td><app-person-claims [personId]="p.id" [personName]="p.name" [person]="p" /></td>
               <td>
                 <button
                   type="button"
@@ -276,8 +276,8 @@ export class PeopleList {
   protected readonly total = computed(() => money(this.claims.totalCents()));
 
   /** Each person's due-total in cents: the sum of the due figures of their claims that count
-   *  (OPEN and SETTLED), 0 with none; null (n/a) when their grade has no rate today and none of
-   *  those claims keeps a settled figure. */
+   *  (OPEN and SETTLED), 0 with none; null (n/a) when their grade in force today has no rate
+   *  and none of those claims has a figure. */
   private readonly dueTotals = computed(() => {
     const rates = this.rates.list();
     const floor = this.settings.floorCents();
@@ -288,21 +288,27 @@ export class PeopleList {
     const held = this.people.heldIds();
     for (const p of this.people.list()) {
       let sum = 0;
-      let frozen = false;
+      let figured = false;
       for (const c of byPerson.get(p.id) ?? []) {
         if (!counts(c, held)) continue;
-        const cents = claimDueCents(c, p.grade, rates, floor, late);
+        const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late);
         if (cents === undefined) continue;
         sum += cents;
-        if ((c.status === 'SETTLED' && c.due !== null) || (c.stated && c.statedDue !== null)) frozen = true;
+        // a claim with a figure (its grade on its date had a rate, or the figure is fixed) shows the total
+        figured = true;
       }
-      out.set(p.id, current.has(p.grade) || frozen ? sum : null);
+      out.set(p.id, current.has(gradeOn(p, this.session.today())) || figured ? sum : null);
     }
     return out;
   });
 
   private readonly session = inject(Session);
   protected readonly money = money;
+
+  /** The person's grade in force on the sheet's today. */
+  protected gradeToday(p: Person): string {
+    return gradeOn(p, this.session.today());
+  }
 
   /** Each person's overdue claims that count (OPEN, not held, past their due-by): how many, and
    *  their due figures added up in cents (a claim with no figure adds nothing). */
@@ -321,7 +327,7 @@ export class PeopleList {
       for (const c of byPerson.get(p.id) ?? []) {
         if (!counts(c, held) || !overdue(c, terms, today)) continue;
         count++;
-        sum += claimDueCents(c, p.grade, rates, floor, late) ?? 0;
+        sum += claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
       }
       out.set(p.id, { count, cents: sum });
     }

@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { errorMessage } from '../../core/session';
 import { Claims, counts, money } from '../claims/claims';
-import { People } from '../people/people';
+import { People, gradeOn } from '../people/people';
 import { Rates, claimDueCents } from '../rates/rates';
 import { Settings } from '../settings/settings';
 import { Periods, periodOf } from './periods';
@@ -88,15 +88,15 @@ export class PeriodPanel {
     const rates = this.rates.list();
     const floor = this.settings.floorCents();
     const late = this.settings.late();
-    const grades = new Map(this.people.list().map((p) => [p.id, p.grade]));
+    const people = new Map(this.people.list().map((p) => [p.id, p]));
     const out = new Map<string, number>(periods.map((p) => [p.name, 0]));
     const held = this.people.heldIds();
     for (const c of this.claims.list()) {
       if (!counts(c, held)) continue;
       const period = periodOf(periods, c.date);
-      const grade = grades.get(c.personId);
-      if (!period || grade === undefined) continue;
-      const cents = claimDueCents(c, grade, rates, floor, late);
+      const person = people.get(c.personId);
+      if (!period || person === undefined) continue;
+      const cents = claimDueCents(c, gradeOn(person, c.date), rates, floor, late);
       if (cents !== undefined) out.set(period.name, (out.get(period.name) ?? 0) + cents);
     }
     return out;

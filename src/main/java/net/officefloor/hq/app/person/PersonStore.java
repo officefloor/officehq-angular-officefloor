@@ -28,11 +28,56 @@ public class PersonStore {
                     patrons.computeIfAbsent(rs.getLong("person_id"), k -> new java.util.ArrayList<>())
                             .add(rs.getLong("patron_id"));
                 }, sheetId);
-        return people.stream().map(p -> withPatrons(p, patrons.getOrDefault(p.id(), List.of()))).toList();
+        java.util.Map<Long, List<GradeFrom>> grades = new java.util.HashMap<>();
+        jdbc.query("SELECT person_id, grade, from_date FROM person_grade WHERE sheet_id = ?"
+                + " ORDER BY person_id, from_date NULLS FIRST",
+                (java.sql.ResultSet rs) -> {
+                    grades.computeIfAbsent(rs.getLong("person_id"), k -> new java.util.ArrayList<>())
+                            .add(gradeRow(rs));
+                }, sheetId);
+        String today = today(sheetId);
+        return people.stream().map(p -> complete(p, patrons.getOrDefault(p.id(), List.of()),
+                grades.getOrDefault(p.id(), List.of()), today)).toList();
     }
 
-    private static Person withPatrons(Person p, List<Long> patrons) {
-        return new Person(p.id(), p.name(), p.grade(), p.version(), p.retiredFrom(), p.held(), List.copyOf(patrons));
+    /** The person with their patrons and grades, showing the grade in force on {@code today}. */
+    private static Person complete(Person p, List<Long> patrons, List<GradeFrom> grades, String today) {
+        List<GradeFrom> all = grades.isEmpty() ? List.of(new GradeFrom(p.grade(), null)) : List.copyOf(grades);
+        String shown = GradeFrom.on(all, today);
+        return new Person(p.id(), p.name(), shown == null ? p.grade() : shown, p.version(), p.retiredFrom(), p.held(),
+                List.copyOf(patrons), all);
+    }
+
+    private static GradeFrom gradeRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+        java.sql.Date from = rs.getDate("from_date");
+        return new GradeFrom(rs.getString("grade"), from == null ? null : from.toLocalDate().toString());
+    }
+
+    private List<GradeFrom> gradesOf(String sheetId, long id) {
+        return jdbc.query("SELECT grade, from_date FROM person_grade WHERE sheet_id = ? AND person_id = ?"
+                + " ORDER BY from_date NULLS FIRST", (rs, i) -> gradeRow(rs), sheetId, id);
+    }
+
+    /** The sheet's today (yyyy-mm-dd); null when the sheet was never loaded. */
+    private String today(String sheetId) {
+        List<java.sql.Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", java.sql.Date.class, sheetId);
+        return found.isEmpty() || found.get(0) == null ? null : found.get(0).toLocalDate().toString();
+    }
+
+    private Person complete(String sheetId, Person p) {
+        return complete(p, patronsOf(sheetId, p.id()), gradesOf(sheetId, p.id()), today(sheetId));
+    }
+
+    /** Record the person's grade from {@code from} (null: from the beginning of time), replacing the
+     *  one recorded from the same date. */
+    private void recordGrade(String sheetId, long id, String grade, java.time.LocalDate from, String user) {
+        java.sql.Date d = from == null ? null : java.sql.Date.valueOf(from);
+        int n = jdbc.update("UPDATE person_grade SET grade = ?, set_by = ?, set_at = CURRENT_TIMESTAMP"
+                + " WHERE sheet_id = ? AND person_id = ? AND from_date IS NOT DISTINCT FROM ?",
+                grade, user, sheetId, id, d);
+        if (n == 0)
+            jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date, set_by) VALUES (?, ?, ?, ?, ?)",
+                    sheetId, id, grade, d, user);
     }
 
     private List<Long> patronsOf(String sheetId, long id) {
@@ -54,7 +99,7 @@ public class PersonStore {
     private static Person row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         java.sql.Date retired = rs.getDate("retired_from");
         return new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
-                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean("held"), List.of());
+                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean("held"), List.of(), List.of());
     }
 
     /** The person as stored on the sheet; null when no such person is on it. */
@@ -62,7 +107,7 @@ public class PersonStore {
         List<Person> found = jdbc.query(
                 "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? AND id = ?",
                 PersonStore::row, sheetId, id);
-        return found.isEmpty() ? null : withPatrons(found.get(0), patronsOf(sheetId, id));
+        return found.isEmpty() ? null : complete(sheetId, found.get(0));
     }
 
     /** The person on the sheet with this name, ignoring case; null when there is none. */
@@ -70,7 +115,7 @@ public class PersonStore {
         List<Person> found = jdbc.query(
                 "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
                 PersonStore::row, sheetId, name);
-        return found.isEmpty() ? null : withPatrons(found.get(0), patronsOf(sheetId, found.get(0).id()));
+        return found.isEmpty() ? null : complete(sheetId, found.get(0));
     }
 
     static final String NAME_IN_USE = "That name is already in use on this sheet.";
@@ -101,12 +146,15 @@ public class PersonStore {
             throw new InvalidPersonException(NAME_IN_USE);
         }
         long id = Objects.requireNonNull(keys.getKey()).longValue();
-        return new Person(id, in.name(), in.grade(), 0, null, false, List.of());
+        recordGrade(sheetId, id, in.grade(), null, in.user());
+        return find(sheetId, id);
     }
 
-    /** Update a person on the sheet if it is still at {@code version}, raising its version by one;
+    /** Update a person on the sheet if it is still at {@code version}, raising its version by one,
+     *  and record the input's grade from its from-date (the sheet's today, {@code today}, when blank)
+     *  — except that a grade left as the row showed it with a blank from-date records nothing;
      *  null when no such person is on it. Refused, writing nothing, when someone else saved it since. */
-    public Person update(String sheetId, long id, long version, PersonInput in)
+    public Person update(String sheetId, long id, long version, PersonInput in, java.time.LocalDate today)
             throws InvalidPersonException, PersonConflictException {
         Person current = find(sheetId, id);
         if (current == null) return null;
@@ -114,9 +162,9 @@ public class PersonStore {
         if (nameInUse(sheetId, in.name(), id)) throw new InvalidPersonException(NAME_IN_USE);
         int n;
         try {
-            n = jdbc.update("UPDATE person SET name = ?, grade = ?, version = version + 1"
+            n = jdbc.update("UPDATE person SET name = ?, version = version + 1"
                     + " WHERE id = ? AND sheet_id = ? AND version = ?",
-                    in.name(), in.grade(), id, sheetId, version);
+                    in.name(), id, sheetId, version);
         } catch (DuplicateKeyException e) {
             throw new InvalidPersonException(NAME_IN_USE);
         }
@@ -125,7 +173,9 @@ public class PersonStore {
             if (now == null) return null;
             throw new PersonConflictException(now);
         }
-        return new Person(id, in.name(), in.grade(), version + 1, current.retiredFrom(), current.held(), current.patrons());
+        if (in.gradeFrom() != null || !in.grade().equals(current.grade()))
+            recordGrade(sheetId, id, in.grade(), in.gradeFrom() != null ? in.gradeFrom() : today, in.user());
+        return find(sheetId, id);
     }
 
     /** Retire the person on the sheet from {@code from}; null when no such person is on it. */

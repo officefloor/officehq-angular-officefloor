@@ -2,6 +2,7 @@ import { Component, computed, inject, input, signal } from '@angular/core';
 import { Session, errorMessage } from '../../core/session';
 import { Rates, claimDueCents } from '../rates/rates';
 import { Settings } from '../settings/settings';
+import { Person, gradeOn } from '../people/people';
 import { Periods, periodOf } from '../periods/periods';
 import { Claim, ClaimAction, Claims, dueBy, money, overdue } from './claims';
 
@@ -123,7 +124,7 @@ export class PersonClaims {
   private readonly claims = inject(Claims);
   readonly personId = input.required<number>();
   readonly personName = input.required<string>();
-  readonly grade = input.required<string>();
+  readonly person = input.required<Person>();
   private readonly rates = inject(Rates);
   protected readonly settings = inject(Settings);
   private readonly session = inject(Session);
@@ -156,9 +157,9 @@ export class PersonClaims {
   }
 
   /** A settled claim's due as fixed when it was settled; otherwise the claim's amount times its
-   *  person's grade rate in force on the claim's date / 100, rounded half to even; n/a when none applies. */
+   *  person's rate for the grade in force on the claim's date, in force on that date / 100, rounded half to even; n/a when none applies. */
   protected due(c: Claim): string {
-    const cents = claimDueCents(c, this.grade(), this.rates.list(), this.settings.floorCents(), this.settings.late());
+    const cents = claimDueCents(c, gradeOn(this.person(), c.date), this.rates.list(), this.settings.floorCents(), this.settings.late());
     return cents === undefined ? 'n/a' : money(cents);
   }
 

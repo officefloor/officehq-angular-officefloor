@@ -54,7 +54,7 @@ public class ClaimStore {
     }
 
     /**
-     * Settle an OPEN claim, fixing its due in the same update: its amount times its person's grade
+     * Settle an OPEN claim, fixing its due in the same update: its amount times its person's grade (the one in force on its date)
      * rate in force on the claim's date (the latest from-date on or before it) / 100, in cents rounded
      * half to even and at least the sheet's floor (NULL when no rate applies); a claim bound by a statement freezes its bound figure. False when it is no
      * longer OPEN, or when {@code user} is the one who opened it. The late charge {@code lateCents}
@@ -79,7 +79,9 @@ public class ClaimStore {
                 + "SELECT GREATEST(s.floor_cents, CASE WHEN MOD(c.amount_cents * r.rate_bp, 10000) > 5000"
                 + " OR (MOD(c.amount_cents * r.rate_bp, 10000) = 5000 AND MOD(c.amount_cents * r.rate_bp / 10000, 2) = 1)"
                 + " THEN c.amount_cents * r.rate_bp / 10000 + 1 ELSE c.amount_cents * r.rate_bp / 10000 END) FROM person p"
-                + " JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
+                + " JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = (SELECT g.grade FROM person_grade g"
+                + " WHERE g.person_id = p.id AND (g.from_date IS NULL OR g.from_date <= c.claim_date)"
+                + " ORDER BY g.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY)"
                 + " JOIN sheet s ON s.id = p.sheet_id"
                 + " WHERE p.id = c.person_id AND p.sheet_id = c.sheet_id"
                 + " AND (r.from_date IS NULL OR r.from_date <= c.claim_date)"

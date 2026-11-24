@@ -51,7 +51,7 @@ public class TakeStatement {
             long lateBp = settings.latePct(sheet);
             long sum = 0;
             int counted = 0;
-            boolean fixed = false;
+            boolean figured = false;
             for (Claim c : claims.listOf(sheet, id)) {
                 // A held person's OPEN claims count in nothing, so a statement neither counts nor binds them.
                 boolean counts = Rollup.counts(c, person.held());
@@ -60,16 +60,16 @@ public class TakeStatement {
                     continue;
                 }
                 counted++;
-                Long cents = Dues.figure(c, person.grade(), rateList, floor);
+                Long cents = Dues.figure(c, person.gradeOn(c.date()), rateList, floor);
                 if (cents != null) {
                     // The statement binds the figure; its late charge keeps following the sheet's today.
                     sum += cents + Dues.late(c, cents, today, terms, lateBp);
-                    if (Dues.fixed(c)) fixed = true;
+                    figured = true;
                 }
                 claims.bind(sheet, c.id(), true, cents);
             }
             boolean rated = Dues.rateOn(rateList, person.grade(), today.toString()) != null;
-            String dueTotal = rated || fixed ? money(sum) : "n/a";
+            String dueTotal = rated || figured ? money(sum) : "n/a";
             statements.add(sheet, id, dueTotal, counted, today, user);
             audit.change("STATEMENT", sheet, user, "name=" + person.name(), "due-total=" + dueTotal,
                     "claims=" + counted);

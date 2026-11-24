@@ -6,10 +6,20 @@ import { Session } from '../../core/session';
 export type Grade = 'A' | 'B' | 'C';
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
 
+/** A grade recorded for a person from a date (yyyy-mm-dd); null for the first grade they were
+ *  given, which applies from the beginning of time. */
+export interface GradeFrom {
+  grade: Grade;
+  from: string | null;
+}
+
 export interface Person {
   id: number;
   name: string;
+  /** The grade in force on the sheet's today when the server sent the person. */
   grade: Grade;
+  /** Every grade recorded for the person, each from its date. */
+  grades: GradeFrom[];
   /** The stored version, raised by one on every saved edit. */
   version: number;
   /** The date the person is retired from (yyyy-mm-dd); null when not retired. A person with a
@@ -19,6 +29,17 @@ export interface Person {
   held: boolean;
   /** The ids of the other people on the sheet this person has named as patrons. */
   patrons: number[];
+}
+
+/** The person's grade in force on a date (yyyy-mm-dd): the recorded one with the latest from-date
+ *  on or before it (the first grade applies from the beginning of time). */
+export function gradeOn(p: Person, date: string | null): Grade {
+  let best: GradeFrom | null = null;
+  for (const g of p.grades ?? []) {
+    if (g.from !== null && (date === null || g.from > date)) continue;
+    if (best === null || (best.from ?? '') < (g.from ?? '')) best = g;
+  }
+  return best?.grade ?? p.grade;
 }
 
 /** An edit refused because someone else saved the person since the editor loaded it. */
@@ -80,7 +101,7 @@ export class People {
 
   /** Save the edit of the person at the version its editor loaded; a stale version is refused
    *  with a PersonConflict carrying the person as now stored, which the list then shows. */
-  async edit(id: number, version: number, name: string, grade: string): Promise<void> {
+  async edit(id: number, version: number, name: string, grade: string, gradeFrom: string): Promise<void> {
     const sheet = this.requireSheet();
     let p: Person;
     try {
@@ -88,6 +109,7 @@ export class People {
         this.http.put<Person>(`${this.url(sheet)}/${id}`, {
           name,
           grade,
+          gradeFrom,
           version,
           user: this.session.user() ?? '',
         }),
