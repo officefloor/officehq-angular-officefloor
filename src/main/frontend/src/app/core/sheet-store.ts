@@ -233,6 +233,12 @@ export interface BulkSettleResult {
   refused: number;
 }
 
+/** The answer to a bulk void: how many of the selected claims were voided and how many refused. */
+export interface BulkVoidResult {
+  voided: number;
+  refused: number;
+}
+
 /** The answer to a bulk move: how many of the selected claims were moved and how many refused. */
 export interface BulkReassignResult {
   reassigned: number;
@@ -1196,6 +1202,23 @@ export class SheetStore {
     if (mine === this.seq) this.current.set(answer.sheet);
     this.selectedClaims.set(new Set());
     return { settled: answer.settled, refused: answer.refused };
+  }
+
+  /** Void the selected claims together with a reason ('' for none): each in list order by the rules of
+   *  voiding one claim; each that cannot be voided is left as it is. Clears the selection once answered.
+   *  Rejects (HTTP 400) when nothing is selected. */
+  async bulkVoid(claimIds: number[], reason: string): Promise<BulkVoidResult> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const answer = await firstValueFrom(
+      this.http.post<{ sheet: SheetDto } & BulkVoidResult>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-void`,
+        { claimIds, reason },
+      ),
+    );
+    if (mine === this.seq) this.current.set(answer.sheet);
+    this.selectedClaims.set(new Set());
+    return { voided: answer.voided, refused: answer.refused };
   }
 
   /** Move the selected claims to another person together: each in list order by the rules of moving

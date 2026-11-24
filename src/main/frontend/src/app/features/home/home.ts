@@ -4,6 +4,7 @@ import { SheetStore } from '../../core/sheet-store';
 import { LOCALES, UserLocale } from '../../core/user-locale';
 import { BulkOpen } from '../claims/bulk-open';
 import { BulkSettle } from '../claims/bulk-settle';
+import { BulkVoid } from '../claims/bulk-void';
 import { BulkReassign } from '../claims/bulk-reassign';
 import { BulkRedate } from '../claims/bulk-redate';
 import { PasteClaims } from '../claims/paste-claims';
@@ -31,7 +32,7 @@ import { Summary } from '../summary/summary';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [Dashboard, AuditViewer, ImportRates, ImportOpenings, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Notes, Templates, Pools, Crews, Header, People, Periods, Rates, Settings, Summary],
+  imports: [Dashboard, AuditViewer, ImportRates, ImportOpenings, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkVoid, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Notes, Templates, Pools, Crews, Header, People, Periods, Rates, Settings, Summary],
   template: `
     @if (session.user(); as user) {
       <app-header />
@@ -127,6 +128,7 @@ import { Summary } from '../summary/summary';
           <app-import-openings />
           <app-bulk-open />
           <app-bulk-settle />
+          <app-bulk-void />
           <app-bulk-reassign />
           <app-bulk-redate />
           <app-paste-claims />
