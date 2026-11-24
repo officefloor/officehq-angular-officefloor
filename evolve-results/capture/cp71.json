@@ -1,0 +1,64 @@
+{
+  "checkpoint": 71,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp71_cancel-statement",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can cancel a person's last statement (a button on the row; STATEMENT_CANCELLED\nname=<name> due-total=<the cancelled statement's due-total>; anyone else, or a person with no\nstatement, is refused with an error on the row). The claims that statement bound become live\nagain; a figure bound by a statement before it is not restored. The statement count goes down by\none, and the row shows the statement before it (or nothing).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can cancel a person's last statement (a button on the row; STATEMENT_CANCELLED\nname=<name> due-total=<the cancelled statement's due-total>; anyone else, or a person with no\nstatement, is refused with an error on the row). The claims that statement bound become live\nagain; a figure bound by a statement before it is not restored. The statement count goes down by\none, and the row shows the statement before it (or nothing).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "9c1261dc20a6a0d6ba2de7f3ef555df7e61ba308",
+  "reset_sha": "",
+  "preagent_sha": "89ecfc723a8ba7260de842de739695a222eb7a6d",
+  "prev_sha": "89ecfc723a8ba7260de842de739695a222eb7a6d",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1298864000000002,
+    "input_tokens": 30,
+    "output_tokens": 5504,
+    "cache_read_tokens": 1039732,
+    "cache_creation_tokens": 23982,
+    "num_turns": 14,
+    "duration_ms": 241139,
+    "duration_api_ms": 113428,
+    "model": "claude-opus-5-5",
+    "session_id": "b69dd64b-a19b-4889-a22c-5cba81ff1db1",
+    "stop_reason": "success",
+    "result_text": "A steward can now cancel a person's last statement from a button on their row, and all 4 acceptance tests pass with `bin/e2e`.\n\n**What it does**\n- **Who may cancel:** only a steward. Anyone else, or a person with no statement, gets an error on the row and nothing is written to the store or the audit file.\n- **Claims:** every claim the cancelled statement bound becomes live again and shows its current figure. A figure that an earlier statement had bound is not brought back.\n- **The row:** the statement count drops by one, and the stated total and date show the statement before it, or blank if there is none.\n- **Audit:** it writes `STATEMENT_CANCELLED name=<name> due-total=<the cancelled statement's due-total>`, followed by the usual rollup and totals lines when those totals change.\n\n**Where it lives**\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/people/{personId}/statement/cancel`, handled by `CancelStatement.java`. It shares the lock that taking a statement uses, so a take and a cancel can't run at the same time. `StatementStore` gained two small methods: one reads the last statement's due-total, the other deletes it.\n- **Front end:** a \"Cancel statement\" button (`person-unstate`) in `people-list.ts`, which shows refusals in the row's existing error element, and a `cancel()` method in `statements.ts`.\n\n**One change outside the request:** the last test scenario failed for a reason unrelated to cancelling. When the sheet's date moved past a period's end plus its grace days, the automatic close also hard-closed a period that was already soft-closed. That fixed its figures again (10.50 instead of 10.00) and wrote an extra `PERIOD_CLOSED ... auto=yes` line. The test expects the period to stay soft-closed, so I changed `closeLapsed` in `PeriodCloser.java` to skip soft-closed periods. It changes existing behaviour, so it's worth checking that this is what you want.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1298864000000002,
+        "num_turns": 14,
+        "duration_ms": 241139,
+        "duration_api_ms": 113428,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp71.agent.jsonl",
+  "agent_diff_file": "cp71.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

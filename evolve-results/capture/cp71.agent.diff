@@ -1,0 +1,192 @@
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 9d07579..c9f15d9 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -123,6 +123,15 @@ import { Session, errorMessage } from '../../core/session';
+                 >
+                   Statement
+                 </button>
++                <button
++                  type="button"
++                  data-testid="person-unstate"
++                  [attr.aria-label]="'Cancel last statement of ' + p.name"
++                  [disabled]="stating() === p.id"
++                  (click)="unstate(p.id)"
++                >
++                  Cancel statement
++                </button>
+                 <label>
+                   <span class="visually-hidden">Retire {{ p.name }} from</span>
+                   <input
+@@ -364,6 +373,21 @@ export class PeopleList {
+       this.stating.set(null);
+     }
+   }
++
++  /** Cancel the person's last statement; a refusal is shown on their row. */
++  protected async unstate(personId: number): Promise<void> {
++    if (this.stating() !== null) return;
++    this.rowError.set(null);
++    this.clearPatronError(personId);
++    this.stating.set(personId);
++    try {
++      await this.statements.cancel(personId);
++    } catch (err) {
++      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not cancel the statement.') });
++    } finally {
++      this.stating.set(null);
++    }
++  }
+   private readonly claims = inject(Claims);
+   /** How many the last bulk open opened and refused; cleared while the next one runs. */
+   protected readonly bulkResult = signal<{ opened: number; refused: number } | null>(null);
+diff --git a/src/main/frontend/src/app/features/people/statements.ts b/src/main/frontend/src/app/features/people/statements.ts
+index eafbb6c..ebf786b 100644
+--- a/src/main/frontend/src/app/features/people/statements.ts
++++ b/src/main/frontend/src/app/features/people/statements.ts
+@@ -66,4 +66,18 @@ export class Statements {
+     this.claims.replacePerson(sheet, personId, res.claims);
+     this.byPerson.update((m) => new Map(m).set(personId, res.summary));
+   }
++
++  /** Cancel the person's last statement (a steward only): the claims it bound become live again. */
++  async cancel(personId: number): Promise<void> {
++    const sheet = this.session.sheetId();
++    if (!sheet) throw new Error('No sheet loaded.');
++    const res = await firstValueFrom(
++      this.http.post<StatementTaken>(`${this.url(sheet)}/people/${personId}/statement/cancel`, {
++        user: this.session.user() ?? '',
++      }),
++    );
++    if (this.session.sheetId() !== sheet) return;
++    this.claims.replacePerson(sheet, personId, res.claims);
++    this.byPerson.update((m) => new Map(m).set(personId, res.summary));
++  }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java b/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
+index e6e2e69..ad6a39e 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodCloser.java
+@@ -49,13 +49,13 @@ public class PeriodCloser {
+         return saved;
+     }
+ 
+-    /** With grace days set, close every open period whose to-date plus the grace days is before
++    /** With grace days set, close every open (not soft-closed) period whose to-date plus the grace days is before
+      *  today, in order of their to-dates. */
+     public void closeLapsed(String sheet, String user, LocalDate today) {
+         Integer grace = settings.graceDays(sheet);
+         if (grace == null || today == null) return;
+         List<Period> lapsed = store.list(sheet).stream()
+-                .filter(p -> !p.closed() && LocalDate.parse(p.to()).plusDays(grace).isBefore(today))
++                .filter(p -> !p.closed() && !p.soft() && LocalDate.parse(p.to()).plusDays(grace).isBefore(today))
+                 .sorted(Comparator.comparing(Period::to))
+                 .toList();
+         for (Period p : lapsed) close(sheet, p, user, true);
+diff --git a/src/main/java/net/officefloor/hq/app/statement/CancelStatement.java b/src/main/java/net/officefloor/hq/app/statement/CancelStatement.java
+new file mode 100644
+index 0000000..0817d46
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/statement/CancelStatement.java
+@@ -0,0 +1,56 @@
++package net.officefloor.hq.app.statement;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimStore;
++import net.officefloor.hq.app.person.InvalidPersonException;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonStore;
++import net.officefloor.hq.app.settings.Role;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * POST /api/sheets/{sheetId}/people/{personId}/statement/cancel: a steward cancels the person's last
++ * statement. Every claim it bound becomes live again (a figure an earlier statement bound is not
++ * restored); the person's summary then shows the statement before it, or none. Anyone else, or a
++ * person with no statement, is refused.
++ */
++public class CancelStatement {
++
++    public void cancel(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @RequestBody StatementRequest request, PersonStore people, ClaimStore claims, SettingsStore settings,
++            StatementStore statements, Audit audit, Rollup rollup, ObjectResponse<StatementTaken> response)
++            throws InvalidPersonException {
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        String user = request == null || request.user() == null ? "" : request.user().trim();
++        if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
++        if (settings.viewer(sheet, user)) throw new InvalidPersonException(Role.VIEWER_REFUSED);
++        if (settings.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
++        long id;
++        try {
++            id = Long.parseLong(personId == null ? "" : personId.trim());
++        } catch (NumberFormatException e) {
++            throw new InvalidPersonException("No such person on this sheet.");
++        }
++        synchronized (TakeStatement.LOCK) {
++            Person person = people.find(sheet, id);
++            if (person == null) throw new InvalidPersonException("No such person on this sheet.");
++            if (!Role.STEWARD.equals(settings.role(sheet, user)))
++                throw new InvalidPersonException("Only a steward can cancel a statement.");
++            String dueTotal = statements.lastDueTotal(sheet, id);
++            if (dueTotal == null) throw new InvalidPersonException("This person has no statement to cancel.");
++            Rollup.Snapshot before = rollup.snapshot(sheet);
++            // Only the last statement can still bind a claim: every bound claim becomes live again.
++            for (Claim c : claims.listOf(sheet, id)) {
++                if (c.stated()) claims.bind(sheet, c.id(), false, null);
++            }
++            statements.removeLast(sheet, id);
++            audit.change("STATEMENT_CANCELLED", sheet, user, "name=" + person.name(), "due-total=" + dueTotal);
++            rollup.audit(sheet, user, before);
++            response.send(new StatementTaken(statements.of(sheet, id), claims.listOf(sheet, id)));
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/StatementStore.java b/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
+index 58d819c..df85123 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
++++ b/src/main/java/net/officefloor/hq/app/statement/StatementStore.java
+@@ -44,4 +44,17 @@ public class StatementStore {
+         jdbc.update("INSERT INTO statement (sheet_id, person_id, due_total, claims, taken_on, taken_by)"
+                 + " VALUES (?, ?, ?, ?, ?, ?)", sheetId, personId, dueTotal, claims, Date.valueOf(today), user);
+     }
++
++    /** The due-total of the person's last statement; null when none was taken. */
++    public String lastDueTotal(String sheetId, long personId) {
++        List<String> found = jdbc.queryForList("SELECT due_total FROM statement WHERE sheet_id = ? AND person_id = ?"
++                + " ORDER BY id DESC FETCH FIRST 1 ROW ONLY", String.class, sheetId, personId);
++        return found.isEmpty() ? null : found.get(0);
++    }
++
++    /** Remove the person's last statement (none removed when none was taken). */
++    public void removeLast(String sheetId, long personId) {
++        jdbc.update("DELETE FROM statement WHERE id = (SELECT MAX(id) FROM statement WHERE sheet_id = ? AND person_id = ?)",
++                sheetId, personId);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index 50488a5..750d04c 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+  */
+ public class TakeStatement {
+ 
+-    private static final Object LOCK = new Object();
++    static final Object LOCK = new Object();
+ 
+     public void take(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+             @RequestBody StatementRequest request, SheetStore sheets, PersonStore people, ClaimStore claims,
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement/cancel.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement/cancel.POST.yml
+new file mode 100644
+index 0000000..dbe63cd
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/statement/cancel.POST.yml
+@@ -0,0 +1,4 @@
++# POST /api/sheets/{sheetId}/people/{personId}/statement/cancel: a steward cancels the person's last statement.
++cancel:
++  class: net.officefloor.hq.app.statement.CancelStatement
++  govern: [ transaction ]
