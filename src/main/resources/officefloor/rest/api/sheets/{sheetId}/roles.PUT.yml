@@ -1,0 +1,6 @@
+# PUT /api/sheets/{sheetId}/roles: give a user name a role (clerk or steward).
+set:
+  class: net.officefloor.hq.app.settings.SetRole
+  govern: [ transaction ]
+handle:
+  class: net.officefloor.hq.app.settings.HandleInvalidSetting

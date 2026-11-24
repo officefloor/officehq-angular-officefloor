@@ -60,17 +60,27 @@ public class ClaimStore {
      * longer OPEN, or when {@code user} is the one who opened it.
      */
     public boolean settle(String sheetId, long id, String user) {
-        return jdbc.update("UPDATE claim c SET status = 'SETTLED', due_cents = CASE WHEN c.stated THEN c.stated_cents ELSE ("
+        return jdbc.update("UPDATE claim c SET status = 'SETTLED', due_cents = " + SETTLE_DUE
+                + " WHERE c.id = ? AND c.sheet_id = ? AND c.status = 'OPEN'"
+                + " AND (c.opened_by IS NULL OR c.opened_by <> ?)", id, sheetId, user) == 1;
+    }
+
+    /** The due, in cents, that settling the claim now would fix; null when no figure applies (n/a). */
+    public Long settleDue(String sheetId, long id) {
+        List<Long> found = jdbc.query("SELECT " + SETTLE_DUE + " AS due FROM claim c WHERE c.id = ? AND c.sheet_id = ?",
+                (rs, i) -> rs.getObject("due", Long.class), id, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** The due a settle fixes, over the claim aliased {@code c}. */
+    private static final String SETTLE_DUE = "CASE WHEN c.stated THEN c.stated_cents ELSE ("
                 + "SELECT CASE WHEN MOD(c.amount_cents * r.rate_bp, 10000) > 5000"
                 + " OR (MOD(c.amount_cents * r.rate_bp, 10000) = 5000 AND MOD(c.amount_cents * r.rate_bp / 10000, 2) = 1)"
                 + " THEN c.amount_cents * r.rate_bp / 10000 + 1 ELSE c.amount_cents * r.rate_bp / 10000 END FROM person p"
                 + " JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
                 + " WHERE p.id = c.person_id AND p.sheet_id = c.sheet_id"
                 + " AND (r.from_date IS NULL OR r.from_date <= c.claim_date)"
-                + " ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) END"
-                + " WHERE c.id = ? AND c.sheet_id = ? AND c.status = 'OPEN'"
-                + " AND (c.opened_by IS NULL OR c.opened_by <> ?)", id, sheetId, user) == 1;
-    }
+                + " ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) END";
 
     /**
      * Give an opened claim the sheet's next number and return it. The sheet's counter row is

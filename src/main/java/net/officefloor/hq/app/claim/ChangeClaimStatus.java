@@ -3,6 +3,8 @@ package net.officefloor.hq.app.claim;
 import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.period.PeriodStore;
+import net.officefloor.hq.app.settings.Role;
+import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.statement.Rollup;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -10,11 +12,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * PUT /api/sheets/{sheetId}/claims/{claimId}/status: open a DRAFT claim, settle an OPEN claim, or
- * void a DRAFT or OPEN claim. SETTLED and VOID claims cannot change status.
+ * void a DRAFT or OPEN claim. SETTLED and VOID claims cannot change status. A clerk settles only a
+ * claim whose due is within the sheet's clerk limit; a steward settles any.
  */
 public class ChangeClaimStatus {
     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
-            @RequestBody ClaimStatusRequest request, ClaimStore store, PeriodStore periods, Audit audit, Rollup rollup,
+            @RequestBody ClaimStatusRequest request, ClaimStore store, PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup,
             ObjectResponse<Claim> response) throws InvalidClaimException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String user = request == null || request.user() == null ? "" : request.user().trim();
@@ -42,6 +45,13 @@ public class ChangeClaimStatus {
                 if (!"OPEN".equals(from)) throw new InvalidClaimException("Only an open claim can be settled.");
                 if (user.equals(claim.openedBy()))
                     throw new InvalidClaimException("You opened this claim; someone else must settle it.");
+                // A clerk settles only within the sheet's clerk limit; a due of n/a is within any limit.
+                if (!Role.STEWARD.equals(settings.role(sheet, user))) {
+                    Long limit = settings.clerkLimit(sheet);
+                    Long due = limit == null ? null : store.settleDue(sheet, id);
+                    if (due != null && due > limit)
+                        throw new InvalidClaimException("The due is above the clerk limit; a steward must settle it.");
+                }
                 to = "SETTLED";
                 event = "CLAIM_SETTLED";
             }

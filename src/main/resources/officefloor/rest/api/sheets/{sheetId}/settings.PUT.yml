@@ -1,0 +1,6 @@
+# PUT /api/sheets/{sheetId}/settings: change a setting (clerk-limit).
+set:
+  class: net.officefloor.hq.app.settings.SetSetting
+  govern: [ transaction ]
+handle:
+  class: net.officefloor.hq.app.settings.HandleInvalidSetting

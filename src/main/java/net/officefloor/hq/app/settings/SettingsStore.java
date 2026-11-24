@@ -1,0 +1,53 @@
+package net.officefloor.hq.app.settings;
+
+import java.util.List;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/** Persists each sheet's settings: the clerk limit and the roles of user names. */
+@Repository
+public class SettingsStore {
+
+    private final JdbcTemplate jdbc;
+
+    public SettingsStore(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public Settings get(String sheetId) {
+        Long limit = clerkLimit(sheetId);
+        List<Role> roles = jdbc.query("SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
+                (rs, i) -> new Role(rs.getString("user_name"), rs.getString("role")), sheetId);
+        return new Settings(limit == null ? null : money(limit), roles);
+    }
+
+    /** The sheet's clerk limit in cents; null when there is no limit. */
+    public Long clerkLimit(String sheetId) {
+        List<Long> found = jdbc.query("SELECT clerk_limit_cents FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getObject("clerk_limit_cents", Long.class), sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    public void setClerkLimit(String sheetId, Long cents) {
+        jdbc.update("UPDATE sheet SET clerk_limit_cents = ? WHERE id = ?", cents, sheetId);
+    }
+
+    /** The user name's role on the sheet: clerk unless set otherwise. */
+    public String role(String sheetId, String user) {
+        List<String> found = jdbc.queryForList("SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?",
+                String.class, sheetId, user);
+        return found.isEmpty() ? Role.CLERK : found.get(0);
+    }
+
+    public synchronized void setRole(String sheetId, String user, String role, String by) {
+        int n = jdbc.update("UPDATE sheet_role SET role = ?, set_by = ?, set_at = CURRENT_TIMESTAMP"
+                + " WHERE sheet_id = ? AND user_name = ?", role, by, sheetId, user);
+        if (n == 0)
+            jdbc.update("INSERT INTO sheet_role (sheet_id, user_name, role, set_by) VALUES (?, ?, ?, ?)",
+                    sheetId, user, role, by);
+    }
+
+    static String money(long cents) {
+        return String.format("%d.%02d", cents / 100, cents % 100);
+    }
+}

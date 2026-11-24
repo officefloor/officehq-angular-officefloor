@@ -1,0 +1,144 @@
+import { Component, inject, signal } from '@angular/core';
+import { errorMessage } from '../../core/session';
+import { Settings } from './settings';
+
+const MONEY = /^\d+(\.\d{1,2})?$/;
+const ROLES = ['clerk', 'steward'];
+
+/** The sheet's settings (the clerk limit) and the roles of user names, with a form for each. */
+@Component({
+  selector: 'app-settings-panel',
+  template: `
+    <section aria-labelledby="settings-heading">
+      <h2 id="settings-heading">Settings</h2>
+      <form (submit)="saveSettings($event)" aria-label="Settings">
+        <label for="setting-clerk-limit">Clerk limit (blank: no limit)</label>
+        <input
+          id="setting-clerk-limit"
+          data-testid="setting-clerk-limit"
+          inputmode="decimal"
+          [value]="limit()"
+          (input)="onLimit($event)"
+        />
+        <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
+        @if (settingsError()) {
+          <p role="alert" data-testid="settings-error">{{ settingsError() }}</p>
+        }
+      </form>
+      <p>
+        Clerk limit in force:
+        <span data-testid="setting-clerk-limit-current">{{
+          settings.pending() ? '' : (settings.clerkLimit() ?? '')
+        }}</span>
+      </p>
+
+      <h3 id="roles-heading">Roles</h3>
+      <form (submit)="saveRole($event)" aria-label="Set role">
+        <label for="role-form-user">User name</label>
+        <input id="role-form-user" data-testid="role-form-user" [value]="roleUser()" (input)="onRoleUser($event)" />
+        <label for="role-form-role">Role (clerk or steward)</label>
+        <input
+          id="role-form-role"
+          data-testid="role-form-role"
+          list="role-options"
+          [value]="role()"
+          (input)="onRole($event)"
+        />
+        <datalist id="role-options">
+          @for (r of roleOptions; track r) {
+            <option [value]="r"></option>
+          }
+        </datalist>
+        <button type="submit" data-testid="role-form-submit" [disabled]="busy()">Set role</button>
+        @if (roleError()) {
+          <p role="alert" data-testid="role-form-error">{{ roleError() }}</p>
+        }
+      </form>
+      <table data-testid="role-list" aria-labelledby="roles-heading">
+        <thead>
+          <tr>
+            <th scope="col">User</th>
+            <th scope="col">Role</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of settings.roles(); track r.user) {
+            <tr [attr.data-testid]="'role-row-' + r.user">
+              <th scope="row" data-testid="role-user">{{ r.user }}</th>
+              <td data-testid="role-value">{{ r.role }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <p>Anyone not listed is a clerk.</p>
+    </section>
+  `,
+})
+export class SettingsPanel {
+  protected readonly settings = inject(Settings);
+  protected readonly roleOptions = ROLES;
+  protected readonly limit = signal('');
+  protected readonly roleUser = signal('');
+  protected readonly role = signal('');
+  protected readonly settingsError = signal('');
+  protected readonly roleError = signal('');
+  protected readonly busy = signal(false);
+
+  protected onLimit(e: Event): void {
+    this.limit.set((e.target as HTMLInputElement).value);
+    this.settingsError.set('');
+  }
+
+  protected onRoleUser(e: Event): void {
+    this.roleUser.set((e.target as HTMLInputElement).value);
+    this.roleError.set('');
+  }
+
+  protected onRole(e: Event): void {
+    this.role.set((e.target as HTMLInputElement).value);
+    this.roleError.set('');
+  }
+
+  protected async saveSettings(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy()) return;
+    this.settingsError.set('');
+    const value = this.limit().trim();
+    if (value && !MONEY.test(value)) {
+      this.settingsError.set('Enter a clerk limit of 0.00 or more, with up to two decimals, or leave it blank.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      await this.settings.setSetting('clerk-limit', value);
+    } catch (err) {
+      this.settingsError.set(errorMessage(err, 'Could not save the settings.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected async saveRole(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy()) return;
+    this.roleError.set('');
+    const name = this.roleUser().trim();
+    const role = this.role().trim();
+    if (!name) {
+      this.roleError.set('Enter a user name.');
+      return;
+    }
+    if (!ROLES.includes(role)) {
+      this.roleError.set('Choose a role: clerk or steward.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      await this.settings.setRole(name, role);
+    } catch (err) {
+      this.roleError.set(errorMessage(err, 'Could not set the role.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}
