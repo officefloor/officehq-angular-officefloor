@@ -1,0 +1,64 @@
+{
+  "checkpoint": 14,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp14_edit-conflict",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "When a person is edited, the form remembers which version of the person it loaded. If someone\nelse has saved that person in the meantime, saving is refused with an error on the form, nothing\nis stored, and the form shows the current values; opening the editor again and saving works.\nSubmitting any form twice before the first submit has answered stores one record, not two.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nWhen a person is edited, the form remembers which version of the person it loaded. If someone\nelse has saved that person in the meantime, saving is refused with an error on the form, nothing\nis stored, and the form shows the current values; opening the editor again and saving works.\nSubmitting any form twice before the first submit has answered stores one record, not two.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "aff78b1075c962c1acb5e707ef8b1926736f99b8",
+  "reset_sha": "",
+  "preagent_sha": "3e597f4e79c2340f002290c69b1a1c8b35add57d",
+  "prev_sha": "3e597f4e79c2340f002290c69b1a1c8b35add57d",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6962066000000001,
+    "input_tokens": 34,
+    "output_tokens": 8523,
+    "cache_read_tokens": 657213,
+    "cache_creation_tokens": 49271,
+    "num_turns": 19,
+    "duration_ms": 163519,
+    "duration_api_ms": 81227,
+    "model": "claude-opus-5-5",
+    "session_id": "abda36c0-30b1-44fc-ada5-1585e8be68b3",
+    "stop_reason": "success",
+    "result_text": "The change is in, and all 4 tests in `bin/e2e` pass.\n\n**Refusing a stale edit**\n- **Stored data:** a new migration, `V12__person_version.sql`, gives each person a `version` number. It starts at 0 and goes up by one each time an edit is saved.\n- **Server:**\n  - The person list now includes each person's version, and an edit must send back the version its form loaded. The database update only goes through if that version is still the current one, so two users saving at the same moment can't both win.\n  - If someone else saved the person in the meantime, the server refuses with a 409 error and sends back the person as now stored. Nothing is written to the store or the audit file.\n  - The refusal is a new `PersonConflictException`, with its handler `HandlePersonConflict` and its escalation YAML.\n  - An edit that sends no version at all is also refused.\n- **Front end:** the person form remembers the version it opened with. When a save is refused, it shows the error and fills in the current values, and the person's row in the list updates too. Opening the editor again and saving then works.\n\n**Pressing submit twice**\nThe add/edit person form, sign-in, set-today and load-sheet forms now ignore a second submit while the first is still waiting for an answer. The claim and rate forms already did this.\n\n**Decision for you:** after a refused save, the form stays open with the latest values and version. That means pressing Save again straight away, without reopening the editor, will also go through and overwrite the other user's change. The request only says reopening and saving must work. If you'd rather force the user to reopen the editor, it's a small change: close the form, or don't take on the new version.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6962066000000001,
+        "num_turns": 19,
+        "duration_ms": 163519,
+        "duration_api_ms": 81227,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp14.agent.jsonl",
+  "agent_diff_file": "cp14.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
