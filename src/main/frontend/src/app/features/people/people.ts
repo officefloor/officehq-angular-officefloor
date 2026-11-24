@@ -386,6 +386,23 @@ import { ColumnPrefs, PERSON_COLUMNS, PersonColumn } from '../../core/column-pre
               >
                 Flag
               </button>
+              — approver <span data-testid="person-approver">{{ p.approver }}</span>
+              <label [for]="'person-approver-input-' + p.id">Approver</label>
+              <input
+                type="text"
+                [id]="'person-approver-input-' + p.id"
+                data-testid="person-approver-input"
+                [value]="approvers()[p.id] ?? ''"
+                (input)="onApprover(p.id, $event)"
+              />
+              <button
+                type="button"
+                data-testid="person-approver-save"
+                [attr.aria-label]="'Set approver of ' + p.name"
+                (click)="saveApprover(p)"
+              >
+                Set approver
+              </button>
               — watched <span data-testid="person-watched">{{ isWatched(p) ? 'yes' : 'no' }}</span>
               <button
                 type="button"
@@ -525,6 +542,8 @@ export class People {
   /** The flag reason and until-date typed per person row, by person id. */
   protected readonly flagReasons = signal<Record<number, string>>({});
   protected readonly flagUntils = signal<Record<number, string>>({});
+  /** The approver typed per person row, by person id. */
+  protected readonly approvers = signal<Record<number, string>>({});
   protected readonly claimedTotal = computed(() => this.sheets.current()?.claimedTotal ?? '0.00');
   protected readonly tagTotals = computed(() =>
     Object.entries(this.sheets.current()?.tagTotals ?? {}).map(([tag, due]) => ({ tag, due })),
@@ -960,6 +979,36 @@ export class People {
           ? err.error
           : '';
       this.setRowError(p.id, message || 'The person could not be flagged.');
+    }
+  }
+
+  protected onApprover(id: number, event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.approvers.update((v) => ({ ...v, [id]: value }));
+    this.setRowError(id, '');
+  }
+
+  protected async saveApprover(p: PersonDto): Promise<void> {
+    this.setRowError(p.id, '');
+    this.setPatronError(p.id, '');
+    const user = (this.approvers()[p.id] ?? '').trim();
+    if (/\s/.test(user)) {
+      this.setRowError(p.id, 'An approver is a single user name.');
+      return;
+    }
+    try {
+      await this.sheets.setApprover(p.id, user);
+      this.approvers.update((values) => {
+        const next = { ...values };
+        delete next[p.id];
+        return next;
+      });
+    } catch (err) {
+      const message =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(p.id, message || 'The approver could not be set.');
     }
   }
 

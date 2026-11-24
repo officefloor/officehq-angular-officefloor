@@ -133,7 +133,23 @@ public class Person {
     @org.hibernate.annotations.OptimisticLock(excluded = true)
     private LocalDate flagUntil;
 
+    /** The user who may approve or reject the person's PENDING claims as a steward may; null when none.
+     *  Not an edit, so the version is not raised. */
+    @Column(name = "approver")
+    @org.hibernate.annotations.OptimisticLock(excluded = true)
+    private String approver;
+
     protected Person() {
+    }
+
+    /** The person's approver; null when none. */
+    public String getApprover() {
+        return approver;
+    }
+
+    /** Set the person's approver (null or blank: none). */
+    public void setApprover(String approver) {
+        this.approver = approver == null || approver.isBlank() ? null : approver;
     }
 
     /** Flag the person with {@code reason} until {@code until} (inclusive), replacing any flag. */

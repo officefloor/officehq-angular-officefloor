@@ -151,6 +151,8 @@ export interface PersonDto {
   statementLines: string[];
   /** The reason of the person's flag while it is in force on the sheet's today; '' otherwise. */
   flag: string;
+  /** The user who may approve or reject the person's PENDING claims as a steward may; '' when none. */
+  approver: string;
   /** 'yes' when they have an OPEN or PENDING claim that counts dated within the 30 days up to and
    *  including the sheet's today. */
   active: 'yes' | 'no';
@@ -837,6 +839,17 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/flag`,
         { reason, until },
+      ),
+    );
+  }
+
+  /** Set the person's approver: a user name ('' for none). */
+  async setApprover(personId: number, user: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/approver`,
+        { user },
       ),
     );
   }

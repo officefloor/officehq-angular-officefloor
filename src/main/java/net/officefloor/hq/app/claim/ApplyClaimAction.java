@@ -29,7 +29,8 @@ import net.officefloor.hq.app.Audit;
  *  inside a closed period cannot change status. A clerk (any user not assigned steward) settles only a
  *  claim whose due is at or below the sheet's clerk limit in force on its today (no limit: any; a due of n/a is within any);
  *  a claim above it goes PENDING instead. A steward other than its opener approves a PENDING claim (SETTLED,
- *  its live due fixed then); a steward rejects it (OPEN again). Opening, settling and voiding are
+ *  its live due fixed then); a steward rejects it (OPEN again). The user named as the claim's person's approver may approve or
+ *  reject it as a steward may. Opening, settling and voiding are
  *  only for the roles the sheet's permission matrix allows. A steward may void a SETTLED claim within 7 days of
  *  its settlement (the status log's last SETTLED date) by the sheet's today; its frozen due leaves every total. */
 public class ApplyClaimAction {
@@ -78,6 +79,16 @@ public class ApplyClaimAction {
         if (!list.contains(given)) {
             throw new InvalidClaimException("\"" + given + "\" is not one of the sheet's void reasons.");
         }
+    }
+
+    /** Whether {@code user} is the approver named on the claim's person, who may approve or reject
+     *  the person's PENDING claims as a steward may. */
+    static boolean isApprover(Claim claim, Sheet sheet, PersonRepository people, String user) {
+        if (user == null || claim.getPersonId() == null) {
+            return false;
+        }
+        Person person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).orElse(null);
+        return person != null && user.equals(person.getApprover());
     }
 
     /** Refuse opening a claim of a person whose flag is in force on the sheet's today, unless the user
@@ -193,7 +204,8 @@ public class ApplyClaimAction {
         if (action == ClaimAction.REVIEW && !steward) {
             throw new InvalidClaimException("Only a steward can review a claim.");
         }
-        if ((action == ClaimAction.APPROVE || action == ClaimAction.REJECT) && !steward) {
+        if ((action == ClaimAction.APPROVE || action == ClaimAction.REJECT) && !steward
+                && !isApprover(claim, sheet, people, user)) {
             throw new InvalidClaimException("Only a steward can " + action.name().toLowerCase(Locale.ROOT)
                     + " a pending claim.");
         }

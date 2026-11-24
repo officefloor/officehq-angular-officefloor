@@ -1,0 +1,24 @@
+# Set a person's approver: a user who may approve or reject their PENDING claims as a steward may
+# (blank: none). A user name with spaces is refused (400) and writes nothing. Writes APPROVER_SET.
+validate:
+  class: net.officefloor.hq.app.person.ValidateApprover
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: loadPerson
+loadPerson:
+  class: net.officefloor.hq.app.person.LoadPerson
+  govern: [ transaction ]
+  next: approver
+approver:
+  class: net.officefloor.hq.app.person.SetApprover
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.person.AuditApproverSet
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]
