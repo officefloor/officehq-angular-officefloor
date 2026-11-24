@@ -14,13 +14,13 @@ import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.hq.app.sheet.SheetRepository;
 import org.springframework.stereotype.Service;
 
-/** The number a claim takes when it is opened. While the sheet's period numbering is on (a from-date
+/** The number a claim takes when it is settled or approved. While the sheet's period numbering is on (a from-date
  *  on or before the sheet's today) it is {@code <period name>-<n>}, counting from 1 in the period the
  *  claim's date falls in, or {@code X-<n>} in a sequence of its own for a claim in no period; else
  *  {@code <FY>-<n>}, the next sheet-wide number of the sheet's tree (its root and every sheet below it) within
  *  the fiscal year (by the sheet's fiscal start month) of the date: one after the last number given in
  *  that fiscal year on any sheet of the tree, counting from 1 in each fiscal year. Each sequence is taken
- *  under the sheet row's lock, so concurrent openings take their numbers one after the other. */
+ *  under the sheet row's lock, so concurrent settlements take their numbers one after the other. */
 @Service
 public class ClaimNumbering {
 

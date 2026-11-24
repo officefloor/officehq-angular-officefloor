@@ -54,8 +54,12 @@ public class AuditClaimAction {
             String[] base = { "person=" + person, "amount=" + claim.getAmount().setScale(2).toPlainString(),
                     "date=" + claim.getDate() };
             audit.change(ClaimAction.REVIEW.event(), sheet.getId(), user, base);
-            audit.change(ClaimAction.OPEN.event(), sheet.getId(), user, base[0], base[1], base[2],
-                    "number=" + number.value());
+            if (number.value() == null) {
+                audit.change(ClaimAction.OPEN.event(), sheet.getId(), user, base);
+            } else {
+                audit.change(ClaimAction.OPEN.event(), sheet.getId(), user, base[0], base[1], base[2],
+                        "number=" + number.value());
+            }
             return;
         }
         List<String> fields = new ArrayList<>(List.of("person=" + person,

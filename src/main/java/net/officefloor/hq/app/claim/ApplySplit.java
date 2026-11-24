@@ -65,7 +65,6 @@ public class ApplySplit {
         split.setDueBy(ClosedPeriods.dueByFor(person, sheet, date));
         split.setDueTerms(ClosedPeriods.termsFor(person, sheet, date));
         split.setLateEntry(ClosedPeriods.isLateEntry(periods, sheet.getId(), split.getDueBy()));
-        split.setNumber(numbering.next(sheet, split.getDueBy()));
         split.setOpenedBy(user);
         split.setStatus(ClaimStatus.OPEN);
         split.setSplitFrom(claim.getNumber());

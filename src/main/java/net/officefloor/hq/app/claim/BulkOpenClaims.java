@@ -68,9 +68,6 @@ public class BulkOpenClaims {
             }
             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
             boolean review = ApplyClaimAction.needsReview(claim, sheet, people, rates);
-            if (!review) {
-                claim.setNumber(numbering.next(sheet, ClaimResponse.dueBy(claim, sheet)));
-            }
             claim.setOpenedBy(user);
             claim.setStatus(review ? ClaimStatus.REVIEW : ClaimAction.OPEN.to());
             if (review) {
@@ -86,8 +83,7 @@ public class BulkOpenClaims {
             } else {
                 audit.change(ClaimAction.OPEN.event(), sheet.getId(), user,
                         "person=" + names.getOrDefault(claim.getPersonId(), ""),
-                        "amount=" + claim.getAmount().setScale(2).toPlainString(), "date=" + claim.getDate(),
-                        "number=" + claim.getNumber());
+                        "amount=" + claim.getAmount().setScale(2).toPlainString(), "date=" + claim.getDate());
             }
             RollupLines.record(before, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit, user);
             opened++;

@@ -268,6 +268,14 @@ public class ApplyClaimAction {
         return ClaimResponse.shownDue(then, pct, state.sheet, grade);
     }
 
+    /** Give the claim, as it is settled, the next number in its sequence (by the date that places it now),
+     *  unless it already has one (a claim numbered before numbering moved to settlement keeps it). */
+    static void numberAtSettlement(Claim claim, Sheet sheet, ClaimNumbering numbering) {
+        if (claim.getNumber() == null) {
+            claim.setNumber(numbering.next(sheet, ClaimResponse.dueBy(claim, sheet)));
+        }
+    }
+
     /** Make the change to the claim by {@code user}, already checked by {@link #refuse}; the number to audit. */
     static ClaimNumber make(ClaimAction action, Claim claim, Sheet sheet, ClaimRepository repository,
             PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
@@ -297,22 +305,23 @@ public class ApplyClaimAction {
         boolean pending = clerkLimit != null && due.compareTo(clerkLimit) > 0;
         boolean review = action == ClaimAction.OPEN && needsReview(claim, sheet, people, rates);
         switch (action) {
-            case OPEN -> {
-                if (!review) {
-                    claim.setNumber(numbering.next(sheet, ClaimResponse.dueBy(claim, sheet)));
-                }
-                claim.setOpenedBy(user);
+            case OPEN -> claim.setOpenedBy(user);
+            case REVIEW -> {
+                // it is numbered when settled
             }
-            case REVIEW -> claim.setNumber(numbering.next(sheet, ClaimResponse.dueBy(claim, sheet)));
             case VOID -> {
-                // its number and who opened it are kept
+                // its number (if settled) and who opened it are kept
             }
             case SETTLE -> {
                 if (!pending) {
                     claim.setSettledDue(due);
+                    numberAtSettlement(claim, sheet, numbering);
                 }
             }
-            case APPROVE -> claim.setSettledDue(due);
+            case APPROVE -> {
+                claim.setSettledDue(due);
+                numberAtSettlement(claim, sheet, numbering);
+            }
             case DELETE, RESTORE -> {
                 // only its status changes
             }

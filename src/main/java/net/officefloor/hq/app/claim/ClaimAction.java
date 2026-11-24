@@ -11,7 +11,7 @@ public enum ClaimAction {
     APPROVE(Set.of(ClaimStatus.PENDING), ClaimStatus.SETTLED, "CLAIM_APPROVED"),
     REJECT(Set.of(ClaimStatus.PENDING), ClaimStatus.OPEN, "CLAIM_REJECTED"),
     VOID(Set.of(ClaimStatus.DRAFT, ClaimStatus.OPEN, ClaimStatus.PENDING, ClaimStatus.SETTLED, ClaimStatus.REVIEW), ClaimStatus.VOID, "CLAIM_VOIDED"),
-    /** A steward's review of a REVIEW claim: it becomes OPEN and takes its number (CLAIM_REVIEWED, then CLAIM_OPENED). */
+    /** A steward's review of a REVIEW claim: it becomes OPEN and is numbered later, at settlement (CLAIM_REVIEWED, then CLAIM_OPENED). */
     REVIEW(Set.of(ClaimStatus.REVIEW), ClaimStatus.OPEN, "CLAIM_REVIEWED"),
     DELETE(Set.of(ClaimStatus.DRAFT), ClaimStatus.DELETED, "CLAIM_DELETED"),
     RESTORE(Set.of(ClaimStatus.DELETED), ClaimStatus.DRAFT, "CLAIM_RESTORED");

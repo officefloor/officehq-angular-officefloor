@@ -28,7 +28,7 @@ public class AuditClaimSplit {
         if (claim.getNumber() != null) {
             fields.add("number=" + claim.getNumber());
         }
-        fields.add("into=" + split.claim().getNumber());
+        fields.add("into=" + (split.claim().getNumber() == null ? "" : split.claim().getNumber()));
         audit.change("CLAIM_SPLIT", sheet.getId(), user, fields.toArray(String[]::new));
         AuditClaimAction.record(ClaimAction.OPEN, split.claim(), new ClaimNumber(split.claim().getNumber()),
                 new ClaimReason(""), sheet, people, audit, user);
