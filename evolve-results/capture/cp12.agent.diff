@@ -1,0 +1,163 @@
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index a885c30..5f94257 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -1,7 +1,7 @@
+ import { Component, computed, inject, input, signal } from '@angular/core';
+ import { errorMessage } from '../../core/session';
+-import { Rates, dueCents } from '../rates/rates';
+-import { Claim, ClaimAction, Claims, money, toCents } from './claims';
++import { Rates, claimDueCents } from '../rates/rates';
++import { Claim, ClaimAction, Claims, money } from './claims';
+ 
+ const AMOUNT = /^\d+(\.\d{1,2})?$/;
+ 
+@@ -137,11 +137,10 @@ export class PersonClaims {
+   }
+ 
+   /** A settled claim's due as fixed when it was settled; otherwise the claim's amount times its
+-   *  person's grade rate in force on the claim's date / 100, rounded half up; n/a when none applies. */
++   *  person's grade rate in force on the claim's date / 100, rounded half to even; n/a when none applies. */
+   protected due(c: Claim): string {
+-    if (c.status === 'SETTLED' && c.due !== null) return c.due;
+-    const bp = this.rates.on(this.grade(), c.date);
+-    return bp === undefined ? 'n/a' : money(dueCents(toCents(c.amount), bp));
++    const cents = claimDueCents(c, this.grade(), this.rates.list());
++    return cents === undefined ? 'n/a' : money(cents);
+   }
+ 
+   protected value(e: Event): string {
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 2ff51a5..32935aa 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -1,8 +1,8 @@
+ import { Component, computed, inject } from '@angular/core';
+-import { Claims, money } from '../claims/claims';
++import { Claims, counts, money } from '../claims/claims';
+ import { PersonClaims } from '../claims/person-claims';
+ import { PersonForm } from './person-form';
+-import { Rates, dueCents } from '../rates/rates';
++import { Rates, claimDueCents } from '../rates/rates';
+ import { People } from './people';
+ 
+ /** The sheet's people in the order they were added, each with an edit button, their claims and
+@@ -31,7 +31,7 @@ import { People } from './people';
+               <td data-testid="person-name">{{ p.name }}</td>
+               <td data-testid="person-grade">{{ p.grade }}</td>
+               <td data-testid="person-claimed">{{ claimed(p.id) }}</td>
+-              <td data-testid="person-due-total">{{ dueTotal(p.id, p.grade) }}</td>
++              <td data-testid="person-due-total">{{ dueTotal(p.id) }}</td>
+               <td><app-person-claims [personId]="p.id" [personName]="p.name" [grade]="p.grade" /></td>
+               <td>
+                 <button
+@@ -58,22 +58,40 @@ export class PeopleList {
+   private readonly rates = inject(Rates);
+   protected readonly total = computed(() => money(this.claims.totalCents()));
+ 
+-  /** Everyone's due-total added up, skipping people whose grade has no rate. */
+-  protected readonly dueRollup = computed(() => {
+-    const rates = this.rates.current();
+-    const claimed = this.claims.claimedCents();
+-    let sum = 0;
++  /** Each person's due-total in cents: the sum of the due figures of their claims that count
++   *  (OPEN and SETTLED), 0 with none; null (n/a) when their grade has no rate today and none of
++   *  those claims keeps a settled figure. */
++  private readonly dueTotals = computed(() => {
++    const rates = this.rates.list();
++    const current = this.rates.current();
++    const byPerson = this.claims.byPerson();
++    const out = new Map<number, number | null>();
+     for (const p of this.people.list()) {
+-      const bp = rates.get(p.grade);
+-      if (bp !== undefined) sum += dueCents(claimed.get(p.id) ?? 0, bp);
++      let sum = 0;
++      let frozen = false;
++      for (const c of byPerson.get(p.id) ?? []) {
++        if (!counts(c)) continue;
++        const cents = claimDueCents(c, p.grade, rates);
++        if (cents === undefined) continue;
++        sum += cents;
++        if (c.status === 'SETTLED' && c.due !== null) frozen = true;
++      }
++      out.set(p.id, current.has(p.grade) || frozen ? sum : null);
+     }
++    return out;
++  });
++
++  /** Everyone's due-total added up, skipping those shown as n/a. */
++  protected readonly dueRollup = computed(() => {
++    let sum = 0;
++    for (const v of this.dueTotals().values()) if (v !== null) sum += v;
+     return money(sum);
+   });
+ 
+-  /** The person's claimed times their grade's rate in force on the sheet's today / 100, rounded half up; n/a with no rate. */
+-  protected dueTotal(personId: number, grade: string): string {
+-    const bp = this.rates.current().get(grade);
+-    return bp === undefined ? 'n/a' : money(dueCents(this.claims.claimedCents().get(personId) ?? 0, bp));
++  /** The sum of the person's already-rounded claim due figures; n/a as in dueTotals. */
++  protected dueTotal(personId: number): string {
++    const v = this.dueTotals().get(personId);
++    return v === null || v === undefined ? 'n/a' : money(v);
+   }
+ 
+   protected claimed(personId: number): string {
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 2b50843..f3e1ee4 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
+ import { Injectable, computed, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
++import { Claim, toCents } from '../claims/claims';
+ 
+ export interface Rate {
+   grade: string;
+@@ -29,9 +30,22 @@ export function toBasisPoints(rate: string): number {
+   return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+ }
+ 
+-/** Cents times a rate (in hundredths of a percent) divided by 100, in cents rounded half up. */
++/** Cents times a rate (in hundredths of a percent) divided by 100, in cents rounded half to even
++ *  (1.025 becomes 1.02, 1.035 becomes 1.04). */
+ export function dueCents(cents: number, bp: number): number {
+-  return Number((BigInt(cents) * BigInt(bp) + 5000n) / 10000n);
++  const n = BigInt(cents) * BigInt(bp);
++  const q = n / 10000n;
++  const r = n % 10000n;
++  return Number(r > 5000n || (r === 5000n && q % 2n === 1n) ? q + 1n : q);
++}
++
++/** A claim's due figure in cents: a settled claim's frozen figure; otherwise its amount times its
++ *  person's grade rate in force on the claim's date, rounded half to even; undefined when no rate
++ *  applies. */
++export function claimDueCents(c: Claim, grade: string, rates: Rate[]): number | undefined {
++  if (c.status === 'SETTLED' && c.due !== null) return toCents(c.due);
++  const bp = rateOn(rates, grade, c.date);
++  return bp === undefined ? undefined : dueCents(toCents(c.amount), bp);
+ }
+ 
+ /** The active sheet's rates (per grade, one per from-date); re-read on every sheet load. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 996fc59..96b5a0d 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -49,12 +49,14 @@ public class ClaimStore {
+     /**
+      * Settle an OPEN claim, fixing its due in the same update: its amount times its person's grade
+      * rate in force on the claim's date (the latest from-date on or before it) / 100, in cents rounded
+-     * half up (NULL when no rate applies). False when it is no
++     * half to even (NULL when no rate applies). False when it is no
+      * longer OPEN.
+      */
+     public boolean settle(String sheetId, long id) {
+         return jdbc.update("UPDATE claim c SET status = 'SETTLED', due_cents = ("
+-                + "SELECT (c.amount_cents * r.rate_bp + 5000) / 10000 FROM person p"
++                + "SELECT CASE WHEN MOD(c.amount_cents * r.rate_bp, 10000) > 5000"
++                + " OR (MOD(c.amount_cents * r.rate_bp, 10000) = 5000 AND MOD(c.amount_cents * r.rate_bp / 10000, 2) = 1)"
++                + " THEN c.amount_cents * r.rate_bp / 10000 + 1 ELSE c.amount_cents * r.rate_bp / 10000 END FROM person p"
+                 + " JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
+                 + " WHERE p.id = c.person_id AND p.sheet_id = c.sheet_id"
+                 + " AND (r.from_date IS NULL OR r.from_date <= c.claim_date)"
