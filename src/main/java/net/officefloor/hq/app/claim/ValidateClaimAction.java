@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class ValidateClaimAction {
 
     public void validate(@RequestBody ClaimStatusRequest request, Out<ClaimAction> actionOut,
-            Out<ClaimReason> reasonOut)
+            Out<ClaimReason> reasonOut, Out<SettleAsOf> asOfOut)
             throws InvalidClaimException {
         String action = request == null || request.action() == null ? "" : request.action().trim();
         ClaimAction chosen;
@@ -21,6 +21,17 @@ public class ValidateClaimAction {
         if (chosen == ClaimAction.REJECT && reason.isEmpty()) {
             throw new InvalidClaimException("Give the reason the claim is rejected.");
         }
+        String date = request.date() == null ? "" : request.date().trim();
+        java.time.LocalDate asOf = null;
+        if (chosen == ClaimAction.SETTLE && !date.isEmpty()) {
+            try {
+                asOf = java.time.LocalDate.parse(date, java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd")
+                        .withResolverStyle(java.time.format.ResolverStyle.STRICT));
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidClaimException("The settle date must be a real date (yyyy-mm-dd).");
+            }
+        }
+        asOfOut.set(new SettleAsOf(asOf));
         actionOut.set(chosen);
         reasonOut.set(new ClaimReason(chosen == ClaimAction.REJECT || chosen == ClaimAction.VOID ? reason : ""));
     }

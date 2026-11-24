@@ -200,6 +200,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
                 }
               </select>
             }
+            <label [for]="'claim-settle-date-' + c.id">Settle as of</label>
+            <input
+              [id]="'claim-settle-date-' + c.id"
+              type="date"
+              data-testid="claim-settle-date"
+              [value]="settleDates()[c.id] ?? ''"
+              (input)="onSettleDate(c, $event)"
+            />
             @for (a of actions; track a.action) {
               <button
                 type="button"
@@ -442,6 +450,8 @@ export class Claims {
   protected readonly voidReasons = computed(() =>
     (this.sheets.current()?.voidReasons ?? []).map((v) => v.reason),
   );
+  /** Each claim row's typed date to settle it as of (blank: now), by claim id. */
+  protected readonly settleDates = signal<Record<number, string>>({});
   /** Each claim row's typed date to defer it until, by claim id. */
   protected readonly deferDates = signal<Record<number, string>>({});
   /** Each claim's timeline as last shown: its audit lines, newest first. */
@@ -553,6 +563,12 @@ export class Claims {
     this.setRowError(c.id, '');
   }
 
+  protected onSettleDate(c: ClaimDto, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.settleDates.update((dates) => ({ ...dates, [c.id]: value }));
+    this.setRowError(c.id, '');
+  }
+
   protected onVoidReason(c: ClaimDto, e: Event): void {
     const value = (e.target as HTMLSelectElement).value;
     this.voidChoices.update((choices) => ({ ...choices, [c.id]: value }));
@@ -581,7 +597,15 @@ export class Claims {
         this.setRowError(c.id, 'Choose the reason the claim is voided.');
         return;
       }
-      await this.sheets.claimAction(c.id, action, reason);
+      const date = action === 'settle' ? (this.settleDates()[c.id] ?? '').trim() : '';
+      await this.sheets.claimAction(c.id, action, reason, date);
+      if (action === 'settle') {
+        this.settleDates.update((dates) => {
+          const next = { ...dates };
+          delete next[c.id];
+          return next;
+        });
+      }
       if (action === 'void') {
         this.voidChoices.update((choices) => {
           const next = { ...choices };

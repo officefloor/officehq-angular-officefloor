@@ -17,11 +17,11 @@ import jakarta.servlet.http.HttpServletRequest;
 public class AuditClaimAction {
 
     public void audit(@Val ClaimAction action, @Val Claim claim, @Val ClaimNumber number, @Val ClaimReason reason,
-            @Val Sheet sheet,
+            @Val Sheet sheet, @Val SettleAsOf asOf,
             ClaimRepository repository, PersonRepository people, PersonWatchRepository watches, Audit audit,
             HttpServletRequest http) {
         repository.flush(); // a refused write fails here, before anything is audited
-        record(action, claim, number, reason, sheet, people, audit, Audit.user(http));
+        record(action, claim, number, reason, sheet, people, audit, Audit.user(http), asOf.date());
         notifyWatchers(action, claim, number, sheet, people, watches, audit, Audit.user(http));
     }
 
@@ -42,6 +42,13 @@ public class AuditClaimAction {
     /** Write the claim's status-change line, by {@code user}. */
     static void record(ClaimAction action, Claim claim, ClaimNumber number, ClaimReason reason, Sheet sheet,
             PersonRepository people, Audit audit, String user) {
+        record(action, claim, number, reason, sheet, people, audit, user, null);
+    }
+
+    /** As {@link #record(ClaimAction, Claim, ClaimNumber, ClaimReason, Sheet, PersonRepository, Audit, String)};
+     *  a settle as of a date ({@code on}, not null) ends with on=<date>. */
+    static void record(ClaimAction action, Claim claim, ClaimNumber number, ClaimReason reason, Sheet sheet,
+            PersonRepository people, Audit audit, String user, java.time.LocalDate on) {
         String person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
         if (action == ClaimAction.REVIEW) {
             String[] base = { "person=" + person, "amount=" + claim.getAmount().setScale(2).toPlainString(),
@@ -59,6 +66,9 @@ public class AuditClaimAction {
         boolean pending = claim.getStatus() == ClaimStatus.PENDING;
         if ((action == ClaimAction.SETTLE && !pending) || action == ClaimAction.APPROVE) {
             fields.add("due=" + (claim.getSettledDue() == null ? "n/a" : claim.getSettledDue().toPlainString()));
+            if (action == ClaimAction.SETTLE && on != null) {
+                fields.add("on=" + on);
+            }
         }
         if (action == ClaimAction.VOID && claim.voidedFromSettled()) {
             fields.add("reversed=" + (claim.getSettledDue() == null ? "n/a" : claim.getSettledDue().setScale(2).toPlainString()));

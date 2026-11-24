@@ -971,14 +971,14 @@ export class SheetStore {
   }
 
   /** Change a claim's status ({@code reason}: why a pending claim is rejected, or the void reason chosen
-   *  from the sheet's list). Rejects (HTTP 400)
-   *  when its current status does not allow it. */
-  async claimAction(claimId: number, action: ClaimAction, reason = ''): Promise<void> {
+   *  from the sheet's list; {@code date}: for settle, the date it is settled as of, blank for now).
+   *  Rejects (HTTP 400) when its current status does not allow it. */
+  async claimAction(claimId: number, action: ClaimAction, reason = '', date = ''): Promise<void> {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.put<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/status`,
-        { action, reason },
+        { action, reason, date },
       ),
     );
   }

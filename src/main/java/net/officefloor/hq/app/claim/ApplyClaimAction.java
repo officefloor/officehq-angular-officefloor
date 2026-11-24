@@ -1,6 +1,9 @@
 package net.officefloor.hq.app.claim;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import net.officefloor.hq.app.history.SheetHistories;
+import net.officefloor.hq.app.history.SheetState;
 import java.util.List;
 import java.util.Locale;
 import net.officefloor.hq.app.period.PeriodRepository;
@@ -36,10 +39,19 @@ public class ApplyClaimAction {
 
     public void apply(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
             SheetRepository sheets, PersonRepository people, RateRepository rates, Out<ClaimNumber> numberOut, HttpServletRequest http,
-            PeriodRepository periods, SheetRoleRepository roles, ClaimNumbering numbering, @Val ClaimReason reason)
+            PeriodRepository periods, SheetRoleRepository roles, ClaimNumbering numbering, @Val ClaimReason reason,
+            @Val SettleAsOf asOf, SheetHistories histories)
             throws InvalidClaimException {
         if (action == ClaimAction.VOID) {
             refuseIfVoidReasonMissing(reason, sheet);
+        }
+        if (action == ClaimAction.SETTLE && asOf.date() != null) {
+            BigDecimal due = dueAsOf(claim, sheet, asOf.date(), histories);
+            String user = Audit.user(http);
+            refuse(action, claim, sheet, people, rates, user, periods, roles);
+            numberOut.set(make(action, claim, sheet, repository, people, rates, user, periods, roles, numbering,
+                    true, due));
+            return;
         }
         numberOut.set(change(action, claim, sheet, repository, people, rates, Audit.user(http), periods, roles,
                 numbering));
@@ -221,15 +233,49 @@ public class ApplyClaimAction {
         return make(action, claim, sheet, repository, people, rates, user, periods, roles, numbering);
     }
 
+    /** The due the claim showed at the end of {@code date} (null: n/a), as the as-of view works it out
+     *  (see {@link SheetHistories#asOf}); refused when the date is after the sheet's today or the claim
+     *  was not on the sheet then. */
+    static BigDecimal dueAsOf(Claim claim, Sheet sheet, LocalDate date, SheetHistories histories)
+            throws InvalidClaimException {
+        if (date.isAfter(sheet.getToday())) {
+            throw new InvalidClaimException("A claim cannot be settled as of a date after the sheet's today ("
+                    + sheet.getToday() + ").");
+        }
+        SheetState state = histories.asOf(sheet, date);
+        Claim then = state.claims.stream().filter(c -> claim.getId().equals(c.getId())).findFirst().orElse(null);
+        if (then == null) {
+            throw new InvalidClaimException("The claim did not exist on " + date + ".");
+        }
+        Person person = then.getPersonId() == null ? null : state.person(then.getPersonId());
+        String grade = person == null ? null : person.gradeOn(then.getDate());
+        BigDecimal pct = person == null ? null : Rate.pctFor(state.rates, grade, then);
+        if (pct == null) {
+            return then.isBound() ? ClaimResponse.shownDue(then, null, state.sheet, grade) : null;
+        }
+        return ClaimResponse.shownDue(then, pct, state.sheet, grade);
+    }
+
     /** Make the change to the claim by {@code user}, already checked by {@link #refuse}; the number to audit. */
     static ClaimNumber make(ClaimAction action, Claim claim, Sheet sheet, ClaimRepository repository,
             PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
             SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
+        return make(action, claim, sheet, repository, people, rates, user, periods, roles, numbering, false, null);
+    }
+
+    /** As {@link #make(ClaimAction, Claim, Sheet, ClaimRepository, PersonRepository, RateRepository, String,
+     *  PeriodRepository, SheetRoleRepository, ClaimNumbering)}; with {@code fixed} a settle fixes
+     *  {@code fixedDue} (the due as of a date) instead of the live due. */
+    static ClaimNumber make(ClaimAction action, Claim claim, Sheet sheet, ClaimRepository repository,
+            PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
+            SheetRoleRepository roles, ClaimNumbering numbering, boolean fixed, BigDecimal fixedDue)
+            throws InvalidClaimException {
         if (action == ClaimAction.OPEN || action == ClaimAction.REVIEW) {
             ClosedPeriods.refuseIfOverCap(periods, repository, sheet, claim);
         }
         boolean steward = SheetRole.STEWARD.equals(roles.roleOf(sheet.getId(), user));
-        BigDecimal due = action == ClaimAction.SETTLE || action == ClaimAction.APPROVE
+        BigDecimal due = fixed && action == ClaimAction.SETTLE ? fixedDue
+                : action == ClaimAction.SETTLE || action == ClaimAction.APPROVE
                 ? liveDue(claim, sheet, people, rates) : null;
         BigDecimal clerkLimit = null;
         if (action == ClaimAction.SETTLE && due != null && !steward) {
