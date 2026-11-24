@@ -1,0 +1,64 @@
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 57c7fcc..9d07579 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -257,14 +257,12 @@ export class PeopleList {
+     return this.excess().get(personId) ?? 0;
+   }
+ 
+-  /** The person's patrons' due-totals added up, skipping n/a; 0.00 with no patrons. */
++  /** The person's patrons' settled figures over their SETTLED claims dated within the 90 days up
++   *  to and including the sheet's today (each at its frozen figure), added up; 0.00 with none. */
+   protected backing(p: Person): string {
+-    const totals = this.dueTotals();
++    const settled = this.recentSettled();
+     let sum = 0;
+-    for (const id of p.patrons) {
+-      const v = totals.get(id);
+-      if (v !== null && v !== undefined) sum += v;
+-    }
++    for (const id of p.patrons) sum += settled.get(id) ?? 0;
+     return money(sum);
+   }
+ 
+@@ -409,6 +407,7 @@ export class PeopleList {
+ 
+   /** Each person's due-total in cents; null (n/a) as the shared due-totals say. */
+   private readonly dueTotals = inject(DueTotals).byPerson;
++  private readonly recentSettled = inject(DueTotals).recentSettledByPerson;
+   /** The sheet's periods, each shown as a column of per-person due-totals. */
+   protected readonly periods = inject(Periods);
+   protected readonly periodTotals = inject(DueTotals);
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index 686accd..c77692e 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -174,6 +174,28 @@ export class DueTotals {
+     return out;
+   });
+ 
++  /** Each person's recent settled figure in cents: the sum of the frozen figures of their SETTLED
++   *  claims dated within the 90 days up to and including the sheet's today; 0 with none. */
++  readonly recentSettledByPerson = computed(() => {
++    const out = new Map<number, number>();
++    const today = this.session.today();
++    if (!today) return out;
++    const from = addDays(today, -89);
++    const rates = this.rates.list();
++    const floor = this.settings.floorOn();
++    const late = this.settings.late();
++    const byPerson = this.claims.byPerson();
++    for (const p of this.people.list()) {
++      let sum = 0;
++      for (const c of byPerson.get(p.id) ?? []) {
++        if (c.status !== 'SETTLED' || c.date < from || c.date > today) continue;
++        sum += claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
++      }
++      out.set(p.id, sum);
++    }
++    return out;
++  });
++
+   /** How many of the sheet's claims have each status. */
+   readonly byStatus = computed(() => {
+     const n = new Map<string, number>();
