@@ -44,6 +44,12 @@ public class PeriodStore {
                 + " WHERE sheet_id = ? AND name = ? AND closed = FALSE", cents, user, sheetId, name) == 1;
     }
 
+    /** Reopen a closed period, dropping its fixed due-total; false when it is not closed. */
+    public boolean reopen(String sheetId, String name) {
+        return jdbc.update("UPDATE period SET closed = FALSE, closed_cents = NULL, closed_by = NULL"
+                + " WHERE sheet_id = ? AND name = ? AND closed = TRUE", sheetId, name) == 1;
+    }
+
     /** The name of the closed period whose dates contain the date; null when none does. */
     public String closedOn(String sheetId, LocalDate date) {
         List<String> found = jdbc.queryForList("SELECT name FROM period WHERE sheet_id = ? AND closed = TRUE"

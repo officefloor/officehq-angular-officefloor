@@ -1,0 +1,49 @@
+package net.officefloor.hq.app.period;
+
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.settings.Role;
+import net.officefloor.hq.app.settings.SettingsStore;
+import net.officefloor.hq.app.sheet.SheetStore;
+import net.officefloor.hq.app.statement.Rollup;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/**
+ * PUT /api/sheets/{sheetId}/periods/{name}: act on a period and return it. "close" fixes its
+ * due-total; "reopen" (a steward only) makes a closed period's due-total live again.
+ */
+public class ChangePeriod {
+    public void change(@PathVariable("sheetId") String sheetId, @PathVariable("name") String name,
+            @RequestBody PeriodActionRequest request, SheetStore sheets, PeriodStore store, SettingsStore settings,
+            Rollup rollup, Audit audit, ObjectResponse<Period> response) throws InvalidPeriodException {
+        String sheet = sheetId == null ? "" : sheetId.trim();
+        String period = name == null ? "" : name.trim();
+        String user = request == null || request.user() == null ? "" : request.user().trim();
+        String action = request == null || request.action() == null ? "" : request.action().trim();
+        if (user.isEmpty()) throw new InvalidPeriodException("Sign in first.");
+        if (!"close".equals(action) && !"reopen".equals(action))
+            throw new InvalidPeriodException("Unknown period action.");
+        if (sheets.today(sheet) == null) throw new InvalidPeriodException("Load the sheet first.");
+        Period p = store.find(sheet, period);
+        if (p == null) throw new InvalidPeriodException("No such period on this sheet.");
+        if ("close".equals(action)) {
+            if (p.closed()) throw new InvalidPeriodException("The period is already closed.");
+            long cents = rollup.dueCentsBetween(sheet, p.from(), p.to());
+            if (!store.close(sheet, period, cents, user))
+                throw new InvalidPeriodException("The period was changed by someone else; reload the sheet.");
+            Period saved = store.find(sheet, period);
+            audit.change("PERIOD_CLOSED", sheet, user, "period=" + saved.name(), "total=" + saved.closedTotal());
+            response.send(saved);
+        } else {
+            if (!Role.STEWARD.equals(settings.role(sheet, user)))
+                throw new InvalidPeriodException("Only a steward can reopen a period.");
+            if (!p.closed()) throw new InvalidPeriodException("The period is not closed.");
+            if (!store.reopen(sheet, period))
+                throw new InvalidPeriodException("The period was changed by someone else; reload the sheet.");
+            Period saved = store.find(sheet, period);
+            audit.change("PERIOD_REOPENED", sheet, user, "period=" + saved.name());
+            response.send(saved);
+        }
+    }
+}

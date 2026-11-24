@@ -62,12 +62,21 @@ export class Periods {
   }
 
   /** Close a period, fixing its due-total; refused when it is already closed. */
-  async close(name: string): Promise<void> {
+  close(name: string): Promise<void> {
+    return this.act(name, 'close');
+  }
+
+  /** Reopen a closed period, making its due-total live again; a steward only. */
+  reopen(name: string): Promise<void> {
+    return this.act(name, 'reopen');
+  }
+
+  private async act(name: string, action: 'close' | 'reopen'): Promise<void> {
     const sheet = this.session.sheetId();
     if (!sheet) throw new Error('No sheet loaded.');
     const p = await firstValueFrom(
       this.http.put<Period>(`${this.url(sheet)}/${encodeURIComponent(name)}`, {
-        action: 'close',
+        action,
         user: this.session.user() ?? '',
       }),
     );

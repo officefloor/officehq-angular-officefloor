@@ -56,6 +56,15 @@ import { Periods, periodOf } from './periods';
                     Close
                   </button>
                 }
+                <button
+                  type="button"
+                  data-testid="period-reopen"
+                  [attr.aria-label]="'Reopen period ' + p.name"
+                  [disabled]="closing() === p.name"
+                  (click)="reopen(p.name)"
+                >
+                  Reopen
+                </button>
                 @if (rowError()?.name === p.name) {
                   <p role="alert" data-testid="period-error">{{ rowError()?.message }}</p>
                 }
@@ -114,6 +123,19 @@ export class PeriodPanel {
       await this.periods.close(name);
     } catch (err) {
       this.rowError.set({ name, message: errorMessage(err, 'Could not close the period.') });
+    } finally {
+      this.closing.set(null);
+    }
+  }
+
+  protected async reopen(name: string): Promise<void> {
+    if (this.closing()) return;
+    this.rowError.set(null);
+    this.closing.set(name);
+    try {
+      await this.periods.reopen(name);
+    } catch (err) {
+      this.rowError.set({ name, message: errorMessage(err, 'Could not reopen the period.') });
     } finally {
       this.closing.set(null);
     }
