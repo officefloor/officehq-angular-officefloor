@@ -22,6 +22,8 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  grace-<grade>: a whole number of days for that grade (blank: none), added to the due-by of a claim whose person's
  *  grade in force on its date is that grade before it is overdue and before its late charge's 30-day boundaries count;
  *  pot: an amount with up to two decimals, blank for none, split among each balanced pool's members (not dated);
+ *  parent: a sheet id, blank for none, whose rates (then its parent's, up to three levels up) serve a grade with no rate
+ *  in force on a date here; not this sheet, nor one with this sheet as an ancestor, and a sheet that has been loaded (not dated);
  *  grace-days: a whole number of days, blank for off, after a period's to-date before a today change closes it (not dated);
  *  perm-<action> for open, settle, void, reassign, close and reopen: a comma separated list of roles that may take it,
  *  blank for the standing rule, not dated) and return the sheet's settings.
@@ -114,6 +116,22 @@ public class SetSetting {
             }
             store.setPot(sheet, cents);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (cents == null ? "" : SettingsStore.money(cents)));
+        } else if ("parent".equals(key)) {
+            String parent = value.isEmpty() ? null : value;
+            if (parent != null) {
+                if (parent.equals(sheet)) throw new InvalidSettingException("A sheet cannot be its own parent.");
+                if (sheets.today(parent) == null)
+                    throw new InvalidSettingException("Load the parent sheet first: there is no sheet " + parent + ".");
+                // walk up from the parent named: meeting this sheet would make a loop
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                for (String at = parent; at != null && seen.add(at); at = store.parent(at))
+                    if (at.equals(sheet))
+                        throw new InvalidSettingException("Sheet " + parent + " has this sheet as an ancestor, so it cannot be its parent.");
+            }
+            Rollup.Snapshot before = rollup.snapshot(sheet);
+            store.setParent(sheet, parent);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (parent == null ? "" : parent));
+            rollup.audit(sheet, user, before);
         } else if ("grace-days".equals(key)) {
             Integer days = null;
             if (!value.isEmpty()) {

@@ -11,6 +11,15 @@ public class ListSettings {
             ObjectResponse<Settings> response) {
         String sheet = sheetId == null ? "" : sheetId.trim();
         java.time.LocalDate on = net.officefloor.hq.app.statement.SheetHistory.asOfParam(asOf);
-        response.send(on != null ? history.view(sheet, on).settings() : store.get(sheet));
+        if (on == null) {
+            response.send(store.get(sheet));
+            return;
+        }
+        // The parent sheet is not dated: the one set now shows on every date.
+        Settings s = history.view(sheet, on).settings();
+        String parent = store.parent(sheet);
+        response.send(new Settings(s.clerkLimit(), s.roles(), s.floor(), s.terms(), s.latePct(), s.policyDate(),
+                s.periodNumberingFrom(), s.gradeTerms(), s.cap(), s.dated(), s.permissions(), s.graceDays(),
+                s.delegations(), s.entryDate(), s.pot(), parent == null ? "" : parent));
     }
 }

@@ -3,7 +3,7 @@ import { Session } from '../../core/session';
 import { Claims, money } from '../claims/claims';
 import { GRADES, People, gradeOn } from '../people/people';
 import { Settings } from '../settings/settings';
-import { Rate, Rates, claimDueCents } from './rates';
+import { RateChain, Rates, claimDueCents } from './rates';
 
 const RATE = /^\d+(\.\d{1,2})?$/;
 
@@ -84,10 +84,10 @@ export class RatePreview {
       return;
     }
     const grade = this.grade();
-    const current = this.rates.list();
-    const candidate: Rate[] = [
-      ...current.filter((r) => r.grade !== grade),
-      { grade, rate: pct, from: null, to: null },
+    const current = this.rates.chain();
+    const candidate: RateChain = [
+      [...this.rates.list().filter((r) => r.grade !== grade), { grade, rate: pct, from: null, to: null }],
+      ...this.rates.inherited(),
     ];
     const floor = this.settings.floorOn();
     const late = this.settings.late();

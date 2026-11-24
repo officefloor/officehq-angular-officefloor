@@ -1,8 +1,9 @@
 import { Component, inject, signal } from '@angular/core';
 import { Session, errorMessage } from '../../core/session';
+import { Settings } from '../settings/settings';
 
 /** Shows the active sheet's today and lets it be changed; shows whether the sheet is archived and
- *  lets a steward archive it. */
+ *  lets a steward archive it; shows the sheet's parent sheet (nothing when none). */
 @Component({
   selector: 'app-sheet-today',
   template: `
@@ -24,6 +25,7 @@ import { Session, errorMessage } from '../../core/session';
         Archive sheet
       </button>
     </p>
+    <p>Parent sheet: <strong data-testid="sheet-parent">{{ settings.parent() ?? '' }}</strong></p>
     @if (error()) {
       <p role="alert" data-testid="sheet-error">{{ error() }}</p>
     }
@@ -31,6 +33,7 @@ import { Session, errorMessage } from '../../core/session';
 })
 export class SheetToday {
   protected readonly session = inject(Session);
+  protected readonly settings = inject(Settings);
   protected readonly date = signal('');
   protected readonly error = signal('');
   protected readonly busy = signal(false);

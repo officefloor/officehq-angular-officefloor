@@ -56,6 +56,8 @@ export interface SheetSettings {
   pot: string;
   /** The steward role's delegations, in the order made. */
   delegations: Delegation[];
+  /** The parent sheet's id, blank when none (not dated): its rates serve a grade with none in force here. */
+  parent: string;
 }
 
 /** The actions the permission matrix covers. */
@@ -191,6 +193,8 @@ export class Settings {
   readonly entryDate = signal<string | null>(null);
   /** The pot as set; '' when none, null until read. */
   readonly pot = signal<string | null>(null);
+  /** The parent sheet's id as set; '' when none, null until read. */
+  readonly parent = signal<string | null>(null);
   /** What a late charge and rounding need: the sheet's today, the late percent in force on a
    *  claim's date (0.00 before any, or until read) and the policy date in force (the one set, else
    *  the sheet's today). */
@@ -235,6 +239,7 @@ export class Settings {
     this.graceDays.set(s.graceDays ?? '');
     this.entryDate.set(s.entryDate ?? '');
     this.pot.set(s.pot ?? '');
+    this.parent.set(s.parent ?? '');
   }
 
   private async reload(sheet: string | null): Promise<void> {
@@ -248,6 +253,7 @@ export class Settings {
     this.graceDays.set(null);
     this.entryDate.set(null);
     this.pot.set(null);
+    this.parent.set(null);
     if (!sheet) return;
     this.pending.set(true);
     try {

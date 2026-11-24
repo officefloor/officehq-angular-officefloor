@@ -1,0 +1,23 @@
+package net.officefloor.hq.app.rate;
+
+import java.util.List;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+
+/** GET /api/sheets/{sheetId}/rates/inherited: the rates of the sheet's parent, its parent's parent and
+ *  so on (nearest first, at most three levels up), each by grade then from-date; empty with no parent.
+ *  With an as-of date each ancestor's rates are those it had as of that date. */
+public class ListInheritedRates {
+    public void list(@PathVariable("sheetId") String sheetId,
+            @org.springframework.web.bind.annotation.RequestParam(value = "asOf", required = false) String asOf,
+            net.officefloor.hq.app.statement.SheetHistory history, RateStore store,
+            ObjectResponse<List<List<Rate>>> response) {
+        String sheet = sheetId == null ? "" : sheetId.trim();
+        java.time.LocalDate on = net.officefloor.hq.app.statement.SheetHistory.asOfParam(asOf);
+        if (on == null) {
+            response.send(store.ancestors(sheet));
+            return;
+        }
+        response.send(store.ancestorIds(sheet).stream().map(id -> history.view(id, on).rates()).toList());
+    }
+}

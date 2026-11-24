@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
+import { Settings } from '../settings/settings';
 import { Claim, bound, isCorrection, overdue, toCents } from '../claims/claims';
 
 export interface Rate {
@@ -17,7 +18,7 @@ export interface Rate {
 /** The rate (in hundredths of a percent) of a grade in force on a date: the one whose from-date is
  *  the latest on or before the date, a rate with no from-date counting as the earliest; undefined
  *  when none applies, or when the date is after that rate's to-date. */
-export function rateOn(rates: Rate[], grade: string, date: string): number | undefined {
+export function rateOn(rates: readonly Rate[], grade: string, date: string): number | undefined {
   let best: Rate | undefined;
   for (const r of rates) {
     if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
@@ -25,6 +26,20 @@ export function rateOn(rates: Rate[], grade: string, date: string): number | und
   }
   if (!best || (best.to !== null && best.to < date)) return undefined;
   return toBasisPoints(best.rate);
+}
+
+/** The rates a sheet's figures go by: its own first, then its parent sheet's, its parent's parent's
+ *  and so on (at most three levels up). */
+export type RateChain = readonly (readonly Rate[])[];
+
+/** A grade's rate (in hundredths of a percent) on a date from a chain: the first level with one in
+ *  force then (see rateOn); undefined when none has. */
+export function rateOnChain(chain: RateChain, grade: string, date: string): number | undefined {
+  for (const level of chain) {
+    const bp = rateOn(level, grade, date);
+    if (bp !== undefined) return bp;
+  }
+  return undefined;
 }
 
 /** A percent with two decimals ("12.50") in hundredths of a percent. */
@@ -105,12 +120,12 @@ export function lateCents(c: Claim, grade: string, figure: number, late: LateTer
 /** A claim's figure in cents before its late charge and floor: a settled claim's frozen due (kept
  *  by a settled claim since voided); else
  *  the rate figure its person's latest statement bound it to; otherwise its amount times its person's
- *  grade rate in force on the claim's date, rounded as the policy date says (see roundsHalfUp);
+ *  grade rate in force on the claim's date (the sheet's own, else its nearest ancestor's), rounded as the policy date says (see roundsHalfUp);
  *  undefined when no figure applies. */
-export function claimFigureCents(c: Claim, grade: string, rates: Rate[], policy: string | null): number | undefined {
+export function claimFigureCents(c: Claim, grade: string, rates: RateChain, policy: string | null): number | undefined {
   if ((c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null) return toCents(c.due);
   if (bound(c)) return c.statedDue === null ? undefined : toCents(c.statedDue);
-  const bp = rateOn(rates, grade, c.date);
+  const bp = rateOnChain(rates, grade, c.date);
   if (bp === undefined) return undefined;
   return dueCents(toCents(c.amount), bp, roundsHalfUp(c, policy));
 }
@@ -118,7 +133,7 @@ export function claimFigureCents(c: Claim, grade: string, rates: Rate[], policy:
 /** A claim's due in cents: a settled claim's frozen due; a correction's figure (no floor, no charge);
  *  otherwise the greater of the floor in force on its date and its figure (see claimFigureCents) plus
  *  its late charge; undefined when no figure applies. */
-export function claimDueCents(c: Claim, grade: string, rates: Rate[], floorOn: (date: string) => number, late: LateTerms): number | undefined {
+export function claimDueCents(c: Claim, grade: string, rates: RateChain, floorOn: (date: string) => number, late: LateTerms): number | undefined {
   const figure = claimFigureCents(c, grade, rates, late.policy);
   if (figure === undefined) return undefined;
   if (((c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null) || isCorrection(c)) return figure;
@@ -130,18 +145,24 @@ export function claimDueCents(c: Claim, grade: string, rates: Rate[], floorOn: (
 export class Rates {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  private readonly settings = inject(Settings);
   private seq = 0;
 
   readonly list = signal<Rate[]>([]);
+  /** The rates of the sheet's parent, its parent's parent and so on, nearest first. */
+  readonly inherited = signal<Rate[][]>([]);
+  /** The rates the sheet's figures go by: its own, then its ancestors'. */
+  readonly chain = computed<RateChain>(() => [this.list(), ...this.inherited()]);
 
-  /** Each grade's rate in force on the sheet's today, in hundredths of a percent; a grade with no
-   *  rate in force is absent. */
+  /** Each grade's rate in force on the sheet's today (its own, else its nearest ancestor's), in
+   *  hundredths of a percent; a grade with no rate in force is absent. */
   readonly current = computed(() => {
     const today = this.session.today();
     const out = new Map<string, number>();
     if (!today) return out;
-    for (const g of new Set(this.list().map((r) => r.grade))) {
-      const bp = rateOn(this.list(), g, today);
+    const chain = this.chain();
+    for (const g of new Set(chain.flat().map((r) => r.grade))) {
+      const bp = rateOnChain(chain, g, today);
       if (bp !== undefined) out.set(g, bp);
     }
     return out;
@@ -149,7 +170,7 @@ export class Rates {
 
   /** A grade's rate in force on a date, in hundredths of a percent; undefined when none applies. */
   on(grade: string, date: string): number | undefined {
-    return rateOn(this.list(), grade, date);
+    return rateOnChain(this.chain(), grade, date);
   }
 
   constructor() {
@@ -158,6 +179,35 @@ export class Rates {
       this.session.loads();
       void this.reload(id);
     });
+    // The ancestors' rates are re-read on every load and whenever the parent sheet changes.
+    effect(() => {
+      const id = this.session.sheetId();
+      this.session.loads();
+      this.session.asOf();
+      if (this.settings.parent() === null) {
+        // the settings are being read: the ancestors are read once they are
+        ++this.inheritedSeq;
+        this.inherited.set([]);
+        return;
+      }
+      void this.reloadInherited(id);
+    });
+  }
+
+  private inheritedSeq = 0;
+
+  private async reloadInherited(sheet: string | null): Promise<void> {
+    const seq = ++this.inheritedSeq;
+    if (!sheet) {
+      this.inherited.set([]);
+      return;
+    }
+    try {
+      const levels = await firstValueFrom(this.http.get<Rate[][]>(this.url(sheet) + '/inherited'));
+      if (seq === this.inheritedSeq) this.inherited.set(levels);
+    } catch {
+      /* stays as it was; the next load tries again */
+    }
   }
 
   private url(sheet: string): string {

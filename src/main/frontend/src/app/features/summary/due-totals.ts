@@ -41,7 +41,7 @@ export class DueTotals {
    *  (OPEN and SETTLED), 0 with none; null (n/a) when their grade in force today has no rate
    *  and none of those claims has a figure. */
   private readonly sumByPerson = computed(() => {
-    const rates = this.rates.list();
+    const rates = this.rates.chain();
     const floor = this.settings.floorOn();
     const late = this.settings.late();
     const current = this.rates.current();
@@ -69,7 +69,7 @@ export class DueTotals {
    *  of their SETTLED claims, corrections included) and open (the figures of their OPEN and PENDING
    *  claims that count). The two add up to the person's untrimmed due-total before the cap. */
   readonly splitByPerson = computed(() => {
-    const rates = this.rates.list();
+    const rates = this.rates.chain();
     const floor = this.settings.floorOn();
     const late = this.settings.late();
     const byPerson = this.claims.byPerson();
@@ -107,7 +107,7 @@ export class DueTotals {
    *  person has an entry (0 with none) for every period. */
   readonly byPeriodPersonLive = computed(() => {
     const periods = this.periods.list();
-    const rates = this.rates.list();
+    const rates = this.rates.chain();
     const floor = this.settings.floorOn();
     const late = this.settings.late();
     const peopleList = this.people.list();
@@ -164,7 +164,7 @@ export class DueTotals {
   /** Each person's overdue claims that count (OPEN, not held, past their due-by): how many, and
    *  their due figures added up in cents (a claim with no figure adds nothing). */
   readonly overdueByPerson = computed(() => {
-    const rates = this.rates.list();
+    const rates = this.rates.chain();
     const floor = this.settings.floorOn();
     const late = this.settings.late();
     const today = this.session.today();
@@ -188,7 +188,7 @@ export class DueTotals {
    *  claim's age on the sheet's today (days from its date): 0 to 30 (a claim dated after today
    *  included), 31 to 60, and 61 or more. A claim with no figure adds nothing. */
   readonly agedByPerson = computed(() => {
-    const rates = this.rates.list();
+    const rates = this.rates.chain();
     const floor = this.settings.floorOn();
     const late = this.settings.late();
     const today = this.session.today();
@@ -245,7 +245,7 @@ export class DueTotals {
     const today = this.session.today();
     if (!today) return out;
     const from = addDays(today, -89);
-    const rates = this.rates.list();
+    const rates = this.rates.chain();
     const floor = this.settings.floorOn();
     const late = this.settings.late();
     const byPerson = this.claims.byPerson();
@@ -263,7 +263,7 @@ export class DueTotals {
   /** For every tag ever used on the sheet (sorted), the due figures in cents of the claims that
    *  count and carry it; a claim with two tags counts in both, one with no figure adds nothing. */
   readonly byTag = computed(() => {
-    const rates = this.rates.list();
+    const rates = this.rates.chain();
     const floor = this.settings.floorOn();
     const late = this.settings.late();
     const today = this.session.today();
@@ -284,7 +284,7 @@ export class DueTotals {
   /** For every calendar month (yyyy-mm, sorted) that any claim on the sheet is dated in, the due
    *  figures in cents of the claims dated in it that count; one with no figure adds nothing. */
   readonly byMonth = computed(() => {
-    const rates = this.rates.list();
+    const rates = this.rates.chain();
     const floor = this.settings.floorOn();
     const late = this.settings.late();
     const today = this.session.today();

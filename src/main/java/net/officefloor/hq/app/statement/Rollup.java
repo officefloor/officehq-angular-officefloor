@@ -12,7 +12,7 @@ import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimStore;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonStore;
-import net.officefloor.hq.app.rate.Rate;
+import net.officefloor.hq.app.rate.RateChain;
 import net.officefloor.hq.app.rate.RateStore;
 import net.officefloor.hq.app.settings.DatedSettings;
 import net.officefloor.hq.app.settings.SettingsStore;
@@ -58,7 +58,7 @@ public class Rollup {
     /** The sheet's figures as they stand now. */
     public Snapshot snapshot(String sheetId) {
         LocalDate today = sheets.today(sheetId);
-        List<Rate> rateList = rates.list(sheetId);
+        RateChain rateList = rates.chain(sheetId);
         DatedSettings dated = settings.dated(sheetId);
         LocalDate policy = settings.policyDate(sheetId);
         Long cap = dated.capOn(today);
@@ -133,7 +133,7 @@ public class Rollup {
     /** Each person's due-total (as {@link #dueCentsBetween}) for claims with a due-by from {@code from} to
      *  {@code to}, in cents, for every person on the sheet (0 with none), in the order added. */
     public Map<Long, Long> dueCentsByPersonBetween(String sheetId, String from, String to) {
-        List<Rate> rateList = rates.list(sheetId);
+        RateChain rateList = rates.chain(sheetId);
         DatedSettings dated = settings.dated(sheetId);
         LocalDate today = sheets.today(sheetId);
         LocalDate policy = settings.policyDate(sheetId);
@@ -166,7 +166,7 @@ public class Rollup {
     public Long settleCents(String sheetId, Claim c) {
         Person p = people.find(sheetId, c.personId());
         if (p == null) return null;
-        return Dues.total(c, p.gradeOn(c.date()), rates.list(sheetId), settings.dated(sheetId),
+        return Dues.total(c, p.gradeOn(c.date()), rates.chain(sheetId), settings.dated(sheetId),
                 sheets.today(sheetId), settings.policyDate(sheetId));
     }
 
@@ -174,7 +174,7 @@ public class Rollup {
     public String dueText(String sheetId, Claim c) {
         Person p = people.find(sheetId, c.personId());
         if (p == null) return "n/a";
-        Long cents = Dues.total(c, p.gradeOn(c.date()), rates.list(sheetId), settings.dated(sheetId),
+        Long cents = Dues.total(c, p.gradeOn(c.date()), rates.chain(sheetId), settings.dated(sheetId),
                 sheets.today(sheetId), settings.policyDate(sheetId));
         return cents == null ? "n/a" : TakeStatement.money(cents);
     }

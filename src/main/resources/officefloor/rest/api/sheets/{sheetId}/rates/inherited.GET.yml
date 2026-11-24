@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/rates/inherited: the rates of the sheet's ancestors, nearest first (up to three levels).
+list:
+  class: net.officefloor.hq.app.rate.ListInheritedRates
+  govern: [ readonly-transaction ]

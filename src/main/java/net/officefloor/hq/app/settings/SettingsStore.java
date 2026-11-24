@@ -23,7 +23,7 @@ public class SettingsStore {
         LocalDate today = today(sheetId);
         Settings base = new Settings(null, roles, null, 0, null, policyDateSet(sheetId), periodNumberingFromSet(sheetId),
                 null, null, null, permissions(sheetId), graceDaysSet(sheetId), delegations(sheetId),
-                entryDateSet(sheetId), potSet(sheetId));
+                entryDateSet(sheetId), potSet(sheetId), parentSet(sheetId));
         return on(base, dated, today);
     }
 
@@ -48,7 +48,7 @@ public class SettingsStore {
                 money(dated.latePctOn(on)), base.policyDate(), base.periodNumberingFrom(), gradeTerms,
                 cap == null ? null : money(cap), history, base.permissions(), base.graceDays(),
                 base.delegations(), base.entryDate() == null ? "" : base.entryDate(),
-                base.pot() == null ? "" : base.pot());
+                base.pot() == null ? "" : base.pot(), base.parent() == null ? "" : base.parent());
     }
 
     /** The actions the permission matrix covers, and the roles allowed each when its entry is blank. */
@@ -177,6 +177,23 @@ public class SettingsStore {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ? AND period_numbering_from IS NOT NULL"
                 + " AND today IS NOT NULL AND today >= period_numbering_from", Integer.class, sheetId);
         return n != null && n > 0;
+    }
+
+    /** The parent sheet's id as set, blank when none. */
+    private String parentSet(String sheetId) {
+        String parent = parent(sheetId);
+        return parent == null ? "" : parent;
+    }
+
+    /** The sheet's parent sheet id (not dated); null when none. */
+    public String parent(String sheetId) {
+        List<String> found = jdbc.queryForList("SELECT parent_id FROM sheet WHERE id = ?", String.class, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Set the sheet's parent sheet id; null for none. */
+    public void setParent(String sheetId, String parent) {
+        jdbc.update("UPDATE sheet SET parent_id = ? WHERE id = ?", parent, sheetId);
     }
 
     /** The pot as set (two decimals), blank when none. */

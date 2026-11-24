@@ -43,4 +43,48 @@ public class RateStore {
         return new Rate(in.grade(), Rate.percent(in.bp()), f == null ? null : f.toString(),
                 in.to() == null ? null : in.to().toString());
     }
+
+    /** The rates the sheet's figures go by: its own, then its ancestors' (see {@link #ancestors}). */
+    public RateChain chain(String sheetId) {
+        return chain(sheetId, list(sheetId));
+    }
+
+    /** The rates the sheet's figures go by with {@code own} in place of its own rates, then each
+     *  ancestor's rates as {@code ratesOf} gives them (as they stood on a date, say). */
+    public RateChain chain(String sheetId, List<Rate> own,
+            java.util.function.Function<String, List<Rate>> ratesOf) {
+        List<List<Rate>> levels = new java.util.ArrayList<>();
+        levels.add(own);
+        for (String id : ancestorIds(sheetId)) levels.add(ratesOf.apply(id));
+        return new RateChain(List.copyOf(levels));
+    }
+
+    /** The rates the sheet's figures go by with {@code own} in place of its own rates, then its ancestors' as they stand now. */
+    public RateChain chain(String sheetId, List<Rate> own) {
+        return chain(sheetId, own, this::list);
+    }
+
+    /** The rates of the sheet's parent, its parent's parent and so on, as they stand now, nearest first. */
+    public List<List<Rate>> ancestors(String sheetId) {
+        return chain(sheetId, List.of()).levels().subList(1, 1 + ancestorIds(sheetId).size());
+    }
+
+    /** The ids of the sheet's parent, its parent's parent and so on (the parent links are not dated),
+     *  nearest first, at most {@link RateChain#MAX_UP} levels up. */
+    public List<String> ancestorIds(String sheetId) {
+        List<String> out = new java.util.ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        seen.add(sheetId);
+        String at = parent(sheetId);
+        while (at != null && out.size() < RateChain.MAX_UP && seen.add(at)) {
+            out.add(at);
+            at = parent(at);
+        }
+        return out;
+    }
+
+    private String parent(String sheetId) {
+        List<String> found = jdbc.queryForList("SELECT parent_id FROM sheet WHERE id = ?", String.class, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
 }

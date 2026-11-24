@@ -12,7 +12,7 @@ import net.officefloor.hq.app.claim.ClaimStore;
 import net.officefloor.hq.app.person.InvalidPersonException;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonStore;
-import net.officefloor.hq.app.rate.Rate;
+import net.officefloor.hq.app.rate.RateChain;
 import net.officefloor.hq.app.rate.RateStore;
 import net.officefloor.hq.app.settings.DatedSettings;
 import net.officefloor.hq.app.settings.SettingsStore;
@@ -73,11 +73,11 @@ public class TakeStatement {
             LocalDate on = asOf == null ? today : asOf;
             Person person = current;
             List<Claim> theirs = claims.listOf(sheet, id);
-            List<Rate> rateList;
+            RateChain rateList;
             DatedSettings dated;
             LocalDate policy;
             if (asOf == null) {
-                rateList = rates.list(sheet);
+                rateList = rates.chain(sheet);
                 dated = settings.dated(sheet);
                 policy = settings.policyDate(sheet);
             } else {
@@ -86,7 +86,8 @@ public class TakeStatement {
                 if (person == null)
                     throw new InvalidPersonException("This person was not on the sheet on " + asOf + ".");
                 theirs = then.claimsOf(id);
-                rateList = then.rates();
+                final LocalDate thenOn = asOf;
+                rateList = rates.chain(sheet, then.rates(), ancestor -> history.view(ancestor, thenOn).rates());
                 dated = then.dated();
                 policy = then.policyDate(asOf);
             }

@@ -2,9 +2,8 @@ package net.officefloor.hq.app.statement;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
 import net.officefloor.hq.app.claim.Claim;
-import net.officefloor.hq.app.rate.Rate;
+import net.officefloor.hq.app.rate.RateChain;
 import net.officefloor.hq.app.settings.DatedSettings;
 
 /** A claim's due figure, worked out as the screen shows it. */
@@ -26,7 +25,7 @@ final class Dues {
     /** The claim's figure in cents before its late charge and floor: a settled claim's frozen figure,
      *  else the rate figure a statement bound it to, else its amount times its grade's rate in force on
      *  its date, rounded as the policy date says (see {@link #round}); null when no figure applies. */
-    static Long figure(Claim c, String grade, List<Rate> rates, DatedSettings dated, LocalDate policy) {
+    static Long figure(Claim c, String grade, RateChain rates, DatedSettings dated, LocalDate policy) {
         if (settled(c)) return cents(c.due());
         if (bound(c)) return c.statedDue() == null ? null : cents(c.statedDue());
         Long bp = rateOn(rates, grade, c.date());
@@ -73,7 +72,7 @@ final class Dues {
     /** The claim's due in cents: a settled claim's frozen figure; a correction's figure (no floor, no
      *  charge); otherwise the greater of the floor in force on its date and its figure plus its late
      *  charge on {@code today}; null when no figure applies. */
-    static Long total(Claim c, String grade, List<Rate> rates, DatedSettings dated, LocalDate today,
+    static Long total(Claim c, String grade, RateChain rates, DatedSettings dated, LocalDate today,
             LocalDate policy) {
         Long f = figure(c, grade, rates, dated, policy);
         if (f == null) return null;
@@ -111,17 +110,10 @@ final class Dues {
         return r > 5000 || (r == 5000 && q % 2 == 1) ? q + 1 : q;
     }
 
-    /** The grade's rate on a date in hundredths of a percent: the latest from-date on or before it;
-     *  null when there is none, or when the date is after that rate's to-date. */
-    static Long rateOn(List<Rate> rates, String grade, String date) {
-        Rate best = null;
-        for (Rate r : rates) {
-            if (!r.grade().equals(grade) || (r.from() != null && r.from().compareTo(date) > 0)) continue;
-            if (best == null || (best.from() == null ? "" : best.from()).compareTo(r.from() == null ? "" : r.from()) < 0)
-                best = r;
-        }
-        if (best == null || (best.to() != null && best.to().compareTo(date) < 0)) return null;
-        return cents(best.rate());
+    /** The grade's rate on a date in hundredths of a percent: the sheet's own in force then, else its
+     *  nearest ancestor's (see {@link RateChain}); null when none has one. */
+    static Long rateOn(RateChain rates, String grade, String date) {
+        return rates.bpOn(grade, date);
     }
 
     /** "12.34" as 1234; "-12.34" as -1234. */
