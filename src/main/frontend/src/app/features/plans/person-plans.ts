@@ -19,6 +19,9 @@ import { PersonDto, SheetStore } from '../../core/sheet-store';
                 every <span data-testid="plan-every">{{ pl.every }}</span> days
               }
               to <span data-testid="plan-end">{{ pl.end }}</span>
+              @if (pl.sheet) {
+                on sheet <span data-testid="plan-sheet">{{ pl.sheet }}</span>
+              }
               — made <span data-testid="plan-generated">{{ pl.generated }}</span>
               — next <span data-testid="plan-next-dates">{{ pl.nextDates.join(', ') }}</span>
               — paused <span data-testid="plan-paused">{{ pl.paused ? 'yes' : 'no' }}</span>
@@ -78,6 +81,13 @@ import { PersonDto, SheetStore } from '../../core/sheet-store';
           [value]="day()"
           (input)="onField(day, $event)"
         />
+        <label [for]="'plan-form-sheet-' + person().id">On sheet (a descendant; blank for this sheet)</label>
+        <input
+          [id]="'plan-form-sheet-' + person().id"
+          data-testid="plan-form-sheet"
+          [value]="sheet()"
+          (input)="onField(sheet, $event)"
+        />
         <label [for]="'plan-form-end-' + person().id">End</label>
         <input
           [id]="'plan-form-end-' + person().id"
@@ -105,6 +115,7 @@ export class PersonPlans {
   protected readonly every = signal('');
   protected readonly day = signal('');
   protected readonly end = signal('');
+  protected readonly sheet = signal('');
   protected readonly error = signal('');
   /** The plan the shown error belongs to (a pause or resume); null for the add form's error. */
   protected readonly errorPlan = signal<number | null>(null);
@@ -124,6 +135,7 @@ export class PersonPlans {
         this.every.set('');
         this.day.set('');
         this.end.set('');
+        this.sheet.set('');
         this.newAmounts.set({});
         this.error.set('');
       });
@@ -186,12 +198,14 @@ export class PersonPlans {
         every: this.every().trim(),
         day: this.day().trim(),
         end: this.end().trim(),
+        sheet: this.sheet().trim(),
       });
       this.amount.set('');
       this.start.set('');
       this.every.set('');
       this.day.set('');
       this.end.set('');
+      this.sheet.set('');
     } catch (err) {
       const reason =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'

@@ -53,7 +53,9 @@ public class ValidatePlan {
         if (start != null && end.isBefore(start)) {
             throw new InvalidPlanException("The end date must be on or after the start date.");
         }
-        body.set(new PlanInput(new BigDecimal(amount).setScale(2), start, day != null ? 0 : Integer.parseInt(every), day, end));
+        String target = request.sheet() == null || request.sheet().trim().isEmpty() ? null : request.sheet().trim();
+        body.set(new PlanInput(new BigDecimal(amount).setScale(2), start, day != null ? 0 : Integer.parseInt(every), day, end,
+                target));
     }
 
     private static LocalDate date(String text, String what) throws InvalidPlanException {

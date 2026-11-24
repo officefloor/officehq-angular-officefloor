@@ -433,6 +433,8 @@ export interface PlanDto {
   paused: boolean;
   /** The plan's amount changes, oldest first, as "<date> amount=<amount>". */
   changes: string[];
+  /** The descendant sheet the plan makes its claims on ('' for this sheet). */
+  sheet: string;
 }
 
 /** The plan form's values as typed ('' start: the sheet's today; a day of the month instead of every
@@ -443,6 +445,8 @@ export interface PlanInput {
   every: string;
   day: string;
   end: string;
+  /** The id of a descendant sheet to make the claims on ('' for this sheet). */
+  sheet: string;
 }
 
 /** The answer to a generate of the plans: how many claims were made. */

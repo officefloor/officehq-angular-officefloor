@@ -91,13 +91,14 @@ public class Sheet {
                 : plans.stream().sorted(java.util.Comparator.comparingInt(Plan::getSeq)).toList();
     }
 
-    /** Add a plan for the person of {@code personId}; the plan added. */
-    public Plan addPlan(Long personId, BigDecimal amount, LocalDate start, int every, Integer day, LocalDate end) {
+    /** Add a plan for the person of {@code personId} (its claims made on the sheet {@code target}, null: this one); the plan added. */
+    public Plan addPlan(Long personId, BigDecimal amount, LocalDate start, int every, Integer day, LocalDate end,
+            String target) {
         if (plans == null) {
             plans = new ArrayList<>();
         }
         Plan plan = new Plan(plans.stream().mapToInt(Plan::getSeq).max().orElse(0) + 1, personId, amount, start,
-                every, day, end);
+                every, day, end, target);
         plans.add(plan);
         return plan;
     }

@@ -38,6 +38,11 @@ public class Plan {
     @Column(name = "end_date", nullable = false)
     private LocalDate end;
 
+    /** The descendant sheet the plan makes its claims on (for the person of the same name there); null
+     *  for the plan's own sheet. */
+    @Column(name = "target_sheet")
+    private String target;
+
     @Column(name = "made", nullable = false)
     private String made = "";
 
@@ -58,8 +63,10 @@ public class Plan {
     }
 
     /** A plan every {@code every} days, or (with {@code day} given, every 0) monthly on that day of the month. */
-    public Plan(int seq, Long personId, BigDecimal amount, LocalDate start, int every, Integer day, LocalDate end) {
+    public Plan(int seq, Long personId, BigDecimal amount, LocalDate start, int every, Integer day, LocalDate end,
+            String target) {
         this.seq = seq;
+        this.target = target;
         this.day = day;
         this.personId = personId;
         this.amount = amount;
@@ -99,6 +106,11 @@ public class Plan {
 
     public LocalDate getEnd() {
         return end;
+    }
+
+    /** The descendant sheet the plan makes its claims on; null for the plan's own sheet. */
+    public String getTarget() {
+        return target;
     }
 
     /** Change the plan's amount from {@code on}: claims made from then on take it, those made keep theirs. */
