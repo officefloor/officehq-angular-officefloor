@@ -1,0 +1,83 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index a0bd04d..1fc6491 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -661,11 +661,14 @@ public class Claim {
+         this.deferredUntil = deferredUntil;
+     }
+ 
+-    /** Whether the claim is deferred on {@code today}: it is OPEN and deferred until a date after
+-     *  {@code today} (it then counts in no total, is not overdue, cannot be settled and is left
+-     *  unbound by a statement); from that date on it is an OPEN claim like any other. */
++    /** Whether the claim is deferred on {@code today}: it is deferred until a date after {@code today}
++     *  and no statement binds it (it then counts in no total, is not overdue, cannot be settled and is
++     *  left unbound by a statement); from that date on it is a claim like any other. A claim a statement
++     *  binds when it is deferred stays in the totals and counts, and can be settled, while bound: the
++     *  deferral takes effect only once the binding ends (the statement is cancelled, or the next
++     *  statement leaves it unbound), then for a claim settled (or made PENDING) while bound too. */
+     public boolean isDeferredOn(LocalDate today) {
+-        return deferredUntil != null && today != null && getStatus() == ClaimStatus.OPEN
++        return deferredUntil != null && today != null && getStatus().counts() && !isBound()
+                 && today.isBefore(deferredUntil);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/period/Period.java b/src/main/java/net/officefloor/hq/app/period/Period.java
+index a500052..c7e10e5 100644
+--- a/src/main/java/net/officefloor/hq/app/period/Period.java
++++ b/src/main/java/net/officefloor/hq/app/period/Period.java
+@@ -198,6 +198,21 @@ public class Period {
+         return closedPersonTotals.getOrDefault(personId, BigDecimal.ZERO).setScale(2);
+     }
+ 
++    /** Move the person {@code fromId}'s fixed figures and opening balance for the period to the person
++     *  {@code intoId} (a merge), added to any the other already has. */
++    public void mergePerson(long fromId, long intoId) {
++        moveFigure(closedPersonTotals, fromId, intoId);
++        moveFigure(closedPersonCarried, fromId, intoId);
++        moveFigure(personOpenings, fromId, intoId);
++    }
++
++    private static void moveFigure(java.util.Map<Long, BigDecimal> figures, long fromId, long intoId) {
++        BigDecimal moved = figures == null ? null : figures.remove(fromId);
++        if (moved != null) {
++            figures.merge(intoId, moved, BigDecimal::add);
++        }
++    }
++
+     /** Whether a steward has locked the period: it then cannot be reopened. */
+     public boolean isLocked() {
+         return locked;
+diff --git a/src/main/java/net/officefloor/hq/app/person/MergePerson.java b/src/main/java/net/officefloor/hq/app/person/MergePerson.java
+index 0cdcc32..43ee4c8 100644
+--- a/src/main/java/net/officefloor/hq/app/person/MergePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/MergePerson.java
+@@ -30,13 +30,16 @@ import net.officefloor.plugin.variable.Val;
+  *  anyone naming the merged person as patron names the other instead (no repeats).</li>
+  *  <li>The merged person's pool memberships move to the other (shares added when the other is already
+  *  a member).</li>
++ *  <li>The merged person's figures fixed by a closed (or soft-closed) period, and their opening balances,
++ *  are added to the other's.</li>
+  *  <li>Their holds, watchers and contact are dropped, and the merged person is removed.</li>
+  *  </ul> */
+ public class MergePerson {
+ 
+     public void merge(@Val MergeInput input, @Val Person person, @Val Sheet sheet, PersonRepository people,
+             ClaimRepository claims, PatronRepository patrons, PersonWatchRepository watches,
+-            StatementRepository statements, SheetRepository sheets, SheetRoleRepository roles, HttpServletRequest http,
++            StatementRepository statements, SheetRepository sheets,
++            net.officefloor.hq.app.period.PeriodRepository periods, SheetRoleRepository roles, HttpServletRequest http,
+             Out<Merger> mergerOut) throws InvalidPersonException {
+         String role = roles.roleOf(sheet.getId(), Audit.user(http));
+         if (!SheetRole.STEWARD.equals(role)) {
+@@ -93,6 +96,11 @@ public class MergePerson {
+         sheet.mergePlans(fromId, intoId);
+         sheets.saveAndFlush(sheet);
+ 
++        // Periods: the merged person's fixed figures and openings join the other's.
++        List<net.officefloor.hq.app.period.Period> sheetPeriods = periods.findBySheetIdOrderByFromAsc(sheetId);
++        sheetPeriods.forEach(pd -> pd.mergePerson(fromId, intoId));
++        periods.saveAll(sheetPeriods);
++
+         // Statements join the other's; watchers are dropped; holds, grades, aliases and contact go with the person.
+         statements.joinInto(sheetId, fromId, sheetId, intoId);
+         watches.deleteAll(watches.findByPersonIdOrderByIdAsc(fromId));
