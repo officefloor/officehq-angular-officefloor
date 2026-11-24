@@ -33,6 +33,7 @@ public class EditClaim {
         if (was == null) throw new InvalidClaimException("No such claim on this sheet.");
         if (!"DRAFT".equals(was.status()))
             throw new InvalidClaimException("Only a draft claim can be edited; void it and add a new one.");
+        ClaimGuard.notLockedByOther(was, in.user());
         ClaimGuard.notClosed(periods, sheet, LocalDate.parse(was.date()));
         ClaimGuard.notClosed(periods, sheet, in.date());
         if (!in.date().toString().equals(was.date()))

@@ -17,6 +17,12 @@ final class ClaimGuard {
             throw new InvalidClaimException("Period " + closed + " is closed; its claims cannot change.");
     }
 
+    /** Refuses a claim whose editor another user holds open. */
+    static void notLockedByOther(Claim claim, String user) throws InvalidClaimException {
+        if (claim.lockedBy() != null && !claim.lockedBy().equals(user))
+            throw new InvalidClaimException("This claim is being edited by " + claim.lockedBy() + ".");
+    }
+
     /** A correction must name a SETTLED claim of the same person by its number. */
     static void corrects(ClaimStore store, String sheetId, long personId, ClaimInput in) throws InvalidClaimException {
         if (in.corrects() != null && !store.settledOf(sheetId, personId, in.corrects()))

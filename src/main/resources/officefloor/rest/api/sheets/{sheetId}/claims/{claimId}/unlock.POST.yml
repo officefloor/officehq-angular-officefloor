@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/unlock: cancel a claim's editor, releasing its lock.
+unlock:
+  class: net.officefloor.hq.app.claim.UnlockClaim
+  govern: [ transaction ]

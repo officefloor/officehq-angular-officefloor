@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Session, errorMessage } from '../../core/session';
 import { Rates, claimDueCents } from '../rates/rates';
 import { Settings } from '../settings/settings';
@@ -274,7 +274,7 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
             Edit
           </button>
           @if (editing() === c.id) {
-            <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+            <button type="button" data-testid="claim-cancel" (click)="cancel()">Cancel</button>
           }
           @if (rowError()?.id === c.id) {
             <p role="alert" data-testid="claim-error">{{ rowError()?.message }}</p>
@@ -501,19 +501,105 @@ export class PersonClaims {
     return (e.target as HTMLInputElement).value;
   }
 
-  protected open(c: Claim): void {
-    this.rowError.set(null);
-    if (c.status !== 'DRAFT') {
-      // Only a draft can change; an open claim is voided and a new one added instead.
-      this.rowError.set({ id: c.id, message: 'Only a draft claim can be edited; void it and add a new one.' });
-      return;
-    }
+  /** The lock request of the editor being opened; a save waits for it. Resolves false when refused. */
+  private lockPending: Promise<boolean> | null = null;
+  /** The sheet's today the editor was last seen under; a changed today releases every lock. */
+  private seenToday: string | null | undefined = undefined;
+
+  constructor() {
+    // On every read of the store, show again the editor this user holds open on one of these claims.
+    effect(() => {
+      this.claims.loaded();
+      untracked(() => this.restore());
+    });
+    // A changed today releases every lock on the sheet, so an editor open here closes.
+    effect(() => {
+      const today = this.session.today();
+      untracked(() => {
+        if (this.seenToday !== undefined && this.seenToday !== today && this.editing() !== null && this.lockPending === null) {
+          this.reset();
+        }
+        this.seenToday = today;
+      });
+    });
+  }
+
+  private restore(): void {
+    if (this.editing() !== null || this.lockPending !== null) return;
+    const me = this.session.user();
+    const held = this.list().find((c) => c.status === 'DRAFT' && me !== null && c.lockedBy === me);
+    if (held) this.fill(held);
+  }
+
+  private fill(c: Claim): void {
     this.editing.set(c.id);
     this.amount.set(c.amount);
     this.date.set(c.date);
     this.note.set(c.note);
     this.corrects.set(c.corrects ?? '');
     this.error.set('');
+  }
+
+  /** Open the claim's editor, locking the claim for every other user until it is saved or cancelled.
+   *  A claim that cannot be edited (not a draft, in a closed period, held by another user) is refused
+   *  on the row and takes no lock; the editor shows once the store grants the lock. */
+  protected async open(c: Claim): Promise<void> {
+    this.rowError.set(null);
+    if (c.status !== 'DRAFT') {
+      // Only a draft can change; an open claim is voided and a new one added instead.
+      this.rowError.set({ id: c.id, message: 'Only a draft claim can be edited; void it and add a new one.' });
+      return;
+    }
+    const closed = periodOf(this.periods.list(), c.date);
+    if (closed?.closed) {
+      this.rowError.set({ id: c.id, message: `Period ${closed.name} is closed; its claims cannot change.` });
+      return;
+    }
+    const me = this.session.user();
+    if (c.lockedBy !== null && c.lockedBy !== undefined && c.lockedBy !== me) {
+      this.rowError.set({ id: c.id, message: `This claim is being edited by ${c.lockedBy}.` });
+      return;
+    }
+    const before = {
+      editing: this.editing(),
+      amount: this.amount(),
+      date: this.date(),
+      note: this.note(),
+      corrects: this.corrects(),
+    };
+    const pending = this.claims.lock(c.id).then(
+      () => {
+        // Show the claim in the editor, keeping any field typed while the lock was asked for.
+        this.editing.set(c.id);
+        if (this.amount() === before.amount) this.amount.set(c.amount);
+        if (this.date() === before.date) this.date.set(c.date);
+        if (this.note() === before.note) this.note.set(c.note);
+        if (this.corrects() === before.corrects) this.corrects.set(c.corrects ?? '');
+        this.error.set('');
+        return true;
+      },
+      (err: unknown) => {
+        // Refused: the form goes back to what it was, and nothing is locked.
+        this.amount.set(before.amount);
+        this.date.set(before.date);
+        this.note.set(before.note);
+        this.corrects.set(before.corrects);
+        this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not open the claim for editing.') });
+        return false;
+      },
+    );
+    this.lockPending = pending;
+    const ok = await pending;
+    if (this.lockPending === pending) this.lockPending = null;
+    // Opening another claim's editor gives up the one held before.
+    if (ok && before.editing !== null && before.editing !== c.id) void this.claims.unlock(before.editing).catch(() => undefined);
+  }
+
+  /** Close the editor without saving, releasing the claim's lock. */
+  protected cancel(): void {
+    const id = this.editing();
+    this.reset();
+    if (id !== null) void this.claims.unlock(id).catch(() => undefined);
   }
 
   protected reset(): void {
@@ -529,6 +615,8 @@ export class PersonClaims {
     e.preventDefault();
     if (this.busy()) return;
     this.error.set('');
+    // A save waits for the editor's lock; a refused lock leaves nothing to save.
+    if (this.lockPending !== null && !(await this.lockPending)) return;
     const amount = this.amount().trim();
     if (!amount) {
       this.error.set('Enter an amount.');

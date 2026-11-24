@@ -19,7 +19,7 @@ public class ClaimStore {
         this.jdbc = jdbc;
     }
 
-    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from,"
+    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from, c.locked_by,"
             // the date the claim rounds by: a correction's is the date of the claim it corrects
             + " COALESCE((SELECT o.claim_date FROM claim o WHERE o.sheet_id = c.sheet_id AND o.person_id = c.person_id"
             + " AND o.number = c.corrects_number FETCH FIRST 1 ROW ONLY), c.claim_date) AS round_on";
@@ -31,7 +31,7 @@ public class ClaimStore {
             rs.getString("corrects_number"), rs.getDate("round_on").toLocalDate().toString(),
             rs.getDate("due_by").toLocalDate().toString(), List.of(),
             rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate().toString(), rs.getInt("proofs"),
-            rs.getString("split_from"));
+            rs.getString("split_from"), rs.getString("locked_by"));
 
     private static String due(Long cents) {
         return cents == null ? null : Claim.money(cents);
@@ -239,8 +239,9 @@ public class ClaimStore {
 
     /** Update a DRAFT claim on the sheet; null when no such draft is on it. */
     public Claim update(String sheetId, long id, ClaimInput in) {
-        int n = jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ?, corrects_number = ? WHERE id = ? AND sheet_id = ?"
-                + " AND status = 'DRAFT'", in.cents(), Date.valueOf(in.date()), in.note(), in.corrects(), id, sheetId);
+        int n = jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ?, corrects_number = ?, locked_by = NULL"
+                + " WHERE id = ? AND sheet_id = ? AND status = 'DRAFT' AND (locked_by IS NULL OR locked_by = ?)",
+                in.cents(), Date.valueOf(in.date()), in.note(), in.corrects(), id, sheetId, in.user());
         return n == 1 ? find(sheetId, id) : null;
     }
 
@@ -293,5 +294,21 @@ public class ClaimStore {
         }, keys);
         long id = Objects.requireNonNull(keys.getKey()).longValue();
         return find(sheetId, id);
+    }
+
+    /** Lock a DRAFT claim's editor for {@code user}; false when it is no longer a draft or another user holds it. */
+    public boolean lock(String sheetId, long id, String user) {
+        return jdbc.update("UPDATE claim SET locked_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'"
+                + " AND (locked_by IS NULL OR locked_by = ?)", user, id, sheetId, user) == 1;
+    }
+
+    /** Release the claim's editor lock when {@code user} holds it. */
+    public void unlock(String sheetId, long id, String user) {
+        jdbc.update("UPDATE claim SET locked_by = NULL WHERE id = ? AND sheet_id = ? AND locked_by = ?", id, sheetId, user);
+    }
+
+    /** Release every editor lock on the sheet (its today changed). */
+    public void unlockAll(String sheetId) {
+        jdbc.update("UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND locked_by IS NOT NULL", sheetId);
     }
 }

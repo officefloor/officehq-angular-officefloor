@@ -40,6 +40,8 @@ export interface Claim {
   proofs: number;
   /** The number of the claim this one was split off; null unless it was split off another claim. */
   splitFrom: string | null;
+  /** Who holds the claim's editor open, locking it for every other user; null when no one does. */
+  lockedBy: string | null;
 }
 
 /** One line of a claim's status log. */
@@ -149,6 +151,8 @@ export class Claims {
   private seq = 0;
 
   readonly list = signal<Claim[]>([]);
+  /** Bumped each time the list is re-read from the store, so an editor its user holds open can be shown again. */
+  readonly loaded = signal(0);
 
   /** The ids of the claims ticked for a bulk action; cleared on every sheet load. */
   readonly selected = signal<ReadonlySet<number>>(new Set());
@@ -196,7 +200,10 @@ export class Claims {
     if (!sheet) return;
     try {
       const claims = await firstValueFrom(this.http.get<Claim[]>(`${this.url(sheet)}/claims`));
-      if (seq === this.seq) this.list.set(claims);
+      if (seq === this.seq) {
+        this.list.set(claims);
+        this.loaded.update((n) => n + 1);
+      }
     } catch {
       /* the list stays empty; the next load tries again */
     }
@@ -226,6 +233,26 @@ export class Claims {
     const c = await firstValueFrom(
       this.http.put<Claim>(`${this.url(sheet)}/claims/${id}`, { ...v, user: this.session.user() ?? '' }),
     );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
+    }
+  }
+
+  /** Open a claim's editor: lock the claim for every other user (refused when it cannot be edited). */
+  async lock(id: number): Promise<void> {
+    await this.lockRequest(id, 'lock');
+  }
+
+  /** Cancel a claim's editor: release the lock the signed-in user holds on it. */
+  async unlock(id: number): Promise<void> {
+    await this.lockRequest(id, 'unlock');
+  }
+
+  private async lockRequest(id: number, what: 'lock' | 'unlock'): Promise<void> {
+    const sheet = this.requireSheet();
+    const user = this.session.user() ?? '';
+    if (what === 'unlock') this.list.update((l) => l.map((x) => (x.id === id && x.lockedBy === user ? { ...x, lockedBy: null } : x)));
+    const c = await firstValueFrom(this.http.post<Claim>(`${this.url(sheet)}/claims/${id}/${what}`, { user }));
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
     }
