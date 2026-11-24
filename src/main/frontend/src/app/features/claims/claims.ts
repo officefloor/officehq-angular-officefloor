@@ -52,6 +52,8 @@ export interface Claim {
   tags: string[];
   /** The claim's comments, oldest first. */
   comments: ClaimComment[];
+  /** The number of the settle batch (a bulk settle) that settled it; null when settled one at a time or never settled. */
+  batch: number | null;
 }
 
 /** A comment on a claim: who wrote it, the sheet's today when it was written (yyyy-mm-dd), and its text. */
@@ -189,6 +191,11 @@ export class Claims {
 
   /** The ids of the claims ticked for a bulk action; cleared on every sheet load. */
   readonly selected = signal<ReadonlySet<number>>(new Set());
+
+  /** The number of the sheet's last settle batch; null when there has been none. */
+  readonly lastBatch = computed(() =>
+    this.list().reduce<number | null>((n, c) => (c.batch != null && (n === null || c.batch > n) ? c.batch : n), null),
+  );
 
   /** Each person's claims, newest first. */
   readonly byPerson = computed(() => {

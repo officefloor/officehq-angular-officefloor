@@ -19,7 +19,7 @@ public class ClaimStore {
         this.jdbc = jdbc;
     }
 
-    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from, c.locked_by, c.late_entry, c.reminded_on, c.ref, c.tags,"
+    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from, c.locked_by, c.late_entry, c.reminded_on, c.ref, c.tags, c.settle_batch,"
             // the date the claim rounds by: a correction's is the date of the claim it corrects
             + " COALESCE((SELECT o.claim_date FROM claim o WHERE o.sheet_id = c.sheet_id AND o.person_id = c.person_id"
             + " AND o.number = c.corrects_number FETCH FIRST 1 ROW ONLY), c.claim_date) AS round_on";
@@ -33,7 +33,7 @@ public class ClaimStore {
             rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate().toString(), rs.getInt("proofs"),
             rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry"),
             rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate().toString(),
-            rs.getString("ref"), Claim.tagList(rs.getString("tags")), List.of());
+            rs.getString("ref"), Claim.tagList(rs.getString("tags")), List.of(), rs.getObject("settle_batch", Integer.class));
 
     private static String due(Long cents) {
         return cents == null ? null : Claim.money(cents);
@@ -152,6 +152,17 @@ public class ClaimStore {
                 + " WHERE c.id = ? AND c.sheet_id = ? AND c.status = ?"
                 + " AND (c.opened_by IS NULL OR c.opened_by <> ?)"
                 + " AND (c.edited_by IS NULL OR c.edited_by <> ?)", dueCents, id, sheetId, from, user, user) == 1;
+    }
+
+    /** Start the sheet's next settle batch: its number (1, 2, ... in the order the batches happen). */
+    public synchronized int nextBatch(String sheetId) {
+        jdbc.update("UPDATE sheet SET settle_batches = settle_batches + 1 WHERE id = ?", sheetId);
+        return jdbc.queryForObject("SELECT settle_batches FROM sheet WHERE id = ?", Integer.class, sheetId);
+    }
+
+    /** Mark the claim as settled by the given settle batch; null when it was settled one at a time. */
+    public void setBatch(String sheetId, long id, Integer batch) {
+        jdbc.update("UPDATE claim SET settle_batch = ? WHERE id = ? AND sheet_id = ?", batch, id, sheetId);
     }
 
     /** The user who last edited a claim (claim form or row amount entry); null when never edited. */

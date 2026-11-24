@@ -117,6 +117,9 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
             c.stated ? 'yes' : 'no'
           }}</span>
           <span data-testid="claim-status">{{ c.status }}</span>
+          <span data-testid="claim-batch" [attr.aria-label]="c.batch == null ? 'No settle batch' : 'Settle batch ' + c.batch">{{
+            c.batch ?? ''
+          }}</span>
           <span data-testid="claim-proofs" [attr.aria-label]="'Proofs ' + c.proofs">{{ c.proofs }}</span>
           <span data-testid="claim-number" [attr.aria-label]="c.number === null ? 'No number' : 'Number ' + c.number">{{
             c.number ?? ''

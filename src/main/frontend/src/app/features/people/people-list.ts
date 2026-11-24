@@ -273,6 +273,7 @@ import { Session, errorMessage } from '../../core/session';
         <button type="button" data-testid="bulk-settle" [disabled]="bulkSettling()" (click)="bulkSettle()">
           Settle selected claims
         </button>
+        <span>Last batch: <strong data-testid="bulk-settle-batch">{{ claims.lastBatch() ?? '' }}</strong></span>
         @if (bulkSettleResult(); as r) {
           <p role="status">
             Settled: <strong data-testid="bulk-settled">{{ r.settled }}</strong>
@@ -477,7 +478,7 @@ export class PeopleList {
       this.stating.set(null);
     }
   }
-  private readonly claims = inject(Claims);
+  protected readonly claims = inject(Claims);
   /** How many the last bulk open opened and refused; cleared while the next one runs. */
   protected readonly bulkResult = signal<{ opened: number; refused: number } | null>(null);
   protected readonly bulkError = signal('');

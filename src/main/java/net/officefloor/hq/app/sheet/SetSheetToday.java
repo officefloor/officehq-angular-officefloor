@@ -33,15 +33,16 @@ public class SetSheetToday {
         }
         Rollup.Snapshot before = rollup.snapshot(id);
         LocalDate was = claims.today(id);
+        if (was == null) throw new InvalidSheetException("Load the sheet first.");
+        // One SNAPSHOT per person, in list order, of the due-total on the day being left; written while
+        // the sheet is still on that day, so a delegation covering it is carried (for=) on each line.
+        if (!date.equals(was))
+            for (Rollup.Figures f : before.people().values())
+                audit.change("SNAPSHOT", id, by, "name=" + f.name(), "due-total=" + f.dueTotal());
         Sheet sheet = store.setToday(id, date);
         if (sheet == null) throw new InvalidSheetException("Load the sheet first.");
         // A changed today releases every claim editor's lock on the sheet.
-        if (!date.equals(was)) {
-            claims.unlockAll(id);
-            // One SNAPSHOT per person, in list order, of the due-total on the day being left.
-            for (Rollup.Figures f : before.people().values())
-                audit.change("SNAPSHOT", id, by, "name=" + f.name(), "due-total=" + f.dueTotal());
-        }
+        if (!date.equals(was)) claims.unlockAll(id);
         closer.closeLapsed(id, by, date);
         rollup.audit(id, by, before);
         response.send(sheet);

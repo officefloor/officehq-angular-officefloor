@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * POST /api/sheets/{sheetId}/claims/settle: settle the selected claims together, by the signed-in user. They are taken in list
  * order (people in the order they were added, each person's claims newest first), each by the rules
  * of settling one claim: one that goes PENDING counts as settled; one that cannot be settled is left as it is
- * and counted as refused.
+ * and counted as refused. One that settles at least one claim is the sheet's next settle batch.
  */
 public class BulkSettleClaims {
     public void settle(@PathVariable("sheetId") String sheetId, @RequestBody BulkSettleRequest request, ClaimStore store,
@@ -43,6 +43,18 @@ public class BulkSettleClaims {
                 // left as it is: counted as refused below
             }
         }
-        response.send(new BulkSettled(settled, selected.size() - settled, claims));
+        // A bulk settle that settles at least one claim is the sheet's next batch; each claim it settled carries its number.
+        Integer batch = null;
+        if (settled > 0) {
+            batch = store.nextBatch(sheet);
+            List<Claim> marked = new ArrayList<>();
+            for (Claim c : claims) {
+                store.setBatch(sheet, c.id(), batch);
+                Claim now = store.find(sheet, c.id());
+                marked.add(now == null ? c : now);
+            }
+            claims = marked;
+        }
+        response.send(new BulkSettled(settled, selected.size() - settled, claims, batch));
     }
 }
