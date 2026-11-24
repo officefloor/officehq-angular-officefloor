@@ -1,0 +1,64 @@
+{
+  "checkpoint": 229,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp229_grades-editable",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Grades can be added (an entry and a button; GRADE_ADDED grade=<grade>): a code of one to three\ncapital letters not yet a grade; anything else is refused. A new grade appears in every grade\nselect, the summary, the rates and the rate calendar.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nGrades can be added (an entry and a button; GRADE_ADDED grade=<grade>): a code of one to three\ncapital letters not yet a grade; anything else is refused. A new grade appears in every grade\nselect, the summary, the rates and the rate calendar.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "57353f9745ccd195c188aaaab78dec4b97e9f587",
+  "reset_sha": "",
+  "preagent_sha": "20f87eff792a8f86a35b03754720a7b9c109f389",
+  "prev_sha": "20f87eff792a8f86a35b03754720a7b9c109f389",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.7343074000000003,
+    "input_tokens": 78,
+    "output_tokens": 19209,
+    "cache_read_tokens": 2832437,
+    "cache_creation_tokens": 97916,
+    "num_turns": 40,
+    "duration_ms": 425294,
+    "duration_api_ms": 177997,
+    "model": "claude-opus-5-5",
+    "session_id": "ec820ee9-a693-4f61-9bb4-219eb104c8ff",
+    "stop_reason": "success",
+    "result_text": "Grades can now be added: there's a code entry and an \"Add grade\" button in the Grades panel, and `bin/e2e` passes all 4 tests in the spec.\n\n**How it behaves**\n- A code is accepted if, after trimming spaces, it is one to three capital letters and not already one of the sheet's grades. So `\" XY \"` is added as `XY`, while `D` a second time, `dd`, `ABCD` and `E1` are all refused with the `grade-error` message.\n- Each added grade writes `GRADE_ADDED sheet=<id> by=<user> grade=<grade>` to the audit file. A refused one writes nothing.\n- Each sheet keeps its own list: A, B, C, then added grades in the order they were added. That list is sent with the sheet to the front end.\n- A new grade shows up in every grade select (person form, inline grade, bulk grade, rate form, rate preview, retire, merge), the summary, the current rates, the rate calendar and the consolidated per-grade totals.\n\n**Backend**\n- A new migration, `V111__sheet_grade.sql`, adds a per-sheet table for added grades. It also widens every grade column from 1 to 3 characters.\n- The new endpoint is `POST /api/sheets/{sheetId}/grades`. Its steps are `ValidateGradeAdd`, `ApplyGradeAdd` and `AuditGradeAdded`.\n- Every check that used to allow only A/B/C now allows any grade the sheet has. That covers adding, editing, importing, bulk-grading and merging people, setting, importing and previewing rates, retiring a grade, and the default-grade setting.\n- Cloning a sheet copies its added grades.\n\n**Left as A/B/C only**\n- **Per-grade settings** (each grade's own terms, grace days, proof threshold and clerk limit): the request and the stored settings have fixed fields for A, B and C, so added grades get none of these. Supporting them would mean reworking how settings are stored.\n- **Sheet compare panel:** it still lists only A, B and C, so its existing output stays the same.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.7343074000000003,
+        "num_turns": 40,
+        "duration_ms": 425294,
+        "duration_api_ms": 177997,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp229.agent.jsonl",
+  "agent_diff_file": "cp229.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
