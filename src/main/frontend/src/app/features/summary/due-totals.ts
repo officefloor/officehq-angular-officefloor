@@ -117,11 +117,12 @@ export class DueTotals {
     return money(this.byPeriodPersonLive().get(p.name)?.get(personId) ?? 0);
   }
 
-  /** The sheet's due-total in cents: everyone's due-total added up, skipping those shown as n/a. */
+  /** The sheet's due-total in cents: everyone's due-total added up, skipping those shown as n/a,
+   *  trimmed (see {@link trimmedSum}). */
   readonly sheetDueCents = computed(() => {
-    let sum = 0;
-    for (const v of this.byPerson().values()) if (v !== null) sum += v;
-    return sum;
+    const figures: number[] = [];
+    for (const v of this.byPerson().values()) if (v !== null) figures.push(v);
+    return trimmedSum(figures);
   });
 
   /** Each person's overdue claims that count (OPEN, not held, past their due-by): how many, and
@@ -147,15 +148,16 @@ export class DueTotals {
     return out;
   });
 
-  /** The sheet's overdue count and overdue-total in cents: everyone's added up. */
+  /** The sheet's overdue count (everyone's added up) and overdue-total in cents (everyone's
+   *  figure added up, trimmed — see {@link trimmedSum}). */
   readonly sheetOverdue = computed(() => {
     let count = 0;
-    let cents = 0;
+    const figures: number[] = [];
     for (const v of this.overdueByPerson().values()) {
       count += v.count;
-      cents += v.cents;
+      figures.push(v.cents);
     }
-    return { count, cents };
+    return { count, cents: trimmedSum(figures) };
   });
 
   /** How many of the sheet's claims have each status. */
@@ -164,4 +166,13 @@ export class DueTotals {
     for (const c of this.claims.list()) n.set(c.status, (n.get(c.status) ?? 0) + 1);
     return STATUSES.map((status) => ({ status, count: n.get(status) ?? 0 }));
   });
+}
+
+/** A sheet total of per-person figures: their sum, leaving out the single highest and the single
+ *  lowest figure when there are three or more. */
+export function trimmedSum(figures: readonly number[]): number {
+  let sum = 0;
+  for (const v of figures) sum += v;
+  if (figures.length < 3) return sum;
+  return sum - Math.max(...figures) - Math.min(...figures);
 }

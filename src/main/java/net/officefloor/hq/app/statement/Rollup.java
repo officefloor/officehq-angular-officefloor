@@ -21,7 +21,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * The sheet's figures as the screen shows them: each person's claimed and due-total, and the
- * sheet's claimed-total and due-total. A change takes a {@link #snapshot} before it alters
+ * sheet's claimed-total and due-total (trimmed: see {@link #trimmedSum}). A change takes a {@link #snapshot} before it alters
  * anything and calls {@link #audit} after its own audit lines: one ROLLUP line per person whose
  * figures moved (in the order they were added; a new person counts as moved), then a TOTALS line
  * when the sheet's totals moved. A person's overdue-total is the due (with late charge) of their
@@ -66,8 +66,8 @@ public class Rollup {
         for (Claim c : claims.list(sheetId)) byPerson.computeIfAbsent(c.personId(), k -> new ArrayList<>()).add(c);
         Map<Long, Figures> out = new LinkedHashMap<>();
         long claimedTotal = 0;
-        long dueTotal = 0;
-        long overdueTotal = 0;
+        List<Long> dueFigures = new ArrayList<>();
+        List<Long> overdueFigures = new ArrayList<>();
         for (Person p : people.list(sheetId)) {
             long claimed = 0;
             long due = 0;
@@ -85,18 +85,27 @@ public class Rollup {
             }
             boolean rated = today != null && Dues.rateOn(rateList, p.grade(), today.toString()) != null;
             claimedTotal += claimed;
-            overdueTotal += overdue;
+            overdueFigures.add(overdue);
             String shownDue = "n/a";
             if (rated || figured) {
                 due = capped(due, cap);
-                dueTotal += due;
+                dueFigures.add(due);
                 shownDue = TakeStatement.money(due);
             }
             out.put(p.id(), new Figures(p.name(), TakeStatement.money(claimed), shownDue,
                     TakeStatement.money(overdue)));
         }
-        return new Snapshot(out, TakeStatement.money(claimedTotal), TakeStatement.money(dueTotal),
-                TakeStatement.money(overdueTotal));
+        return new Snapshot(out, TakeStatement.money(claimedTotal),
+                TakeStatement.money(trimmedSum(dueFigures)), TakeStatement.money(trimmedSum(overdueFigures)));
+    }
+
+    /** A sheet total of per-person figures: their sum, leaving out the single highest and the
+     *  single lowest figure when there are three or more. */
+    static long trimmedSum(List<Long> figures) {
+        long sum = 0;
+        for (long v : figures) sum += v;
+        if (figures.size() < 3) return sum;
+        return sum - java.util.Collections.max(figures) - java.util.Collections.min(figures);
     }
 
     /** True when the claim is OPEN or PENDING and its due-by is before the sheet's today. */
