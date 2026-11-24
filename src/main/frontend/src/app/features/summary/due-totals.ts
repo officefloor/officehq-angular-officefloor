@@ -65,6 +65,42 @@ export class DueTotals {
     return out;
   });
 
+  /** Each person's due-total before the cap split by status, in cents: settled (the frozen figures
+   *  of their SETTLED claims, corrections included) and open (the figures of their OPEN and PENDING
+   *  claims that count). The two add up to the person's untrimmed due-total before the cap. */
+  readonly splitByPerson = computed(() => {
+    const rates = this.rates.list();
+    const floor = this.settings.floorOn();
+    const late = this.settings.late();
+    const byPerson = this.claims.byPerson();
+    const today = this.session.today();
+    const held = this.people.holdsById();
+    const retired = this.people.retiredById();
+    const out = new Map<number, { settled: number; open: number }>();
+    for (const p of this.people.list()) {
+      const split = { settled: 0, open: 0 };
+      for (const c of byPerson.get(p.id) ?? []) {
+        if (!counts(c, held, today, retired)) continue;
+        const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
+        if (c.status === 'SETTLED') split.settled += cents;
+        else split.open += cents;
+      }
+      out.set(p.id, split);
+    }
+    return out;
+  });
+
+  /** The sheet's settled-total and open-total in cents: everyone's figure added up (not trimmed). */
+  readonly sheetSplit = computed(() => {
+    let settled = 0;
+    let open = 0;
+    for (const v of this.splitByPerson().values()) {
+      settled += v.settled;
+      open += v.open;
+    }
+    return { settled, open };
+  });
+
   /** Each period's live due-total per person in cents: the due figures (as shown now) of the
    *  person's claims whose due-by falls in it and that counted (OPEN, PENDING or SETTLED, by their
    *  status log) at the end of its last day; a claim with no figure adds nothing. Every

@@ -40,6 +40,8 @@ import { Session, errorMessage } from '../../core/session';
             <th scope="col">Terms</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due</th>
+            <th scope="col">Settled total</th>
+            <th scope="col">Open total</th>
             <th scope="col">Due aged 0–30 days</th>
             <th scope="col">Due aged 31–60 days</th>
             <th scope="col">Due aged 61+ days</th>
@@ -80,6 +82,8 @@ import { Session, errorMessage } from '../../core/session';
               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
               <td data-testid="person-claimed">{{ claimed(p.id) }}</td>
               <td data-testid="person-due-total">{{ dueTotal(p.id) }}</td>
+              <td data-testid="person-settled-total">{{ money(splitOf(p.id).settled) }}</td>
+              <td data-testid="person-open-total">{{ money(splitOf(p.id).open) }}</td>
               <td data-testid="person-aged-0-30">{{ money(agedOf(p.id).d30) }}</td>
               <td data-testid="person-aged-31-60">{{ money(agedOf(p.id).d60) }}</td>
               <td data-testid="person-aged-61">{{ money(agedOf(p.id).d61) }}</td>
@@ -281,6 +285,8 @@ import { Session, errorMessage } from '../../core/session';
       </div>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ total() }}</strong></p>
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueRollup() }}</strong></p>
+      <p>Settled total: <strong data-testid="rollup-settled-total">{{ money(splitRollup().settled) }}</strong></p>
+      <p>Open total: <strong data-testid="rollup-open-total">{{ money(splitRollup().open) }}</strong></p>
       <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueRollup().count }}</strong></p>
       <p>Overdue total: <strong data-testid="rollup-overdue-total">{{ money(overdueRollup().cents) }}</strong></p>
     </section>
@@ -539,6 +545,16 @@ export class PeopleList {
 
   protected agedOf(personId: number): { d30: number; d60: number; d61: number } {
     return this.aged().get(personId) ?? { d30: 0, d60: 0, d61: 0 };
+  }
+
+  /** Each person's settled-total and open-total in cents. */
+  private readonly splits = inject(DueTotals).splitByPerson;
+
+  /** The sheet's settled-total and open-total: everyone's added up, not trimmed. */
+  protected readonly splitRollup = inject(DueTotals).sheetSplit;
+
+  protected splitOf(personId: number): { settled: number; open: number } {
+    return this.splits().get(personId) ?? { settled: 0, open: 0 };
   }
 
   protected overdueOf(personId: number): { count: number; cents: number } {
