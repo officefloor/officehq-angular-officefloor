@@ -41,6 +41,15 @@ public class Plan {
     @Column(name = "made", nullable = false)
     private String made = "";
 
+    /** Whether the plan is paused now. */
+    @Column(name = "paused", nullable = false)
+    private boolean paused;
+
+    /** The plan's pause intervals, {@code <paused-on>:<resumed-on>} comma separated (resumed-on blank
+     *  while still paused): a plan date on or after paused-on and before resumed-on is skipped. */
+    @Column(name = "pauses", nullable = false)
+    private String pauses = "";
+
     protected Plan() {
     }
 
@@ -88,8 +97,55 @@ public class Plan {
         return end;
     }
 
-    /** The plan's dates up to {@code until} (and its end), earliest first. */
+    /** Whether the plan is paused now. */
+    public boolean isPaused() {
+        return paused;
+    }
+
+    /** Pause the plan from {@code on}; false (nothing changed) when it is already paused. */
+    public boolean pause(LocalDate on) {
+        if (paused) {
+            return false;
+        }
+        paused = true;
+        String interval = on + ":";
+        pauses = pauses == null || pauses.isEmpty() ? interval : pauses + "," + interval;
+        return true;
+    }
+
+    /** Resume the plan from {@code on}; false (nothing changed) when it is not paused. */
+    public boolean resume(LocalDate on) {
+        if (!paused) {
+            return false;
+        }
+        paused = false;
+        pauses = pauses + on;
+        return true;
+    }
+
+    /** Whether the plan date {@code date} falls in one of its pauses, so it is skipped. */
+    private boolean skipped(LocalDate date) {
+        if (pauses == null || pauses.isEmpty()) {
+            return false;
+        }
+        for (String interval : pauses.split(",")) {
+            String[] parts = interval.split(":", -1);
+            LocalDate from = LocalDate.parse(parts[0]);
+            LocalDate to = parts.length < 2 || parts[1].isEmpty() ? null : LocalDate.parse(parts[1]);
+            if (!date.isBefore(from) && (to == null || date.isBefore(to))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The plan's dates up to {@code until} (and its end), earliest first, leaving out those skipped by a pause. */
     public List<LocalDate> datesUpTo(LocalDate until) {
+        return scheduleUpTo(until).stream().filter(d -> !skipped(d)).toList();
+    }
+
+    /** The plan's scheduled dates up to {@code until} (and its end), earliest first. */
+    private List<LocalDate> scheduleUpTo(LocalDate until) {
         LocalDate last = until.isBefore(end) ? until : end;
         List<LocalDate> dates = new ArrayList<>();
         if (day != null) {

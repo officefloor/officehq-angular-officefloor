@@ -418,8 +418,11 @@ export interface PlanDto {
   end: string;
   generated: number;
   day: number | null;
-  /** The first five plan dates after the sheet's today, on or before the end, earliest first. */
+  /** The first five plan dates after the sheet's today, on or before the end, earliest first, leaving
+   *  out those skipped by a pause. */
   nextDates: string[];
+  /** Whether the plan is paused now. */
+  paused: boolean;
 }
 
 /** The plan form's values as typed ('' start: the sheet's today; a day of the month instead of every
@@ -1464,6 +1467,18 @@ export class SheetStore {
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/plans`,
         plan,
+      ),
+    );
+  }
+
+  /** Pause (true) or resume (false) a plan from the sheet's today. Rejects (HTTP 400) when the plan is
+   *  already paused (pause) or not paused (resume). */
+  async setPlanPaused(planId: number, paused: boolean): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/plans/${encodeURIComponent(planId)}/${paused ? 'pause' : 'resume'}`,
+        {},
       ),
     );
   }

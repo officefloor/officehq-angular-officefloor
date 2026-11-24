@@ -21,6 +21,12 @@ import { PersonDto, SheetStore } from '../../core/sheet-store';
               to <span data-testid="plan-end">{{ pl.end }}</span>
               — made <span data-testid="plan-generated">{{ pl.generated }}</span>
               — next <span data-testid="plan-next-dates">{{ pl.nextDates.join(', ') }}</span>
+              — paused <span data-testid="plan-paused">{{ pl.paused ? 'yes' : 'no' }}</span>
+              <button type="button" data-testid="plan-pause" (click)="setPaused(pl.id, true)">Pause plan</button>
+              <button type="button" data-testid="plan-resume" (click)="setPaused(pl.id, false)">Resume plan</button>
+              @if (error() && errorPlan() === pl.id) {
+                <p role="alert" data-testid="plan-error">{{ error() }}</p>
+              }
             </li>
           }
         </ul>
@@ -68,7 +74,7 @@ import { PersonDto, SheetStore } from '../../core/sheet-store';
         />
         <button type="submit" data-testid="plan-form-submit">Add plan</button>
       </form>
-      @if (error()) {
+      @if (error() && errorPlan() === null) {
         <p role="alert" data-testid="plan-error">{{ error() }}</p>
       }
     </div>
@@ -86,6 +92,8 @@ export class PersonPlans {
   protected readonly day = signal('');
   protected readonly end = signal('');
   protected readonly error = signal('');
+  /** The plan the shown error belongs to (a pause or resume); null for the add form's error. */
+  protected readonly errorPlan = signal<number | null>(null);
   /** An add is waiting for its answer: another submit meanwhile is ignored. */
   private busy = false;
   private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
@@ -108,6 +116,21 @@ export class PersonPlans {
   protected onField(field: WritableSignal<string>, e: Event): void {
     field.set((e.target as HTMLInputElement).value);
     this.error.set('');
+    this.errorPlan.set(null);
+  }
+
+  protected async setPaused(planId: number, paused: boolean): Promise<void> {
+    this.error.set('');
+    this.errorPlan.set(planId);
+    try {
+      await this.sheets.setPlanPaused(planId, paused);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.error.set(reason || (paused ? 'The plan could not be paused.' : 'The plan could not be resumed.'));
+    }
   }
 
   protected async add(e: Event): Promise<void> {
@@ -115,6 +138,7 @@ export class PersonPlans {
     if (this.busy) return;
     this.busy = true;
     this.error.set('');
+    this.errorPlan.set(null);
     try {
       await this.sheets.addPlan(this.person().id, {
         amount: this.amount().trim(),
