@@ -1,0 +1,257 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 1d246f8..764872b 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -592,6 +592,16 @@ export interface RateRowDto {
+   version: number;
+ }
+ 
++/** One pool member's cut as it stood at the end of one period (to-date on or before the sheet's today). */
++export interface CutHistoryDto {
++  pool: string;
++  /** 'pool-<name>' for a pool as the member, else the person's id. */
++  member: string;
++  period: string;
++  /** Two decimals; '' when there was none. */
++  cut: string;
++}
++
+ /** A sheet's consolidated figures over itself and all its descendants. */
+ export interface ConsolidatedDto {
+   peopleCount: number;
+@@ -1246,6 +1256,18 @@ export class SheetStore {
+     );
+   }
+ 
++  /** Each pool member's cut as it stood at the end of every period whose to-date is on or before the
++   *  sheet's today (with {@code asOf}, that date instead), periods by from-date. */
++  async cutHistory(id: string, asOf = ''): Promise<CutHistoryDto[]> {
++    const res = await firstValueFrom(
++      this.http.get<{ cuts: CutHistoryDto[] }>(
++        `/api/sheets/${encodeURIComponent(id)}/cut-history`,
++        asOf ? { params: { asOf } } : {},
++      ),
++    );
++    return res.cuts;
++  }
++
+   /** Every person of the sheet's tree whose name or an alias contains the text (case ignored), one
+    *  line each as "sheet-id name due-total": this sheet's people first, then the other sheets' by id. */
+   async treeSearch(id: string, text: string): Promise<string[]> {
+diff --git a/src/main/frontend/src/app/features/pools/pools.ts b/src/main/frontend/src/app/features/pools/pools.ts
+index 75e275e..b2594af 100644
+--- a/src/main/frontend/src/app/features/pools/pools.ts
++++ b/src/main/frontend/src/app/features/pools/pools.ts
+@@ -1,6 +1,6 @@
+ import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+ import { HttpErrorResponse } from '@angular/common/http';
+-import { PersonDto, PoolDto, PoolMemberDto, SheetStore } from '../../core/sheet-store';
++import { CutHistoryDto, PersonDto, PoolDto, PoolMemberDto, SheetStore } from '../../core/sheet-store';
+ import { downloadCsv } from '../../core/csv';
+ 
+ const SHARE = /^\d{1,3}(\.\d{1,2})?$/;
+@@ -32,6 +32,9 @@ function reasonOf(err: unknown, fallback: string): string {
+           @if (m.retired === 'yes') {
+             <span> (retired: share spread over the others)</span>
+           }
++          @for (h of historyOf(m); track h.period) {
++            · {{ h.period }}: <span [attr.data-testid]="'pool-cut-' + h.period">{{ h.cut }}</span>
++          }
+         </li>
+       } @empty {
+         <li>No members.</li>
+@@ -72,6 +75,8 @@ export class PoolRow {
+   readonly pool = input.required<PoolDto>();
+   readonly people = input.required<PersonDto[]>();
+   readonly pools = input.required<PoolDto[]>();
++  /** The sheet's cut history (see {@link SheetStore#cutHistory}). */
++  readonly history = input<CutHistoryDto[]>([]);
+   protected readonly poolNames = computed(() => this.pools().map((p) => p.name));
+   protected readonly personId = signal('');
+   protected readonly share = signal('');
+@@ -95,6 +100,13 @@ export class PoolRow {
+     return m.memberPool ? 'pool-' + m.memberPool : '' + m.personId;
+   }
+ 
++  /** The member's cut at the end of each ended period, periods in order. */
++  protected historyOf(m: PoolMemberDto): CutHistoryDto[] {
++    const pool = this.pool().name;
++    const key = this.memberKey(m);
++    return this.history().filter((h) => h.pool === pool && h.member === key);
++  }
++
+   protected onPerson(e: Event): void {
+     this.personId.set((e.target as HTMLSelectElement).value);
+     this.error.set('');
+@@ -185,7 +197,7 @@ export class PoolRow {
+       <h2>Pools</h2>
+       <button type="button" data-testid="export-pools" (click)="exportPools()">Export pools (CSV)</button>
+       @for (p of pools(); track p.name) {
+-        <app-pool-row [attr.data-testid]="'pool-row-' + p.name" [pool]="p" [people]="people()" [pools]="pools()" />
++        <app-pool-row [attr.data-testid]="'pool-row-' + p.name" [pool]="p" [people]="people()" [pools]="pools()" [history]="history()" />
+       } @empty {
+         <p>No pools.</p>
+       }
+@@ -207,9 +219,17 @@ export class Pools {
+   protected readonly name = signal('');
+   protected readonly error = signal('');
+   private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
++  /** The cut history of the sheet shown, re-read each time the sheet shown changes. */
++  protected readonly history = signal<CutHistoryDto[]>([]);
++  private historySeq = 0;
+   private busy = false;
+ 
+   constructor() {
++    effect(() => {
++      const sheet = this.sheets.current();
++      const asOf = this.sheets.shownAsOf();
++      untracked(() => void this.loadHistory(sheet?.id ?? '', asOf));
++    });
+     // A different sheet empties the form.
+     effect(() => {
+       this.sheetId();
+@@ -220,6 +240,20 @@ export class Pools {
+     });
+   }
+ 
++  private async loadHistory(id: string, asOf: string): Promise<void> {
++    const mine = ++this.historySeq;
++    if (!id) {
++      this.history.set([]);
++      return;
++    }
++    try {
++      const cuts = await this.sheets.cutHistory(id, asOf);
++      if (mine === this.historySeq) this.history.set(cuts);
++    } catch {
++      if (mine === this.historySeq) this.history.set([]);
++    }
++  }
++
+   protected onName(e: Event): void {
+     this.name.set((e.target as HTMLInputElement).value);
+     this.error.set('');
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/CutHistoryResponse.java b/src/main/java/net/officefloor/hq/app/sheet/CutHistoryResponse.java
+new file mode 100644
+index 0000000..3248e0f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/CutHistoryResponse.java
+@@ -0,0 +1,14 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.List;
++
++/** Each pool member's cut as it stood at the end of every period whose to-date is on or before the sheet's
++ *  today (see {@link RespondWithCutHistory}). */
++public record CutHistoryResponse(List<CutRow> cuts) {
++
++    /** One member's cut at the end of one period: the pool's name, the member's key ("pool-&lt;name&gt;" for a
++     *  pool as the member, else the person's id), the period's name and the cut (two decimals; "" when there
++     *  was none). */
++    public record CutRow(String pool, String member, String period, String cut) {
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithCutHistory.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithCutHistory.java
+new file mode 100644
+index 0000000..e84b028
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithCutHistory.java
+@@ -0,0 +1,86 @@
++package net.officefloor.hq.app.sheet;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeFormatter;
++import java.time.format.DateTimeParseException;
++import java.time.format.ResolverStyle;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import net.officefloor.hq.app.history.SheetHistories;
++import net.officefloor.hq.app.history.SheetState;
++import net.officefloor.hq.app.period.Period;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/** Respond with the cut history of the sheet's pools: for every period whose to-date is on or before the
++ *  sheet's today (in from-date order), each member of each pool shown now gets their cut as it stood at the
++ *  end of that period, worked out from the sheet as it stood then (its pools, their members, the pot and the
++ *  holds; see {@link SheetHistories#asOf}), with that day as the sheet's today; "" when there was none. With an
++ *  as-of date ({@code asOf}, yyyy-MM-dd) the date stands in for the sheet's today. A sheet never loaded has
++ *  none. Reads only. */
++public class RespondWithCutHistory {
++
++    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
++            .withResolverStyle(ResolverStyle.STRICT);
++
++    public void respond(@PathVariable("sheetId") String sheetId,
++            @RequestParam(value = "asOf", required = false) String asOf, SheetRepository sheets,
++            PersonRepository people, PeriodRepository periods, SheetHistories histories,
++            ObjectResponse<CutHistoryResponse> response) throws InvalidTodayException {
++        Sheet sheet = sheets.findById(sheetId.trim()).orElse(null);
++        if (sheet == null) {
++            response.send(new CutHistoryResponse(List.of()));
++            return;
++        }
++        LocalDate today = sheet.getToday();
++        List<SheetResponse.PoolRow> shown;
++        List<Period> ended;
++        if (asOf != null && !asOf.isBlank()) {
++            try {
++                today = LocalDate.parse(asOf.trim(), ISO);
++            } catch (DateTimeParseException e) {
++                throw new InvalidTodayException("The as-of date must be a real date (yyyy-mm-dd).");
++            }
++            SheetState state = histories.asOf(sheet, today);
++            shown = SheetResponse.pools(state.sheet, state.people);
++            ended = state.periods;
++        } else {
++            shown = SheetResponse.pools(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()));
++            ended = periods.findBySheetIdOrderByFromAsc(sheet.getId());
++        }
++        LocalDate last = today;
++        ended = ended.stream().filter(p -> !p.getTo().isAfter(last))
++                .sorted(java.util.Comparator.comparing(Period::getFrom)).toList();
++        List<CutHistoryResponse.CutRow> cuts = new ArrayList<>();
++        Map<LocalDate, Map<String, String>> byDay = new HashMap<>();
++        for (Period period : ended) {
++            Map<String, String> then = byDay.computeIfAbsent(period.getTo(), day -> {
++                SheetState state = histories.asOf(sheet, day);
++                Map<String, String> found = new HashMap<>();
++                for (SheetResponse.PoolRow pool : SheetResponse.pools(state.sheet, state.people)) {
++                    for (SheetResponse.PoolMemberRow m : pool.members()) {
++                        found.put(pool.name() + "\n" + key(m), m.cut());
++                    }
++                }
++                return found;
++            });
++            for (SheetResponse.PoolRow pool : shown) {
++                for (SheetResponse.PoolMemberRow m : pool.members()) {
++                    cuts.add(new CutHistoryResponse.CutRow(pool.name(), key(m), period.getName(),
++                            then.getOrDefault(pool.name() + "\n" + key(m), "")));
++                }
++            }
++        }
++        response.send(new CutHistoryResponse(cuts));
++    }
++
++    /** A member's key: "pool-&lt;name&gt;" for a pool as the member, else the person's id. */
++    private static String key(SheetResponse.PoolMemberRow m) {
++        return m.memberPool().isEmpty() ? String.valueOf(m.personId()) : "pool-" + m.memberPool();
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/cut-history.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/cut-history.GET.yml
+new file mode 100644
+index 0000000..1bfc52f
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/cut-history.GET.yml
+@@ -0,0 +1,6 @@
++# Each pool member's cut as it stood at the end of every period whose to-date is on or before the sheet's
++# today (the sheet as it stood then: its pools, their members, the pot and the holds), "" when there was
++# none. Optional asOf (yyyy-MM-dd) stands in for the sheet's today. A read: nothing is saved or audited.
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithCutHistory
++  govern: [ readonly-transaction ]
