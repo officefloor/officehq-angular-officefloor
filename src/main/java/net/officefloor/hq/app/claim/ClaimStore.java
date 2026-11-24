@@ -19,7 +19,7 @@ public class ClaimStore {
         this.jdbc = jdbc;
     }
 
-    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs,"
+    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from,"
             // the date the claim rounds by: a correction's is the date of the claim it corrects
             + " COALESCE((SELECT o.claim_date FROM claim o WHERE o.sheet_id = c.sheet_id AND o.person_id = c.person_id"
             + " AND o.number = c.corrects_number FETCH FIRST 1 ROW ONLY), c.claim_date) AS round_on";
@@ -30,7 +30,8 @@ public class ClaimStore {
             rs.getString("opened_by"), rs.getBoolean("stated"), due(rs.getObject("stated_cents", Long.class)),
             rs.getString("corrects_number"), rs.getDate("round_on").toLocalDate().toString(),
             rs.getDate("due_by").toLocalDate().toString(), List.of(),
-            rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate().toString(), rs.getInt("proofs"));
+            rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate().toString(), rs.getInt("proofs"),
+            rs.getString("split_from"));
 
     private static String due(Long cents) {
         return cents == null ? null : Claim.money(cents);
@@ -236,5 +237,45 @@ public class ClaimStore {
                 + " list_seq = (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?)"
                 + " WHERE id = ? AND sheet_id = ? AND person_id = ? AND status = ?",
                 toPerson, sheetId, id, sheetId, fromPerson, from) == 1;
+    }
+
+    /**
+     * Shrink an OPEN claim still of {@code fromCents} to {@code toCents}, unbinding it from any
+     * statement; false when it is no longer OPEN or no longer of that amount.
+     */
+    public boolean shrink(String sheetId, long id, long fromCents, long toCents) {
+        return jdbc.update("UPDATE claim SET amount_cents = ?, stated = FALSE, stated_cents = NULL"
+                + " WHERE id = ? AND sheet_id = ? AND status = 'OPEN' AND amount_cents = ?",
+                toCents, id, sheetId, fromCents) == 1;
+    }
+
+    /**
+     * Add the OPEN claim split off {@code original}: {@code cents}, the original's person, date and
+     * note, opened by {@code user}, its due-by fixed now from the terms in force on its date, listed
+     * as the newest claim and recording the original's number as split-from.
+     */
+    public synchronized Claim addSplit(String sheetId, Claim original, long cents, String user) {
+        java.time.LocalDate date = java.time.LocalDate.parse(original.date());
+        java.time.LocalDate dueBy = date.plusDays(termsFor(sheetId, original.personId(), date));
+        GeneratedKeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, status, opened_by, due_by, split_from, list_seq)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
+                    new String[] {"ID"});
+            ps.setString(1, sheetId);
+            ps.setLong(2, original.personId());
+            ps.setLong(3, cents);
+            ps.setDate(4, Date.valueOf(date));
+            ps.setString(5, original.note());
+            ps.setString(6, user);
+            ps.setString(7, user);
+            ps.setDate(8, Date.valueOf(dueBy));
+            ps.setString(9, original.number());
+            ps.setString(10, sheetId);
+            return ps;
+        }, keys);
+        long id = Objects.requireNonNull(keys.getKey()).longValue();
+        return find(sheetId, id);
     }
 }

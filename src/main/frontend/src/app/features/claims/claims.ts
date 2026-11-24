@@ -38,6 +38,8 @@ export interface Claim {
   /** How many proofs the claim carries: one with none cannot be settled or approved while its due
    *  is above the proof threshold in force on its date. */
   proofs: number;
+  /** The number of the claim this one was split off; null unless it was split off another claim. */
+  splitFrom: string | null;
 }
 
 /** One line of a claim's status log. */
@@ -262,6 +264,23 @@ export class Claims {
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
+    }
+  }
+
+  /** Split an amount off an OPEN claim: the claim keeps the rest, and the new OPEN claim is listed first. */
+  async split(id: number, amount: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const r = await firstValueFrom(
+      this.http.post<{ original: Claim; claim: Claim }>(`${this.url(sheet)}/claims/${id}/split`, {
+        amount,
+        user: this.session.user() ?? '',
+      }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) => [
+        r.claim,
+        ...l.filter((x) => x.id !== r.claim.id).map((x) => (x.id === r.original.id ? r.original : x)),
+      ]);
     }
   }
 

@@ -103,6 +103,11 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
             [attr.aria-label]="c.corrects === null ? 'Not a correction' : 'Corrects claim ' + c.corrects"
             >{{ c.corrects ?? '' }}</span
           >
+          <span
+            data-testid="claim-split-from"
+            [attr.aria-label]="c.splitFrom === null ? 'Not split off a claim' : 'Split from claim ' + c.splitFrom"
+            >{{ c.splitFrom ?? '' }}</span
+          >
           <span data-testid="claim-opened-by" [attr.aria-label]="c.openedBy ? 'Opened by ' + c.openedBy : 'Not opened'">{{
             c.openedBy ?? ''
           }}</span>
@@ -182,6 +187,25 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
             (click)="defer(c)"
           >
             Defer
+          </button>
+          <label>
+            <span class="visually-hidden">Amount to split off claim of {{ c.amount }} on {{ c.date }}</span>
+            <input
+              data-testid="claim-split-amount"
+              inputmode="decimal"
+              placeholder="Split amount"
+              [value]="splitAmounts().get(c.id) ?? ''"
+              (input)="setSplitAmount(c.id, value($event))"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="claim-split"
+            [attr.aria-label]="'Split claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="split(c)"
+          >
+            Split
           </button>
           <button
             type="button"
@@ -327,6 +351,42 @@ export class PersonClaims {
       await this.claims.defer(c.id, until);
     } catch (err) {
       this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not defer the claim.') });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** The amount typed to split off each claim, by claim id. */
+  protected readonly splitAmounts = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setSplitAmount(id: number, amount: string): void {
+    this.rowError.update((e) => (e?.id === id ? null : e));
+    this.splitAmounts.update((m) => new Map(m).set(id, amount));
+  }
+
+  /** Split the amount typed off an OPEN claim; a refusal is shown on the row. */
+  protected async split(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const amount = (this.splitAmounts().get(c.id) ?? '').trim();
+    if (!amount) {
+      this.rowError.set({ id: c.id, message: 'Enter the amount to split off.' });
+      return;
+    }
+    if (!AMOUNT.test(amount)) {
+      this.rowError.set({ id: c.id, message: 'Enter an amount with up to two decimals.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      await this.claims.split(c.id, amount);
+      this.splitAmounts.update((m) => {
+        const next = new Map(m);
+        next.delete(c.id);
+        return next;
+      });
+    } catch (err) {
+      this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not split the claim.') });
     } finally {
       this.acting.set(null);
     }

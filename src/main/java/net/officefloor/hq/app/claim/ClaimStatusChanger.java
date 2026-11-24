@@ -106,7 +106,7 @@ final class ClaimStatusChanger {
         if ("open".equals(action)) number = store.number(sheet, id, numberingSequence(sheet, claim, periods, settings));
         String openedBy = "open".equals(action) ? user : claim.openedBy();
         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
-                number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.proofs());
+                number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom());
         Claim moved = store.find(sheet, id);
         store.log(sheet, id, to, user, store.today(sheet), rollup.dueText(sheet, moved));
         Claim saved = store.find(sheet, id);
@@ -157,7 +157,7 @@ final class ClaimStatusChanger {
         long id = claim.id();
         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
                 claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.roundOn(), claim.dueBy(),
-                claim.log(), claim.deferredUntil(), claim.proofs());
+                claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom());
         Long figure = rollup.settleFigure(sheet, asOpen);
         Long fixed = figure == null ? null : figure + rollup.lateCents(sheet, asOpen, figure);
         Rollup.Snapshot before = rollup.snapshot(sheet);
@@ -178,7 +178,7 @@ final class ClaimStatusChanger {
     /** The sequence an opening claim is numbered in: null for the sheet-wide one; while period
      *  numbering is on (its from-date set and on or before the sheet's today) the name of the period
      *  holding the claim's date, or "" when none does. */
-    private static String numberingSequence(String sheet, Claim claim, PeriodStore periods, SettingsStore settings) {
+    static String numberingSequence(String sheet, Claim claim, PeriodStore periods, SettingsStore settings) {
         if (!settings.periodNumberingOn(sheet)) return null;
         String period = periods.nameOn(sheet, LocalDate.parse(claim.date()));
         return period == null ? "" : period;
