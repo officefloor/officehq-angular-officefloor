@@ -24,8 +24,7 @@ public class EditClaim {
         }
         Claim saved = store.update(sheet, id, in);
         if (saved == null) throw new InvalidClaimException("No such claim on this sheet.");
-        audit.change("CLAIM_EDITED", sheet, in.user(), "person=" + store.personName(sheet, saved.personId()),
-                "amount=" + saved.amount(), "date=" + saved.date());
+        audit.change("CLAIM_EDITED", sheet, in.user(), saved.auditFields(store.personName(sheet, saved.personId())));
         response.send(saved);
     }
 }

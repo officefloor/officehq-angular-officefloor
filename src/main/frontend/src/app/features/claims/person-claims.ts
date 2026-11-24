@@ -55,6 +55,9 @@ const AMOUNT = /^\d+(\.\d{1,2})?$/;
           <span data-testid="claim-due">{{ due(c) }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           <span data-testid="claim-status">{{ c.status }}</span>
+          <span data-testid="claim-number" [attr.aria-label]="c.number === null ? 'No number' : 'Number ' + c.number">{{
+            c.number ?? ''
+          }}</span>
           <button
             type="button"
             data-testid="claim-open"

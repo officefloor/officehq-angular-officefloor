@@ -50,9 +50,15 @@ public class ChangeClaimStatus {
         // Only move from the status read, so a concurrent change by another user is refused.
         if (!store.changeStatus(sheet, id, from, to))
             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
-        Claim saved = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to);
-        audit.change(event, sheet, user, "person=" + store.personName(sheet, saved.personId()),
-                "amount=" + saved.amount(), "date=" + saved.date());
+        // Opening numbers the claim; voiding clears its number, but its audit line carries the one it had.
+        Long number = claim.number();
+        if ("OPEN".equals(to)) number = store.number(sheet, id);
+        Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
+                number);
+        if ("VOID".equals(to) && number != null) store.clearNumber(sheet, id);
+        Claim saved = "VOID".equals(to) ? new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(),
+                claim.note(), to, null) : audited;
+        audit.change(event, sheet, user, audited.auditFields(store.personName(sheet, saved.personId())));
         response.send(saved);
     }
 }

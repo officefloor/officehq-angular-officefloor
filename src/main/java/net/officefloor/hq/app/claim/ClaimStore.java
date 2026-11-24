@@ -19,11 +19,11 @@ public class ClaimStore {
         this.jdbc = jdbc;
     }
 
-    private static final String COLUMNS = "id, person_id, amount_cents, claim_date, note, status";
+    private static final String COLUMNS = "id, person_id, amount_cents, claim_date, note, status, number";
 
     private static final RowMapper<Claim> ROW = (rs, i) -> new Claim(rs.getLong("id"), rs.getLong("person_id"),
             Claim.money(rs.getLong("amount_cents")), rs.getDate("claim_date").toLocalDate().toString(),
-            rs.getString("note"), rs.getString("status"));
+            rs.getString("note"), rs.getString("status"), rs.getObject("number", Long.class));
 
     public List<Claim> list(String sheetId) {
         return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC", ROW, sheetId);
@@ -40,6 +40,23 @@ public class ClaimStore {
     public boolean changeStatus(String sheetId, long id, String from, String to) {
         return jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?",
                 to, id, sheetId, from) == 1;
+    }
+
+    /**
+     * Give an opened claim the sheet's next number and return it. The sheet's counter row is
+     * updated first, so concurrent openings on one sheet queue on its lock and each gets its own.
+     */
+    public synchronized long number(String sheetId, long id) {
+        jdbc.update("UPDATE sheet SET claims_numbered = claims_numbered + 1 WHERE id = ?", sheetId);
+        Long n = jdbc.queryForObject("SELECT claims_numbered FROM sheet WHERE id = ?", Long.class, sheetId);
+        long number = Objects.requireNonNull(n);
+        jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, id, sheetId);
+        return number;
+    }
+
+    /** Clear a claim's number (its number is not given to another claim). */
+    public void clearNumber(String sheetId, long id) {
+        jdbc.update("UPDATE claim SET number = NULL WHERE id = ? AND sheet_id = ?", id, sheetId);
     }
 
     /** True when the person is on the sheet. */
@@ -71,7 +88,7 @@ public class ClaimStore {
             return ps;
         }, keys);
         long id = Objects.requireNonNull(keys.getKey()).longValue();
-        return new Claim(id, personId, Claim.money(in.cents()), in.date().toString(), in.note(), "DRAFT");
+        return new Claim(id, personId, Claim.money(in.cents()), in.date().toString(), in.note(), "DRAFT", null);
     }
 
     /** Update a claim on the sheet; null when no such claim is on it. */
@@ -80,6 +97,6 @@ public class ClaimStore {
         if (was == null) return null;
         jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
                 in.cents(), Date.valueOf(in.date()), in.note(), id, sheetId);
-        return new Claim(id, was.personId(), Claim.money(in.cents()), in.date().toString(), in.note(), was.status());
+        return new Claim(id, was.personId(), Claim.money(in.cents()), in.date().toString(), in.note(), was.status(), was.number());
     }
 }
