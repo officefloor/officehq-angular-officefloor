@@ -7,6 +7,8 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -15,6 +17,7 @@ import java.util.List;
 import java.util.Set;
 import net.officefloor.hq.app.claim.ClaimRepository;
 import net.officefloor.hq.app.claim.ClaimResponse;
+import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonResponse;
 import net.officefloor.hq.app.history.SheetHistories;
 import net.officefloor.hq.app.period.PeriodRepository;
@@ -31,6 +34,9 @@ import org.springframework.web.bind.annotation.RequestParam;
  *  and as that sheet shows it. With an as-of date ({@code asOf}, yyyy-MM-dd): every sheet of the tree
  *  as it stood at the end of that day, the date standing in for its today (see
  *  {@link SheetHistories#asOf}); the tree is the one named now. A sheet never loaded has nothing on it.
+ *  The due-total and overdue-total: every person's figure over the tree (n/a skipped for due), added
+ *  up once, leaving out the single highest and lowest when three or more. The people count counts each
+ *  person once across the tree: people whose names or aliases match (as names are compared) are one.
  *  Per grade, the due-totals of the people on it (retired people left out, n/a adding nothing) added
  *  up over the tree; per status, the count of claims in it over the tree. Reads only. */
 public class RespondWithConsolidated {
@@ -50,9 +56,9 @@ public class RespondWithConsolidated {
                 throw new InvalidTodayException("The as-of date must be a real date (yyyy-mm-dd).");
             }
         }
-        int count = 0;
-        BigDecimal due = BigDecimal.ZERO;
-        BigDecimal overdue = BigDecimal.ZERO;
+        List<BigDecimal> dueFigures = new ArrayList<>();
+        List<BigDecimal> overdueFigures = new ArrayList<>();
+        List<Set<String>> persons = new ArrayList<>();
         Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
         for (String grade : GRADES) {
             gradeDue.put(grade, BigDecimal.ZERO);
@@ -75,10 +81,12 @@ public class RespondWithConsolidated {
                     claims.findBySheetIdOrderByListedDescIdDesc(id), rates.findInForce(id),
                     statements.findBySheetIdOrderByIdAsc(id), periods.findBySheetIdOrderByFromAsc(id), List.of(),
                     patrons.findBySheetIdOrderByIdAsc(id));
-            count += shown.people().size();
-            due = due.add(amount(shown.dueTotal()));
-            overdue = overdue.add(amount(shown.overdueTotal()));
             for (PersonResponse person : shown.people()) {
+                if (person.dueTotal() != null && !"n/a".equals(person.dueTotal())) {
+                    dueFigures.add(amount(person.dueTotal()));
+                }
+                overdueFigures.add(amount(person.overdueTotal()));
+                persons.add(keysOf(person));
                 if (!"yes".equals(person.retired()) && gradeDue.containsKey(person.grade())) {
                     gradeDue.merge(person.grade(), amount(person.dueTotal()), BigDecimal::add);
                 }
@@ -90,8 +98,56 @@ public class RespondWithConsolidated {
         }
         Map<String, String> gradeDueTotals = new LinkedHashMap<>();
         gradeDue.forEach((grade, total) -> gradeDueTotals.put(grade, total.setScale(2, RoundingMode.HALF_UP).toPlainString()));
-        response.send(new ConsolidatedResponse(count, due.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+        BigDecimal due = SheetResponse.trimmedSum(dueFigures);
+        BigDecimal overdue = SheetResponse.trimmedSum(overdueFigures);
+        response.send(new ConsolidatedResponse(distinctPeople(persons), due.setScale(2, RoundingMode.HALF_UP).toPlainString(),
                 overdue.setScale(2, RoundingMode.HALF_UP).toPlainString(), gradeDueTotals, statusCounts));
+    }
+
+    /** The keys a person is known by: their name and each alias, compared as names are. */
+    private static Set<String> keysOf(PersonResponse person) {
+        Set<String> keys = new HashSet<>();
+        keys.add(Person.nameKey(person.name()));
+        if (person.aliases() != null) {
+            for (String alias : person.aliases().split(",")) {
+                if (!alias.isBlank()) {
+                    keys.add(Person.nameKey(alias));
+                }
+            }
+        }
+        return keys;
+    }
+
+    /** How many people there are when people sharing a name or alias (as names are compared) are one. */
+    private static int distinctPeople(List<Set<String>> persons) {
+        int[] parent = new int[persons.size()];
+        for (int i = 0; i < parent.length; i++) {
+            parent[i] = i;
+        }
+        Map<String, Integer> firstWith = new HashMap<>();
+        int count = persons.size();
+        for (int i = 0; i < persons.size(); i++) {
+            for (String key : persons.get(i)) {
+                Integer j = firstWith.putIfAbsent(key, i);
+                if (j != null) {
+                    int a = root(parent, i);
+                    int b = root(parent, j);
+                    if (a != b) {
+                        parent[a] = b;
+                        count--;
+                    }
+                }
+            }
+        }
+        return count;
+    }
+
+    private static int root(int[] parent, int i) {
+        while (parent[i] != i) {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        return i;
     }
 
     private static final List<String> GRADES = List.of("A", "B", "C");
