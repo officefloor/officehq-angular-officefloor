@@ -1,0 +1,4 @@
+# The sheet's activity: for every user and every event in the sheet's audit lines, one line
+# "<user> <EVENT> <count>", sorted by user then event. A read: nothing is saved and nothing is audited.
+view:
+  class: net.officefloor.hq.app.audit.ViewActivity

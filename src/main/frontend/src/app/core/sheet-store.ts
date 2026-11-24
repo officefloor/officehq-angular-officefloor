@@ -1330,6 +1330,16 @@ export class SheetStore {
     return res.lines;
   }
 
+  /** The active sheet's activity: "<user> <EVENT> <count>" per user and event in its audit lines,
+   *  sorted by user then event. A read. */
+  async activityLines(): Promise<string[]> {
+    const sheet = this.requireSheet();
+    const res = await firstValueFrom(
+      this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/activity`),
+    );
+    return res.lines;
+  }
+
   async auditLines(name: string): Promise<string[]> {
     const sheet = this.requireSheet();
     const res = await firstValueFrom(
