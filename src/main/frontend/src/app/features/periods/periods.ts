@@ -63,6 +63,21 @@ export class Periods {
     this.put(sheet, p);
   }
 
+  /** Make one period per month between the dates; resolves to how many were made. */
+  async generate(from: string, to: string): Promise<number> {
+    const sheet = this.session.sheetId();
+    if (!sheet) throw new Error('No sheet loaded.');
+    const r = await firstValueFrom(
+      this.http.post<{ made: number; periods: Period[] }>(`${this.url(sheet)}/generate`, {
+        from,
+        to,
+        user: this.session.user() ?? '',
+      }),
+    );
+    for (const p of r.periods) this.put(sheet, p);
+    return r.made;
+  }
+
   /** Close a period, fixing its due-total; refused when it is already closed. */
   close(name: string): Promise<void> {
     return this.act(name, 'close');

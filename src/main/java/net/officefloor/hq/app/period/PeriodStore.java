@@ -117,4 +117,23 @@ public class PeriodStore {
                 sheetId, in.name(), Date.valueOf(in.from()), Date.valueOf(in.to()), in.user());
         return new Period(in.name(), in.from().toString(), in.to().toString(), false, null, Map.of());
     }
+
+    /** Add one period per month from the first to the last month (each its first to last day,
+     *  named yyyy-mm), leaving out a month whose name is taken or whose days overlap a period.
+     *  The periods made, in month order. */
+    public synchronized List<Period> generateMonths(String sheetId, java.time.YearMonth first,
+            java.time.YearMonth last, String user) {
+        List<Period> made = new ArrayList<>();
+        for (java.time.YearMonth m = first; !m.isAfter(last); m = m.plusMonths(1)) {
+            String name = m.toString();
+            LocalDate from = m.atDay(1);
+            LocalDate to = m.atEndOfMonth();
+            try {
+                made.add(add(sheetId, new PeriodInput(name, from, to, user)));
+            } catch (InvalidPeriodException e) {
+                /* name taken or days overlap: this month is left out */
+            }
+        }
+        return made;
+    }
 }

@@ -21,6 +21,19 @@ import { Periods } from './periods';
           <p role="alert" data-testid="period-form-error">{{ error() }}</p>
         }
       </form>
+      <form (submit)="generate($event)" aria-label="Generate monthly periods">
+        <label for="period-generate-from">Generate from</label>
+        <input id="period-generate-from" data-testid="period-generate-from" type="date" [value]="genFrom()" (input)="genFrom.set(value($event)); genError.set('')" />
+        <label for="period-generate-to">Generate to</label>
+        <input id="period-generate-to" data-testid="period-generate-to" type="date" [value]="genTo()" (input)="genTo.set(value($event)); genError.set('')" />
+        <button type="submit" data-testid="period-generate" [disabled]="generating()">Generate monthly periods</button>
+        @if (generated() !== null) {
+          <p role="status">Made <span data-testid="period-generated">{{ generated() }}</span></p>
+        }
+        @if (genError()) {
+          <p role="alert" data-testid="period-generate-error">{{ genError() }}</p>
+        }
+      </form>
       <table data-testid="period-list">
         <caption>Periods and the due of the claims that count in each</caption>
         <thead>
@@ -81,6 +94,11 @@ export class PeriodPanel {
   protected readonly to = signal('');
   protected readonly error = signal('');
   protected readonly busy = signal(false);
+  protected readonly genFrom = signal('');
+  protected readonly genTo = signal('');
+  protected readonly genError = signal('');
+  protected readonly generating = signal(false);
+  protected readonly generated = signal<number | null>(null);
   protected readonly closing = signal<string | null>(null);
   protected readonly rowError = signal<{ name: string; message: string } | null>(null);
 
@@ -112,6 +130,27 @@ export class PeriodPanel {
 
   protected value(e: Event): string {
     return (e.target as HTMLInputElement).value;
+  }
+
+  protected async generate(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.generating()) return;
+    this.genError.set('');
+    this.generated.set(null);
+    const from = this.genFrom().trim();
+    const to = this.genTo().trim();
+    if (from && to && to < from) {
+      this.genError.set('The to-date must be on or after the from-date.');
+      return;
+    }
+    this.generating.set(true);
+    try {
+      this.generated.set(await this.periods.generate(from, to));
+    } catch (err) {
+      this.genError.set(errorMessage(err, 'Could not generate the periods.'));
+    } finally {
+      this.generating.set(false);
+    }
   }
 
   protected async submit(e: Event): Promise<void> {

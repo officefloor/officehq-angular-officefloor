@@ -1,0 +1,5 @@
+# POST /api/sheets/{sheetId}/periods/generate: make one period per calendar month between two dates
+# (named yyyy-mm, first to last day), leaving out months whose name is taken or whose days overlap.
+generate:
+  class: net.officefloor.hq.app.period.GeneratePeriods
+  govern: [ transaction ]
