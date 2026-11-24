@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * POST /api/sheets/{sheetId}/people/{personId}/statement: take the person's statement. Records
  * their due-total as it stands, binds every claim of theirs that counts (OPEN, PENDING or SETTLED, but not
- * a held person's OPEN ones) to the
+ * OPEN ones dated within a hold and not yet bound) to the
  * due figure it shows now, and unbinds those that do not count.
  */
 public class TakeStatement {
@@ -54,8 +54,9 @@ public class TakeStatement {
             int counted = 0;
             boolean figured = false;
             for (Claim c : claims.listOf(sheet, id)) {
-                // A held person's OPEN claims count in nothing, so a statement neither counts nor binds them.
-                boolean counts = Rollup.counts(c, person.held());
+                // An OPEN claim dated within a hold counts in nothing, so a statement neither counts nor
+                // binds it — unless an earlier statement already binds it.
+                boolean counts = Rollup.counts(c, person);
                 if (!counts) {
                     if (c.stated()) claims.bind(sheet, c.id(), false, null);
                     continue;

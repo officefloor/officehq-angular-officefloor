@@ -20,7 +20,7 @@ public class PersonStore {
 
     public List<Person> list(String sheetId) {
         List<Person> people = jdbc.query(
-                "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? ORDER BY id",
+                "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? ORDER BY id",
                 PersonStore::row, sheetId);
         java.util.Map<Long, List<Long>> patrons = new java.util.HashMap<>();
         jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY created_at, patron_id",
@@ -35,17 +35,36 @@ public class PersonStore {
                     grades.computeIfAbsent(rs.getLong("person_id"), k -> new java.util.ArrayList<>())
                             .add(gradeRow(rs));
                 }, sheetId);
+        java.util.Map<Long, List<Hold>> holds = new java.util.HashMap<>();
+        jdbc.query("SELECT person_id, from_date, to_date FROM person_hold WHERE sheet_id = ? ORDER BY id",
+                (java.sql.ResultSet rs) -> {
+                    holds.computeIfAbsent(rs.getLong("person_id"), k -> new java.util.ArrayList<>())
+                            .add(holdRow(rs));
+                }, sheetId);
         String today = today(sheetId);
         return people.stream().map(p -> complete(p, patrons.getOrDefault(p.id(), List.of()),
-                grades.getOrDefault(p.id(), List.of()), today)).toList();
+                grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()), today)).toList();
     }
 
     /** The person with their patrons and grades, showing the grade in force on {@code today}. */
-    private static Person complete(Person p, List<Long> patrons, List<GradeFrom> grades, String today) {
+    private static Person complete(Person p, List<Long> patrons, List<GradeFrom> grades, List<Hold> holds,
+            String today) {
         List<GradeFrom> all = grades.isEmpty() ? List.of(new GradeFrom(p.grade(), null)) : List.copyOf(grades);
         String shown = GradeFrom.on(all, today);
-        return new Person(p.id(), p.name(), shown == null ? p.grade() : shown, p.version(), p.retiredFrom(), p.held(),
-                List.copyOf(patrons), all);
+        return new Person(p.id(), p.name(), shown == null ? p.grade() : shown, p.version(), p.retiredFrom(),
+                !holds.isEmpty(), List.copyOf(patrons), all, List.copyOf(holds));
+    }
+
+    private static Hold holdRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+        java.sql.Date from = rs.getDate("from_date");
+        java.sql.Date to = rs.getDate("to_date");
+        return new Hold(from == null ? null : from.toLocalDate().toString(),
+                to == null ? null : to.toLocalDate().toString());
+    }
+
+    private List<Hold> holdsOf(String sheetId, long id) {
+        return jdbc.query("SELECT from_date, to_date FROM person_hold WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                (rs, i) -> holdRow(rs), sheetId, id);
     }
 
     private static GradeFrom gradeRow(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -65,7 +84,8 @@ public class PersonStore {
     }
 
     private Person complete(String sheetId, Person p) {
-        return complete(p, patronsOf(sheetId, p.id()), gradesOf(sheetId, p.id()), today(sheetId));
+        return complete(p, patronsOf(sheetId, p.id()), gradesOf(sheetId, p.id()), holdsOf(sheetId, p.id()),
+                today(sheetId));
     }
 
     /** Record the person's grade from {@code from} (null: from the beginning of time), replacing the
@@ -99,13 +119,13 @@ public class PersonStore {
     private static Person row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         java.sql.Date retired = rs.getDate("retired_from");
         return new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
-                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean("held"), List.of(), List.of());
+                retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of());
     }
 
     /** The person as stored on the sheet; null when no such person is on it. */
     public Person find(String sheetId, long id) {
         List<Person> found = jdbc.query(
-                "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? AND id = ?",
+                "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? AND id = ?",
                 PersonStore::row, sheetId, id);
         return found.isEmpty() ? null : complete(sheetId, found.get(0));
     }
@@ -113,7 +133,7 @@ public class PersonStore {
     /** The person on the sheet with this name, ignoring case; null when there is none. */
     public Person findByName(String sheetId, String name) {
         List<Person> found = jdbc.query(
-                "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
+                "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
                 PersonStore::row, sheetId, name);
         return found.isEmpty() ? null : complete(sheetId, found.get(0));
     }
@@ -185,10 +205,13 @@ public class PersonStore {
         return n == 0 ? null : find(sheetId, id);
     }
 
-    /** Put the person on hold or take them off it; null when no such person is on the sheet. */
-    public Person setHeld(String sheetId, long id, boolean held) {
-        int n = jdbc.update("UPDATE person SET held = ? WHERE id = ? AND sheet_id = ?", held, id, sheetId);
-        return n == 0 ? null : find(sheetId, id);
+    /** Add a hold on the person from {@code from} to {@code to} (null: open-ended); null when no
+     *  such person is on the sheet. */
+    public Person addHold(String sheetId, long id, java.time.LocalDate from, java.time.LocalDate to, String user) {
+        if (find(sheetId, id) == null) return null;
+        jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date, created_by) VALUES (?, ?, ?, ?, ?)",
+                sheetId, id, java.sql.Date.valueOf(from), to == null ? null : java.sql.Date.valueOf(to), user);
+        return find(sheetId, id);
     }
 
     /** The date the person is retired from; null when not retired or not on the sheet. */

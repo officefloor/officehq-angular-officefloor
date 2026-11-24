@@ -28,7 +28,7 @@ export class DueTotals {
     const byPerson = this.claims.byPerson();
     const today = this.session.today();
     const out = new Map<number, number | null>();
-    const held = this.people.heldIds();
+    const held = this.people.holdsById();
     for (const p of this.people.list()) {
       let sum = 0;
       let figured = false;
@@ -54,7 +54,7 @@ export class DueTotals {
     const late = this.settings.late();
     const people = new Map(this.people.list().map((p) => [p.id, p]));
     const out = new Map<string, number>(periods.map((p) => [p.name, 0]));
-    const held = this.people.heldIds();
+    const held = this.people.holdsById();
     for (const c of this.claims.list()) {
       if (!counts(c, held)) continue;
       const period = periodOf(periods, c.date);

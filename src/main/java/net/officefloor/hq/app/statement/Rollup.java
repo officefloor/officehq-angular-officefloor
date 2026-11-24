@@ -71,7 +71,7 @@ public class Rollup {
             long due = 0;
             boolean figured = false;
             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
-                if (!counts(c, p.held())) continue;
+                if (!counts(c, p)) continue;
                 claimed += Dues.cents(c.amount());
                 Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, floor, today, terms, lateBp, policy);
                 if (cents == null) continue;
@@ -91,7 +91,7 @@ public class Rollup {
         return new Snapshot(out, TakeStatement.money(claimedTotal), TakeStatement.money(dueTotal));
     }
 
-    /** The due-total of the claims that count (OPEN and SETTLED, but not a held person's OPEN ones) dated from {@code from} to {@code to}
+    /** The due-total of the claims that count (OPEN and SETTLED, but not OPEN ones held on their date) dated from {@code from} to {@code to}
      *  (yyyy-mm-dd, inclusive), in cents; a claim with no figure adds nothing. */
     public long dueCentsBetween(String sheetId, String from, String to) {
         List<Rate> rateList = rates.list(sheetId);
@@ -101,17 +101,13 @@ public class Rollup {
         long lateBp = settings.latePct(sheetId);
         LocalDate policy = settings.policyDate(sheetId);
         Map<Long, Person> grades = new HashMap<>();
-        Map<Long, Boolean> held = new HashMap<>();
-        for (Person p : people.list(sheetId)) {
-            grades.put(p.id(), p);
-            held.put(p.id(), p.held());
-        }
+        for (Person p : people.list(sheetId)) grades.put(p.id(), p);
         long total = 0;
         for (Claim c : claims.list(sheetId)) {
-            if (!counts(c, Boolean.TRUE.equals(held.get(c.personId())))) continue;
-            if (c.date().compareTo(from) < 0 || c.date().compareTo(to) > 0) continue;
             Person p = grades.get(c.personId());
             if (p == null) continue;
+            if (!counts(c, p)) continue;
+            if (c.date().compareTo(from) < 0 || c.date().compareTo(to) > 0) continue;
             Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, floor, today, terms, lateBp, policy);
             if (cents != null) total += cents;
         }
@@ -143,10 +139,13 @@ public class Rollup {
         return cents == null ? "n/a" : TakeStatement.money(cents);
     }
 
-    /** True when the claim counts in live totals: OPEN, PENDING or SETTLED, but not OPEN or PENDING while its person is held. */
-    static boolean counts(Claim c, boolean held) {
-        return "SETTLED".equals(c.status())
-                || (("OPEN".equals(c.status()) || "PENDING".equals(c.status())) && !held);
+    /** True when the claim counts in live totals: OPEN, PENDING or SETTLED, but not an OPEN or
+     *  PENDING one dated within one of its person's holds, unless a statement binds it. */
+    static boolean counts(Claim c, Person p) {
+        if ("SETTLED".equals(c.status())) return true;
+        if (!"OPEN".equals(c.status()) && !"PENDING".equals(c.status())) return false;
+        boolean bound = c.stated() && !"PENDING".equals(c.status());
+        return bound || p == null || !p.heldOn(c.date());
     }
 
     /** Record the figures that moved since {@code before}; nothing when none did. */

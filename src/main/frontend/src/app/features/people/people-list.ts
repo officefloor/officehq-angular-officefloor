@@ -63,7 +63,16 @@ import { Session, errorMessage } from '../../core/session';
               <td data-testid="person-statement-date">{{ statements.byPerson().get(p.id)?.date ?? '' }}</td>
               <td data-testid="person-retired">{{ p.retiredFrom ? 'yes' : 'no' }}</td>
               <td data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</td>
-              <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
+              <td>
+                <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+                @if (p.holds?.length) {
+                  <ul class="holds">
+                    @for (h of p.holds; track $index) {
+                      <li data-testid="person-hold-line">{{ h.from ?? 'always' }} – {{ h.to ?? 'open' }}</li>
+                    }
+                  </ul>
+                }
+              </td>
               <td data-testid="person-overdue-count">{{ overdueOf(p.id).count }}</td>
               <td data-testid="person-overdue-total">{{ money(overdueOf(p.id).cents) }}</td>
               <td data-testid="person-patrons">{{ patronNames(p) }}</td>
@@ -105,14 +114,22 @@ import { Session, errorMessage } from '../../core/session';
                 >
                   Retire
                 </button>
+                <label>
+                  <span class="visually-hidden">Hold {{ p.name }} from</span>
+                  <input type="date" data-testid="person-hold-from" #holdFrom (input)="clearRowError(p.id)" />
+                </label>
+                <label>
+                  <span class="visually-hidden">Hold {{ p.name }} to</span>
+                  <input type="date" data-testid="person-hold-to" #holdTo (input)="clearRowError(p.id)" />
+                </label>
                 <button
                   type="button"
                   data-testid="person-hold-toggle"
-                  [attr.aria-label]="(p.held ? 'Release ' : 'Hold ') + p.name"
+                  [attr.aria-label]="'Hold ' + p.name"
                   [disabled]="holding() === p.id"
-                  (click)="toggleHold(p.id)"
+                  (click)="hold(p.id, holdFrom.value, holdTo.value)"
                 >
-                  {{ p.held ? 'Release' : 'Hold' }}
+                  Hold
                 </button>
                 <label>
                   <span class="visually-hidden">Patron for {{ p.name }}</span>
@@ -257,16 +274,17 @@ export class PeopleList {
     }
   }
 
-  /** Put the person on hold or take them off it; a refusal is shown on their row. */
-  protected async toggleHold(personId: number): Promise<void> {
+  /** Add a hold on the person from the dates entered (blank from: the sheet's today; blank to:
+   *  open-ended); a refusal is shown on their row. */
+  protected async hold(personId: number, from: string, to: string): Promise<void> {
     if (this.holding() !== null) return;
     this.rowError.set(null);
     this.clearPatronError(personId);
     this.holding.set(personId);
     try {
-      await this.people.toggleHold(personId);
+      await this.people.hold(personId, from.trim(), to.trim());
     } catch (err) {
-      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not change the hold.') });
+      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not hold the person.') });
     } finally {
       this.holding.set(null);
     }
@@ -329,7 +347,7 @@ export class PeopleList {
     const late = this.settings.late();
     const today = this.session.today();
     const byPerson = this.claims.byPerson();
-    const held = this.people.heldIds();
+    const held = this.people.holdsById();
     const out = new Map<number, { count: number; cents: number }>();
     for (const p of this.people.list()) {
       let count = 0;

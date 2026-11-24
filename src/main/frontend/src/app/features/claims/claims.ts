@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
-import { People } from '../people/people';
+import { Hold, People, heldOn } from '../people/people';
 
 export interface Claim {
   id: number;
@@ -56,10 +56,12 @@ export function isOpen(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'PENDING';
 }
 
-/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; a held
- *  person's OPEN and PENDING claims count in none. */
-export function counts(c: Claim, held: ReadonlySet<number>): boolean {
-  return c.status === 'SETTLED' || (isOpen(c) && !held.has(c.personId));
+/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; an OPEN
+ *  or PENDING claim dated within one of its person's holds counts in none, unless a statement binds it. */
+export function counts(c: Claim, holds: ReadonlyMap<number, readonly Hold[]>): boolean {
+  if (c.status === 'SETTLED') return true;
+  if (!isOpen(c)) return false;
+  return bound(c) || !heldOn(holds.get(c.personId), c.date);
 }
 
 /** True when the claim is bound by its person's latest statement: stated and not PENDING (a pending
@@ -126,13 +128,13 @@ export class Claims {
   /** Each person's claimed, in cents (OPEN, PENDING and SETTLED claims only). */
   readonly claimedCents = computed(() => {
     const out = new Map<number, number>();
-    const held = this.people.heldIds();
+    const held = this.people.holdsById();
     for (const c of this.list()) if (counts(c, held)) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
     return out;
   });
 
   readonly totalCents = computed(() =>
-    this.list().reduce((n, c) => (counts(c, this.people.heldIds()) ? n + toCents(c.amount) : n), 0),
+    this.list().reduce((n, c) => (counts(c, this.people.holdsById()) ? n + toCents(c.amount) : n), 0),
   );
 
   constructor() {

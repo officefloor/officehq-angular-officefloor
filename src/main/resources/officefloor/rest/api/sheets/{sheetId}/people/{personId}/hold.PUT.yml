@@ -1,4 +1,4 @@
-# PUT /api/sheets/{sheetId}/people/{personId}/hold: put the person on hold, or take them off it.
+# PUT /api/sheets/{sheetId}/people/{personId}/hold: add a hold on the person from a from-date to an optional to-date.
 hold:
   class: net.officefloor.hq.app.person.HoldPerson
   govern: [ transaction ]

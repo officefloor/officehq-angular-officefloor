@@ -13,6 +13,18 @@ export interface GradeFrom {
   from: string | null;
 }
 
+/** One hold on a person, from its from-date to its to-date (yyyy-mm-dd, inclusive). A null
+ *  from-date reaches back to the beginning of time; a null to-date leaves the hold open-ended. */
+export interface Hold {
+  from: string | null;
+  to: string | null;
+}
+
+/** True when one of the holds covers the date (yyyy-mm-dd). */
+export function heldOn(holds: readonly Hold[] | undefined, date: string): boolean {
+  return (holds ?? []).some((h) => (h.from === null || h.from <= date) && (h.to === null || h.to >= date));
+}
+
 export interface Person {
   id: number;
   name: string;
@@ -25,8 +37,11 @@ export interface Person {
   /** The date the person is retired from (yyyy-mm-dd); null when not retired. A person with a
    *  date set counts as retired at once, whatever the date. */
   retiredFrom: string | null;
-  /** Whether the person is on hold: their OPEN claims then count in no live total. */
+  /** Whether the person has any hold. */
   held: boolean;
+  /** The person's holds in the order placed: their OPEN claims dated within one, unless bound by
+   *  a statement, count in no live total. */
+  holds: Hold[];
   /** The ids of the other people on the sheet this person has named as patrons. */
   patrons: number[];
 }
@@ -60,8 +75,8 @@ export class People {
   private seq = 0;
 
   readonly list = signal<Person[]>([]);
-  /** The ids of the people on hold. */
-  readonly heldIds = computed(() => new Set(this.list().filter((p) => p.held).map((p) => p.id)));
+  /** Each person's holds, by person id. */
+  readonly holdsById = computed(() => new Map(this.list().map((p) => [p.id, p.holds ?? []] as const)));
   /** Whether retired people are listed; off when the screen opens, kept across sheet loads. */
   readonly showRetired = signal(false);
 
@@ -137,11 +152,11 @@ export class People {
     if (this.session.sheetId() === sheet) this.replace(p);
   }
 
-  /** Put the person on hold, or take them off it when held. */
-  async toggleHold(id: number): Promise<void> {
+  /** Add a hold on the person from a date (blank: the sheet's today) to an optional to-date. */
+  async hold(id: number, from: string, to: string): Promise<void> {
     const sheet = this.requireSheet();
     const p = await firstValueFrom(
-      this.http.put<Person>(`${this.url(sheet)}/${id}/hold`, { user: this.session.user() ?? '' }),
+      this.http.put<Person>(`${this.url(sheet)}/${id}/hold`, { from, to, user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) this.replace(p);
   }
