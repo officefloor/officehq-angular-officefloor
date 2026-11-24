@@ -46,6 +46,24 @@ final class ClosedPeriods {
         }
     }
 
+    /** Refuse opening the claim when its person already has as many OPEN or PENDING claims as the
+     *  sheet's maximum of open claims per person (no maximum: never). */
+    static void refuseIfOverMaxOpen(ClaimRepository claims, net.officefloor.hq.app.sheet.Sheet sheet, Claim claim)
+            throws InvalidClaimException {
+        Integer max = sheet.getMaxOpen();
+        if (max == null) {
+            return;
+        }
+        long open = claims.findBySheetIdAndPersonIdOrderByIdDesc(sheet.getId(), claim.getPersonId()).stream()
+                .filter(c -> !c.getId().equals(claim.getId())
+                        && (c.getStatus() == ClaimStatus.OPEN || c.getStatus() == ClaimStatus.PENDING))
+                .count();
+        if (open >= max) {
+            throw new InvalidClaimException("The person already has " + open
+                    + " open or pending claims, the sheet's maximum.");
+        }
+    }
+
     /** The due-by a claim of {@code person} dated {@code date} is fixed with when created (on the sheet's
      *  today): the terms-th business day after its date (skipping Saturdays, Sundays and the sheet's
      *  holidays), with the terms in force on the day it is created. */

@@ -293,6 +293,9 @@ public class ApplyClaimAction {
         if (action == ClaimAction.OPEN || action == ClaimAction.REVIEW) {
             ClosedPeriods.refuseIfOverCap(periods, repository, sheet, claim);
         }
+        if (action == ClaimAction.OPEN) {
+            ClosedPeriods.refuseIfOverMaxOpen(repository, sheet, claim);
+        }
         boolean steward = SheetRole.STEWARD.equals(roles.roleOf(sheet.getId(), user));
         BigDecimal due = fixed && action == ClaimAction.SETTLE ? fixedDue
                 : action == ClaimAction.SETTLE || action == ClaimAction.APPROVE

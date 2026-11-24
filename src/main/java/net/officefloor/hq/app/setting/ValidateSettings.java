@@ -42,6 +42,7 @@ public class ValidateSettings {
         String rawScoreMid = request == null ? null : request.scoreMid();
         String rawScoreHigh = request == null ? null : request.scoreHigh();
         String rawScoreLog = request == null ? null : request.scoreLog();
+        String rawMaxOpen = request == null ? null : request.maxOpen();
         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
         if (request != null) {
             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
@@ -74,7 +75,7 @@ public class ValidateSettings {
                         && rawGradeProof.isEmpty() && rawPot == null && rawParent == null && rawFiscal == null
                         && rawAlert == null && rawRounding == null && rawReview == null && rawEscalate == null
                         && rawSla == null && rawKinds == null && rawDefaultGrade == null
-                        && rawScoreMid == null && rawScoreHigh == null && rawScoreLog == null
+                        && rawScoreMid == null && rawScoreHigh == null && rawScoreLog == null && rawMaxOpen == null
                         && rawGradeLimit.isEmpty());
         BigDecimal limit = null;
         if (limitGiven) {
@@ -325,6 +326,17 @@ public class ValidateSettings {
                 reviewSla = Integer.valueOf(text);
             }
         }
+        Integer maxOpen = null;
+        if (rawMaxOpen != null) {
+            String text = rawMaxOpen.trim();
+            if (!text.isEmpty()) {
+                if (!DAYS.matcher(text).matches()) {
+                    throw new InvalidSettingException(
+                            "The maximum of open claims must be a whole number, 0 or more, or blank for none.");
+                }
+                maxOpen = Integer.valueOf(text);
+            }
+        }
         Integer scoreMid = scoreThreshold(rawScoreMid, "mid");
         Integer scoreHigh = scoreThreshold(rawScoreHigh, "high");
         boolean scoreLog = false;
@@ -412,7 +424,7 @@ public class ValidateSettings {
                 rawSla != null, reviewSla, rawKinds != null, proofKinds,
                 rawDefaultGrade != null, defaultGrade, gradeLimit,
                 rawScoreMid != null, scoreMid, rawScoreHigh != null, scoreHigh,
-                rawScoreLog != null, scoreLog));
+                rawScoreLog != null, scoreLog, rawMaxOpen != null, maxOpen));
     }
 
     /** A score threshold: a whole number (may be negative), or null when blank or not given. */

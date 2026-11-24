@@ -77,6 +77,9 @@ public class ApplySettings {
         if (input.reviewSlaGiven()) {
             sheet.setReviewSla(input.reviewSla());
         }
+        if (input.maxOpenGiven()) {
+            sheet.setMaxOpen(input.maxOpen());
+        }
         if (input.scoreMidGiven()) {
             sheet.setScoreMid(input.scoreMid());
         }

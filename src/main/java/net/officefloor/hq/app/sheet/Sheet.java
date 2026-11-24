@@ -682,6 +682,20 @@ public class Sheet {
         this.reviewSla = reviewSla;
     }
 
+    /** The most OPEN or PENDING claims a person may have (null: none): opening one more is refused.
+     *  Not dated. */
+    @Column(name = "max_open")
+    private Integer maxOpen;
+
+    /** The maximum of open claims per person, or null when none. */
+    public Integer getMaxOpen() {
+        return maxOpen;
+    }
+
+    public void setMaxOpen(Integer maxOpen) {
+        this.maxOpen = maxOpen;
+    }
+
     /** The score thresholds, whole numbers (null: blank). Not dated. While both are set each person
      *  shows a band: HIGH at or above the high one, MID at or above the mid one, else LOW. */
     @Column(name = "score_mid")
@@ -1029,6 +1043,7 @@ public class Sheet {
         copy.alertThreshold = alertThreshold;
         copy.escalateAfter = escalateAfter;
         copy.reviewSla = reviewSla;
+        copy.maxOpen = maxOpen;
         copy.scoreMid = scoreMid;
         copy.scoreHigh = scoreHigh;
         copy.scoreLog = scoreLog;

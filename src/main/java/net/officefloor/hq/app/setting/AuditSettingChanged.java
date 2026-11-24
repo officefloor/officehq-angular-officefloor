@@ -91,6 +91,10 @@ public class AuditSettingChanged {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=review-sla",
                     "value=" + (input.reviewSla() == null ? "" : input.reviewSla()));
         }
+        if (input.maxOpenGiven()) {
+            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=max-open",
+                    "value=" + (input.maxOpen() == null ? "" : input.maxOpen()));
+        }
         if (input.scoreMidGiven()) {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=score-mid",
                     "value=" + (input.scoreMid() == null ? "" : input.scoreMid()));

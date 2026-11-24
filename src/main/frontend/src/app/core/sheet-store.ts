@@ -395,6 +395,8 @@ export interface SheetDto {
   notes: string[];
   /** The review SLA, whole days ('' when none). Not dated. */
   reviewSla: string;
+  /** The most OPEN or PENDING claims a person may have, a whole number ('' when none). Not dated. */
+  maxOpen: string;
   /** The score thresholds, whole numbers ('' when blank). Not dated. */
   scoreMid: string;
   scoreHigh: string;
@@ -559,6 +561,7 @@ export interface SettingsChange {
   proofKinds?: string;
   defaultGrade?: string;
   reviewSla?: string;
+  maxOpen?: string;
   scoreMid?: string;
   scoreHigh?: string;
   scoreLog?: string;

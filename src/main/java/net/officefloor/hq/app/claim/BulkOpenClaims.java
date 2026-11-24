@@ -24,7 +24,7 @@ import net.officefloor.plugin.variable.Val;
 /** Open each selected claim in list order (people in list order, by position, each person's claims
  *  newest first), each as its own change: it takes the sheet's next number and records who opened it,
  *  then its CLAIM_OPENED line and the ROLLUP and TOTALS lines it moved. A selected claim that cannot be
- *  opened (not a draft, dated in a closed period, not on the sheet, the user's role may not open, its due is above the note threshold with an empty note, its person is flagged and the user is not a steward, or its person already has as many OPEN or PENDING claims in its period as the period caps)
+ *  opened (not a draft, dated in a closed period, not on the sheet, the user's role may not open, its due is above the note threshold with an empty note, its person is flagged and the user is not a steward, or its person already has as many OPEN or PENDING claims in its period as the period caps, or as many OPEN or PENDING claims as the sheet's maximum of open claims)
  *  is left as it is and counted as
  *  refused. */
 public class BulkOpenClaims {
@@ -63,6 +63,7 @@ public class BulkOpenClaims {
                 ApplyClaimAction.refuseIfFlagged(claim, sheet, people, steward);
                 ApplyClaimAction.refuseIfNoteRequired(claim, sheet, people, rates);
                 ClosedPeriods.refuseIfOverCap(periods, claims, sheet, claim);
+                ClosedPeriods.refuseIfOverMaxOpen(claims, sheet, claim);
             } catch (InvalidClaimException e) {
                 continue;
             }
