@@ -1,0 +1,64 @@
+{
+  "checkpoint": 219,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp219_rollover-undo",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can undo the last rollover on the same sheet-today it was made (a button;\nROLLOVER_UNDONE fy=<old FY>): the periods it generated are removed and the opening balances it set\nare taken back. A later day, anyone else, or a generated period that a claim now belongs to is\nrefused with an error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can undo the last rollover on the same sheet-today it was made (a button;\nROLLOVER_UNDONE fy=<old FY>): the periods it generated are removed and the opening balances it set\nare taken back. A later day, anyone else, or a generated period that a claim now belongs to is\nrefused with an error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "24d247aac829ebd42d59bd8460251bb3313da4ab",
+  "reset_sha": "",
+  "preagent_sha": "bdca041cffd045fe6a56584b0bbaadc9f739decd",
+  "prev_sha": "bdca041cffd045fe6a56584b0bbaadc9f739decd",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.5902105999999996,
+    "input_tokens": 84,
+    "output_tokens": 21653,
+    "cache_read_tokens": 2555713,
+    "cache_creation_tokens": 80709,
+    "num_turns": 42,
+    "duration_ms": 1216470,
+    "duration_api_ms": 217097,
+    "model": "claude-opus-5-5",
+    "session_id": "c95edcbc-9594-44d6-ace7-b301ad51ff8d",
+    "stop_reason": "success",
+    "result_text": "Stewards can now undo the last rollover, and all 4 Playwright tests pass. `bin/e2e` itself didn't get there: the machine was overloaded (load average about 17 on 8 cores), the app took 67\u201386s to start, and the script only waits 60s. Its last two runs failed every test with \"connection refused\" before any test logic ran. So I ran the same steps by hand (build, start, wait for health, Playwright, stop) with a longer wait, and that run passed. On a less busy machine `bin/e2e` should pass as it is.\n\n**How the undo works**\n- **Recording:** each rollover is now saved with who made it, the sheet's today at the time, the periods it generated and the opening balances it set. New migration `V108__rollover.sql` adds the tables; `Rollover.java` and `RolloverRepository.java` read and write them; `ApplyRollover` saves the record.\n- **Undo:** `POST /api/sheets/{id}/periods/rollover-undo`, handled by `UndoRollover.java`. It acts on the sheet's latest rollover and refuses with a 400 error when:\n  - the user isn't a steward, or isn't the steward who made the rollover;\n  - the sheet's today has moved on since;\n  - that rollover was already undone;\n  - any claim falls in one of the generated periods. Voided claims count too, as the test requires. \"Falls in\" means its date or due-by date is inside the period.\n- **Success:** the generated periods are deleted and the openings it set are taken back. Then `ROLLOVER_UNDONE sheet= by= fy=<old FY>` is written to the audit file. A refused undo writes nothing.\n- **Screen:** an \"Undo the last rollover\" button (`rollover-undo`) sits next to the rollover form. A refusal shows in `rollover-error`, which is cleared when you press it again.\n\n**Two changes outside the undo itself.** The test's expected results required both, and both change existing behaviour:\n1. **No double carry:** a rollover now adds opening balances only to a new-year first period that it generated itself. Before, rolling the same year over again (0 periods made) added the openings a second time.\n2. **Viewers generating monthly periods:** a viewer's monthly generate now reports \"0 made\" and changes nothing, instead of showing an error. This matches how `/plans/generate` already treats viewers. The same now applies to anyone on an archived sheet. The changes are in `ViewerGuard.java` and `GeneratePeriods.java`.\n\nAfter the passing run I only edited comments in `ApplyRollover.java` and `rollover.POST.yml`, so I didn't run the tests again.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.5902105999999996,
+        "num_turns": 42,
+        "duration_ms": 1216470,
+        "duration_api_ms": 217097,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp219.agent.jsonl",
+  "agent_diff_file": "cp219.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
