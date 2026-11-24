@@ -20,7 +20,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 /** Respond with the cut history of the sheet's pools: for every period whose to-date is on or before the
  *  sheet's today (in from-date order), each member of each pool shown now gets their cut as it stood at the
  *  end of that period, worked out from the sheet as it stood then (its pools, their members, the pot and the
- *  holds; see {@link SheetHistories#asOf}), with that day as the sheet's today; "" when there was none. With an
+ *  holds; see {@link SheetHistories#asOf}), with that day as the sheet's today; "" when there was none. A
+ *  closed or soft-closed period instead shows the cut fixed when it was closed (see {@link Period#closedCutOf}),
+ *  live again once reopened. With an
  *  as-of date ({@code asOf}, yyyy-MM-dd) the date stands in for the sheet's today. A sheet never loaded has
  *  none. Reads only. */
 public class RespondWithCutHistory {
@@ -59,6 +61,7 @@ public class RespondWithCutHistory {
         List<CutHistoryResponse.CutRow> cuts = new ArrayList<>();
         Map<LocalDate, Map<String, String>> byDay = new HashMap<>();
         for (Period period : ended) {
+            // A closed (or soft-closed) period shows each member's cut fixed when it was closed.
             Map<String, String> then = byDay.computeIfAbsent(period.getTo(), day -> {
                 SheetState state = histories.asOf(sheet, day);
                 Map<String, String> found = new HashMap<>();
@@ -71,8 +74,9 @@ public class RespondWithCutHistory {
             });
             for (SheetResponse.PoolRow pool : shown) {
                 for (SheetResponse.PoolMemberRow m : pool.members()) {
+                    String fixed = period.closedCutOf(SheetResponse.cutKey(pool, m));
                     cuts.add(new CutHistoryResponse.CutRow(pool.name(), key(m), period.getName(),
-                            then.getOrDefault(pool.name() + "\n" + key(m), "")));
+                            fixed != null ? fixed : then.getOrDefault(pool.name() + "\n" + key(m), "")));
                 }
             }
         }

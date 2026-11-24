@@ -331,6 +331,12 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public record PoolRow(String name, String totalShare, String balanced, List<PoolMemberRow> members) {
     }
 
+    /** A pool member's key among all pools: the pool's name, a newline, then the member's key
+     *  ("pool-&lt;name&gt;" for a pool as the member, else the person's id). */
+    public static String cutKey(PoolRow pool, PoolMemberRow m) {
+        return pool.name() + "\n" + (m.memberPool().isEmpty() ? String.valueOf(m.personId()) : "pool-" + m.memberPool());
+    }
+
     private static final BigDecimal FULL_SHARE = new BigDecimal("100.00");
 
     /** A pool worked out: its members shown, whether each is retired, total, balanced and cuts (null: none). */

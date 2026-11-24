@@ -59,11 +59,18 @@ public class ClosePeriod {
         now.people().forEach(p -> personCarried.put(p.id(), p.periodTotals().stream()
                 .filter(t -> t.period().equals(period.getName())).map(t -> new BigDecimal(t.carried()))
                 .findFirst().orElse(BigDecimal.ZERO.setScale(2))));
+        java.util.Map<String, String> cuts = new java.util.HashMap<>();
+        for (SheetResponse.PoolRow pool : now.pools()) {
+            for (SheetResponse.PoolMemberRow m : pool.members()) {
+                cuts.put(SheetResponse.cutKey(pool, m), m.cut());
+            }
+        }
         if (soft) {
             period.softClose(total, personTotals, personCarried);
         } else {
             period.close(total, personTotals, personCarried);
         }
+        period.fixCuts(cuts);
         periods.save(period);
     }
 }

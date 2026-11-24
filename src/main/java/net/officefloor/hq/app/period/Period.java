@@ -73,6 +73,15 @@ public class Period {
     @Column(name = "amount", nullable = false)
     private java.util.Map<Long, BigDecimal> personOpenings = new java.util.HashMap<>();
 
+    /** Each pool member's cut for the period (by pool name, a newline, then the member's key), fixed when
+     *  it was closed or soft-closed ("" for a member who had none then); empty while open. */
+    @jakarta.persistence.ElementCollection(fetch = jakarta.persistence.FetchType.EAGER)
+    @jakarta.persistence.CollectionTable(name = "period_pool_cut",
+            joinColumns = @jakarta.persistence.JoinColumn(name = "period_id"))
+    @jakarta.persistence.MapKeyColumn(name = "cut_key")
+    @Column(name = "cut", nullable = false)
+    private java.util.Map<String, String> closedCuts = new java.util.HashMap<>();
+
     protected Period() {
     }
 
@@ -189,6 +198,18 @@ public class Period {
         this.locked = locked;
     }
 
+    /** Fix each pool member's cut for the period at {@code cuts} (see {@link #closedCuts}). */
+    public void fixCuts(java.util.Map<String, String> cuts) {
+        this.closedCuts.clear();
+        this.closedCuts.putAll(cuts);
+    }
+
+    /** The pool member's cut fixed when the period was closed ("" when the member was not in the pool
+     *  then), or null while open ({@code key}: the pool's name, a newline, then the member's key). */
+    public String closedCutOf(String key) {
+        return !closed ? null : closedCuts == null ? "" : closedCuts.getOrDefault(key, "");
+    }
+
     /** Reopen the period: its due-total is live again. */
     public void reopen() {
         this.closed = false;
@@ -196,6 +217,7 @@ public class Period {
         this.closedTotal = null;
         this.closedPersonTotals.clear();
         this.closedPersonCarried.clear();
+        this.closedCuts.clear();
     }
 
     /** The (fully, not soft) closed period containing {@code date}, or null when none does. */
