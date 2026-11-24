@@ -29,6 +29,7 @@ import { Session, errorMessage } from '../../core/session';
         />
         Show retired
       </label>
+      <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
       <table data-testid="people-list">
         <thead>
           <tr>
@@ -339,7 +340,30 @@ export class PeopleList {
     return v === null || v === undefined ? 'n/a' : money(v);
   }
 
+  /** Download everyone (retired included), in list order, as CSV: name, grade in force today,
+   *  retired-from date or nothing, and due-total as shown. */
+  protected exportCsv(): void {
+    const lines = ['name,grade,retired-from,due-total'];
+    for (const p of this.people.list()) {
+      lines.push([p.name, this.gradeToday(p), p.retiredFrom ?? '', this.dueTotal(p.id)].map(csvField).join(','));
+    }
+    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'people.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   protected claimed(personId: number): string {
     return money(this.claims.claimedCents().get(personId) ?? 0);
   }
+}
+
+/** A CSV field: wrapped in double quotes (inner quotes doubled) when it holds a comma, quote or line break. */
+function csvField(v: string): string {
+  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
 }
