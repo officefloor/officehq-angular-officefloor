@@ -183,6 +183,16 @@ public class Period {
         personOpenings.merge(personId, amount.setScale(2), BigDecimal::add);
     }
 
+    /** Take {@code amount} back off the person's opening balance for the period (none left: removed). */
+    public void takeBackOpening(long personId, BigDecimal amount) {
+        BigDecimal left = openingOf(personId).subtract(amount.setScale(2));
+        if (left.signum() == 0) {
+            personOpenings.remove(personId);
+        } else {
+            personOpenings.put(personId, left.setScale(2));
+        }
+    }
+
     /** The person's due-total fixed when the period was closed: 0.00 when they had none then (added later). */
     public BigDecimal closedTotalOf(long personId) {
         return closedPersonTotals.getOrDefault(personId, BigDecimal.ZERO).setScale(2);

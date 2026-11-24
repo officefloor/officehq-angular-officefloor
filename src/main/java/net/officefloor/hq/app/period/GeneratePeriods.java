@@ -13,11 +13,18 @@ import net.officefloor.plugin.variable.Val;
 /** Make one period per calendar month from the from-date's month to the to-date's month, each from
  *  the first to the last day of its month and named yyyy-mm. A month whose name is already a period,
  *  or whose days overlap a period of the sheet, is left out; the others are made, each written as
- *  PERIOD_ADDED in month order. */
+ *  PERIOD_ADDED in month order. On an archived sheet or for a viewer, like a bulk action, nothing is made
+ *  (0) and nothing written. */
 public class GeneratePeriods {
 
     public void generate(@Val GeneratePeriodsInput input, @Val Sheet sheet, PeriodRepository repository, Audit audit,
-            HttpServletRequest http, Out<GeneratePeriodsResult> resultOut) throws InvalidPeriodException {
+            HttpServletRequest http, net.officefloor.hq.app.setting.SheetRoleRepository roles,
+            Out<GeneratePeriodsResult> resultOut) throws InvalidPeriodException {
+        if (sheet.isArchived() || net.officefloor.hq.app.setting.SheetRole.VIEWER
+                .equals(roles.roleOf(sheet.getId(), Audit.user(http)))) {
+            resultOut.set(new GeneratePeriodsResult(0)); // like a bulk action: nothing made, nothing written
+            return;
+        }
         LocalDate from = input.from() != null ? input.from() : sheet.getToday();
         LocalDate to = input.to() != null ? input.to() : from;
         if (to.isBefore(from)) {
@@ -44,6 +51,6 @@ public class GeneratePeriods {
             audit.change("PERIOD_ADDED", sheet.getId(), user, "period=" + p.getName(), "from=" + p.getFrom(),
                     "to=" + p.getTo());
         }
-        resultOut.set(new GeneratePeriodsResult(made.size()));
+        resultOut.set(new GeneratePeriodsResult(made.size(), made.stream().map(Period::getId).toList()));
     }
 }

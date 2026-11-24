@@ -1,0 +1,15 @@
+# Undo the sheet's last rollover (no body). Only the steward who made it, on the same sheet-today, and
+# only while no claim belongs to a period it generated; otherwise refused (400) and nothing is written.
+# The periods it generated are removed and the opening balances it set taken back, then
+# ROLLOVER_UNDONE fy=<old FY> is written. The answer is the sheet.
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: undo
+undo:
+  class: net.officefloor.hq.app.period.UndoRollover
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

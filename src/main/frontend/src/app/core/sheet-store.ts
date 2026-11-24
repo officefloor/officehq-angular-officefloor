@@ -1525,6 +1525,16 @@ export class SheetStore {
     return { made: answer.made };
   }
 
+  /** Undo the sheet's last rollover: its periods are removed and its openings taken back. Rejects
+   *  (HTTP 400) on a later sheet-today, for anyone but the steward who made it, or when a claim belongs
+   *  to a period it made. */
+  async undoRollover(): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods/rollover-undo`, {}),
+    );
+  }
+
   /** Generate the four calendar quarters of the year as periods named <yyyy>-Q1 to <yyyy>-Q4, leaving
    *  out a quarter already named or overlapping a period. Rejects (HTTP 400) when the year is not yyyy. */
   async generateQuarters(year: string): Promise<GeneratePeriodsResult> {
