@@ -379,6 +379,12 @@ export interface SheetDto {
   defaultGrade: string;
   /** Each grade's own clerk limit in force on the sheet's today; '' when none (the sheet's applies). */
   gradeClerkLimit: Record<string, string>;
+  /** Everyone's due aged 0 to 30 days added up, not trimmed (two decimals). */
+  aged0to30: string;
+  /** Everyone's due aged 31 to 60 days added up, not trimmed. */
+  aged31to60: string;
+  /** Everyone's due aged 61 days or more added up, not trimmed. */
+  aged61: string;
   /** The sheet's notes, newest first: "<sheet's today when added> <user>: <text>" (under an as-of
    *  date, those added while the sheet's today was on or before it). */
   notes: string[];

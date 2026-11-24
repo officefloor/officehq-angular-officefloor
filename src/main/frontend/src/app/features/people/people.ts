@@ -29,6 +29,11 @@ import { ColumnPrefs, PERSON_COLUMNS, PersonColumn } from '../../core/column-pre
         — open total: <strong data-testid="rollup-open-total">{{ openTotal() }}</strong>
       </p>
       <p>Cut total: <strong data-testid="rollup-cut-total">{{ cutTotal() }}</strong></p>
+      <p>
+        Due by age: 0–30 days <strong data-testid="rollup-aged-0-30">{{ aged0to30() }}</strong>,
+        31–60 days <strong data-testid="rollup-aged-31-60">{{ aged31to60() }}</strong>,
+        61+ days <strong data-testid="rollup-aged-61">{{ aged61() }}</strong>
+      </p>
       @if (tagTotals().length > 0) {
         <ul aria-label="Due total per tag">
           @for (t of tagTotals(); track t.tag) {
@@ -522,6 +527,9 @@ export class People {
   protected readonly dueTotal = computed(() => this.sheets.current()?.dueTotal ?? '0.00');
   protected readonly settledTotal = computed(() => this.sheets.current()?.settledTotal ?? '0.00');
   protected readonly openTotal = computed(() => this.sheets.current()?.openTotal ?? '0.00');
+  protected readonly aged0to30 = computed(() => this.sheets.current()?.aged0to30 ?? '0.00');
+  protected readonly aged31to60 = computed(() => this.sheets.current()?.aged31to60 ?? '0.00');
+  protected readonly aged61 = computed(() => this.sheets.current()?.aged61 ?? '0.00');
   /** Each person's cuts in cents, added up across every pool they are a member of (a pool showing no
    *  cuts adds nothing). */
   private readonly cutCents = computed(() => {
