@@ -1,0 +1,130 @@
+import { Component, computed, inject, input, signal } from '@angular/core';
+import { errorMessage } from '../../core/session';
+import { Claim, Claims } from './claims';
+
+const AMOUNT = /^\d+(\.\d{1,2})?$/;
+
+/** A person's claims, newest first, and the form that adds a claim or edits the one opened. */
+@Component({
+  selector: 'app-person-claims',
+  template: `
+    <form
+      class="claim-form"
+      (submit)="submit($event)"
+      [attr.aria-label]="(editing() ? 'Edit claim of ' : 'Add claim for ') + personName()"
+    >
+      <label>
+        Amount
+        <input
+          data-testid="claim-form-amount"
+          inputmode="decimal"
+          [value]="amount()"
+          (input)="amount.set(value($event)); error.set('')"
+        />
+      </label>
+      <label>
+        Date
+        <input
+          type="date"
+          data-testid="claim-form-date"
+          [value]="date()"
+          (input)="date.set(value($event)); error.set('')"
+        />
+      </label>
+      <label>
+        Note
+        <input
+          data-testid="claim-form-note"
+          [value]="note()"
+          (input)="note.set(value($event)); error.set('')"
+        />
+      </label>
+      <button type="submit" data-testid="claim-form-submit" [disabled]="busy()">
+        {{ editing() ? 'Save claim' : 'Add claim' }}
+      </button>
+      @if (error()) {
+        <p role="alert" data-testid="claim-form-error">{{ error() }}</p>
+      }
+    </form>
+    <ul class="claims" [attr.aria-label]="'Claims of ' + personName()">
+      @for (c of list(); track c.id) {
+        <li [attr.data-testid]="'claim-row-' + c.id">
+          <span data-testid="claim-amount">{{ c.amount }}</span>
+          <span data-testid="claim-date">{{ c.date }}</span>
+          <span data-testid="claim-note">{{ c.note }}</span>
+          <button
+            type="button"
+            data-testid="claim-edit"
+            [attr.aria-label]="'Edit claim of ' + c.amount + ' on ' + c.date"
+            (click)="open(c)"
+          >
+            Edit
+          </button>
+          @if (editing() === c.id) {
+            <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+          }
+        </li>
+      }
+    </ul>
+  `,
+})
+export class PersonClaims {
+  private readonly claims = inject(Claims);
+  readonly personId = input.required<number>();
+  readonly personName = input.required<string>();
+
+  protected readonly list = computed(() => this.claims.byPerson().get(this.personId()) ?? []);
+  protected readonly amount = signal('');
+  protected readonly date = signal('');
+  protected readonly note = signal('');
+  protected readonly editing = signal<number | null>(null);
+  protected readonly error = signal('');
+  protected readonly busy = signal(false);
+
+  protected value(e: Event): string {
+    return (e.target as HTMLInputElement).value;
+  }
+
+  protected open(c: Claim): void {
+    this.editing.set(c.id);
+    this.amount.set(c.amount);
+    this.date.set(c.date);
+    this.note.set(c.note);
+    this.error.set('');
+  }
+
+  protected reset(): void {
+    this.editing.set(null);
+    this.amount.set('');
+    this.date.set('');
+    this.note.set('');
+    this.error.set('');
+  }
+
+  protected async submit(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy()) return;
+    this.error.set('');
+    const amount = this.amount().trim();
+    if (!amount) {
+      this.error.set('Enter an amount.');
+      return;
+    }
+    if (!AMOUNT.test(amount)) {
+      this.error.set('Enter an amount of 0.00 or more, with up to two decimals.');
+      return;
+    }
+    const values = { amount, date: this.date().trim(), note: this.note().trim() };
+    const id = this.editing();
+    this.busy.set(true);
+    try {
+      if (id === null) await this.claims.add(this.personId(), values);
+      else await this.claims.edit(id, values);
+      this.reset();
+    } catch (err) {
+      this.error.set(errorMessage(err, 'Could not save the claim.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}

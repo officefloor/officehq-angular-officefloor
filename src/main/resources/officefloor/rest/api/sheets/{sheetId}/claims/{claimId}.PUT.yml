@@ -1,0 +1,4 @@
+# PUT /api/sheets/{sheetId}/claims/{claimId}: change a claim's amount, date and note.
+edit:
+  class: net.officefloor.hq.app.claim.EditClaim
+  govern: [ transaction ]

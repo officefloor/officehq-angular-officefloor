@@ -1,0 +1,114 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { Session } from '../../core/session';
+
+export interface Claim {
+  id: number;
+  personId: number;
+  /** Two decimals, e.g. "10.00". */
+  amount: string;
+  /** yyyy-mm-dd */
+  date: string;
+  note: string;
+}
+
+export interface ClaimValues {
+  amount: string;
+  date: string;
+  note: string;
+}
+
+/** A shown amount ("12.34") in whole cents. */
+export function toCents(amount: string): number {
+  const [whole, frac = ''] = amount.split('.');
+  return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+}
+
+/** Whole cents as an amount with two decimals. */
+export function money(cents: number): string {
+  return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
+}
+
+/** The active sheet's claims, newest first; re-read on every sheet load. */
+@Injectable({ providedIn: 'root' })
+export class Claims {
+  private readonly http = inject(HttpClient);
+  private readonly session = inject(Session);
+  private seq = 0;
+
+  readonly list = signal<Claim[]>([]);
+
+  /** Each person's claims, newest first. */
+  readonly byPerson = computed(() => {
+    const out = new Map<number, Claim[]>();
+    for (const c of this.list()) {
+      const l = out.get(c.personId);
+      if (l) l.push(c);
+      else out.set(c.personId, [c]);
+    }
+    return out;
+  });
+
+  /** Each person's claimed, in cents. */
+  readonly claimedCents = computed(() => {
+    const out = new Map<number, number>();
+    for (const c of this.list()) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
+    return out;
+  });
+
+  readonly totalCents = computed(() => this.list().reduce((n, c) => n + toCents(c.amount), 0));
+
+  constructor() {
+    effect(() => {
+      const id = this.session.sheetId();
+      this.session.loads();
+      void this.reload(id);
+    });
+  }
+
+  private url(sheet: string): string {
+    return `/api/sheets/${encodeURIComponent(sheet)}`;
+  }
+
+  private async reload(sheet: string | null): Promise<void> {
+    const seq = ++this.seq;
+    this.list.set([]);
+    if (!sheet) return;
+    try {
+      const claims = await firstValueFrom(this.http.get<Claim[]>(`${this.url(sheet)}/claims`));
+      if (seq === this.seq) this.list.set(claims);
+    } catch {
+      /* the list stays empty; the next load tries again */
+    }
+  }
+
+  async add(personId: number, v: ClaimValues): Promise<void> {
+    const sheet = this.requireSheet();
+    const c = await firstValueFrom(
+      this.http.post<Claim>(`${this.url(sheet)}/people/${personId}/claims`, {
+        ...v,
+        user: this.session.user() ?? '',
+      }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) => (l.some((x) => x.id === c.id) ? l : [c, ...l]));
+    }
+  }
+
+  async edit(id: number, v: ClaimValues): Promise<void> {
+    const sheet = this.requireSheet();
+    const c = await firstValueFrom(
+      this.http.put<Claim>(`${this.url(sheet)}/claims/${id}`, { ...v, user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
+    }
+  }
+
+  private requireSheet(): string {
+    const sheet = this.session.sheetId();
+    if (!sheet) throw new Error('No sheet loaded.');
+    return sheet;
+  }
+}

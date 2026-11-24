@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/people/{personId}/claims: add a claim to a person.
+create:
+  class: net.officefloor.hq.app.claim.AddClaim
+  govern: [ transaction ]
