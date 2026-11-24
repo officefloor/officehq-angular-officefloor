@@ -49,6 +49,9 @@ public class QuickAdd {
             audit.change("PERSON_ADDED", sheet, person.user(), "name=" + p.name(), "grade=" + p.grade());
             rollup.audit(sheet, person.user(), before);
         }
+        if (p.retiredFrom() != null && claim.date().isAfter(java.time.LocalDate.parse(p.retiredFrom())))
+            throw new InvalidClaimException("This person is retired from " + p.retiredFrom()
+                    + "; a claim cannot be dated after that.");
         Rollup.Snapshot before = rollup.snapshot(sheet);
         Claim saved = claims.add(sheet, p.id(), claim);
         audit.change("CLAIM_ADDED", sheet, claim.user(), "person=" + p.name(),

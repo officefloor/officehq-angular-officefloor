@@ -3,6 +3,7 @@ package net.officefloor.hq.app.claim;
 import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.period.PeriodStore;
+import net.officefloor.hq.app.person.PersonStore;
 import net.officefloor.hq.app.sheet.SheetStore;
 import net.officefloor.hq.app.statement.Rollup;
 import net.officefloor.web.ObjectResponse;
@@ -13,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class EditClaim {
     public void edit(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @RequestBody ClaimRequest request, SheetStore sheets, ClaimStore store, Audit audit, Rollup rollup, PeriodStore periods,
-            ObjectResponse<Claim> response) throws InvalidClaimException {
+            PersonStore people, ObjectResponse<Claim> response) throws InvalidClaimException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         LocalDate today = sheets.today(sheet);
         if (today == null) throw new InvalidClaimException("Load the sheet first.");
@@ -30,6 +31,8 @@ public class EditClaim {
             throw new InvalidClaimException("Only a draft claim can be edited; void it and add a new one.");
         ClaimGuard.notClosed(periods, sheet, LocalDate.parse(was.date()));
         ClaimGuard.notClosed(periods, sheet, in.date());
+        if (!in.date().toString().equals(was.date()))
+            ClaimGuard.notAfterRetirement(people, sheet, was.personId(), in.date());
         Rollup.Snapshot before = rollup.snapshot(sheet);
         Claim saved = store.update(sheet, id, in);
         if (saved == null)

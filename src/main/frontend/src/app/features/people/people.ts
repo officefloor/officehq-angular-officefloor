@@ -12,6 +12,9 @@ export interface Person {
   grade: Grade;
   /** The stored version, raised by one on every saved edit. */
   version: number;
+  /** The date the person is retired from (yyyy-mm-dd); null when not retired. A person with a
+   *  date set counts as retired at once, whatever the date. */
+  retiredFrom: string | null;
 }
 
 /** An edit refused because someone else saved the person since the editor loaded it. */
@@ -32,6 +35,8 @@ export class People {
   private seq = 0;
 
   readonly list = signal<Person[]>([]);
+  /** Whether retired people are listed; off when the screen opens, kept across sheet loads. */
+  readonly showRetired = signal(false);
 
   constructor() {
     effect(() => {
@@ -92,6 +97,15 @@ export class People {
       }
       throw err;
     }
+    if (this.session.sheetId() === sheet) this.replace(p);
+  }
+
+  /** Retire the person from a date (blank: the sheet's today). */
+  async retire(id: number, date: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const p = await firstValueFrom(
+      this.http.put<Person>(`${this.url(sheet)}/${id}/retire`, { date, user: this.session.user() ?? '' }),
+    );
     if (this.session.sheetId() === sheet) this.replace(p);
   }
 

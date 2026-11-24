@@ -19,18 +19,20 @@ public class PersonStore {
     }
 
     public List<Person> list(String sheetId) {
-        return jdbc.query("SELECT id, name, grade, version FROM person WHERE sheet_id = ? ORDER BY id",
+        return jdbc.query("SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? ORDER BY id",
                 PersonStore::row, sheetId);
     }
 
     private static Person row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
-        return new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"));
+        java.sql.Date retired = rs.getDate("retired_from");
+        return new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
+                retired == null ? null : retired.toLocalDate().toString());
     }
 
     /** The person as stored on the sheet; null when no such person is on it. */
     public Person find(String sheetId, long id) {
         List<Person> found = jdbc.query(
-                "SELECT id, name, grade, version FROM person WHERE sheet_id = ? AND id = ?",
+                "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? AND id = ?",
                 PersonStore::row, sheetId, id);
         return found.isEmpty() ? null : found.get(0);
     }
@@ -38,7 +40,7 @@ public class PersonStore {
     /** The person on the sheet with this name, ignoring case; null when there is none. */
     public Person findByName(String sheetId, String name) {
         List<Person> found = jdbc.query(
-                "SELECT id, name, grade, version FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
+                "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
                 PersonStore::row, sheetId, name);
         return found.isEmpty() ? null : found.get(0);
     }
@@ -71,7 +73,7 @@ public class PersonStore {
             throw new InvalidPersonException(NAME_IN_USE);
         }
         long id = Objects.requireNonNull(keys.getKey()).longValue();
-        return new Person(id, in.name(), in.grade(), 0);
+        return new Person(id, in.name(), in.grade(), 0, null);
     }
 
     /** Update a person on the sheet if it is still at {@code version}, raising its version by one;
@@ -95,6 +97,19 @@ public class PersonStore {
             if (now == null) return null;
             throw new PersonConflictException(now);
         }
-        return new Person(id, in.name(), in.grade(), version + 1);
+        return new Person(id, in.name(), in.grade(), version + 1, current.retiredFrom());
+    }
+
+    /** Retire the person on the sheet from {@code from}; null when no such person is on it. */
+    public Person retire(String sheetId, long id, java.time.LocalDate from) {
+        int n = jdbc.update("UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?",
+                java.sql.Date.valueOf(from), id, sheetId);
+        return n == 0 ? null : find(sheetId, id);
+    }
+
+    /** The date the person is retired from; null when not retired or not on the sheet. */
+    public java.time.LocalDate retiredFrom(String sheetId, long id) {
+        Person p = find(sheetId, id);
+        return p == null || p.retiredFrom() == null ? null : java.time.LocalDate.parse(p.retiredFrom());
     }
 }

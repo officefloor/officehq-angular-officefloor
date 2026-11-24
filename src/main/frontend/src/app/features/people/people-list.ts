@@ -18,6 +18,15 @@ import { errorMessage } from '../../core/session';
       <h2 id="people-heading">People</h2>
       <app-person-form #form />
       <app-quick-add />
+      <label>
+        <input
+          type="checkbox"
+          data-testid="show-retired"
+          [checked]="people.showRetired()"
+          (change)="people.showRetired.set(checked($event))"
+        />
+        Show retired
+      </label>
       <table data-testid="people-list">
         <thead>
           <tr>
@@ -28,12 +37,14 @@ import { errorMessage } from '../../core/session';
             <th scope="col">Statements</th>
             <th scope="col">Last stated</th>
             <th scope="col">Stated on</th>
+            <th scope="col">Retired</th>
+            <th scope="col">Retired from</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody>
-          @for (p of people.list(); track p.id) {
+          @for (p of shown(); track p.id) {
             <tr [attr.data-testid]="'person-row-' + p.id">
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ p.grade }}</td>
@@ -42,6 +53,8 @@ import { errorMessage } from '../../core/session';
               <td data-testid="person-statement-count">{{ statements.byPerson().get(p.id)?.count ?? 0 }}</td>
               <td data-testid="person-stated-total">{{ statements.byPerson().get(p.id)?.dueTotal ?? '' }}</td>
               <td data-testid="person-statement-date">{{ statements.byPerson().get(p.id)?.date ?? '' }}</td>
+              <td data-testid="person-retired">{{ p.retiredFrom ? 'yes' : 'no' }}</td>
+              <td data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</td>
               <td><app-person-claims [personId]="p.id" [personName]="p.name" [grade]="p.grade" /></td>
               <td>
                 <button
@@ -60,6 +73,24 @@ import { errorMessage } from '../../core/session';
                   (click)="statement(p.id)"
                 >
                   Statement
+                </button>
+                <label>
+                  <span class="visually-hidden">Retire {{ p.name }} from</span>
+                  <input
+                    type="date"
+                    data-testid="person-retire-date"
+                    #retireDate
+                    (input)="clearRowError(p.id)"
+                  />
+                </label>
+                <button
+                  type="button"
+                  data-testid="person-retire"
+                  [attr.aria-label]="'Retire ' + p.name"
+                  [disabled]="retiring() === p.id"
+                  (click)="retire(p.id, retireDate.value)"
+                >
+                  Retire
                 </button>
                 @if (rowError()?.id === p.id) {
                   <p role="alert" data-testid="person-error">{{ rowError()?.message }}</p>
@@ -80,6 +111,34 @@ export class PeopleList {
   /** The refusal of the last action taken on a person's row, shown on that row. */
   protected readonly rowError = signal<{ id: number; message: string } | null>(null);
   protected readonly stating = signal<number | null>(null);
+  protected readonly retiring = signal<number | null>(null);
+
+  /** The people listed: retired people only when "show retired" is on. Totals count everyone. */
+  protected readonly shown = computed(() =>
+    this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retiredFrom),
+  );
+
+  protected checked(e: Event): boolean {
+    return (e.target as HTMLInputElement).checked;
+  }
+
+  protected clearRowError(personId: number): void {
+    if (this.rowError()?.id === personId) this.rowError.set(null);
+  }
+
+  /** Retire the person from the date entered (blank: the sheet's today); a refusal is shown on their row. */
+  protected async retire(personId: number, date: string): Promise<void> {
+    if (this.retiring() !== null) return;
+    this.rowError.set(null);
+    this.retiring.set(personId);
+    try {
+      await this.people.retire(personId, date.trim());
+    } catch (err) {
+      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not retire the person.') });
+    } finally {
+      this.retiring.set(null);
+    }
+  }
 
   /** Take the person's statement; a refusal is shown on their row. */
   protected async statement(personId: number): Promise<void> {
