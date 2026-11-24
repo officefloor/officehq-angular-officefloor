@@ -2,7 +2,7 @@
 # nothing is written. Only a steward rolls over, and the old year must have periods. The next fiscal
 # year's twelve periods are made exactly as the fiscal year generator makes them; each person's open
 # figure at the end of the old year's last period is added to their carried figure for the new year's
-# first period when the rollover made it (OPENING_SET), then ROLLOVER fy=<old FY> periods=<made> is written. The answer carries the
+# first period when the rollover made it (OPENING_SET), then ROLLOVER fy=<old FY> periods=<made> is written, then every period of the old year still open is soft-closed in start-date order (PERIOD_SOFT_CLOSED). The answer carries the
 # sheet and how many periods were made. The rollover is kept (periods made, openings set) so that
 # rollover-undo can take it back.
 validate:
