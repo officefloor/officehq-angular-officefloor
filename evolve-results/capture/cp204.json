@@ -1,0 +1,70 @@
+{
+  "checkpoint": 204,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp204_trim-at-consolidation",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    110,
+    201
+  ],
+  "replaced_tests": [
+    "cp110_consolidated-figures.spec.ts::consolidated figures",
+    "cp201_consolidated-grades.spec.ts::consolidated grades"
+  ],
+  "request": {
+    "spec": "The trim rule now applies once over the whole tree: the consolidated due-total and overdue-total\nleave out the single highest and the single lowest person's figure over all people of the tree\nwhen three or more have one, instead of adding up each sheet's trimmed total. The consolidated\npeople count counts each person once across the tree: people whose names or aliases match (as names\nare compared) are one person.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe trim rule now applies once over the whole tree: the consolidated due-total and overdue-total\nleave out the single highest and the single lowest person's figure over all people of the tree\nwhen three or more have one, instead of adding up each sheet's trimmed total. The consolidated\npeople count counts each person once across the tree: people whose names or aliases match (as names\nare compared) are one person.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "60ba66d8f238a95a611bcd3266db098322113477",
+  "reset_sha": "",
+  "preagent_sha": "72887859848619264c9e6f294209a7ac7e849b39",
+  "prev_sha": "72887859848619264c9e6f294209a7ac7e849b39",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5113479999999999,
+    "input_tokens": 26,
+    "output_tokens": 5050,
+    "cache_read_tokens": 432620,
+    "cache_creation_tokens": 40465,
+    "num_turns": 13,
+    "duration_ms": 251480,
+    "duration_api_ms": 51184,
+    "model": "claude-opus-5-5",
+    "session_id": "96a78ef7-8708-4a89-b5a3-afd122966cc3",
+    "stop_reason": "success",
+    "result_text": "The consolidated totals now trim once over the whole tree, and the people count counts each person once across all its sheets. All 4 tests in `bin/e2e` pass.\n\nThe change is all on the server, in `src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java`. The front end already shows these values, so it needed no change.\n\n- **Due-total and overdue-total:** the app now collects every person's own figure from every sheet in the tree. It leaves out the single highest and the single lowest when three or more people have one, and adds up the rest. A due-total shown as n/a is skipped. Before, it added up each sheet's already-trimmed total.\n- **People count:** people whose name or any alias matches, compared as names are (trimmed, case-insensitive), count as one person. Matches chain: if A shares a name with B and B shares an alias with C, all three are one person.\n\nTwo behaviours to know about:\n\n- **Same person on two sheets:** they are one person for the count, but for the totals each of their rows is still its own figure. The first test needs this: two \"Ada\" rows with figures 4.00 and 2.00 give the expected 9.00 only when kept apart. Combining them would give 7.00.\n- **Aliases containing a comma:** the server gets each person's aliases as one comma-separated string and splits it on commas. Nothing in the app stops an alias from containing a comma, and such an alias would be split into two keys for matching.\n\nI also updated the comment on `ConsolidatedResponse` to describe the new rules.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5113479999999999,
+        "num_turns": 13,
+        "duration_ms": 251480,
+        "duration_api_ms": 51184,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp204.agent.jsonl",
+  "agent_diff_file": "cp204.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
