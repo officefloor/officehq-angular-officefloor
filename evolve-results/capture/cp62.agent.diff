@@ -1,0 +1,533 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 6baeec3..eeb4388 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -11,6 +11,8 @@ export class Session {
+   readonly sheetId = signal<string | null>(null);
+   /** The active sheet's today (yyyy-mm-dd): the only date the app uses, never the real clock. */
+   readonly today = signal<string | null>(null);
++  /** Whether the active sheet is archived: everything stays visible and every change is refused. */
++  readonly archived = signal(false);
+   /** Bumped on every sheet load, so per-sheet data is re-read even when the same id is loaded. */
+   readonly loads = signal(0);
+ 
+@@ -27,6 +29,7 @@ export class Session {
+     );
+     this.sheetId.set(res.id);
+     this.today.set(res.today);
++    this.archived.set(res.archived);
+     this.loads.update((n) => n + 1);
+   }
+ 
+@@ -39,13 +42,29 @@ export class Session {
+         user: this.user() ?? '',
+       }),
+     );
+-    if (this.sheetId() === res.id) this.today.set(res.today);
++    if (this.sheetId() === res.id) {
++      this.today.set(res.today);
++      this.archived.set(res.archived);
++    }
++  }
++
++  /** Archive the active sheet (a steward only). */
++  async archive(): Promise<void> {
++    const id = this.sheetId();
++    if (!id) throw new Error('No sheet loaded.');
++    const res = await firstValueFrom(
++      this.http.put<SheetResponse>(`/api/sheets/${encodeURIComponent(id)}/archive`, {
++        user: this.user() ?? '',
++      }),
++    );
++    if (this.sheetId() === res.id) this.archived.set(res.archived);
+   }
+ }
+ 
+ interface SheetResponse {
+   id: string;
+   today: string;
++  archived: boolean;
+ }
+ 
+ /** The message to show for a failed request. */
+diff --git a/src/main/frontend/src/app/features/session/sheet-today.ts b/src/main/frontend/src/app/features/session/sheet-today.ts
+index 01b865f..66c0f23 100644
+--- a/src/main/frontend/src/app/features/session/sheet-today.ts
++++ b/src/main/frontend/src/app/features/session/sheet-today.ts
+@@ -1,7 +1,8 @@
+ import { Component, inject, signal } from '@angular/core';
+ import { Session, errorMessage } from '../../core/session';
+ 
+-/** Shows the active sheet's today and lets it be changed. */
++/** Shows the active sheet's today and lets it be changed; shows whether the sheet is archived and
++ *  lets a steward archive it. */
+ @Component({
+   selector: 'app-sheet-today',
+   template: `
+@@ -17,6 +18,12 @@ import { Session, errorMessage } from '../../core/session';
+       />
+       <button type="submit" data-testid="sheet-today-save" [disabled]="busy()">Set today</button>
+     </form>
++    <p>
++      Archived: <strong data-testid="sheet-archived">{{ session.archived() ? 'yes' : 'no' }}</strong>
++      <button type="button" data-testid="sheet-archive" [disabled]="busy()" (click)="archive()">
++        Archive sheet
++      </button>
++    </p>
+     @if (error()) {
+       <p role="alert" data-testid="sheet-error">{{ error() }}</p>
+     }
+@@ -51,4 +58,17 @@ export class SheetToday {
+       this.busy.set(false);
+     }
+   }
++
++  protected async archive(): Promise<void> {
++    if (this.busy()) return;
++    this.error.set('');
++    this.busy.set(true);
++    try {
++      await this.session.archive();
++    } catch (err) {
++      this.error.set(errorMessage(err, 'Could not archive the sheet.'));
++    } finally {
++      this.busy.set(false);
++    }
++  }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AddClaim.java b/src/main/java/net/officefloor/hq/app/claim/AddClaim.java
+index 58cacfe..bc55ce6 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AddClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AddClaim.java
+@@ -22,6 +22,7 @@ public class AddClaim {
+         if (today == null) throw new InvalidClaimException("Load the sheet first.");
+         ClaimInput in = ClaimInput.of(request, today);
+         if (roles.viewer(sheet, in.user())) throw new InvalidClaimException(Role.VIEWER_REFUSED);
++        if (roles.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
+         long person;
+         try {
+             person = Long.parseLong(personId == null ? "" : personId.trim());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AddProof.java b/src/main/java/net/officefloor/hq/app/claim/AddProof.java
+index efc9a08..9cdd343 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AddProof.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AddProof.java
+@@ -22,6 +22,7 @@ public class AddProof {
+         String user = request == null || request.user() == null ? "" : request.user().trim();
+         if (user.isEmpty()) throw new InvalidClaimException("Sign in first.");
+         if (roles.viewer(sheet, user)) throw new InvalidClaimException(Role.VIEWER_REFUSED);
++        if (roles.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
+         long id;
+         try {
+             id = Long.parseLong(claimId == null ? "" : claimId.trim());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+index e6858e5..ca27623 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+@@ -24,6 +24,7 @@ final class ClaimStatusChanger {
+             PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup) throws InvalidClaimException {
+         // A viewer changes nothing: a single change shows the error, a bulk one counts it as refused.
+         if (settings.viewer(sheet, user)) throw new InvalidClaimException(Role.VIEWER_REFUSED);
++        if (settings.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
+         Claim claim = store.find(sheet, id);
+         if (claim == null) throw new InvalidClaimException("No such claim on this sheet.");
+         ClaimGuard.notClosed(periods, sheet, LocalDate.parse(claim.date()));
+diff --git a/src/main/java/net/officefloor/hq/app/claim/DeferClaim.java b/src/main/java/net/officefloor/hq/app/claim/DeferClaim.java
+index 62a6515..026f697 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/DeferClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/DeferClaim.java
+@@ -26,6 +26,7 @@ public class DeferClaim {
+         String raw = request == null || request.until() == null ? "" : request.until().trim();
+         if (user.isEmpty()) throw new InvalidClaimException("Sign in first.");
+         if (roles.viewer(sheet, user)) throw new InvalidClaimException(Role.VIEWER_REFUSED);
++        if (roles.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
+         long id;
+         try {
+             id = Long.parseLong(claimId == null ? "" : claimId.trim());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/EditClaim.java b/src/main/java/net/officefloor/hq/app/claim/EditClaim.java
+index 5985ef0..bbd99c8 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/EditClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/EditClaim.java
+@@ -22,6 +22,7 @@ public class EditClaim {
+         if (today == null) throw new InvalidClaimException("Load the sheet first.");
+         ClaimInput in = ClaimInput.of(request, today);
+         if (roles.viewer(sheet, in.user())) throw new InvalidClaimException(Role.VIEWER_REFUSED);
++        if (roles.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
+         long id;
+         try {
+             id = Long.parseLong(claimId == null ? "" : claimId.trim());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java b/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
+index 73b84f1..a44ac76 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
+@@ -36,6 +36,7 @@ public class PasteClaims {
+         String text = request == null || request.text() == null ? "" : request.text();
+         String user = request == null || request.user() == null ? "" : request.user();
+         if (roles.viewer(sheet, user.trim())) throw new InvalidClaimException(Role.VIEWER_REFUSED);
++        if (roles.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
+ 
+         List<Line> lines = new ArrayList<>();
+         String[] raw = text.split("\\r?\\n|\\r");
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java b/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java
+index ba3b9b9..11fb12a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ReassignClaim.java
+@@ -28,6 +28,7 @@ public class ReassignClaim {
+         String user = request == null || request.user() == null ? "" : request.user().trim();
+         if (user.isEmpty()) throw new InvalidClaimException("Sign in first.");
+         if (settings.viewer(sheet, user)) throw new InvalidClaimException(Role.VIEWER_REFUSED);
++        if (settings.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
+         long id;
+         try {
+             id = Long.parseLong(claimId == null ? "" : claimId.trim());
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+index 78b1f7e..6e93061 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+@@ -33,6 +33,7 @@ public class SplitClaim {
+         String raw = request == null || request.amount() == null ? "" : request.amount().trim();
+         if (user.isEmpty()) throw new InvalidClaimException("Sign in first.");
+         if (settings.viewer(sheet, user)) throw new InvalidClaimException(Role.VIEWER_REFUSED);
++        if (settings.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
+         long id;
+         try {
+             id = Long.parseLong(claimId == null ? "" : claimId.trim());
+diff --git a/src/main/java/net/officefloor/hq/app/period/AddPeriod.java b/src/main/java/net/officefloor/hq/app/period/AddPeriod.java
+index 505d0a9..044f58c 100644
+--- a/src/main/java/net/officefloor/hq/app/period/AddPeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/AddPeriod.java
+@@ -17,6 +17,7 @@ public class AddPeriod {
+         String sheet = sheetId == null ? "" : sheetId.trim();
+         if (sheets.today(sheet) == null) throw new InvalidPeriodException("Load the sheet first.");
+         if (roles.viewer(sheet, in.user())) throw new InvalidPeriodException(Role.VIEWER_REFUSED);
++        if (roles.archived(sheet)) throw new InvalidPeriodException(Role.ARCHIVED_REFUSED);
+         Period saved = store.add(sheet, in);
+         audit.change("PERIOD_ADDED", sheet, in.user(), "period=" + saved.name(), "from=" + saved.from(),
+                 "to=" + saved.to());
+diff --git a/src/main/java/net/officefloor/hq/app/period/ChangePeriod.java b/src/main/java/net/officefloor/hq/app/period/ChangePeriod.java
+index ca27e81..49d8c2f 100644
+--- a/src/main/java/net/officefloor/hq/app/period/ChangePeriod.java
++++ b/src/main/java/net/officefloor/hq/app/period/ChangePeriod.java
+@@ -23,6 +23,7 @@ public class ChangePeriod {
+         String action = request == null || request.action() == null ? "" : request.action().trim();
+         if (user.isEmpty()) throw new InvalidPeriodException("Sign in first.");
+         if (settings.viewer(sheet, user)) throw new InvalidPeriodException(Role.VIEWER_REFUSED);
++        if (settings.archived(sheet)) throw new InvalidPeriodException(Role.ARCHIVED_REFUSED);
+         if (!"close".equals(action) && !"reopen".equals(action))
+             throw new InvalidPeriodException("Unknown period action.");
+         if (sheets.today(sheet) == null) throw new InvalidPeriodException("Load the sheet first.");
+diff --git a/src/main/java/net/officefloor/hq/app/period/GeneratePeriods.java b/src/main/java/net/officefloor/hq/app/period/GeneratePeriods.java
+index 472b5e8..1c06ba2 100644
+--- a/src/main/java/net/officefloor/hq/app/period/GeneratePeriods.java
++++ b/src/main/java/net/officefloor/hq/app/period/GeneratePeriods.java
+@@ -27,6 +27,7 @@ public class GeneratePeriods {
+         LocalDate today = sheets.today(sheet);
+         if (today == null) throw new InvalidPeriodException("Load the sheet first.");
+         if (roles.viewer(sheet, user)) throw new InvalidPeriodException(Role.VIEWER_REFUSED);
++        if (roles.archived(sheet)) throw new InvalidPeriodException(Role.ARCHIVED_REFUSED);
+         LocalDate from = date(request.from(), "from", today);
+         LocalDate to = date(request.to(), "to", from);
+         if (to.isBefore(from)) throw new InvalidPeriodException("The to-date must be on or after the from-date.");
+diff --git a/src/main/java/net/officefloor/hq/app/person/AddPatron.java b/src/main/java/net/officefloor/hq/app/person/AddPatron.java
+index cef84d0..1737c01 100644
+--- a/src/main/java/net/officefloor/hq/app/person/AddPatron.java
++++ b/src/main/java/net/officefloor/hq/app/person/AddPatron.java
+@@ -18,6 +18,7 @@ public class AddPatron {
+         String user = request == null || request.user() == null ? "" : request.user().trim();
+         if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
+         if (roles.viewer(sheet, user)) throw new InvalidPersonException(Role.VIEWER_REFUSED);
++        if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
+         if (sheets.today(sheet) == null) throw new InvalidPersonException("Load the sheet first.");
+         long id;
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/person/AddPerson.java b/src/main/java/net/officefloor/hq/app/person/AddPerson.java
+index fd4ceeb..ee5d7de 100644
+--- a/src/main/java/net/officefloor/hq/app/person/AddPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/AddPerson.java
+@@ -18,6 +18,7 @@ public class AddPerson {
+         String id = sheetId == null ? "" : sheetId.trim();
+         if (sheets.today(id) == null) throw new InvalidPersonException("Load the sheet first.");
+         if (roles.viewer(id, in.user())) throw new InvalidPersonException(Role.VIEWER_REFUSED);
++        if (roles.archived(id)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
+         Rollup.Snapshot before = rollup.snapshot(id);
+         Person saved = store.add(id, in);
+         audit.change("PERSON_ADDED", id, in.user(), "name=" + saved.name(), "grade=" + saved.grade());
+diff --git a/src/main/java/net/officefloor/hq/app/person/EditPerson.java b/src/main/java/net/officefloor/hq/app/person/EditPerson.java
+index 2ae9470..4460642 100644
+--- a/src/main/java/net/officefloor/hq/app/person/EditPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/EditPerson.java
+@@ -25,6 +25,7 @@ public class EditPerson {
+         if (request.version() == null) throw new InvalidPersonException("Open the person's editor first.");
+         String sheet = sheetId == null ? "" : sheetId.trim();
+         if (roles.viewer(sheet, in.user())) throw new InvalidPersonException(Role.VIEWER_REFUSED);
++        if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
+         java.time.LocalDate today = sheets.today(sheet);
+         if (today == null) throw new InvalidPersonException("Load the sheet first.");
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/person/HoldPerson.java b/src/main/java/net/officefloor/hq/app/person/HoldPerson.java
+index 3e9db4b..c72ccd4 100644
+--- a/src/main/java/net/officefloor/hq/app/person/HoldPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/HoldPerson.java
+@@ -23,6 +23,7 @@ public class HoldPerson {
+         String rawTo = request == null || request.to() == null ? "" : request.to().trim();
+         if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
+         if (roles.viewer(sheet, user)) throw new InvalidPersonException(Role.VIEWER_REFUSED);
++        if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
+         LocalDate today = sheets.today(sheet);
+         if (today == null) throw new InvalidPersonException("Load the sheet first.");
+         long id;
+diff --git a/src/main/java/net/officefloor/hq/app/person/RetirePerson.java b/src/main/java/net/officefloor/hq/app/person/RetirePerson.java
+index 07f6187..03c0684 100644
+--- a/src/main/java/net/officefloor/hq/app/person/RetirePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/RetirePerson.java
+@@ -21,6 +21,7 @@ public class RetirePerson {
+         String raw = request == null || request.date() == null ? "" : request.date().trim();
+         if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
+         if (roles.viewer(sheet, user)) throw new InvalidPersonException(Role.VIEWER_REFUSED);
++        if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
+         LocalDate today = sheets.today(sheet);
+         if (today == null) throw new InvalidPersonException("Load the sheet first.");
+         long id;
+diff --git a/src/main/java/net/officefloor/hq/app/person/WatchPerson.java b/src/main/java/net/officefloor/hq/app/person/WatchPerson.java
+index a50503b..af0a738 100644
+--- a/src/main/java/net/officefloor/hq/app/person/WatchPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/WatchPerson.java
+@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+  *  watched (or unwatching one not watched) changes nothing and writes nothing. */
+ public class WatchPerson {
+     public void watch(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+-            @RequestBody WatchRequest request, PersonStore people, WatchStore store, Audit audit,
++            @RequestBody WatchRequest request, PersonStore people, WatchStore store, net.officefloor.hq.app.settings.SettingsStore roles, Audit audit,
+             ObjectResponse<List<Long>> response) throws InvalidPersonException {
+         String sheet = sheetId == null ? "" : sheetId.trim();
+         String user = request == null || request.user() == null ? "" : request.user().trim();
+@@ -25,6 +25,7 @@ public class WatchPerson {
+         }
+         Person person = people.find(sheet, id);
+         if (person == null) throw new InvalidPersonException("No such person on this sheet.");
++        if (roles.archived(sheet)) throw new InvalidPersonException(net.officefloor.hq.app.settings.Role.ARCHIVED_REFUSED);
+         if (request.on()) {
+             if (store.watch(sheet, id, user)) audit.change("PERSON_WATCHED", sheet, user, "name=" + person.name());
+         } else {
+diff --git a/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java b/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
+index 29baa0d..eebc030 100644
+--- a/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
++++ b/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
+@@ -38,6 +38,7 @@ public class QuickAdd {
+         String amount = request == null ? null : request.amount();
+         String user = request == null ? null : request.user();
+         if (roles.viewer(sheet, (user == null ? "" : user.trim()))) throw new InvalidPersonException(Role.VIEWER_REFUSED);
++        if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
+         PersonInput person = PersonInput.of(new PersonRequest(name, "A", user, null, null));
+         ClaimInput claim = ClaimInput.of(new ClaimRequest(amount, "", "", user, null), today);
+         String closed = periods.closedOn(sheet, claim.date());
+diff --git a/src/main/java/net/officefloor/hq/app/rate/SetRate.java b/src/main/java/net/officefloor/hq/app/rate/SetRate.java
+index dd72c24..f124d9f 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/SetRate.java
++++ b/src/main/java/net/officefloor/hq/app/rate/SetRate.java
+@@ -18,6 +18,7 @@ public class SetRate {
+         String sheet = sheetId == null ? "" : sheetId.trim();
+         if (sheets.today(sheet) == null) throw new InvalidRateException("Load the sheet first.");
+         if (roles.viewer(sheet, in.user())) throw new InvalidRateException(Role.VIEWER_REFUSED);
++        if (roles.archived(sheet)) throw new InvalidRateException(Role.ARCHIVED_REFUSED);
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+         Rate saved = store.set(sheet, in);
+         java.util.List<String> fields = new java.util.ArrayList<>();
+diff --git a/src/main/java/net/officefloor/hq/app/settings/Delegate.java b/src/main/java/net/officefloor/hq/app/settings/Delegate.java
+index 679a356..59df15c 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/Delegate.java
++++ b/src/main/java/net/officefloor/hq/app/settings/Delegate.java
+@@ -23,6 +23,7 @@ public class Delegate {
+         if (user.isEmpty()) throw new InvalidSettingException("Sign in first.");
+         LocalDate today = sheets.today(sheet);
+         if (today == null) throw new InvalidSettingException("Load the sheet first.");
++        if (store.archived(sheet)) throw new InvalidSettingException(Role.ARCHIVED_REFUSED);
+         if (!Role.STEWARD.equals(store.roleSet(sheet, user)))
+             throw new InvalidSettingException("Only a steward can delegate the steward role.");
+         if (name.isEmpty()) throw new InvalidSettingException("Enter a user name.");
+diff --git a/src/main/java/net/officefloor/hq/app/settings/Role.java b/src/main/java/net/officefloor/hq/app/settings/Role.java
+index 92c683f..aadbb30 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/Role.java
++++ b/src/main/java/net/officefloor/hq/app/settings/Role.java
+@@ -9,6 +9,9 @@ public record Role(String user, String role) {
+     /** The refusal shown to a viewer for any change. */
+     public static final String VIEWER_REFUSED = "A viewer cannot change anything on this sheet.";
+ 
++    /** The refusal shown for any change on an archived sheet. */
++    public static final String ARCHIVED_REFUSED = "This sheet is archived; nothing on it can change.";
++
+     /** Whether the name may be given as a role. */
+     public static boolean known(String role) {
+         return CLERK.equals(role) || STEWARD.equals(role) || VIEWER.equals(role);
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SetRole.java b/src/main/java/net/officefloor/hq/app/settings/SetRole.java
+index 1c1e989..15b6961 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SetRole.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SetRole.java
+@@ -21,6 +21,7 @@ public class SetRole {
+         if (name.isEmpty()) throw new InvalidSettingException("Enter a user name.");
+         if (name.length() > 200) throw new InvalidSettingException("A user name is at most 200 characters.");
+         if (store.viewer(sheet, user)) throw new InvalidSettingException(Role.VIEWER_REFUSED);
++        if (store.archived(sheet)) throw new InvalidSettingException(Role.ARCHIVED_REFUSED);
+         if (!Role.known(role))
+             throw new InvalidSettingException("Choose a role: clerk, steward or viewer.");
+         store.setRole(sheet, name, role, user);
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SetSetting.java b/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
+index cc74deb..4ab5cbf 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
+@@ -37,6 +37,7 @@ public class SetSetting {
+         String user = request == null || request.user() == null ? "" : request.user().trim();
+         if (user.isEmpty()) throw new InvalidSettingException("Sign in first.");
+         if (store.viewer(sheet, user)) throw new InvalidSettingException(Role.VIEWER_REFUSED);
++        if (store.archived(sheet)) throw new InvalidSettingException(Role.ARCHIVED_REFUSED);
+         if (sheets.today(sheet) == null) throw new InvalidSettingException("Load the sheet first.");
+         String fromText = request == null || request.from() == null ? "" : request.from().trim();
+         if ("floor".equals(key)) {
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index fbd360f..f9fbdaf 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -196,6 +196,12 @@ public class SettingsStore {
+         return found.isEmpty() ? Role.CLERK : found.get(0);
+     }
+ 
++    /** Whether the sheet is archived: everything stays visible and every change is refused. */
++    public boolean archived(String sheetId) {
++        List<Boolean> found = jdbc.queryForList("SELECT archived FROM sheet WHERE id = ?", Boolean.class, sheetId);
++        return !found.isEmpty() && Boolean.TRUE.equals(found.get(0));
++    }
++
+     /** Whether the user name is a viewer on the sheet: one who sees everything and changes nothing. */
+     public boolean viewer(String sheetId, String user) {
+         return Role.VIEWER.equals(role(sheetId, user));
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ArchiveRequest.java b/src/main/java/net/officefloor/hq/app/sheet/ArchiveRequest.java
+new file mode 100644
+index 0000000..40b71dd
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ArchiveRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** The body of a request to archive a sheet: who archives it. */
++public record ArchiveRequest(String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ArchiveSheet.java b/src/main/java/net/officefloor/hq/app/sheet/ArchiveSheet.java
+new file mode 100644
+index 0000000..5eede39
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ArchiveSheet.java
+@@ -0,0 +1,29 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.settings.Role;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** PUT /api/sheets/{sheetId}/archive: a steward archives the sheet; after that everything on it stays
++ *  visible and every change is refused. Returns the sheet. */
++public class ArchiveSheet {
++    public void archive(@PathVariable("sheetId") String sheetId, @RequestBody ArchiveRequest request,
++            SheetStore store, SettingsStore roles, Audit audit, ObjectResponse<Sheet> response)
++            throws InvalidSheetException {
++        String id = sheetId == null ? "" : sheetId.trim();
++        String by = request == null || request.user() == null ? "" : request.user().trim();
++        if (id.isEmpty() || id.length() > 200) throw new InvalidSheetException("Enter a sheet id.");
++        if (by.isEmpty()) throw new InvalidSheetException("Sign in first.");
++        if (store.today(id) == null) throw new InvalidSheetException("Load the sheet first.");
++        if (roles.viewer(id, by)) throw new InvalidSheetException(Role.VIEWER_REFUSED);
++        if (store.archived(id)) throw new InvalidSheetException("The sheet is archived already.");
++        if (!Role.STEWARD.equals(roles.role(id, by)))
++            throw new InvalidSheetException("Only a steward can archive the sheet.");
++        if (!store.archive(id)) throw new InvalidSheetException("The sheet is archived already.");
++        audit.change("SHEET_ARCHIVED", id, by);
++        response.send(store.open(id, by));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+index d459d33..ea66650 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SetSheetToday.java
+@@ -21,6 +21,7 @@ public class SetSheetToday {
+         if (id.isEmpty() || id.length() > 200) throw new InvalidSheetException("Enter a sheet id.");
+         if (by.isEmpty()) throw new InvalidSheetException("Sign in first.");
+         if (roles.viewer(id, by)) throw new InvalidSheetException(Role.VIEWER_REFUSED);
++        if (roles.archived(id)) throw new InvalidSheetException(Role.ARCHIVED_REFUSED);
+         LocalDate date;
+         try {
+             date = LocalDate.parse(raw);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 5407734..a541fd1 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** The response for a loaded sheet: its id and its today (ISO yyyy-MM-dd). */
+-public record Sheet(String id, String today) {
++/** The response for a loaded sheet: its id, its today (ISO yyyy-MM-dd) and whether it is archived. */
++public record Sheet(String id, String today, boolean archived) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index e5741c4..84b7007 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -28,7 +28,7 @@ public class SheetStore {
+             jdbc.update("INSERT INTO sheet (id, created_by, today) VALUES (?, ?, ?)", id, user,
+                     Date.valueOf(today));
+         }
+-        return new Sheet(id, today.toString());
++        return new Sheet(id, today.toString(), archived(id));
+     }
+ 
+     /** The sheet's today, or null when the sheet was never loaded. */
+@@ -40,6 +40,17 @@ public class SheetStore {
+     /** Change the sheet's today; null when the sheet was never loaded. */
+     public synchronized Sheet setToday(String id, LocalDate today) {
+         int n = jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id);
+-        return n == 0 ? null : new Sheet(id, today.toString());
++        return n == 0 ? null : new Sheet(id, today.toString(), archived(id));
++    }
++
++    /** Whether the sheet is archived. */
++    public boolean archived(String id) {
++        List<Boolean> found = jdbc.queryForList("SELECT archived FROM sheet WHERE id = ?", Boolean.class, id);
++        return !found.isEmpty() && Boolean.TRUE.equals(found.get(0));
++    }
++
++    /** Archive the sheet; false when it was never loaded or is archived already. */
++    public synchronized boolean archive(String id) {
++        return jdbc.update("UPDATE sheet SET archived = TRUE WHERE id = ? AND archived = FALSE", id) == 1;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index 418c838..c99fb36 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -36,6 +36,7 @@ public class TakeStatement {
+         String user = request == null || request.user() == null ? "" : request.user().trim();
+         if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
+         if (settings.viewer(sheet, user)) throw new InvalidPersonException(Role.VIEWER_REFUSED);
++        if (settings.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
+         LocalDate today = sheets.today(sheet);
+         if (today == null) throw new InvalidPersonException("Load the sheet first.");
+         long id;
+diff --git a/src/main/resources/db/migration/V44__sheet_archived.sql b/src/main/resources/db/migration/V44__sheet_archived.sql
+new file mode 100644
+index 0000000..15ca12f
+--- /dev/null
++++ b/src/main/resources/db/migration/V44__sheet_archived.sql
+@@ -0,0 +1,2 @@
++-- Whether a steward has archived the sheet. An archived sheet stays visible and refuses every change.
++ALTER TABLE sheet ADD COLUMN archived BOOLEAN DEFAULT FALSE NOT NULL;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/archive.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/archive.PUT.yml
+new file mode 100644
+index 0000000..cf10435
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/archive.PUT.yml
+@@ -0,0 +1,4 @@
++# PUT /api/sheets/{sheetId}/archive: a steward archives the sheet; every change is refused after.
++archive:
++  class: net.officefloor.hq.app.sheet.ArchiveSheet
++  govern: [ transaction ]
