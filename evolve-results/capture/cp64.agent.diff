@@ -1,0 +1,192 @@
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index ed593ea..4eab83c 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -91,24 +91,26 @@ export function lateCents(c: Claim, figure: number, late: LateTerms): number {
+   return sum;
+ }
+ 
+-/** A claim's due figure in cents: a settled claim's frozen figure; else the figure its person's
+- *  latest statement bound it to; otherwise its amount times its person's grade rate in force on the
+- *  claim's date, rounded as the policy date says (see roundsHalfUp) and at least the sheet's floor in force on the claim's date (in cents); undefined when no
+- *  figure applies. A settled or bound figure is never moved by the floor; a correction has no floor. */
+-export function claimFigureCents(c: Claim, grade: string, rates: Rate[], floorOn: (date: string) => number, policy: string | null): number | undefined {
++/** A claim's figure in cents before its late charge and floor: a settled claim's frozen due; else
++ *  the rate figure its person's latest statement bound it to; otherwise its amount times its person's
++ *  grade rate in force on the claim's date, rounded as the policy date says (see roundsHalfUp);
++ *  undefined when no figure applies. */
++export function claimFigureCents(c: Claim, grade: string, rates: Rate[], policy: string | null): number | undefined {
+   if (c.status === 'SETTLED' && c.due !== null) return toCents(c.due);
+   if (bound(c)) return c.statedDue === null ? undefined : toCents(c.statedDue);
+   const bp = rateOn(rates, grade, c.date);
+   if (bp === undefined) return undefined;
+-  const due = dueCents(toCents(c.amount), bp, roundsHalfUp(c, policy));
+-  return isCorrection(c) ? due : Math.max(due, floorOn(c.date));
++  return dueCents(toCents(c.amount), bp, roundsHalfUp(c, policy));
+ }
+ 
+-/** A claim's due in cents: its figure (see claimFigureCents) with its late charge on top (an
+- *  overdue claim's; a settled claim's charge is frozen into its figure); undefined when no figure applies. */
++/** A claim's due in cents: a settled claim's frozen due; a correction's figure (no floor, no charge);
++ *  otherwise the greater of the floor in force on its date and its figure (see claimFigureCents) plus
++ *  its late charge; undefined when no figure applies. */
+ export function claimDueCents(c: Claim, grade: string, rates: Rate[], floorOn: (date: string) => number, late: LateTerms): number | undefined {
+-  const figure = claimFigureCents(c, grade, rates, floorOn, late.policy);
+-  return figure === undefined ? undefined : figure + lateCents(c, figure, late);
++  const figure = claimFigureCents(c, grade, rates, late.policy);
++  if (figure === undefined) return undefined;
++  if ((c.status === 'SETTLED' && c.due !== null) || isCorrection(c)) return figure;
++  return Math.max(floorOn(c.date), figure + lateCents(c, figure, late));
+ }
+ 
+ /** The active sheet's rates (per grade, one per from-date); re-read on every sheet load. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+index ca27623..2072b94 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+@@ -52,8 +52,7 @@ final class ClaimStatusChanger {
+                 boolean pending = false;
+                 if (!Role.STEWARD.equals(settings.role(sheet, user))) {
+                     Long limit = settings.clerkLimit(sheet);
+-                    Long figure = limit == null ? null : rollup.settleFigure(sheet, claim);
+-                    Long due = figure == null ? null : figure + rollup.lateCents(sheet, claim, figure);
++                    Long due = limit == null ? null : rollup.settleCents(sheet, claim);
+                     pending = due != null && due > limit;
+                 }
+                 to = pending ? "PENDING" : "SETTLED";
+@@ -93,8 +92,7 @@ final class ClaimStatusChanger {
+         // The late charge on the figure, as it stands on the sheet's today, is frozen in with it.
+         Long fixed = null;
+         if ("SETTLED".equals(to)) {
+-            Long figure = rollup.settleFigure(sheet, claim);
+-            fixed = figure == null ? null : figure + rollup.lateCents(sheet, claim, figure);
++            fixed = rollup.settleCents(sheet, claim);
+         }
+         boolean changed = "SETTLED".equals(to) ? store.settle(sheet, id, from, user, fixed)
+                 : "open".equals(action) ? store.open(sheet, id, user)
+@@ -147,8 +145,7 @@ final class ClaimStatusChanger {
+         if (claim.proofs() > 0) return;
+         Long threshold = settings.proofThresholdOn(sheet, LocalDate.parse(claim.date()));
+         if (threshold == null) return;
+-        Long figure = rollup.settleFigure(sheet, claim);
+-        Long due = figure == null ? null : figure + rollup.lateCents(sheet, claim, figure);
++        Long due = rollup.settleCents(sheet, claim);
+         if (due != null && due > threshold)
+             throw new InvalidClaimException("The claim's due is above the proof threshold; add a proof first.");
+     }
+@@ -168,8 +165,7 @@ final class ClaimStatusChanger {
+         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
+                 claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.roundOn(), claim.dueBy(),
+                 claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom());
+-        Long figure = rollup.settleFigure(sheet, asOpen);
+-        Long fixed = figure == null ? null : figure + rollup.lateCents(sheet, asOpen, figure);
++        Long fixed = rollup.settleCents(sheet, asOpen);
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+         if (!store.resettle(sheet, id, fixed))
+             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Dues.java b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+index 9e5b7d4..cf388f4 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+@@ -15,7 +15,7 @@ final class Dues {
+ 
+     /** True when the claim's figure is fixed rather than live: a settled figure or a bound one. */
+     static boolean fixed(Claim c) {
+-        return ("SETTLED".equals(c.status()) && c.due() != null) || (bound(c) && c.statedDue() != null);
++        return settled(c) || (bound(c) && c.statedDue() != null);
+     }
+ 
+     /** True when the claim is bound by its statement: stated, and not PENDING (a pending claim shows its live figure). */
+@@ -23,17 +23,20 @@ final class Dues {
+         return c.stated() && !"PENDING".equals(c.status());
+     }
+ 
+-    /** The claim's due in cents: a settled claim's frozen figure, else the figure a statement bound it
+-     *  to, else its amount times its grade's rate in force on its date, rounded as the policy date
+-     *  says (see {@link #round}); null when no figure applies. A live figure is at least the sheet's
+-     *  floor in force on the claim's date (in cents); a correction's (a negative amount) has no floor. */
++    /** The claim's figure in cents before its late charge and floor: a settled claim's frozen figure,
++     *  else the rate figure a statement bound it to, else its amount times its grade's rate in force on
++     *  its date, rounded as the policy date says (see {@link #round}); null when no figure applies. */
+     static Long figure(Claim c, String grade, List<Rate> rates, DatedSettings dated, LocalDate policy) {
+-        if ("SETTLED".equals(c.status()) && c.due() != null) return cents(c.due());
++        if (settled(c)) return cents(c.due());
+         if (bound(c)) return c.statedDue() == null ? null : cents(c.statedDue());
+         Long bp = rateOn(rates, grade, c.date());
+         if (bp == null) return null;
+-        long due = round(c, policy, cents(c.amount()) * bp);
+-        return correction(c) ? due : Math.max(due, dated.floorOn(c.date()));
++        return round(c, policy, cents(c.amount()) * bp);
++    }
++
++    /** True when the claim is settled with a frozen figure. */
++    static boolean settled(Claim c) {
++        return "SETTLED".equals(c.status()) && c.due() != null;
+     }
+ 
+     /** The late charge in cents on a claim whose figure is {@code figure}: when it is OPEN or PENDING and past its
+@@ -55,11 +58,15 @@ final class Dues {
+         return sum;
+     }
+ 
+-    /** The claim's due in cents with its late charge on top; null when no figure applies. */
++    /** The claim's due in cents: a settled claim's frozen figure; a correction's figure (no floor, no
++     *  charge); otherwise the greater of the floor in force on its date and its figure plus its late
++     *  charge on {@code today}; null when no figure applies. */
+     static Long total(Claim c, String grade, List<Rate> rates, DatedSettings dated, LocalDate today,
+             LocalDate policy) {
+         Long f = figure(c, grade, rates, dated, policy);
+-        return f == null ? null : f + late(c, f, today, dated, policy);
++        if (f == null) return null;
++        if (settled(c) || correction(c)) return f;
++        return Math.max(dated.floorOn(c.date()), f + late(c, f, today, dated, policy));
+     }
+ 
+     /** True when the claim is a correction: its amount is negative. A correction carries no late charge. */
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index 04cd26e..40a047b 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -158,20 +158,14 @@ public class Rollup {
+         return out;
+     }
+ 
+-    /** The late charge in cents a claim whose figure is {@code figure} carries on the sheet's today
+-     *  (0 when it is not overdue or there is no figure). */
+-    public long lateCents(String sheetId, Claim c, Long figure) {
+-        return Dues.late(c, figure, sheets.today(sheetId), settings.dated(sheetId),
+-                settings.policyDate(sheetId));
+-    }
+-
+-    /** The figure in cents settling the claim now would fix before its late charge: the figure a
+-     *  statement bound it to, else its live figure; null when no figure applies. */
+-    public Long settleFigure(String sheetId, Claim c) {
++    /** The due in cents settling the claim now would freeze: the greater of the floor in force on its
++     *  date and its figure (the rate figure a statement bound it to, else its live rate figure) plus its
++     *  late charge on the sheet's today; a correction's figure alone; null when no figure applies. */
++    public Long settleCents(String sheetId, Claim c) {
+         Person p = people.find(sheetId, c.personId());
+         if (p == null) return null;
+-        return Dues.figure(c, p.gradeOn(c.date()), rates.list(sheetId), settings.dated(sheetId),
+-                settings.policyDate(sheetId));
++        return Dues.total(c, p.gradeOn(c.date()), rates.list(sheetId), settings.dated(sheetId),
++                sheets.today(sheetId), settings.policyDate(sheetId));
+     }
+ 
+     /** The claim's due as the screen shows it now, with any late charge (two decimals), or n/a. */
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index c99fb36..50488a5 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -66,8 +66,9 @@ public class TakeStatement {
+                 counted++;
+                 Long cents = Dues.figure(c, person.gradeOn(c.date()), rateList, dated, policy);
+                 if (cents != null) {
+-                    // The statement binds the figure; its late charge keeps following the sheet's today.
+-                    sum += cents + Dues.late(c, cents, today, dated, policy);
++                    // The statement binds the rate figure; its late charge keeps following the sheet's today,
++                    // and the floor is applied last.
++                    sum += Dues.total(c, person.gradeOn(c.date()), rateList, dated, today, policy);
+                     figured = true;
+                 }
+                 claims.bind(sheet, c.id(), true, cents);
