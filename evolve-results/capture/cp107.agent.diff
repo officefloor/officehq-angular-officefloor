@@ -1,0 +1,327 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index e1fd483d..a8e03f4f 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -476,6 +476,16 @@ export class Claims {
+   }
+ 
+   /** Replace a person's claims with those the server now holds for them. */
++  /** Re-read the sheet's claims without clearing the list first. */
++  async refetch(sheet: string): Promise<void> {
++    const seq = ++this.seq;
++    const claims = await firstValueFrom(this.http.get<Claim[]>(`${this.url(sheet)}/claims`));
++    if (seq === this.seq && this.session.sheetId() === sheet) {
++      this.list.set(claims);
++      this.loaded.update((n) => n + 1);
++    }
++  }
++
+   replacePerson(sheet: string, personId: number, claims: Claim[]): void {
+     if (this.session.sheetId() !== sheet) return;
+     const byId = new Map(claims.map((c) => [c.id, c]));
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 199f17ab..ba845eb8 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -8,6 +8,7 @@ import { GRADES, People, Person, gradeOn } from './people';
+ import { Statements } from './statements';
+ import { DueTotals } from '../summary/due-totals';
+ import { Periods } from '../periods/periods';
++import { Pools } from '../pools/pools';
+ import { Session, errorMessage } from '../../core/session';
+ 
+ /** The sheet's people in the order they were added, each with an edit button, their claims and
+@@ -231,6 +232,24 @@ import { Session, errorMessage } from '../../core/session';
+                 >
+                   Add alias
+                 </button>
++                <label>
++                  <span class="visually-hidden">Merge {{ p.name }} into</span>
++                  <select data-testid="person-merge-into" #mergeInto (change)="clearRowError(p.id)">
++                    <option value="">Merge into…</option>
++                    @for (o of people.list(); track o.id) {
++                      <option [value]="o.id">{{ o.name }}</option>
++                    }
++                  </select>
++                </label>
++                <button
++                  type="button"
++                  data-testid="person-merge"
++                  [attr.aria-label]="'Merge ' + p.name + ' into the chosen person'"
++                  [disabled]="merging() === p.id"
++                  (click)="merge(p.id, mergeInto)"
++                >
++                  Merge
++                </button>
+                 @if (patronError()?.id === p.id) {
+                   <p role="alert" data-testid="person-patron-error">{{ patronError()?.message }}</p>
+                 }
+@@ -339,10 +358,12 @@ import { Session, errorMessage } from '../../core/session';
+ export class PeopleList {
+   protected readonly people = inject(People);
+   protected readonly statements = inject(Statements);
++  private readonly pools = inject(Pools);
+   /** The refusal of the last action taken on a person's row, shown on that row. */
+   protected readonly rowError = signal<{ id: number; message: string } | null>(null);
+   protected readonly stating = signal<number | null>(null);
+   protected readonly retiring = signal<number | null>(null);
++  protected readonly merging = signal<number | null>(null);
+   protected readonly holding = signal<number | null>(null);
+   protected readonly watching = signal<number | null>(null);
+   /** The refusal of the last patron added on a person's row, shown on that row. */
+@@ -467,6 +488,40 @@ export class PeopleList {
+     }
+   }
+ 
++  /** Merge the person into the chosen person; a refusal is shown on the row. */
++  protected async merge(personId: number, select: HTMLSelectElement): Promise<void> {
++    if (this.merging() !== null) return;
++    this.rowError.set(null);
++    this.clearPatronError(personId);
++    const intoId = Number(select.value);
++    if (!select.value || !Number.isFinite(intoId)) {
++      this.rowError.set({ id: personId, message: 'Choose the person to merge into.' });
++      return;
++    }
++    this.merging.set(personId);
++    const sheet = this.session.sheetId();
++    try {
++      await this.people.merge(personId, intoId);
++    } catch (err) {
++      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not merge the person.') });
++      this.merging.set(null);
++      return;
++    }
++    try {
++      if (sheet) {
++        // the merged person's claims and memberships are the other's now; the row goes last
++        await Promise.all([this.claims.refetch(sheet), this.pools.reload(sheet)]);
++        this.statements.drop(personId);
++        await this.people.refetch(sheet);
++      }
++    } catch {
++      // could not re-read: load the whole sheet again
++      this.session.loads.update((n) => n + 1);
++    } finally {
++      this.merging.set(null);
++    }
++  }
++
+   /** Start or stop watching the person as the signed-in user; a refusal is shown on their row. */
+   protected async watch(personId: number, on: boolean): Promise<void> {
+     if (this.watching() !== null) return;
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 5fe52aba..62d85797 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -208,6 +208,28 @@ export class People {
+     if (this.session.sheetId() === sheet) this.replace(p);
+   }
+ 
++  /** Merge the person into another person on the sheet (a steward only). The list is not changed
++   *  here: the merge moves claims, patrons and pool memberships, so the caller re-reads those first
++   *  and then the people ({@link refetch}). */
++  async merge(id: number, intoId: number): Promise<void> {
++    const sheet = this.requireSheet();
++    await firstValueFrom(
++      this.http.post<Person>(`${this.url(sheet)}/${id}/merge`, { intoId, user: this.session.user() ?? '' }),
++    );
++  }
++
++  /** Re-read the sheet's people without clearing the list first. */
++  async refetch(sheet: string): Promise<void> {
++    const seq = ++this.seq;
++    const people = await firstValueFrom(this.http.get<Person[]>(this.url(sheet)));
++    if (seq === this.seq && this.session.sheetId() === sheet) {
++      this.list.set(people);
++      const ids = new Set(people.map((p) => p.id));
++      this.watched.update((w) => new Set([...w].filter((id) => ids.has(id))));
++      this.selected.update((w) => new Set([...w].filter((id) => ids.has(id))));
++    }
++  }
++
+   /** Add an alias to the person. */
+   async addAlias(id: number, alias: string): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/people/statements.ts b/src/main/frontend/src/app/features/people/statements.ts
+index 864ef1cb..c83f16cd 100644
+--- a/src/main/frontend/src/app/features/people/statements.ts
++++ b/src/main/frontend/src/app/features/people/statements.ts
+@@ -53,6 +53,15 @@ export class Statements {
+     }
+   }
+ 
++  /** Forget a person's statements (their person was merged away). */
++  drop(personId: number): void {
++    this.byPerson.update((m) => {
++      const next = new Map(m);
++      next.delete(personId);
++      return next;
++    });
++  }
++
+   /** Take the person's statement: binds their counting claims to their figures as of now, or as of
+    *  {@code asOf} (yyyy-mm-dd, on or before the sheet's today) when given. */
+   async take(personId: number, asOf = ''): Promise<void> {
+diff --git a/src/main/java/net/officefloor/hq/app/person/MergePerson.java b/src/main/java/net/officefloor/hq/app/person/MergePerson.java
+new file mode 100644
+index 00000000..6e1a2d21
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/MergePerson.java
+@@ -0,0 +1,46 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.settings.Role;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.SheetStore;
++import net.officefloor.hq.app.statement.Rollup;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** POST /api/sheets/{sheetId}/people/{personId}/merge: a steward merges the person into another
++ *  person on the sheet (neither retired) and gets back the person merged into. */
++public class MergePerson {
++    public void merge(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @RequestBody MergeRequest request, SheetStore sheets, PersonStore store, Audit audit,
++            SettingsStore roles, Rollup rollup, ObjectResponse<Person> response) throws InvalidPersonException {
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        String user = request == null || request.user() == null ? "" : request.user().trim();
++        if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
++        if (roles.viewer(sheet, user)) throw new InvalidPersonException(Role.VIEWER_REFUSED);
++        if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
++        if (!Role.STEWARD.equals(roles.role(sheet, user)))
++            throw new InvalidPersonException("Only a steward can merge people.");
++        if (sheets.today(sheet) == null) throw new InvalidPersonException("Load the sheet first.");
++        long id;
++        try {
++            id = Long.parseLong(personId == null ? "" : personId.trim());
++        } catch (NumberFormatException e) {
++            throw new InvalidPersonException("No such person on this sheet.");
++        }
++        Person from = store.find(sheet, id);
++        if (from == null) throw new InvalidPersonException("No such person on this sheet.");
++        if (request.intoId() == null) throw new InvalidPersonException("Choose the person to merge into.");
++        Person into = store.find(sheet, request.intoId());
++        if (into == null) throw new InvalidPersonException("Choose a person on this sheet.");
++        if (into.id() == from.id()) throw new InvalidPersonException("A person cannot be merged into themselves.");
++        if (from.retiredFrom() != null || into.retiredFrom() != null)
++            throw new InvalidPersonException("A retired person cannot be merged.");
++        Rollup.Snapshot before = rollup.snapshot(sheet);
++        store.merge(sheet, from.id(), into.id(), user);
++        audit.change("PERSON_MERGED", sheet, user, "from=" + from.name(), "into=" + into.name());
++        rollup.audit(sheet, user, before);
++        response.send(store.find(sheet, into.id()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/MergeRequest.java b/src/main/java/net/officefloor/hq/app/person/MergeRequest.java
+new file mode 100644
+index 00000000..050794ba
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/MergeRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** The body of merging a person into another: the id of the person merged into and who makes the change. */
++public record MergeRequest(Long intoId, String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index 9f99a2a1..e81cf879 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -279,4 +279,84 @@ public class PersonStore {
+         Person p = find(sheetId, id);
+         return p == null || p.retiredFrom() == null ? null : java.time.LocalDate.parse(p.retiredFrom());
+     }
++
++    /**
++     * Merge person {@code fromId} into {@code intoId} on the sheet. The merged person's claims move to
++     * the other (numbers and dates kept, listed after the other's claims in the order they were added,
++     * each unbound from any statement); their name and aliases become the other's aliases; their
++     * patrons are added to the other's (not the other themselves, no repeats); anyone naming them as
++     * patron names the other instead (not themselves, no repeats); their pool memberships move to the
++     * other (shares added where the other is already a member) and their fixed period figures add to
++     * the other's. Their statements, holds, watchers, grades and contact are dropped with them.
++     */
++    public void merge(String sheetId, long fromId, long intoId, String user) {
++        Person from = find(sheetId, fromId);
++        if (from == null) return;
++        // claims: listed after the other's as if added since, in the order they were added
++        List<Long> claims = jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id",
++                Long.class, sheetId, fromId);
++        Long max = jdbc.queryForObject("SELECT MAX(list_seq) FROM claim WHERE sheet_id = ?", Long.class, sheetId);
++        long seq = max == null ? 0 : max;
++        for (long claimId : claims) {
++            seq++;
++            jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_cents = NULL, list_seq = ?"
++                    + " WHERE id = ? AND sheet_id = ?", intoId, seq, claimId, sheetId);
++        }
++        // name and aliases
++        jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias, created_by) VALUES (?, ?, ?, ?)",
++                sheetId, intoId, from.name(), user);
++        jdbc.update("UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ?",
++                intoId, sheetId, fromId);
++        // the merged person's patrons join the other's
++        List<Long> intoPatrons = new java.util.ArrayList<>(patronsOf(sheetId, intoId));
++        for (long patron : patronsOf(sheetId, fromId)) {
++            if (patron == intoId || intoPatrons.contains(patron)) continue;
++            jdbc.update("INSERT INTO person_patron (sheet_id, person_id, patron_id, created_by) VALUES (?, ?, ?, ?)",
++                    sheetId, intoId, patron, user);
++            intoPatrons.add(patron);
++        }
++        jdbc.update("DELETE FROM person_patron WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
++        // anyone naming the merged person names the other instead
++        List<Long> naming = jdbc.queryForList("SELECT person_id FROM person_patron WHERE sheet_id = ? AND patron_id = ?",
++                Long.class, sheetId, fromId);
++        for (long person : naming) {
++            if (person == intoId || patronsOf(sheetId, person).contains(intoId))
++                jdbc.update("DELETE FROM person_patron WHERE person_id = ? AND patron_id = ?", person, fromId);
++            else
++                jdbc.update("UPDATE person_patron SET patron_id = ? WHERE person_id = ? AND patron_id = ?",
++                        intoId, person, fromId);
++        }
++        // pool memberships
++        List<java.util.Map<String, Object>> memberships = jdbc.queryForList(
++                "SELECT m.id, m.pool_id, m.share FROM pool_member m JOIN pool o ON o.id = m.pool_id"
++                + " WHERE o.sheet_id = ? AND m.person_id = ? ORDER BY m.id", sheetId, fromId);
++        for (java.util.Map<String, Object> m : memberships) {
++            long memberId = ((Number) m.get("ID")).longValue();
++            long poolId = ((Number) m.get("POOL_ID")).longValue();
++            java.math.BigDecimal share = (java.math.BigDecimal) m.get("SHARE");
++            int n = jdbc.update("UPDATE pool_member SET share = share + ? WHERE pool_id = ? AND person_id = ?",
++                    share, poolId, intoId);
++            if (n > 0) jdbc.update("DELETE FROM pool_member WHERE id = ?", memberId);
++            else jdbc.update("UPDATE pool_member SET person_id = ? WHERE id = ?", intoId, memberId);
++        }
++        // fixed period figures
++        List<java.util.Map<String, Object>> totals = jdbc.queryForList(
++                "SELECT period_id, cents FROM period_person_total WHERE person_id = ?", fromId);
++        for (java.util.Map<String, Object> t : totals) {
++            long periodId = ((Number) t.get("PERIOD_ID")).longValue();
++            long cents = ((Number) t.get("CENTS")).longValue();
++            int n = jdbc.update("UPDATE period_person_total SET cents = cents + ? WHERE period_id = ? AND person_id = ?",
++                    cents, periodId, intoId);
++            if (n == 0)
++                jdbc.update("INSERT INTO period_person_total (period_id, person_id, cents) VALUES (?, ?, ?)",
++                        periodId, intoId, cents);
++        }
++        jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", fromId);
++        // dropped with the merged person
++        jdbc.update("DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
++        jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
++        jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
++        jdbc.update("DELETE FROM person_grade WHERE person_id = ?", fromId);
++        jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, fromId);
++    }
+ }
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/merge.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/merge.POST.yml
+new file mode 100644
+index 00000000..f35a2d65
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/merge.POST.yml
+@@ -0,0 +1,4 @@
++# POST /api/sheets/{sheetId}/people/{personId}/merge: a steward merges the person into another.
++merge:
++  class: net.officefloor.hq.app.person.MergePerson
++  govern: [ transaction ]
