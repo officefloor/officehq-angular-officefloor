@@ -609,6 +609,14 @@ public class Claim {
                 && getStatus().countsFor((held || person.heldOn(getDate()) || person.retiredOn(today)) && !isBound());
     }
 
+    /** Whether the claim counts toward claimed (and so the claimed-total) for its {@code person} on
+     *  the sheet's {@code today}: as {@link #countsFor}, except that a hold (the claim's own or one of
+     *  the person's) does not take it out; a deferred claim and, once the person's retirement date is
+     *  reached, an unbound OPEN or PENDING claim still count in none. */
+    public boolean countsInClaimedFor(net.officefloor.hq.app.person.Person person, LocalDate today) {
+        return !isDeferredOn(today) && getStatus().countsFor(person.retiredOn(today) && !isBound());
+    }
+
     /** A copy of this claim on the sheet {@code sheetId} under the person {@code personId}, for a
      *  clone: its status, figures, dates, note and logs kept; unbound (statements are not copied),
      *  unlocked, and numbered by the caller. */

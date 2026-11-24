@@ -20,7 +20,7 @@ import net.officefloor.hq.app.statement.Statement;
  *  statedTotal and statementDate are the last statement's due-total and the sheet's today when it
  *  was taken ("" when none was). retired is yes once a retirement date is set (whatever the date),
  *  retiredFrom that date ("" when none). hold is yes while the person has any hold (holds lists them): their OPEN claims
- *  dated within a hold, unless a statement binds them, count in neither claimed nor dueTotal (their SETTLED claims still do). overdueCount is how
+ *  dated within a hold (and held claims), unless a statement binds them, leave dueTotal and every due figure but still count in claimed. overdueCount is how
  *  many of their claims that count are overdue, overdueTotal the sum of those claims' due figures,
  *  skipping those that are n/a (two decimals). A claim's due includes its late charge while
  *  it is overdue. patrons are the names of the people they named as patrons (sorted, comma and
@@ -314,9 +314,9 @@ public record PersonResponse(long id, String name, String grade, long version, S
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
     }
 
-    /** The sum of the amounts of the person's claims that count (OPEN, PENDING and SETTLED; SETTLED only
-     *  while the person is held), leaving out corrections (claims that correct another), with two decimals. */
+    /** The sum of the amounts of the person's claims that count toward claimed (OPEN, PENDING and SETTLED,
+     *  held or not; see {@link Claim#countsInClaimedFor}), leaving out corrections (claims that correct another), with two decimals. */
     public static BigDecimal claimed(Person person, List<Claim> claims, Sheet sheet) {
-        return claims.stream().filter(c -> c.countsFor(person, sheet.getToday()) && c.getCorrects() == null).map(Claim::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+        return claims.stream().filter(c -> c.countsInClaimedFor(person, sheet.getToday()) && c.getCorrects() == null).map(Claim::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
     }
 }
