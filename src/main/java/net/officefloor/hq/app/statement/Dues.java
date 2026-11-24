@@ -43,12 +43,13 @@ final class Dues {
     /** The late charge in cents on a claim whose figure is {@code figure}: when it is OPEN or PENDING and past its
      *  due-by (fixed when it was created) on {@code today}, for each full 30 days it is overdue, the late
      *  percent in force on that boundary date (the due-by plus 30, 60, 90 ... days; hundredths of a
-     *  percent) of the figure, rounded as the policy date says, the charges added up; else 0. */
-    static long late(Claim c, Long figure, LocalDate today, DatedSettings dated, LocalDate policy) {
+     *  percent) of the figure, rounded as the policy date says, the charges added up; else 0. The due-by
+     *  here is the one the late rules go by (see {@link #lateFrom}). */
+    static long late(Claim c, String grade, Long figure, LocalDate today, DatedSettings dated, LocalDate policy) {
         if (correction(c)) return 0;
         if (figure == null || today == null || !("OPEN".equals(c.status()) || "PENDING".equals(c.status()))) return 0;
         if (c.deferredOn(today)) return 0;
-        LocalDate dueBy = LocalDate.parse(c.dueBy());
+        LocalDate dueBy = lateFrom(c, grade, dated);
         if (!dueBy.isBefore(today)) return 0;
         long periods = ChronoUnit.DAYS.between(dueBy, today) / 30;
         long sum = 0;
@@ -59,6 +60,15 @@ final class Dues {
         return sum;
     }
 
+    /** The date the overdue and late rules count from: the claim's due-by plus the grace days of the
+     *  grade (its person's grade in force on the claim's date) in force on the claim's date; the
+     *  due-by itself when that grade has no grace then. */
+    static LocalDate lateFrom(Claim c, String grade, DatedSettings dated) {
+        LocalDate dueBy = LocalDate.parse(c.dueBy());
+        Integer grace = dated == null ? null : dated.gradeGraceOn(grade, c.date());
+        return grace == null ? dueBy : dueBy.plusDays(grace);
+    }
+
     /** The claim's due in cents: a settled claim's frozen figure; a correction's figure (no floor, no
      *  charge); otherwise the greater of the floor in force on its date and its figure plus its late
      *  charge on {@code today}; null when no figure applies. */
@@ -67,7 +77,7 @@ final class Dues {
         Long f = figure(c, grade, rates, dated, policy);
         if (f == null) return null;
         if (settled(c) || correction(c)) return f;
-        return Math.max(dated.floorOn(c.date()), f + late(c, f, today, dated, policy));
+        return Math.max(dated.floorOn(c.date()), f + late(c, grade, f, today, dated, policy));
     }
 
     /** True when the claim is a correction: its amount is negative. A correction carries no late charge. */

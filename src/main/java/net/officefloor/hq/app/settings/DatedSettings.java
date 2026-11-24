@@ -16,6 +16,7 @@ public record DatedSettings(Map<String, List<DatedValue>> values) implements jav
     public static final String TERMS = "terms";
     public static final String CLERK_LIMIT = "clerk-limit";
     public static final String CAP = "cap";
+    public static final String GRACE = "grace";
     public static final String PROOF_THRESHOLD = "proof-threshold";
     public static final String NOTE_THRESHOLD = "note-threshold";
 
@@ -68,6 +69,13 @@ public record DatedSettings(Map<String, List<DatedValue>> values) implements jav
     public int termsFor(String grade, String date) {
         Integer own = gradeTermsOn(grade, date);
         return own != null ? own : termsOn(date);
+    }
+
+    /** A grade's grace in days in force on the date; null when it has none. */
+    public Integer gradeGraceOn(String grade, String date) {
+        if (grade == null) return null;
+        Long v = amountOn(GRACE + "-" + grade, date);
+        return v == null ? null : v.intValue();
     }
 
     /** The clerk limit in cents in force on the date; null for none. */

@@ -10,7 +10,7 @@ const ROLES = ['clerk', 'steward', 'viewer'];
 /** The roles a permission matrix entry may name: a viewer is never permitted a change. */
 const PERM_ROLES = ['clerk', 'steward'];
 /** The settings saved from a from-date. */
-const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct'];
+const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), 'late-pct'];
 
 /** The sheet's settings (the clerk limit, the cap, the proof threshold, the floor, the terms, the late percent, each saved
  *  from a from-date, the policy date and the period numbering from-date) with the value of each in
@@ -156,6 +156,27 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor
             (input)="onFrom('terms-' + g, $event)"
           />
         }
+        @for (g of grades; track g) {
+          <label [for]="'setting-grace-' + g">Grace for grade {{ g }} (days past the due-by before a claim is overdue; blank: none)</label>
+          <input
+            [id]="'setting-grace-' + g"
+            [attr.data-testid]="'setting-grace-' + g"
+            (focus)="focused = 'grace-' + g"
+            inputmode="numeric"
+            [value]="gradeGrace()[g] ?? ''"
+            (input)="onGradeGrace(g, $event)"
+          />
+          <label [for]="'setting-grace-' + g + '-from'">From (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-grace-' + g + '-from'"
+            [attr.data-testid]="'setting-grace-' + g + '-from'"
+            (focus)="focused = 'grace-' + g"
+            type="text"
+            placeholder="yyyy-mm-dd"
+            [value]="fromOf('grace-' + g)"
+            (input)="onFrom('grace-' + g, $event)"
+          />
+        }
         <label for="setting-late-pct">Late percent (added per full 30 days overdue)</label>
         <input
           id="setting-late-pct"
@@ -275,6 +296,15 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor
         </p>
       }
 
+      @for (g of grades; track g) {
+        <p>
+          Grace for grade {{ g }} (days; blank: none):
+          <span [attr.data-testid]="'setting-grace-' + g + '-current'">{{
+            settings.pending() ? '' : (settings.gradeGrace()?.[g] ?? '')
+          }}</span>
+        </p>
+      }
+
       <p>
         Late percent in force:
         <span data-testid="setting-late-pct-current">{{ settings.pending() ? '' : (settings.latePct() ?? '') }}</span>
@@ -390,6 +420,8 @@ export class SettingsPanel {
   protected readonly grades = GRADES;
   /** The terms typed per grade. */
   protected readonly gradeTerms = signal<Record<string, string>>({});
+  /** The grace days typed per grade. */
+  protected readonly gradeGrace = signal<Record<string, string>>({});
   protected readonly latePct = signal('');
   protected readonly permActions = PERM_ACTIONS;
   protected readonly standing: Record<string, string> = {
@@ -465,6 +497,13 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected onGradeGrace(grade: string, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.gradeGrace.update((t) => ({ ...t, [grade]: value }));
+    this.edited.add('grace-' + grade);
+    this.settingsError.set('');
+  }
+
   protected onLatePct(e: Event): void {
     this.latePct.set((e.target as HTMLInputElement).value);
     this.edited.add('late-pct');
@@ -528,7 +567,7 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const cap = this.cap().trim();
@@ -568,6 +607,13 @@ export class SettingsPanel {
       const t = (this.gradeTerms()[g] ?? '').trim();
       if (keys.includes('terms-' + g) && t && !DAYS.test(t)) {
         this.settingsError.set(`Enter terms for grade ${g} as a whole number of days, 0 or more, or leave them blank.`);
+        return;
+      }
+    }
+    for (const g of GRADES) {
+      const t = (this.gradeGrace()[g] ?? '').trim();
+      if (keys.includes('grace-' + g) && t && !DAYS.test(t)) {
+        this.settingsError.set(`Enter grace days for grade ${g} as a whole number of days, 0 or more, or leave them blank.`);
         return;
       }
     }
@@ -619,6 +665,7 @@ export class SettingsPanel {
       'grace-days': graceDays,
     };
     for (const g of GRADES) values['terms-' + g] = (this.gradeTerms()[g] ?? '').trim();
+    for (const g of GRADES) values['grace-' + g] = (this.gradeGrace()[g] ?? '').trim();
     for (const a of PERM_ACTIONS) values['perm-' + a] = (this.perms()[a] ?? '').trim();
     this.busy.set(true);
     try {

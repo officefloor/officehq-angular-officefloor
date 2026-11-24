@@ -137,9 +137,10 @@ export function isCorrection(c: Claim): boolean {
   return c.amount.startsWith('-');
 }
 
-/** True when the claim is OPEN or PENDING, not deferred, and its due-by is before the sheet's today. */
-export function overdue(c: Claim, today: string | null): boolean {
-  return isOpen(c) && today !== null && !deferred(c, today) && c.dueBy < today;
+/** True when the claim is OPEN or PENDING, not deferred, and its due-by (or {@code from}: the due-by
+ *  plus its grade's grace, see lateFrom) is before the sheet's today. */
+export function overdue(c: Claim, today: string | null, from: string = c.dueBy): boolean {
+  return isOpen(c) && today !== null && !deferred(c, today) && from < today;
 }
 
 /** A shown amount ("12.34", "-1.50") in whole cents. */

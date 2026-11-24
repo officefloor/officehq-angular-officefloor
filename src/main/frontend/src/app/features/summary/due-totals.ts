@@ -3,7 +3,7 @@ import { Session } from '../../core/session';
 import { Claims, counts, countsAsOf, isOpen, money, overdue } from '../claims/claims';
 import { People, gradeOn } from '../people/people';
 import { Period, Periods, fixed, periodOf } from '../periods/periods';
-import { Rates, addDays, claimDueCents } from '../rates/rates';
+import { Rates, addDays, claimDueCents, lateFrom } from '../rates/rates';
 import { Settings } from '../settings/settings';
 
 /** Every status a claim's count is summarised under. */
@@ -175,7 +175,7 @@ export class DueTotals {
       let count = 0;
       let sum = 0;
       for (const c of byPerson.get(p.id) ?? []) {
-        if (!counts(c, held, today, this.people.retiredById()) || !overdue(c, today)) continue;
+        if (!counts(c, held, today, this.people.retiredById()) || !overdue(c, today, lateFrom(c, gradeOn(p, c.date), late))) continue;
         count++;
         sum += claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
       }

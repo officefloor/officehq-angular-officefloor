@@ -77,7 +77,7 @@ public class Rollup {
                 if (!counts(c, p, today)) continue;
                 claimed += Dues.cents(c.amount());
                 Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
-                if (cents != null && overdue(c, today)) overdue += cents;
+                if (cents != null && overdue(c, p.gradeOn(c.date()), dated, today)) overdue += cents;
                 if (cents == null) continue;
                 due += cents;
                 // a claim with a figure (its grade on its date had a rate, or it is fixed) shows the total
@@ -108,12 +108,13 @@ public class Rollup {
         return sum - java.util.Collections.max(figures) - java.util.Collections.min(figures);
     }
 
-    /** True when the claim is OPEN or PENDING and its due-by is before the sheet's today. */
-    static boolean overdue(Claim c, LocalDate today) {
+    /** True when the claim is OPEN or PENDING, not deferred, and its due-by plus its grade's grace (see
+     *  {@link Dues#lateFrom}) is before the sheet's today. */
+    static boolean overdue(Claim c, String grade, DatedSettings dated, LocalDate today) {
         if (today == null || c.dueBy() == null) return false;
         if (!"OPEN".equals(c.status()) && !"PENDING".equals(c.status())) return false;
         if (c.deferredOn(today)) return false;
-        return LocalDate.parse(c.dueBy()).isBefore(today);
+        return Dues.lateFrom(c, grade, dated).isBefore(today);
     }
 
     /** A due-total held to the cap (in cents; null for no cap). */

@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Session, errorMessage } from '../../core/session';
-import { Rates, claimDueCents } from '../rates/rates';
+import { Rates, claimDueCents, lateFrom } from '../rates/rates';
 import { Settings } from '../settings/settings';
 import { People, Person, gradeOn } from '../people/people';
 import { Periods, periodOf } from '../periods/periods';
@@ -516,7 +516,7 @@ export class PersonClaims {
 
   /** True when the claim is OPEN or PENDING and past its due-by on the sheet's today. */
   protected isOverdue(c: Claim): boolean {
-    return overdue(c, this.session.today());
+    return overdue(c, this.session.today(), lateFrom(c, gradeOn(this.person(), c.date), this.settings.late()));
   }
 
   /** The name of the period whose dates contain the claim's due-by; empty when none does. */

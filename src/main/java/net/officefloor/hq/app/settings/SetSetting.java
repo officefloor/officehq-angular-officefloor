@@ -18,10 +18,12 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  note-threshold: an amount with up to two decimals, blank for none, above which a claim's due needs a note to be opened;
  *  period-numbering-from: yyyy-mm-dd, blank for off, from which opened claims are numbered within their period;
  *  entry-date: yyyy-mm-dd, blank for off, the default date of a new claim in place of the sheet's today (not dated);
+ *  grace-<grade>: a whole number of days for that grade (blank: none), added to the due-by of a claim whose person's
+ *  grade in force on its date is that grade before it is overdue and before its late charge's 30-day boundaries count;
  *  grace-days: a whole number of days, blank for off, after a period's to-date before a today change closes it (not dated);
  *  perm-<action> for open, settle, void, reassign, close and reopen: a comma separated list of roles that may take it,
  *  blank for the standing rule, not dated) and return the sheet's settings.
- *  The floor, late-pct, terms, terms-<grade>, clerk-limit, cap, proof-threshold and note-threshold are dated: the value is recorded from
+ *  The floor, late-pct, terms, terms-<grade>, grace-<grade>, clerk-limit, cap, proof-threshold and note-threshold are dated: the value is recorded from
  *  the request's from-date (blank: the sheet's today), replacing one already recorded from that date. A floor, late-pct, policy-date or cap change records the figures it moved. */
 public class SetSetting {
 
@@ -175,6 +177,20 @@ public class SetSetting {
             java.time.LocalDate from = from(fromText, sheets.today(sheet));
             store.setDated(sheet, key, from, days == null ? null : (long) days);
             audit.change("SETTING_CHANGED", sheet, user, fields(key, days == null ? "" : days.toString(), fromText));
+        } else if (key.startsWith("grace-") && GRADES.contains(key.substring("grace-".length()))) {
+            String grade = key.substring("grace-".length());
+            Integer days = null;
+            if (!value.isEmpty()) {
+                if (!DAYS.matcher(value).matches())
+                    throw new InvalidSettingException("Enter grace days for grade " + grade
+                            + " as a whole number of days, 0 or more, or leave them blank.");
+                days = Integer.parseInt(value);
+            }
+            java.time.LocalDate from = from(fromText, sheets.today(sheet));
+            Rollup.Snapshot before = rollup.snapshot(sheet);
+            store.setDated(sheet, key, from, days == null ? null : (long) days);
+            audit.change("SETTING_CHANGED", sheet, user, fields(key, days == null ? "" : days.toString(), fromText));
+            rollup.audit(sheet, user, before);
         } else if (key.startsWith("perm-")
                 && SettingsStore.STANDING_PERMISSIONS.containsKey(key.substring("perm-".length()))) {
             String action = key.substring("perm-".length());

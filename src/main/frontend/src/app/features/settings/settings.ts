@@ -142,6 +142,18 @@ export class Settings {
     }
     return out;
   });
+  /** The grace in days in force per grade on the sheet's today; a grade not listed has none. Null until read. */
+  readonly gradeGrace = computed(() => {
+    const dated = this.dated();
+    if (dated === null) return null;
+    const out: Record<string, number> = {};
+    for (const key of Object.keys(dated)) {
+      if (!key.startsWith('grace-')) continue;
+      const v = this.current(key);
+      if (v !== null) out[key.slice('grace-'.length)] = Number(v);
+    }
+    return out;
+  });
   /** The cap in force on the sheet's today (two decimals); null when there is none (or until read). */
   readonly cap = computed(() => this.current('cap'));
   /** The proof threshold in force on the sheet's today (two decimals); null when there is none (or until read). */
@@ -167,7 +179,8 @@ export class Settings {
    *  claim's date (0.00 before any, or until read) and the policy date in force (the one set, else
    *  the sheet's today). */
   readonly late = computed(() => {
-    const values = this.dated()?.['late-pct'];
+    const dated = this.dated();
+    const values = dated?.['late-pct'];
     return {
       today: this.session.today(),
       bpOn: (date: string) => {
@@ -175,6 +188,10 @@ export class Settings {
         return v === undefined || v === null ? 0 : cents(v);
       },
       policy: this.policyDate() || this.session.today(),
+      graceOn: (grade: string, date: string) => {
+        const v = datedOn(dated?.['grace-' + grade], date);
+        return v === undefined || v === null || v === '' ? 0 : Number(v);
+      },
     };
   });
   /** True while the settings are being read. */

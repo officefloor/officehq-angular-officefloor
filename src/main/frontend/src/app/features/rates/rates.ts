@@ -58,6 +58,15 @@ export interface LateTerms {
   today: string | null;
   bpOn: (date: string) => number;
   policy: string | null;
+  /** A grade's grace in days in force on a date; 0 when it has none. Absent: no grace. */
+  graceOn?: (grade: string, date: string) => number;
+}
+
+/** The date a claim's overdue and late rules count from: its due-by plus the grace days of its
+ *  grade (its person's grade in force on the claim's date) in force on the claim's date. */
+export function lateFrom(c: Claim, grade: string, late: Pick<LateTerms, 'graceOn'>): string {
+  const grace = late.graceOn ? late.graceOn(grade, c.date) : 0;
+  return grace > 0 ? addDays(c.dueBy, grace) : c.dueBy;
 }
 
 /** Whole days from one yyyy-mm-dd date to a later one. */
@@ -77,15 +86,16 @@ export function addDays(date: string, days: number): string {
 
 /** The late charge in cents on an OPEN or PENDING claim past its due-by whose figure is {@code figure}:
  *  for each full 30 days it is overdue, the late percent in force on that boundary date (the due-by
- *  plus 30, 60, 90 ... days) of the figure, rounded as the policy date says, the charges added up; else 0.
+ *  plus 30, 60, 90 ... days, the due-by here being the one with the grade's grace — see lateFrom) of the figure, rounded as the policy date says, the charges added up; else 0.
  *  It is never bound by a statement: it follows the sheet's today. A correction carries none. */
-export function lateCents(c: Claim, figure: number, late: LateTerms): number {
-  if (isCorrection(c) || !overdue(c, late.today) || late.today === null) return 0;
-  const periods = Math.floor(daysBetween(c.dueBy, late.today) / 30);
+export function lateCents(c: Claim, grade: string, figure: number, late: LateTerms): number {
+  const from = lateFrom(c, grade, late);
+  if (isCorrection(c) || !overdue(c, late.today, from) || late.today === null) return 0;
+  const periods = Math.floor(daysBetween(from, late.today) / 30);
   const halfUp = roundsHalfUp(c, late.policy);
   let sum = 0;
   for (let k = 1; k <= periods; k++) {
-    const bp = late.bpOn(addDays(c.dueBy, 30 * k));
+    const bp = late.bpOn(addDays(from, 30 * k));
     if (bp !== 0) sum += dueCents(figure, bp, halfUp);
   }
   return sum;
@@ -111,7 +121,7 @@ export function claimDueCents(c: Claim, grade: string, rates: Rate[], floorOn: (
   const figure = claimFigureCents(c, grade, rates, late.policy);
   if (figure === undefined) return undefined;
   if (((c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null) || isCorrection(c)) return figure;
-  return Math.max(floorOn(c.date), figure + lateCents(c, figure, late));
+  return Math.max(floorOn(c.date), figure + lateCents(c, grade, figure, late));
 }
 
 /** The active sheet's rates (per grade, one per from-date); re-read on every sheet load. */

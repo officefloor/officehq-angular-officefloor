@@ -39,7 +39,8 @@ public class SettingsStore {
         }
         java.util.Map<String, List<Settings.Dated>> history = new java.util.TreeMap<>();
         for (java.util.Map.Entry<String, List<DatedSettings.DatedValue>> e : dated.values().entrySet()) {
-            boolean days = e.getKey().equals(DatedSettings.TERMS) || e.getKey().startsWith(DatedSettings.TERMS + "-");
+            boolean days = e.getKey().equals(DatedSettings.TERMS) || e.getKey().startsWith(DatedSettings.TERMS + "-")
+                    || e.getKey().startsWith(DatedSettings.GRACE + "-");
             history.put(e.getKey(), e.getValue().stream().map(v -> new Settings.Dated(v.from(),
                     v.amount() == null ? null : days ? Long.toString(v.amount()) : money(v.amount()))).toList());
         }
