@@ -1,5 +1,6 @@
 package net.officefloor.hq.app.sheet;
 
+import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.claim.ClaimStore;
 import net.officefloor.hq.app.period.PeriodCloser;
 import net.officefloor.hq.app.settings.Role;
@@ -12,10 +13,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /** PUT /api/sheets/{sheetId}/today: change the sheet's today, close every open period lapsed past
- *  its grace days, release every claim editor's lock when the date changed, and return the sheet. */
+ *  its grace days, snapshot each person's due-total on the day being left, release every claim editor's lock when the date changed, and return the sheet. */
 public class SetSheetToday {
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SheetTodayRequest request,
-            SheetStore store, Rollup rollup, SettingsStore roles, PeriodCloser closer, ClaimStore claims,
+            SheetStore store, Rollup rollup, SettingsStore roles, PeriodCloser closer, ClaimStore claims, Audit audit,
             ObjectResponse<Sheet> response) throws InvalidSheetException {
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
@@ -35,7 +36,12 @@ public class SetSheetToday {
         Sheet sheet = store.setToday(id, date);
         if (sheet == null) throw new InvalidSheetException("Load the sheet first.");
         // A changed today releases every claim editor's lock on the sheet.
-        if (!date.equals(was)) claims.unlockAll(id);
+        if (!date.equals(was)) {
+            claims.unlockAll(id);
+            // One SNAPSHOT per person, in list order, of the due-total on the day being left.
+            for (Rollup.Figures f : before.people().values())
+                audit.change("SNAPSHOT", id, by, "name=" + f.name(), "due-total=" + f.dueTotal());
+        }
         closer.closeLapsed(id, by, date);
         rollup.audit(id, by, before);
         response.send(sheet);
