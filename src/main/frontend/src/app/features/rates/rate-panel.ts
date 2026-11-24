@@ -6,7 +6,7 @@ import { Rates } from './rates';
 
 const RATE = /^\d+(\.\d{1,2})?$/;
 
-/** Each grade's rate in force on the sheet's today, every rate with its from-date, and the form
+/** Each grade's rate in force on the sheet's today, every rate with its from-date and to-date, and the form
  *  that sets one. */
 @Component({
   selector: 'app-rate-panel',
@@ -36,6 +36,14 @@ const RATE = /^\d+(\.\d{1,2})?$/;
           [value]="from()"
           (input)="onFrom($event)"
         />
+        <label for="rate-form-to">To (optional)</label>
+        <input
+          id="rate-form-to"
+          data-testid="rate-form-to"
+          type="date"
+          [value]="to()"
+          (input)="onTo($event)"
+        />
         <button type="submit" data-testid="rate-form-submit" [disabled]="busy()">Set rate</button>
         @if (error()) {
           <p role="alert" data-testid="rate-form-error">{{ error() }}</p>
@@ -64,6 +72,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
           <tr>
             <th scope="col">Grade</th>
             <th scope="col">From</th>
+            <th scope="col">To</th>
             <th scope="col">Rate (%)</th>
           </tr>
         </thead>
@@ -72,6 +81,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
             <tr [attr.data-testid]="'rate-row-' + r.grade + '-' + (r.from ?? 'start')">
               <th scope="row">{{ r.grade }}</th>
               <td data-testid="rate-from">{{ r.from ?? 'start' }}</td>
+              <td data-testid="rate-to">{{ r.to ?? 'open' }}</td>
               <td data-testid="rate-pct">{{ r.rate }}</td>
             </tr>
           }
@@ -87,6 +97,7 @@ export class RatePanel {
   protected readonly grade = signal<string>('A');
   protected readonly pct = signal('');
   protected readonly from = signal('');
+  protected readonly to = signal('');
   protected readonly error = signal('');
   protected readonly busy = signal(false);
 
@@ -111,6 +122,11 @@ export class RatePanel {
     this.error.set('');
   }
 
+  protected onTo(e: Event): void {
+    this.to.set((e.target as HTMLInputElement).value);
+    this.error.set('');
+  }
+
   protected async submit(e: Event): Promise<void> {
     e.preventDefault();
     if (this.busy()) return;
@@ -124,9 +140,15 @@ export class RatePanel {
       this.error.set('Enter a rate of 0.00 or more, with up to two decimals.');
       return;
     }
+    const from = this.from().trim();
+    const to = this.to().trim();
+    if (from && to && to < from) {
+      this.error.set('The to-date cannot be before the from-date.');
+      return;
+    }
     this.busy.set(true);
     try {
-      await this.rates.set(this.grade(), pct, this.from().trim());
+      await this.rates.set(this.grade(), pct, from, to);
     } catch (err) {
       this.error.set(errorMessage(err, 'Could not set the rate.'));
     } finally {

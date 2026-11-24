@@ -84,7 +84,8 @@ final class Dues {
         return r > 5000 || (r == 5000 && q % 2 == 1) ? q + 1 : q;
     }
 
-    /** The grade's rate on a date in hundredths of a percent: the latest from-date on or before it. */
+    /** The grade's rate on a date in hundredths of a percent: the latest from-date on or before it;
+     *  null when there is none, or when the date is after that rate's to-date. */
     static Long rateOn(List<Rate> rates, String grade, String date) {
         Rate best = null;
         for (Rate r : rates) {
@@ -92,7 +93,8 @@ final class Dues {
             if (best == null || (best.from() == null ? "" : best.from()).compareTo(r.from() == null ? "" : r.from()) < 0)
                 best = r;
         }
-        return best == null ? null : cents(best.rate());
+        if (best == null || (best.to() != null && best.to().compareTo(date) < 0)) return null;
+        return cents(best.rate());
     }
 
     /** "12.34" as 1234; "-12.34" as -1234. */

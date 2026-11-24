@@ -10,18 +10,21 @@ export interface Rate {
   rate: string;
   /** The date it applies from (yyyy-mm-dd); null when it applies from the beginning of time. */
   from: string | null;
+  /** The date it applies through (yyyy-mm-dd); null when it is open-ended. */
+  to: string | null;
 }
 
 /** The rate (in hundredths of a percent) of a grade in force on a date: the one whose from-date is
  *  the latest on or before the date, a rate with no from-date counting as the earliest; undefined
- *  when none applies. */
+ *  when none applies, or when the date is after that rate's to-date. */
 export function rateOn(rates: Rate[], grade: string, date: string): number | undefined {
   let best: Rate | undefined;
   for (const r of rates) {
     if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
     if (!best || (best.from ?? '') < (r.from ?? '')) best = r;
   }
-  return best ? toBasisPoints(best.rate) : undefined;
+  if (!best || (best.to !== null && best.to < date)) return undefined;
+  return toBasisPoints(best.rate);
 }
 
 /** A percent with two decimals ("12.50") in hundredths of a percent. */
@@ -147,11 +150,11 @@ export class Rates {
     }
   }
 
-  async set(grade: string, rate: string, from: string): Promise<void> {
+  async set(grade: string, rate: string, from: string, to: string): Promise<void> {
     const sheet = this.session.sheetId();
     if (!sheet) throw new Error('No sheet loaded.');
     const r = await firstValueFrom(
-      this.http.put<Rate>(this.url(sheet), { grade, rate, from, user: this.session.user() ?? '' }),
+      this.http.put<Rate>(this.url(sheet), { grade, rate, from, to, user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) =>

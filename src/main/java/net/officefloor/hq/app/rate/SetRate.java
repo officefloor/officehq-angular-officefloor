@@ -17,11 +17,12 @@ public class SetRate {
         if (sheets.today(sheet) == null) throw new InvalidRateException("Load the sheet first.");
         Rollup.Snapshot before = rollup.snapshot(sheet);
         Rate saved = store.set(sheet, in);
-        if (saved.from() == null)
-            audit.change("RATE_SET", sheet, in.user(), "grade=" + saved.grade(), "rate=" + saved.rate());
-        else
-            audit.change("RATE_SET", sheet, in.user(), "grade=" + saved.grade(), "rate=" + saved.rate(),
-                    "from=" + saved.from());
+        java.util.List<String> fields = new java.util.ArrayList<>();
+        fields.add("grade=" + saved.grade());
+        fields.add("rate=" + saved.rate());
+        if (saved.from() != null) fields.add("from=" + saved.from());
+        if (saved.to() != null) fields.add("to=" + saved.to());
+        audit.change("RATE_SET", sheet, in.user(), fields.toArray(new String[0]));
         rollup.audit(sheet, in.user(), before);
         response.send(saved);
     }
