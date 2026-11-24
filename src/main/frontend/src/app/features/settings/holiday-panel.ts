@@ -5,8 +5,8 @@ import { Session, errorMessage } from '../../core/session';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** The sheet's holidays: a claim's due-by, fixed when it is created, that falls on one moves to
- *  the next day that is not a holiday. Re-read on every sheet load. */
+/** The sheet's holidays: a claim's due-by, fixed when it is created, counts its terms in business
+ *  days, skipping Saturdays, Sundays and these holidays. Re-read on every sheet load. */
 @Component({
   selector: 'app-holiday-panel',
   template: `

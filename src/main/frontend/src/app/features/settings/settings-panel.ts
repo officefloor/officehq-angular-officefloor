@@ -116,7 +116,7 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor
           [value]="fromOf('floor')"
           (input)="onFrom('floor', $event)"
         />
-        <label for="setting-terms">Terms (days from a claim's date to its due-by)</label>
+        <label for="setting-terms">Terms (business days from a claim's date to its due-by)</label>
         <input
           id="setting-terms"
           data-testid="setting-terms"

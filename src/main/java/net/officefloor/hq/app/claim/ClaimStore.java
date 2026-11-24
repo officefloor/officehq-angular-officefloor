@@ -215,20 +215,21 @@ public class ClaimStore {
         return termsForGrade(sheetId, grade, date);
     }
 
-    /** The due-by a claim of the person dated {@code date} would be fixed with: its date plus the
-     *  person's terms, moved past the sheet's holidays as they now stand. */
+    /** The due-by a claim of the person dated {@code date} would be fixed with: the terms-th
+     *  business day after its date (see {@link #businessDaysAfter}). */
     public java.time.LocalDate dueByFor(String sheetId, long personId, java.time.LocalDate date) {
-        return pastHolidays(sheetId, date.plusDays(termsFor(sheetId, personId, date)));
+        return businessDaysAfter(sheetId, date, termsFor(sheetId, personId, date));
     }
 
-    /** {@code day} when it is not one of the sheet's holidays, else the next day that is not. */
-    public java.time.LocalDate pastHolidays(String sheetId, java.time.LocalDate day) {
+    /** The {@code terms}-th business day after {@code date}: counting forward from the day after it,
+     *  skipping every Saturday, Sunday and holiday on the sheet as its list now stands. Terms of 0
+     *  leave the date itself. */
+    public java.time.LocalDate businessDaysAfter(String sheetId, java.time.LocalDate date, int terms) {
         java.util.Set<java.time.LocalDate> holidays = new java.util.HashSet<>();
-        jdbc.query("SELECT holiday_date FROM sheet_holiday WHERE sheet_id = ? AND holiday_date >= ?",
+        jdbc.query("SELECT holiday_date FROM sheet_holiday WHERE sheet_id = ? AND holiday_date > ?",
                 (org.springframework.jdbc.core.RowCallbackHandler) rs -> holidays.add(rs.getDate(1).toLocalDate()),
-                sheetId, Date.valueOf(day));
-        while (holidays.contains(day)) day = day.plusDays(1);
-        return day;
+                sheetId, Date.valueOf(date));
+        return BusinessDays.after(date, terms, holidays);
     }
 
     /** The terms in days of the grade in force on {@code date}: its own terms when recorded, else the

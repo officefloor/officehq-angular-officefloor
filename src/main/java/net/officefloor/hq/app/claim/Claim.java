@@ -8,7 +8,7 @@ package net.officefloor.hq.app.claim;
  * statement, the figure it is bound to (two decimals; null when unbound or bound with no rate), and
  * the number of the settled claim it corrects (null unless it is a correction: a negative amount),
  * and the date its rounding goes by (ISO): its own date, or for a correction the date of the claim
- * it corrects, and its due-by (ISO): fixed when it was created as its date plus the terms of its
+ * it corrects, and its due-by (ISO): fixed when it was created as the terms-th business day after its date, by the terms of its
  * person's grade in force on that date, its status log (oldest first), and the date it was last
  * deferred until (ISO; null when never deferred): an OPEN claim is deferred while the sheet's today
  * is before that date (see {@link #deferredOn}), its proofs count, and the number of the claim it

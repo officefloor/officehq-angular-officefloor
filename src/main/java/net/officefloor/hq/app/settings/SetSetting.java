@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /** PUT /api/sheets/{sheetId}/settings: change a setting (clerk-limit: an amount with up to two
  *  decimals, blank for no limit; floor: an amount with up to two decimals, the least a claim's live
- *  due can be; terms: a whole number of days, a new claim's due-by being its date plus them;
+ *  due can be; terms: a whole number of business days, a new claim's due-by being that many after its date;
  *  terms-<grade>: a whole number of days for that grade (blank: the sheet's terms); late-pct: a percent
  *  with up to two decimals, the share of an overdue claim's figure added per full 30 days overdue;
  *  policy-date: yyyy-mm-dd, blank for the sheet's today, before which a claim's date rounds half up; cap: an amount with up to two decimals, blank for no cap, the most a person's due-total can be;
