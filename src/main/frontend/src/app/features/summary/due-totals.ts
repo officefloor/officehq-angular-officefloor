@@ -281,6 +281,29 @@ export class DueTotals {
     return [...sums.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([tag, cents]) => ({ tag, cents }));
   });
 
+  /** For every calendar month (yyyy-mm, sorted) that any claim on the sheet is dated in, the due
+   *  figures in cents of the claims dated in it that count; one with no figure adds nothing. */
+  readonly byMonth = computed(() => {
+    const rates = this.rates.list();
+    const floor = this.settings.floorOn();
+    const late = this.settings.late();
+    const today = this.session.today();
+    const held = this.people.holdsById();
+    const retired = this.people.retiredById();
+    const people = new Map(this.people.list().map((p) => [p.id, p]));
+    const sums = new Map<string, number>();
+    for (const c of this.claims.list()) {
+      if (!c.date) continue;
+      const month = c.date.slice(0, 7);
+      if (!sums.has(month)) sums.set(month, 0);
+      const p = people.get(c.personId);
+      if (!p || !counts(c, held, today, retired)) continue;
+      const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
+      sums.set(month, (sums.get(month) ?? 0) + cents);
+    }
+    return [...sums.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([month, cents]) => ({ month, cents }));
+  });
+
   /** How many of the sheet's claims have each status. */
   readonly byStatus = computed(() => {
     const n = new Map<string, number>();

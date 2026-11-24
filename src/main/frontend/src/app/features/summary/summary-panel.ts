@@ -70,6 +70,23 @@ import { VoidReasons } from '../settings/void-reasons';
         </tbody>
       </table>
       <table>
+        <caption>By month (claims that count, by their date)</caption>
+        <thead>
+          <tr>
+            <th scope="col">Month</th>
+            <th scope="col">Due total</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (m of dueTotals.byMonth(); track m.month) {
+            <tr>
+              <th scope="row">{{ m.month }}</th>
+              <td [attr.data-testid]="'month-' + m.month + '-due-total'">{{ money(m.cents) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <table>
         <caption>By claim status</caption>
         <thead>
           <tr>
