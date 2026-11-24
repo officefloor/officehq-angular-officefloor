@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/people/{personId}/transfer: a steward transfers the person to another sheet.
+transfer:
+  class: net.officefloor.hq.app.person.TransferPerson
+  govern: [ transaction ]

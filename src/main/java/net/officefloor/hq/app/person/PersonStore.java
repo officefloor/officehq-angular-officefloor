@@ -359,4 +359,147 @@ public class PersonStore {
         jdbc.update("DELETE FROM person_grade WHERE person_id = ?", fromId);
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, fromId);
     }
+
+    /** Why the person cannot arrive on sheet {@code to}: their name, an alias or their contact is
+     *  already a name, alias or contact there; null when nothing is in the way. */
+    public String transferConflict(String to, Person p) {
+        if (nameInUse(to, p.name(), -1) || aliasInUse(to, p.name()))
+            return "That name is already in use on the other sheet.";
+        for (String alias : p.aliases())
+            if (nameInUse(to, alias, -1) || aliasInUse(to, alias))
+                return "An alias of the person is already in use on the other sheet.";
+        if (contactInUse(to, p.contact(), -1)) return "That contact is already in use on the other sheet.";
+        return null;
+    }
+
+    /** A person on sheet {@code to} after a transfer: their id there, and the ids there of the claims
+     *  that had a number, in the order they are to be numbered. */
+    public record Transferred(long id, List<Long> toNumber, List<String> oldNumbers) {
+    }
+
+    /** After a transfer numbered the person's claims afresh, point the claims that correct or were
+     *  split from one of them at its new number (old number to new). */
+    public void renumberLinks(String sheetId, long personId, java.util.Map<String, String> numbers) {
+        for (java.util.Map<String, Object> r : jdbc.queryForList(
+                "SELECT id, corrects_number, split_from FROM claim WHERE sheet_id = ? AND person_id = ?", sheetId, personId)) {
+            long id = ((Number) r.get("ID")).longValue();
+            String corrects = (String) r.get("CORRECTS_NUMBER");
+            String split = (String) r.get("SPLIT_FROM");
+            if (corrects != null && numbers.containsKey(corrects))
+                jdbc.update("UPDATE claim SET corrects_number = ? WHERE id = ?", numbers.get(corrects), id);
+            if (split != null && numbers.containsKey(split))
+                jdbc.update("UPDATE claim SET split_from = ? WHERE id = ?", numbers.get(split), id);
+        }
+    }
+
+    /**
+     * Move the person from sheet {@code from} to sheet {@code to}: a new person there with their name,
+     * first grade, every grade with its from-date, terms, contact and aliases; their claims with their
+     * status, dates, notes, tags, frozen figures, logs and comments (listed in the same order, after the
+     * other sheet's), each unbound from any statement, without its reference, settle batch or number.
+     * The claims that had a number are returned to be numbered on the other sheet in the order they
+     * were opened (the sheet's today when each was opened, then the order they were added). The person
+     * then leaves {@code from} entirely: statements, holds, watches, patron links (both ways), pool
+     * memberships and fixed period figures are dropped.
+     */
+    public Transferred transfer(String from, long personId, String to, String user) {
+        Person p = find(from, personId);
+        if (p == null) return null;
+        String firstGrade = jdbc.queryForObject("SELECT grade FROM person WHERE sheet_id = ? AND id = ?",
+                String.class, from, personId);
+        GeneratedKeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    "INSERT INTO person (sheet_id, name, grade, created_by, terms_days, contact) VALUES (?, ?, ?, ?, ?, ?)",
+                    new String[] {"ID"});
+            ps.setString(1, to);
+            ps.setString(2, p.name());
+            ps.setString(3, firstGrade);
+            ps.setString(4, user);
+            if (p.terms() == null) ps.setNull(5, java.sql.Types.INTEGER);
+            else ps.setInt(5, p.terms());
+            ps.setString(6, p.contact());
+            return ps;
+        }, keys);
+        long newId = Objects.requireNonNull(keys.getKey()).longValue();
+        jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date, set_by, set_at)"
+                + " SELECT ?, ?, grade, from_date, set_by, set_at FROM person_grade WHERE person_id = ?",
+                to, newId, personId);
+        jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias, created_by, created_at)"
+                + " SELECT ?, ?, alias, created_by, created_at FROM person_alias WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                to, newId, from, personId);
+        // claims, in the order they are listed, after the other sheet's
+        record Moved(long oldId, long newId, String number, java.time.LocalDate openedOn) {
+        }
+        List<java.util.Map<String, Object>> claims = jdbc.queryForList(
+                "SELECT id, number, claim_date FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY list_seq, id",
+                from, personId);
+        Long max = jdbc.queryForObject("SELECT MAX(list_seq) FROM claim WHERE sheet_id = ?", Long.class, to);
+        long seq = max == null ? 0 : max;
+        List<Moved> moved = new java.util.ArrayList<>();
+        java.util.Map<String, String> numbers = new java.util.HashMap<>();
+        for (java.util.Map<String, Object> c : claims) {
+            long oldId = ((Number) c.get("ID")).longValue();
+            seq++;
+            GeneratedKeyHolder ck = new GeneratedKeyHolder();
+            final long listSeq = seq;
+            jdbc.update(con -> {
+                PreparedStatement ps = con.prepareStatement(
+                        "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, created_at,"
+                        + " status, due_cents, opened_by, stated, stated_cents, corrects_number, due_by, deferred_until,"
+                        + " proofs, split_from, late_entry, reminded_on, tags, void_reason, edited_by, terms_days, list_seq)"
+                        + " SELECT ?, ?, amount_cents, claim_date, note, created_by, created_at,"
+                        + " status, due_cents, opened_by, FALSE, NULL, corrects_number, due_by, deferred_until,"
+                        + " proofs, split_from, late_entry, reminded_on, tags, void_reason, edited_by, terms_days, ?"
+                        + " FROM claim WHERE id = ? AND sheet_id = ?",
+                        new String[] {"ID"});
+                ps.setString(1, to);
+                ps.setLong(2, newId);
+                ps.setLong(3, listSeq);
+                ps.setLong(4, oldId);
+                ps.setString(5, from);
+                return ps;
+            }, ck);
+            long claimId = Objects.requireNonNull(ck.getKey()).longValue();
+            jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due)"
+                    + " SELECT ?, ?, status, by_user, on_date, due FROM claim_log WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
+                    to, claimId, from, oldId);
+            jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, by_user, on_date, body)"
+                    + " SELECT ?, ?, by_user, on_date, body FROM claim_comment WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
+                    to, claimId, from, oldId);
+            String tags = jdbc.queryForObject("SELECT tags FROM claim WHERE id = ?", String.class, claimId);
+            if (tags != null)
+                for (String t : tags.split(","))
+                    if (!t.isBlank())
+                        jdbc.update("MERGE INTO sheet_tag (sheet_id, tag) KEY (sheet_id, tag) VALUES (?, ?)", to, t.trim());
+            String number = (String) c.get("NUMBER");
+            if (number != null) {
+                List<java.sql.Date> opened = jdbc.queryForList("SELECT on_date FROM claim_log WHERE sheet_id = ?"
+                        + " AND claim_id = ? AND status = 'OPEN' ORDER BY id FETCH FIRST 1 ROW ONLY",
+                        java.sql.Date.class, from, oldId);
+                java.time.LocalDate on = opened.isEmpty() ? ((java.sql.Date) c.get("CLAIM_DATE")).toLocalDate()
+                        : opened.get(0).toLocalDate();
+                moved.add(new Moved(oldId, claimId, number, on));
+            }
+        }
+        moved.sort(java.util.Comparator.comparing(Moved::openedOn).thenComparingLong(Moved::oldId));
+        // the person leaves this sheet entirely
+        List<Long> oldClaims = claims.stream().map(c -> ((Number) c.get("ID")).longValue()).toList();
+        for (long claimId : oldClaims) {
+            jdbc.update("DELETE FROM claim_log WHERE claim_id = ?", claimId);
+            jdbc.update("DELETE FROM claim_comment WHERE claim_id = ?", claimId);
+        }
+        jdbc.update("DELETE FROM claim WHERE sheet_id = ? AND person_id = ?", from, personId);
+        jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", personId, personId);
+        jdbc.update("DELETE FROM pool_member WHERE person_id = ?", personId);
+        jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", personId);
+        jdbc.update("DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", from, personId);
+        jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", from, personId);
+        jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", from, personId);
+        jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", from, personId);
+        jdbc.update("DELETE FROM person_grade WHERE person_id = ?", personId);
+        jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", from, personId);
+        return new Transferred(newId, moved.stream().map(Moved::newId).toList(),
+                moved.stream().map(Moved::number).toList());
+    }
 }

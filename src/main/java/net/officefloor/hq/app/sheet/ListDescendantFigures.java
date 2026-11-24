@@ -14,7 +14,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 /**
  * GET /api/sheets/{sheetId}/descendants: a sheet's children are the sheets naming it as their parent;
  * this adds up, over its children, their children and so on (each once, the sheet itself never), the
- * number of people, the due-total and the overdue-total each of those sheets shows.
+ * number of people, the due-total and the overdue-total each of those sheets shows; with the sheet's
+ * own figures as they stand now.
  */
 public class ListDescendantFigures {
     public void list(@PathVariable("sheetId") String sheetId, JdbcTemplate jdbc, Rollup rollup,
@@ -42,7 +43,9 @@ public class ListDescendantFigures {
                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
             }
         }
+        // the sheet's own figures as they stand now, whatever date a screen views it as of
+        Rollup.Snapshot own = rollup.snapshot(root);
         response.send(new DescendantFigures(sheets, people, due.setScale(2).toPlainString(),
-                overdue.setScale(2).toPlainString()));
+                overdue.setScale(2).toPlainString(), own.people().size(), own.dueTotal(), own.overdueTotal()));
     }
 }

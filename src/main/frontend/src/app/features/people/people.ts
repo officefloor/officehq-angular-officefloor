@@ -218,6 +218,16 @@ export class People {
     );
   }
 
+  /** Transfer the person to another sheet by id (a steward only). The list is not changed here:
+   *  the person leaves with their claims, patron links and pool memberships, so the caller re-reads
+   *  those and then the people ({@link refetch}). */
+  async transfer(id: number, to: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await firstValueFrom(
+      this.http.post<Person>(`${this.url(sheet)}/${id}/transfer`, { to, user: this.session.user() ?? '' }),
+    );
+  }
+
   /** Re-read the sheet's people without clearing the list first. */
   async refetch(sheet: string): Promise<void> {
     const seq = ++this.seq;

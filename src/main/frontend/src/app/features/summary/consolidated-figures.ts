@@ -12,6 +12,9 @@ interface DescendantFigures {
   people: number;
   dueTotal: string;
   overdueTotal: string;
+  ownPeople: number;
+  ownDueTotal: string;
+  ownOverdueTotal: string;
 }
 
 /** Cents from a two-decimal amount. */
@@ -61,16 +64,25 @@ export class ConsolidatedFigures {
   private seq = 0;
 
   private readonly descendants = signal<{ people: number; due: number; overdue: number }>({ people: 0, due: 0, overdue: 0 });
+  /** The sheet's own figures as they stand now, as the server reports them: shown while the screen
+   *  views the sheet as of a date (consolidated figures are always the live ones). */
+  private readonly own = signal<{ people: number; due: number; overdue: number } | null>(null);
 
-  protected readonly peopleCount = computed(() => this.people.list().length + this.descendants().people);
-  protected readonly dueCents = computed(() => this.dueTotals.sheetDueCents() + this.descendants().due);
-  protected readonly overdueCents = computed(() => this.dueTotals.sheetOverdue().cents + this.descendants().overdue);
+  private readonly live = computed(() => !this.session.asOf());
+
+  protected readonly peopleCount = computed(() =>
+    (this.live() ? this.people.list().length : (this.own()?.people ?? 0)) + this.descendants().people);
+  protected readonly dueCents = computed(() =>
+    (this.live() ? this.dueTotals.sheetDueCents() : (this.own()?.due ?? 0)) + this.descendants().due);
+  protected readonly overdueCents = computed(() =>
+    (this.live() ? this.dueTotals.sheetOverdue().cents : (this.own()?.overdue ?? 0)) + this.descendants().overdue);
 
   constructor() {
     effect(() => {
       const id = this.session.sheetId();
       this.session.loads();
       this.session.sheetToday();
+      this.session.asOf();
       void this.reload(id);
     });
   }
@@ -78,12 +90,16 @@ export class ConsolidatedFigures {
   private async reload(sheet: string | null): Promise<void> {
     const seq = ++this.seq;
     this.descendants.set({ people: 0, due: 0, overdue: 0 });
+    this.own.set(null);
     if (!sheet) return;
     try {
       const d = await firstValueFrom(
         this.http.get<DescendantFigures>(`/api/sheets/${encodeURIComponent(sheet)}/descendants`),
       );
-      if (seq === this.seq) this.descendants.set({ people: d.people, due: cents(d.dueTotal), overdue: cents(d.overdueTotal) });
+      if (seq === this.seq) {
+        this.descendants.set({ people: d.people, due: cents(d.dueTotal), overdue: cents(d.overdueTotal) });
+        this.own.set({ people: d.ownPeople, due: cents(d.ownDueTotal), overdue: cents(d.ownOverdueTotal) });
+      }
     } catch {
       /* only the sheet's own figures show; the next load tries again */
     }

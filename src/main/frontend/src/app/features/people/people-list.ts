@@ -250,6 +250,25 @@ import { Session, errorMessage } from '../../core/session';
                 >
                   Merge
                 </button>
+                <label>
+                  <span class="visually-hidden">Transfer {{ p.name }} to sheet</span>
+                  <input
+                    type="text"
+                    data-testid="person-transfer-to"
+                    placeholder="Sheet id"
+                    #transferTo
+                    (input)="clearRowError(p.id)"
+                  />
+                </label>
+                <button
+                  type="button"
+                  data-testid="person-transfer"
+                  [attr.aria-label]="'Transfer ' + p.name + ' to the sheet entered'"
+                  [disabled]="transferring() === p.id"
+                  (click)="transfer(p.id, transferTo)"
+                >
+                  Transfer
+                </button>
                 @if (patronError()?.id === p.id) {
                   <p role="alert" data-testid="person-patron-error">{{ patronError()?.message }}</p>
                 }
@@ -364,6 +383,7 @@ export class PeopleList {
   protected readonly stating = signal<number | null>(null);
   protected readonly retiring = signal<number | null>(null);
   protected readonly merging = signal<number | null>(null);
+  protected readonly transferring = signal<number | null>(null);
   protected readonly holding = signal<number | null>(null);
   protected readonly watching = signal<number | null>(null);
   /** The refusal of the last patron added on a person's row, shown on that row. */
@@ -523,6 +543,39 @@ export class PeopleList {
       this.session.loads.update((n) => n + 1);
     } finally {
       this.merging.set(null);
+    }
+  }
+
+  /** Transfer the person to the sheet whose id was entered; a refusal is shown on the row. */
+  protected async transfer(personId: number, input: HTMLInputElement): Promise<void> {
+    if (this.transferring() !== null) return;
+    this.rowError.set(null);
+    this.clearPatronError(personId);
+    const to = input.value.trim();
+    if (!to) {
+      this.rowError.set({ id: personId, message: 'Enter the id of the sheet to transfer to.' });
+      return;
+    }
+    this.transferring.set(personId);
+    const sheet = this.session.sheetId();
+    try {
+      await this.people.transfer(personId, to);
+    } catch (err) {
+      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not transfer the person.') });
+      this.transferring.set(null);
+      return;
+    }
+    try {
+      if (sheet) {
+        // the person left with their claims, patron links and pool memberships
+        await Promise.all([this.claims.refetch(sheet), this.pools.reload(sheet)]);
+        this.statements.drop(personId);
+        await this.people.refetch(sheet);
+      }
+    } catch {
+      this.session.loads.update((n) => n + 1);
+    } finally {
+      this.transferring.set(null);
     }
   }
 
