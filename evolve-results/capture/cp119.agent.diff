@@ -1,0 +1,63 @@
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 7c02c9ce..f33e42b2 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -1,5 +1,5 @@
+ import { Component, computed, inject, signal } from '@angular/core';
+-import { Claims, money } from '../claims/claims';
++import { Claims, money, toCents } from '../claims/claims';
+ import { PersonClaims } from '../claims/person-claims';
+ import { PersonForm } from './person-form';
+ import { QuickAdd } from './quick-add';
+@@ -53,6 +53,7 @@ import { Session, errorMessage } from '../../core/session';
+               <th scope="col">Due in {{ pd.name }}</th>
+             }
+             <th scope="col">Excess</th>
++            <th scope="col">Cut total</th>
+             <th scope="col">Statements</th>
+             <th scope="col">Last stated</th>
+             <th scope="col">Stated on</th>
+@@ -98,6 +99,7 @@ import { Session, errorMessage } from '../../core/session';
+                 <td [attr.data-testid]="'person-period-' + pd.name + '-due-total'">{{ periodTotals.personPeriodShown(pd, p.id) }}</td>
+               }
+               <td data-testid="person-excess">{{ money(excessOf(p.id)) }}</td>
++              <td data-testid="person-cut-total">{{ money(cutTotals().get(p.id) ?? 0) }}</td>
+               <td data-testid="person-statement-count">{{ statements.byPerson().get(p.id)?.count ?? 0 }}</td>
+               <td data-testid="person-stated-total">{{ statements.byPerson().get(p.id)?.dueTotal ?? '' }}</td>
+               <td data-testid="person-statement-date">{{ statements.byPerson().get(p.id)?.date ?? '' }}</td>
+@@ -393,6 +395,7 @@ import { Session, errorMessage } from '../../core/session';
+       <p>Open total: <strong data-testid="rollup-open-total">{{ money(splitRollup().open) }}</strong></p>
+       <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueRollup().count }}</strong></p>
+       <p>Overdue total: <strong data-testid="rollup-overdue-total">{{ money(overdueRollup().cents) }}</strong></p>
++      <p>Cut total: <strong data-testid="rollup-cut-total">{{ money(cutRollup()) }}</strong></p>
+     </section>
+   `,
+ })
+@@ -447,6 +450,27 @@ export class PeopleList {
+     }
+   }
+ 
++  /** Each person's cut total in cents: their cuts across every pool they are a member of (a pool
++   *  showing no cut adds nothing). */
++  protected readonly cutTotals = computed(() => {
++    const totals = new Map<number, number>();
++    for (const pool of this.pools.list()) {
++      for (const m of pool.members) {
++        if (m.pool !== null || !m.cut) continue;
++        totals.set(m.personId, (totals.get(m.personId) ?? 0) + toCents(m.cut));
++      }
++    }
++    return totals;
++  });
++
++  /** The sheet's cut total in cents: everyone's cut totals added up. */
++  protected readonly cutRollup = computed(() => {
++    const ids = new Set(this.people.list().map((p) => p.id));
++    let n = 0;
++    for (const [id, cents] of this.cutTotals()) if (ids.has(id)) n += cents;
++    return n;
++  });
++
+   private readonly byId = computed(() => new Map(this.people.list().map((p) => [p.id, p])));
+ 
+   /** The other people on the sheet the person could still name as a patron. */
