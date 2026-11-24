@@ -8,8 +8,8 @@ import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 
-/** Reopen the named closed period, making its due-total live again; only the roles the permission matrix allows may (by default stewards), and a period
- *  not closed is refused. */
+/** Reopen the named closed period, making its due-total live again; only the roles the permission matrix allows may (by default stewards), a period
+ *  not closed, or locked, is refused. */
 public class ReopenPeriod {
 
     public void reopen(@PathVariable("name") String name, @Val Sheet sheet, PeriodRepository periods,
@@ -25,6 +25,9 @@ public class ReopenPeriod {
         }
         if (!period.isClosed()) {
             throw new InvalidPeriodException("The period " + period.getName() + " is not closed.");
+        }
+        if (period.isLocked()) {
+            throw new InvalidPeriodException("The period " + period.getName() + " is locked.");
         }
         period.reopen();
         periods.save(period);

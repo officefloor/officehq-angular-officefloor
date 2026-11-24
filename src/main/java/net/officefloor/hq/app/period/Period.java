@@ -38,6 +38,10 @@ public class Period {
     @Column(name = "soft_closed", nullable = false)
     private boolean softClosed;
 
+    /** True while a steward has locked the period: it then cannot be reopened. */
+    @Column(nullable = false)
+    private boolean locked;
+
     /** The most OPEN or PENDING claims a person may have in the period; null for no cap. */
     @Column(name = "claim_cap")
     private Integer cap;
@@ -173,6 +177,16 @@ public class Period {
     /** The person's due-total fixed when the period was closed: 0.00 when they had none then (added later). */
     public BigDecimal closedTotalOf(long personId) {
         return closedPersonTotals.getOrDefault(personId, BigDecimal.ZERO).setScale(2);
+    }
+
+    /** Whether a steward has locked the period: it then cannot be reopened. */
+    public boolean isLocked() {
+        return locked;
+    }
+
+    /** Lock or unlock the period. */
+    public void setLocked(boolean locked) {
+        this.locked = locked;
     }
 
     /** Reopen the period: its due-total is live again. */

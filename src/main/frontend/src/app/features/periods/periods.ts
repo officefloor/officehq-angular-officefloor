@@ -5,7 +5,7 @@ import { SheetStore } from '../../core/sheet-store';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // The sheet's periods, each with the due-total of the counting claims dated in it (fixed once it is
-// closed), whether it is closed, a button that closes it, one that soft-closes it (figures fixed, claims still changeable) and one that reopens it (stewards only), and a form that adds one.
+// closed), whether it is closed, a button that closes it, one that soft-closes it (figures fixed, claims still changeable) one that reopens it (stewards only), whether it is locked with buttons that lock and unlock it (stewards only; a locked period cannot be reopened), and a form that adds one.
 @Component({
   selector: 'app-periods',
   template: `
@@ -22,6 +22,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <th scope="col">Closed</th>
             <th scope="col">Fiscal year</th>
             <th scope="col">Open-claim cap</th>
+            <th scope="col">Locked</th>
             <th scope="col">Actions</th>
           </tr>
         </thead>
@@ -35,6 +36,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               <td data-testid="period-closed">{{ p.closed }}</td>
               <td data-testid="period-fy">{{ p.fy }}</td>
               <td data-testid="period-cap">{{ p.cap }}</td>
+              <td data-testid="period-locked">{{ p.locked }}</td>
               <td>
                 @if (p.closed !== 'yes') {
                   <button
@@ -61,6 +63,22 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
                   (click)="reopen(p.name)"
                 >
                   Reopen
+                </button>
+                <button
+                  type="button"
+                  data-testid="period-lock"
+                  [attr.aria-label]="'Lock period ' + p.name"
+                  (click)="lock(p.name)"
+                >
+                  Lock
+                </button>
+                <button
+                  type="button"
+                  data-testid="period-unlock"
+                  [attr.aria-label]="'Unlock period ' + p.name"
+                  (click)="unlock(p.name)"
+                >
+                  Unlock
                 </button>
                 @if (rowErrors()[p.name]; as rowError) {
                   <p role="alert" data-testid="period-error">{{ rowError }}</p>
@@ -319,6 +337,28 @@ export class Periods {
       const reason =
         err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
       this.setRowError(name, reason || 'The period could not be reopened.');
+    }
+  }
+
+  protected async lock(name: string): Promise<void> {
+    this.setRowError(name, '');
+    try {
+      await this.sheets.lockPeriod(name);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(name, reason || 'The period could not be locked.');
+    }
+  }
+
+  protected async unlock(name: string): Promise<void> {
+    this.setRowError(name, '');
+    try {
+      await this.sheets.unlockPeriod(name);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && typeof err.error === 'string' ? err.error : '';
+      this.setRowError(name, reason || 'The period could not be unlocked.');
     }
   }
 

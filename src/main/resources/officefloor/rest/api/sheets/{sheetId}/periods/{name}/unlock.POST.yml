@@ -1,0 +1,17 @@
+# Unlock a period, by a steward only (a locked period cannot be reopened). Anyone else, or a period
+# already unlocked, is refused (400).
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: unlock
+unlock:
+  class: net.officefloor.hq.app.period.UnlockPeriod
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.period.AuditPeriodUnlocked
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

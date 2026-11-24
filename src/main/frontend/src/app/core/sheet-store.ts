@@ -568,6 +568,8 @@ export interface PeriodDto {
   /** The classic due-total: the due of the claims in it that count by their status now (OPEN,
    *  SETTLED, PENDING); once closed, the figure fixed when it was closed. */
   classicDueTotal: string;
+  /** 'yes' while a steward has locked the period (it then cannot be reopened); else 'no'. */
+  locked: 'yes' | 'no';
 }
 
 export interface PeriodInput {
@@ -1394,6 +1396,28 @@ export class SheetStore {
     await this.apply(
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/reopen`,
+        {},
+      ),
+    );
+  }
+
+  /** Lock a period of the active sheet so it cannot be reopened. Rejects when it is already locked
+   *  or the user is not a steward. */
+  async lockPeriod(name: string): Promise<void> {
+    await this.postPeriodAction(name, 'lock');
+  }
+
+  /** Unlock a locked period of the active sheet. Rejects when it is not locked or the user is not a
+   *  steward. */
+  async unlockPeriod(name: string): Promise<void> {
+    await this.postPeriodAction(name, 'unlock');
+  }
+
+  private async postPeriodAction(name: string, action: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/${action}`,
         {},
       ),
     );
