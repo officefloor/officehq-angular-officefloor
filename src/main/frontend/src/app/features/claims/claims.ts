@@ -49,7 +49,7 @@ export interface ClaimLogEntry {
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
 /** A status change a claim's buttons ask for. */
-export type ClaimAction = 'open' | 'settle' | 'approve' | 'reject' | 'void';
+export type ClaimAction = 'open' | 'settle' | 'resettle' | 'approve' | 'reject' | 'void';
 
 /** True when the claim is OPEN or PENDING: open in every total, overdue and late-charged alike. */
 export function isOpen(c: Claim): boolean {

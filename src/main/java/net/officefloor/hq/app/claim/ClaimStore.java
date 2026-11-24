@@ -98,6 +98,12 @@ public class ClaimStore {
                 + " AND (c.opened_by IS NULL OR c.opened_by <> ?)", dueCents, id, sheetId, from, user) == 1;
     }
 
+    /** Fix a SETTLED claim's due again ({@code dueCents}, null when no figure applies); false when it is no longer SETTLED. */
+    public boolean resettle(String sheetId, long id, Long dueCents) {
+        return jdbc.update("UPDATE claim SET due_cents = ? WHERE id = ? AND sheet_id = ? AND status = 'SETTLED'",
+                dueCents, id, sheetId) == 1;
+    }
+
     /**
      * Give an opened claim its number and return it. With {@code period} null it is the sheet's next
      * sheet-wide number; otherwise the next in that period's own sequence, "<period>-<n>" (pass "" for

@@ -129,6 +129,15 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
           >
             Approve
           </button>
+          <button
+            type="button"
+            data-testid="claim-resettle"
+            [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="act(c, 'resettle')"
+          >
+            Re-settle
+          </button>
           <label>
             <span class="visually-hidden">Reason to reject claim of {{ c.amount }} on {{ c.date }}</span>
             <input
@@ -264,7 +273,7 @@ export class PersonClaims {
     this.rejectReasons.update((m) => new Map(m).set(id, reason));
   }
 
-  /** Open, settle, approve, reject or void a claim; a change its status does not allow is refused on the row. */
+  /** Open, settle, re-settle, approve, reject or void a claim; a change its status does not allow is refused on the row. */
   protected async act(c: Claim, action: ClaimAction): Promise<void> {
     if (this.acting() !== null) return;
     this.rowError.set(null);

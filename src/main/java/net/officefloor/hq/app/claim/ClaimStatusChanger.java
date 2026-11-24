@@ -25,6 +25,7 @@ final class ClaimStatusChanger {
         Claim claim = store.find(sheet, id);
         if (claim == null) throw new InvalidClaimException("No such claim on this sheet.");
         ClaimGuard.notClosed(periods, sheet, LocalDate.parse(claim.date()));
+        if ("resettle".equals(action)) return resettle(sheet, user, claim, store, settings, audit, rollup);
         String from = claim.status();
         String to;
         String event;
@@ -109,6 +110,38 @@ final class ClaimStatusChanger {
             fields[fields.length - 1] = "reason=" + reason;
         }
         audit.change(event, sheet, user, fields);
+        rollup.audit(sheet, user, before);
+        return saved;
+    }
+
+    /**
+     * Re-settle a SETTLED claim, by a steward: freeze it again at the figure it would have today as an
+     * open claim bound by no statement (today's rates, grades, floor and late charge), log a SETTLED line
+     * and write CLAIM_RESETTLED with the old and new figures.
+     */
+    private static Claim resettle(String sheet, String user, Claim claim, ClaimStore store, SettingsStore settings,
+            Audit audit, Rollup rollup) throws InvalidClaimException {
+        if (!Role.STEWARD.equals(settings.role(sheet, user)))
+            throw new InvalidClaimException("Only a steward can re-settle a claim.");
+        if (!"SETTLED".equals(claim.status()))
+            throw new InvalidClaimException("Only a settled claim can be re-settled.");
+        long id = claim.id();
+        Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
+                claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.roundOn(), claim.dueBy(),
+                claim.log());
+        Long figure = rollup.settleFigure(sheet, asOpen);
+        Long fixed = figure == null ? null : figure + rollup.lateCents(sheet, asOpen, figure);
+        Rollup.Snapshot before = rollup.snapshot(sheet);
+        if (!store.resettle(sheet, id, fixed))
+            throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
+        Claim moved = store.find(sheet, id);
+        store.log(sheet, id, "SETTLED", user, store.today(sheet), rollup.dueText(sheet, moved));
+        Claim saved = store.find(sheet, id);
+        String[] fields = claim.auditFields(store.personName(sheet, saved.personId()));
+        fields = java.util.Arrays.copyOf(fields, fields.length + 2);
+        fields[fields.length - 2] = "old=" + (claim.due() == null ? "n/a" : claim.due());
+        fields[fields.length - 1] = "new=" + (saved.due() == null ? "n/a" : saved.due());
+        audit.change("CLAIM_RESETTLED", sheet, user, fields);
         rollup.audit(sheet, user, before);
         return saved;
     }
