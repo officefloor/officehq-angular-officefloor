@@ -1,8 +1,8 @@
 import { Component, computed, inject } from '@angular/core';
-import { Claims, money } from '../claims/claims';
+import { Claims, counts, money } from '../claims/claims';
 import { PersonClaims } from '../claims/person-claims';
 import { PersonForm } from './person-form';
-import { Rates, dueCents } from '../rates/rates';
+import { Rates, claimDueCents } from '../rates/rates';
 import { People } from './people';
 
 /** The sheet's people in the order they were added, each with an edit button, their claims and
@@ -31,7 +31,7 @@ import { People } from './people';
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ p.grade }}</td>
               <td data-testid="person-claimed">{{ claimed(p.id) }}</td>
-              <td data-testid="person-due-total">{{ dueTotal(p.id, p.grade) }}</td>
+              <td data-testid="person-due-total">{{ dueTotal(p.id) }}</td>
               <td><app-person-claims [personId]="p.id" [personName]="p.name" [grade]="p.grade" /></td>
               <td>
                 <button
@@ -58,22 +58,40 @@ export class PeopleList {
   private readonly rates = inject(Rates);
   protected readonly total = computed(() => money(this.claims.totalCents()));
 
-  /** Everyone's due-total added up, skipping people whose grade has no rate. */
-  protected readonly dueRollup = computed(() => {
-    const rates = this.rates.current();
-    const claimed = this.claims.claimedCents();
-    let sum = 0;
+  /** Each person's due-total in cents: the sum of the due figures of their claims that count
+   *  (OPEN and SETTLED), 0 with none; null (n/a) when their grade has no rate today and none of
+   *  those claims keeps a settled figure. */
+  private readonly dueTotals = computed(() => {
+    const rates = this.rates.list();
+    const current = this.rates.current();
+    const byPerson = this.claims.byPerson();
+    const out = new Map<number, number | null>();
     for (const p of this.people.list()) {
-      const bp = rates.get(p.grade);
-      if (bp !== undefined) sum += dueCents(claimed.get(p.id) ?? 0, bp);
+      let sum = 0;
+      let frozen = false;
+      for (const c of byPerson.get(p.id) ?? []) {
+        if (!counts(c)) continue;
+        const cents = claimDueCents(c, p.grade, rates);
+        if (cents === undefined) continue;
+        sum += cents;
+        if (c.status === 'SETTLED' && c.due !== null) frozen = true;
+      }
+      out.set(p.id, current.has(p.grade) || frozen ? sum : null);
     }
+    return out;
+  });
+
+  /** Everyone's due-total added up, skipping those shown as n/a. */
+  protected readonly dueRollup = computed(() => {
+    let sum = 0;
+    for (const v of this.dueTotals().values()) if (v !== null) sum += v;
     return money(sum);
   });
 
-  /** The person's claimed times their grade's rate in force on the sheet's today / 100, rounded half up; n/a with no rate. */
-  protected dueTotal(personId: number, grade: string): string {
-    const bp = this.rates.current().get(grade);
-    return bp === undefined ? 'n/a' : money(dueCents(this.claims.claimedCents().get(personId) ?? 0, bp));
+  /** The sum of the person's already-rounded claim due figures; n/a as in dueTotals. */
+  protected dueTotal(personId: number): string {
+    const v = this.dueTotals().get(personId);
+    return v === null || v === undefined ? 'n/a' : money(v);
   }
 
   protected claimed(personId: number): string {

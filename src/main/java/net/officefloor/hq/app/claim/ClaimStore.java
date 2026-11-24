@@ -49,12 +49,14 @@ public class ClaimStore {
     /**
      * Settle an OPEN claim, fixing its due in the same update: its amount times its person's grade
      * rate in force on the claim's date (the latest from-date on or before it) / 100, in cents rounded
-     * half up (NULL when no rate applies). False when it is no
+     * half to even (NULL when no rate applies). False when it is no
      * longer OPEN.
      */
     public boolean settle(String sheetId, long id) {
         return jdbc.update("UPDATE claim c SET status = 'SETTLED', due_cents = ("
-                + "SELECT (c.amount_cents * r.rate_bp + 5000) / 10000 FROM person p"
+                + "SELECT CASE WHEN MOD(c.amount_cents * r.rate_bp, 10000) > 5000"
+                + " OR (MOD(c.amount_cents * r.rate_bp, 10000) = 5000 AND MOD(c.amount_cents * r.rate_bp / 10000, 2) = 1)"
+                + " THEN c.amount_cents * r.rate_bp / 10000 + 1 ELSE c.amount_cents * r.rate_bp / 10000 END FROM person p"
                 + " JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
                 + " WHERE p.id = c.person_id AND p.sheet_id = c.sheet_id"
                 + " AND (r.from_date IS NULL OR r.from_date <= c.claim_date)"

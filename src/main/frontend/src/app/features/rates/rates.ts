@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
+import { Claim, toCents } from '../claims/claims';
 
 export interface Rate {
   grade: string;
@@ -29,9 +30,22 @@ export function toBasisPoints(rate: string): number {
   return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
 }
 
-/** Cents times a rate (in hundredths of a percent) divided by 100, in cents rounded half up. */
+/** Cents times a rate (in hundredths of a percent) divided by 100, in cents rounded half to even
+ *  (1.025 becomes 1.02, 1.035 becomes 1.04). */
 export function dueCents(cents: number, bp: number): number {
-  return Number((BigInt(cents) * BigInt(bp) + 5000n) / 10000n);
+  const n = BigInt(cents) * BigInt(bp);
+  const q = n / 10000n;
+  const r = n % 10000n;
+  return Number(r > 5000n || (r === 5000n && q % 2n === 1n) ? q + 1n : q);
+}
+
+/** A claim's due figure in cents: a settled claim's frozen figure; otherwise its amount times its
+ *  person's grade rate in force on the claim's date, rounded half to even; undefined when no rate
+ *  applies. */
+export function claimDueCents(c: Claim, grade: string, rates: Rate[]): number | undefined {
+  if (c.status === 'SETTLED' && c.due !== null) return toCents(c.due);
+  const bp = rateOn(rates, grade, c.date);
+  return bp === undefined ? undefined : dueCents(toCents(c.amount), bp);
 }
 
 /** The active sheet's rates (per grade, one per from-date); re-read on every sheet load. */
