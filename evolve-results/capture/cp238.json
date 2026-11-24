@@ -1,0 +1,64 @@
+{
+  "checkpoint": 238,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp238_merge-undo",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can undo the last merge into a person on the same sheet-today it was made (a button on\nthe row; PERSON_MERGE_UNDONE name=<the person restored> from=<the person merged into>): the merged\nperson is back at the end of the list with the claims that came from them (their numbers and\nstatus as they are now) and their own aliases, which leave the other's; patron and pool changes\nstay. Any later day, anyone else, or a person with no merge to undo is refused with an error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can undo the last merge into a person on the same sheet-today it was made (a button on\nthe row; PERSON_MERGE_UNDONE name=<the person restored> from=<the person merged into>): the merged\nperson is back at the end of the list with the claims that came from them (their numbers and\nstatus as they are now) and their own aliases, which leave the other's; patron and pool changes\nstay. Any later day, anyone else, or a person with no merge to undo is refused with an error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "24b386cadc2d596765704799ff570375a131fbb5",
+  "reset_sha": "",
+  "preagent_sha": "1d794ac7fd7099e29efd473f1f5e3056c34f71e3",
+  "prev_sha": "1d794ac7fd7099e29efd473f1f5e3056c34f71e3",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4286076000000003,
+    "input_tokens": 68,
+    "output_tokens": 22266,
+    "cache_read_tokens": 1967478,
+    "cache_creation_tokens": 73690,
+    "num_turns": 35,
+    "duration_ms": 994017,
+    "duration_api_ms": 211745,
+    "model": "claude-opus-5-5",
+    "session_id": "e0706361-c437-4078-b499-6c0c6796952e",
+    "stop_reason": "success",
+    "result_text": "Undoing a merge now works, and all 4 tests in the spec pass. `bin/e2e` itself never got a clean run, though. Its health check gives up after 60 seconds, and the app took 66\u201381 seconds to start on this machine. So in `bin/e2e` the first test (sometimes the first two) failed with \"connection refused\" before the app was up. The other tests passed there. I started the app myself, waited until it was ready, and ran all 4 tests against it: all passed. I didn't change `bin/e2e`.\n\n**How it works**\n- **Merge no longer deletes the merged person.** It now hides them and records the merge: who made it, on which sheet-today, which claims moved, the merged person's own aliases, and which names were added to the other person's aliases. While hidden, the person is left out of everything that reads people. Their name is freed and their aliases are taken off them, so the name-uniqueness rules on the sheet don't clash.\n- **Undo merge** is a new button on each row (`person-merge-undo`). It undoes the last merge into that person. It's refused, with the row's `person-error` and nothing written, when:\n  - the user isn't a steward, or isn't the steward who made the merge;\n  - it's a later sheet-today than the day of the merge;\n  - the person has no merge to undo, or that merge was already undone;\n  - one of the merged person's names has been taken on the sheet since.\n- **What comes back:** the merged person, with their original id, goes back to the end of the list. The claims that came from them return as they are now, and their own aliases return too, removed from the other person's aliases. Patron, pool, period and statement changes stay. The audit file gets `PERSON_MERGE_UNDONE \u2026 name=<restored> from=<merged into>`, followed by the usual ROLLUP and TOTALS lines.\n\n**Two side effects you might not expect**\n- Only the last merge into a person can be undone, and only once. Undoing it does not make an earlier merge into that person undoable.\n- Merge used to drop the merged person's holds and contact. Now they're hidden along with the person, so an undo brings them back.\n\n**Files**\n- Database: `V114__person_merge.sql` adds a `merged_into` column to `person` and a new `person_merge` table.\n- Server: in `person/`, new `PersonMerge`, `PersonMergeRepository`, `UndoMerge` and `AuditPersonMergeUndone`. `Person` now filters out merged people and can hide and restore them, and `MergePerson` hides the person and records the merge instead of deleting.\n- Endpoint: `rest/api/sheets/{sheetId}/people/{personId}/merge-undo.POST.yml`.\n- Front end: the button and its handler in `features/people/people.ts`, and `mergeUndo` in `core/sheet-store.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4286076000000003,
+        "num_turns": 35,
+        "duration_ms": 994017,
+        "duration_api_ms": 211745,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp238.agent.jsonl",
+  "agent_diff_file": "cp238.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
