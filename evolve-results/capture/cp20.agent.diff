@@ -1,0 +1,124 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 5d66004..cc6e6f0 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -12,7 +12,7 @@ export interface Claim {
+   date: string;
+   note: string;
+   status: ClaimStatus;
+-  /** The claim's number on the sheet, given when opened; null while a draft or once voided. */
++  /** The claim's number on the sheet, given when opened; null while a draft; a voided claim keeps it. */
+   number: number | null;
+   /** The due fixed when the claim was settled (two decimals); null when not settled, or settled
+    *  while its grade had no rate (its due then stays live). */
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 4f02f13..e4a6e37 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -163,6 +163,11 @@ export class PersonClaims {
+ 
+   protected open(c: Claim): void {
+     this.rowError.set(null);
++    if (c.status !== 'DRAFT') {
++      // Only a draft can change; an open claim is voided and a new one added instead.
++      this.rowError.set({ id: c.id, message: 'Only a draft claim can be edited; void it and add a new one.' });
++      return;
++    }
+     this.editing.set(c.id);
+     this.amount.set(c.amount);
+     this.date.set(c.date);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index e20104a..fd6e66b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -61,14 +61,13 @@ public class ChangeClaimStatus {
+                 : store.changeStatus(sheet, id, from, to);
+         if (!changed)
+             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
+-        // Opening numbers the claim; voiding clears its number, but its audit line carries the one it had.
++        // Opening numbers the claim; voiding keeps its number (never reused), carried on its audit line.
+         String due = "SETTLED".equals(to) ? store.find(sheet, id).due() : claim.due();
+         Long number = claim.number();
+         if ("OPEN".equals(to)) number = store.number(sheet, id);
+         String openedBy = "OPEN".equals(to) ? user : claim.openedBy();
+         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
+                 number, due, openedBy, claim.stated(), claim.statedDue());
+-        if ("VOID".equals(to) && number != null) store.clearNumber(sheet, id);
+         Claim saved = store.find(sheet, id);
+         String[] fields = audited.auditFields(store.personName(sheet, saved.personId()));
+         if ("SETTLED".equals(to)) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index e201049..66ba188 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -2,7 +2,7 @@ package net.officefloor.hq.app.claim;
+ 
+ /**
+  * A claim as the screen shows it: its id, its person, amount (two decimals), date (ISO), note and
+- * status (DRAFT, OPEN, SETTLED or VOID), its number on the sheet (null while a draft or once voided),
++ * status (DRAFT, OPEN, SETTLED or VOID), its number on the sheet (null while a draft; a voided claim keeps it),
+  * the due fixed when it was settled (two decimals; null when not settled or settled with no rate),
+  * who opened it (null when it was never opened), whether it is bound by its person's latest
+  * statement, and the figure it is bound to (two decimals; null when unbound or bound with no rate).
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 55d36d4..2e7722a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -84,11 +84,6 @@ public class ClaimStore {
+         return number;
+     }
+ 
+-    /** Clear a claim's number (its number is not given to another claim). */
+-    public void clearNumber(String sheetId, long id) {
+-        jdbc.update("UPDATE claim SET number = NULL WHERE id = ? AND sheet_id = ?", id, sheetId);
+-    }
+-
+     /** The person's claims, newest first. */
+     public List<Claim> listOf(String sheetId, long personId) {
+         return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC",
+@@ -133,12 +128,10 @@ public class ClaimStore {
+         return new Claim(id, personId, Claim.money(in.cents()), in.date().toString(), in.note(), "DRAFT", null, null, null, false, null);
+     }
+ 
+-    /** Update a claim on the sheet; null when no such claim is on it. */
++    /** Update a DRAFT claim on the sheet; null when no such draft is on it. */
+     public Claim update(String sheetId, long id, ClaimInput in) {
+-        Claim was = find(sheetId, id);
+-        if (was == null) return null;
+-        jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
+-                in.cents(), Date.valueOf(in.date()), in.note(), id, sheetId);
+-        return find(sheetId, id);
++        int n = jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?"
++                + " AND status = 'DRAFT'", in.cents(), Date.valueOf(in.date()), in.note(), id, sheetId);
++        return n == 1 ? find(sheetId, id) : null;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/EditClaim.java b/src/main/java/net/officefloor/hq/app/claim/EditClaim.java
+index 7cb2289..00a88f7 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/EditClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/EditClaim.java
+@@ -9,7 +9,7 @@ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+-/** PUT /api/sheets/{sheetId}/claims/{claimId}: change a claim's amount, date and note. */
++/** PUT /api/sheets/{sheetId}/claims/{claimId}: change a DRAFT claim's amount, date and note. */
+ public class EditClaim {
+     public void edit(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+             @RequestBody ClaimRequest request, SheetStore sheets, ClaimStore store, Audit audit, Rollup rollup, PeriodStore periods,
+@@ -26,11 +26,14 @@ public class EditClaim {
+         }
+         Claim was = store.find(sheet, id);
+         if (was == null) throw new InvalidClaimException("No such claim on this sheet.");
++        if (!"DRAFT".equals(was.status()))
++            throw new InvalidClaimException("Only a draft claim can be edited; void it and add a new one.");
+         ClaimGuard.notClosed(periods, sheet, LocalDate.parse(was.date()));
+         ClaimGuard.notClosed(periods, sheet, in.date());
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+         Claim saved = store.update(sheet, id, in);
+-        if (saved == null) throw new InvalidClaimException("No such claim on this sheet.");
++        if (saved == null)
++            throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
+         audit.change("CLAIM_EDITED", sheet, in.user(), saved.auditFields(store.personName(sheet, saved.personId())));
+         rollup.audit(sheet, in.user(), before);
+         response.send(saved);
