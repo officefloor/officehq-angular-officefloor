@@ -3,6 +3,7 @@ package net.officefloor.hq.app.person;
 import java.sql.PreparedStatement;
 import java.util.List;
 import java.util.Objects;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
@@ -23,26 +24,47 @@ public class PersonStore {
                 sheetId);
     }
 
-    public Person add(String sheetId, PersonInput in) {
+    static final String NAME_IN_USE = "That name is already in use on this sheet.";
+
+    /** True when another person on the sheet (not {@code exceptId}) has this name, ignoring case. */
+    private boolean nameInUse(String sheetId, String name, long exceptId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND id <> ?",
+                Integer.class, sheetId, name, exceptId);
+        return n != null && n > 0;
+    }
+
+    public Person add(String sheetId, PersonInput in) throws InvalidPersonException {
+        if (nameInUse(sheetId, in.name(), -1)) throw new InvalidPersonException(NAME_IN_USE);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
-        jdbc.update(con -> {
-            PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade, created_by) VALUES (?, ?, ?, ?)",
-                    new String[] {"ID"});
-            ps.setString(1, sheetId);
-            ps.setString(2, in.name());
-            ps.setString(3, in.grade());
-            ps.setString(4, in.user());
-            return ps;
-        }, keys);
+        try {
+            jdbc.update(con -> {
+                PreparedStatement ps = con.prepareStatement(
+                        "INSERT INTO person (sheet_id, name, grade, created_by) VALUES (?, ?, ?, ?)",
+                        new String[] {"ID"});
+                ps.setString(1, sheetId);
+                ps.setString(2, in.name());
+                ps.setString(3, in.grade());
+                ps.setString(4, in.user());
+                return ps;
+            }, keys);
+        } catch (DuplicateKeyException e) {
+            throw new InvalidPersonException(NAME_IN_USE);
+        }
         long id = Objects.requireNonNull(keys.getKey()).longValue();
         return new Person(id, in.name(), in.grade());
     }
 
     /** Update a person on the sheet; null when no such person is on it. */
-    public Person update(String sheetId, long id, PersonInput in) {
-        int n = jdbc.update("UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?",
-                in.name(), in.grade(), id, sheetId);
+    public Person update(String sheetId, long id, PersonInput in) throws InvalidPersonException {
+        if (nameInUse(sheetId, in.name(), id)) throw new InvalidPersonException(NAME_IN_USE);
+        int n;
+        try {
+            n = jdbc.update("UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?",
+                    in.name(), in.grade(), id, sheetId);
+        } catch (DuplicateKeyException e) {
+            throw new InvalidPersonException(NAME_IN_USE);
+        }
         return n == 0 ? null : new Person(id, in.name(), in.grade());
     }
 }
