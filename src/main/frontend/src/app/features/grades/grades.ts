@@ -9,7 +9,7 @@ function reasonOf(err: unknown, fallback: string): string {
   return reason || fallback;
 }
 
-// The sheet's grades, each shown retired or not, and a form to retire one. A retired grade cannot be
+// The sheet's grades, each shown retired or not, a form to retire one and a form to merge one into another. A retired grade cannot be
 // chosen for a person; the people already on it keep it.
 @Component({
   selector: 'app-grades',
@@ -37,10 +37,28 @@ function reasonOf(err: unknown, fallback: string): string {
           }
         </select>
         <button type="submit" data-testid="grade-retire">Retire grade</button>
-        @if (error()) {
-          <p role="alert" data-testid="grade-error">{{ error() }}</p>
+      </form>
+      <form (submit)="merge($event)" aria-label="Merge grade">
+        <label for="grade-merge-from">Grade to merge</label>
+        <select id="grade-merge-from" data-testid="grade-merge-from" (change)="onMergeFrom($event)">
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === mergeFrom()">{{ g }}</option>
+          }
+        </select>
+        <label for="grade-merge-into">Into grade</label>
+        <select id="grade-merge-into" data-testid="grade-merge-into" (change)="onMergeInto($event)">
+          @for (g of grades; track g) {
+            <option [value]="g" [selected]="g === mergeInto()">{{ g }}</option>
+          }
+        </select>
+        <button type="submit" data-testid="grade-merge">Merge grade</button>
+        @if (merged() !== null) {
+          <p role="status">Changed <span data-testid="grade-merged">{{ merged() }}</span></p>
         }
       </form>
+      @if (error()) {
+        <p role="alert" data-testid="grade-error">{{ error() }}</p>
+      }
     </section>
   `,
 })
@@ -50,6 +68,10 @@ export class Grades {
   protected readonly retired = computed(() => this.sheets.current()?.retiredGrades ?? []);
   protected readonly grade = signal<Grade>('A');
   protected readonly error = signal('');
+  protected readonly mergeFrom = signal<Grade>('A');
+  protected readonly mergeInto = signal<Grade>('B');
+  /** How many people the last merge changed; null before one, or while one runs. */
+  protected readonly merged = signal<number | null>(null);
   private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
   private busy = false;
 
@@ -59,6 +81,9 @@ export class Grades {
       this.sheetId();
       untracked(() => {
         this.grade.set('A');
+        this.mergeFrom.set('A');
+        this.mergeInto.set('B');
+        this.merged.set(null);
         this.error.set('');
       });
     });
@@ -67,6 +92,33 @@ export class Grades {
   protected onGrade(e: Event): void {
     this.grade.set((e.target as HTMLSelectElement).value as Grade);
     this.error.set('');
+  }
+
+  protected onMergeFrom(e: Event): void {
+    this.mergeFrom.set((e.target as HTMLSelectElement).value as Grade);
+    this.error.set('');
+  }
+
+  protected onMergeInto(e: Event): void {
+    this.mergeInto.set((e.target as HTMLSelectElement).value as Grade);
+    this.error.set('');
+  }
+
+  protected async merge(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
+    // the old count goes as soon as the button is pressed, so two equal results are told apart
+    this.merged.set(null);
+    this.error.set('');
+    try {
+      this.merged.set(await this.sheets.mergeGrade(this.mergeFrom(), this.mergeInto()));
+    } catch (err) {
+      const fallback = err instanceof Error && !(err instanceof HttpErrorResponse) ? err.message : '';
+      this.error.set(reasonOf(err, fallback || 'The grade could not be merged.'));
+    } finally {
+      this.busy = false;
+    }
   }
 
   protected async retire(e: Event): Promise<void> {

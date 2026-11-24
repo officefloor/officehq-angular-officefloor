@@ -1,0 +1,19 @@
+# Merge a grade into another (body: from, into), a steward only. GRADE_MERGED, then every person whose
+# grade in force on the sheet's today is the merged grade, in list order, is given the other grade from
+# the sheet's today exactly as the person form would, each with its PERSON_EDITED line and the ROLLUP and
+# TOTALS lines it moved. The same grade twice, or anyone but a steward, is refused (400), writing nothing.
+# Answers with the sheet and how many people were given the other grade.
+validate:
+  class: net.officefloor.hq.app.person.ValidateGradeMerge
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: merge
+merge:
+  class: net.officefloor.hq.app.person.MergeGrade
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithGradeMerge
+  govern: [ transaction ]

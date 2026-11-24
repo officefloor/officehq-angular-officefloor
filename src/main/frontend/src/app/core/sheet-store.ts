@@ -1789,6 +1789,22 @@ export class SheetStore {
     );
   }
 
+  /** Merge a grade into another (a steward only): everyone whose grade in force on the sheet's today is
+   *  {@code from} is given {@code into} from the sheet's today. Answers how many people were given it.
+   *  Rejects (HTTP 400) the same grade twice, or a user who is not a steward. */
+  async mergeGrade(from: Grade, into: Grade): Promise<number> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const answer = await firstValueFrom(
+      this.http.post<{ sheet: SheetDto; merged: number }>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/grades/merge`,
+        { from, into },
+      ),
+    );
+    if (mine === this.seq) this.current.set(answer.sheet);
+    return answer.merged;
+  }
+
   /** Add a note to the sheet, by the signed-in user, dated the sheet's today. */
   async addNote(text: string): Promise<void> {
     const sheet = this.requireSheet();
