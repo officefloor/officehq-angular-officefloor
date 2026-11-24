@@ -9,7 +9,7 @@ import net.officefloor.hq.app.statement.Rollup;
 
 /**
  * Moves one claim's status (open, settle, approve, reject or void) and writes its audit records; shared by the
- * single status change and the bulk open. A refusal throws before anything is written.
+ * single status change, the bulk open and the bulk settle. A refusal throws before anything is written.
  */
 final class ClaimStatusChanger {
     private ClaimStatusChanger() {

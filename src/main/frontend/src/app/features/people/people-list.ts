@@ -174,6 +174,20 @@ import { Session, errorMessage } from '../../core/session';
           <p role="alert" data-testid="bulk-open-error">{{ bulkError() }}</p>
         }
       </div>
+      <div class="bulk-settle">
+        <button type="button" data-testid="bulk-settle" [disabled]="bulkSettling()" (click)="bulkSettle()">
+          Settle selected claims
+        </button>
+        @if (bulkSettleResult(); as r) {
+          <p role="status">
+            Settled: <strong data-testid="bulk-settled">{{ r.settled }}</strong>
+            Refused: <strong data-testid="bulk-settle-refused">{{ r.refused }}</strong>
+          </p>
+        }
+        @if (bulkSettleError()) {
+          <p role="alert" data-testid="bulk-settle-error">{{ bulkSettleError() }}</p>
+        }
+      </div>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ total() }}</strong></p>
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueRollup() }}</strong></p>
       <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueRollup().count }}</strong></p>
@@ -327,6 +341,25 @@ export class PeopleList {
       this.bulkError.set(errorMessage(err, 'Could not open the claims.'));
     } finally {
       this.bulkOpening.set(false);
+    }
+  }
+  /** How many the last bulk settle settled and refused; cleared while the next one runs. */
+  protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
+  protected readonly bulkSettleError = signal('');
+  protected readonly bulkSettling = signal(false);
+
+  /** Settle the selected claims together; a failure of the whole request is shown as an error. */
+  protected async bulkSettle(): Promise<void> {
+    if (this.bulkSettling()) return;
+    this.bulkSettleResult.set(null);
+    this.bulkSettleError.set('');
+    this.bulkSettling.set(true);
+    try {
+      this.bulkSettleResult.set(await this.claims.bulkSettle());
+    } catch (err) {
+      this.bulkSettleError.set(errorMessage(err, 'Could not settle the claims.'));
+    } finally {
+      this.bulkSettling.set(false);
     }
   }
   protected readonly total = computed(() => money(this.claims.totalCents()));

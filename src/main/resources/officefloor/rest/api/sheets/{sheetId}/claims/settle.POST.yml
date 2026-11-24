@@ -1,0 +1,6 @@
+# POST /api/sheets/{sheetId}/claims/settle: settle the selected claims together, in list order.
+settle:
+  class: net.officefloor.hq.app.claim.BulkSettleClaims
+  govern: [ transaction ]
+handle:
+  class: net.officefloor.hq.app.claim.HandleInvalidClaim
