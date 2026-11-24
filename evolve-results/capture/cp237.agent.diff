@@ -1,0 +1,142 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 48f55a6..02eb8bc 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -566,6 +566,7 @@ export interface SettingsChange {
+   permReassign?: string;
+   permClose?: string;
+   permReopen?: string;
++  permToday?: string;
+   clerkLimit?: string;
+   floor?: string;
+   terms?: string;
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 389c807..9b9e1ef 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -41,7 +41,7 @@ const FROM_FIELD: Record<DatedKey, keyof SettingsChange> = {
+   'clerk-limit-C': 'clerkLimitCFrom',
+ };
+ /** The actions of the permission matrix, the request field carrying each, and its standing rule. */
+-const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
++const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
+ type PermAction = (typeof PERM_ACTIONS)[number];
+ const PERM_FIELD: Record<PermAction, keyof SettingsChange> = {
+   open: 'permOpen',
+@@ -50,6 +50,7 @@ const PERM_FIELD: Record<PermAction, keyof SettingsChange> = {
+   reassign: 'permReassign',
+   close: 'permClose',
+   reopen: 'permReopen',
++  today: 'permToday',
+ };
+ const PERM_DEFAULT: Record<PermAction, string> = {
+   open: 'clerk and steward',
+@@ -58,8 +59,19 @@ const PERM_DEFAULT: Record<PermAction, string> = {
+   reassign: 'steward',
+   close: 'clerk and steward',
+   reopen: 'steward',
++  today: 'anyone but a viewer',
+ };
+-const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
++/** What each action of the permission matrix does, as its label reads. */
++const PERM_VERB: Record<PermAction, string> = {
++  open: 'open',
++  settle: 'settle',
++  void: 'void',
++  reassign: 'reassign',
++  close: 'close',
++  reopen: 'reopen',
++  today: "change the sheet's today",
++};
++const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '', today: '' };
+ 
+ const NO_FROM: Record<DatedKey, string> = {
+   'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'review-threshold': '',
+@@ -671,7 +683,7 @@ function reasonOf(err: unknown, fallback: string): string {
+           (focus)="parentTouched = true"
+         />
+         @for (a of permActions; track a) {
+-          <label [for]="'setting-perm-' + a">Roles that may {{ a }}, comma separated (blank: {{ permDefault[a] }})</label>
++          <label [for]="'setting-perm-' + a">Roles that may {{ permVerb[a] }}, comma separated (blank: {{ permDefault[a] }})</label>
+           <input
+             [id]="'setting-perm-' + a"
+             [attr.data-testid]="'setting-perm-' + a"
+@@ -833,6 +845,7 @@ export class Settings {
+   protected parentTouched = false;
+   protected readonly permActions = PERM_ACTIONS;
+   protected readonly permDefault = PERM_DEFAULT;
++  protected readonly permVerb = PERM_VERB;
+   protected readonly perms = computed(() => {
+     const own = this.sheets.current()?.perms ?? {};
+     const shown = { ...NO_PERMS };
+diff --git a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+index f8f504a..8622acc 100644
+--- a/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
++++ b/src/main/java/net/officefloor/hq/app/setting/SettingsRequest.java
+@@ -9,7 +9,8 @@ package net.officefloor.hq.app.setting;
+  *  from-date (clerkLimitFrom ... capFrom): yyyy-MM-dd, blank or left out for the sheet's today.
+  *  proofThreshold: up to two decimals, blank for none; dated by proofThresholdFrom like the rest.
+  *  permOpen ... permReopen: the permission matrix, the roles (clerk, steward) that may take each
+- *  action, comma separated; blank for the standing rule. Not dated.
++ *  action, comma separated; blank for the standing rule. Not dated. permToday: the roles that may
++ *  change the sheet's today, likewise (blank: anyone but a viewer).
+  *  graceDays: a whole number of days, 0 or more, blank for off. Not dated.
+  *  noteThreshold: up to two decimals, blank for none; dated by noteThresholdFrom like the rest.
+  *  entryDate: yyyy-MM-dd, blank for off: the default date of a new claim. Not dated.
+@@ -46,7 +47,7 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
+         String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla,
+         String proofKinds, String defaultGrade, String clerkLimitA, String clerkLimitB, String clerkLimitC,
+         String clerkLimitAFrom, String clerkLimitBFrom, String clerkLimitCFrom,
+-        String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
++        String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla, String permToday) {
+ 
+     /** The permission matrix entries given, by action (an entry left out is absent). */
+     public java.util.Map<String, String> perms() {
+@@ -57,6 +58,7 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
+         if (permReassign != null) m.put("reassign", permReassign);
+         if (permClose != null) m.put("close", permClose);
+         if (permReopen != null) m.put("reopen", permReopen);
++        if (permToday != null) m.put("today", permToday);
+         return m;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+index 6846735..e284a2f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+@@ -18,7 +18,12 @@ public class ApplyToday {
+ 
+     public void apply(@Val LocalDate today, @Val Sheet sheet, SheetRepository repository, ClaimRepository claims,
+             SheetHistories history, @Val RollupSnapshot before, Audit audit, HttpServletRequest http,
+-            net.officefloor.hq.app.person.PersonRepository people) {
++            net.officefloor.hq.app.person.PersonRepository people,
++            net.officefloor.hq.app.setting.SheetRoleRepository roles) throws InvalidTodayException {
++        String role = roles.roleOf(sheet.getId(), Audit.user(http));
++        if (!sheet.allows("today", role)) {
++            throw new InvalidTodayException("A " + role + " may not change the sheet's today.");
++        }
+         if (!today.equals(sheet.getToday())) {
+             String user = Audit.user(http);
+             history.hold(sheet); // the state as it stood at the end of the day left, before its snapshot lines
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 0021c42..89279c5 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -523,7 +523,7 @@ public class Sheet {
+     public static final String HALF_EVEN = "half-even";
+ 
+     /** The actions the permission matrix covers, in the order they are saved and shown. */
+-    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
++    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
+ 
+     /** The key of {@code action}'s permitted roles (not dated: recorded from the beginning of time). */
+     public static String permKey(String action) {
+@@ -531,7 +531,7 @@ public class Sheet {
+     }
+ 
+     /** The roles {@code action} is by when its entry is blank: reassign and reopen by stewards, the
+-     *  rest by clerks and stewards. */
++     *  rest (changing the sheet's today too: anyone but a viewer) by clerks and stewards. */
+     public static List<String> defaultRoles(String action) {
+         return switch (action) {
+             case "reassign", "reopen" -> List.of("steward");
