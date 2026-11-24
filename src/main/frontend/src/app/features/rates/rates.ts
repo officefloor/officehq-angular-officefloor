@@ -51,7 +51,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
       <table>
         <caption>All rates</caption>
         <thead>
-          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Rate (%)</th></tr>
+          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Rate (%)</th><th scope="col">Version</th><th scope="col">Actions</th></tr>
         </thead>
         <tbody>
           @for (r of rateRows(); track r.grade + '-' + r.from) {
@@ -61,6 +61,16 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
               <td data-testid="rate-to">{{ r.to }}</td>
               <td data-testid="rate-pct">{{ r.pct }}</td>
               <td data-testid="rate-version">{{ r.version }}</td>
+              <td>
+                <button
+                  type="button"
+                  data-testid="rate-withdraw"
+                  [attr.aria-label]="'Withdraw rate ' + r.grade + ' from ' + (r.from || 'start')"
+                  (click)="withdraw(r.grade, r.from)"
+                >
+                  Withdraw
+                </button>
+              </td>
             </tr>
           }
         </tbody>
@@ -239,6 +249,24 @@ export class Rates {
     this.busy = true;
     try {
       await this.save();
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** Withdraw the newest version of a rate; a refusal shows in the rate form's error. */
+  protected async withdraw(grade: Grade, from: string): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    this.error.set('');
+    try {
+      await this.sheets.withdrawRate(grade, from);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.error.set(reason || 'The rate could not be withdrawn.');
     } finally {
       this.busy = false;
     }

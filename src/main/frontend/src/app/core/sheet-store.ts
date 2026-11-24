@@ -1579,6 +1579,16 @@ export class SheetStore {
     );
   }
 
+  /** Withdraw the newest version of a grade's rate for a from-date ('' for the one from the start): the
+   *  version before it applies again, or with none the rate is gone. Rejects (HTTP 400) for anyone but a
+   *  steward. */
+  async withdrawRate(grade: Grade, from: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/rates/withdraw`, { grade, from }),
+    );
+  }
+
   /** Add a period to the active sheet. Rejects (HTTP 400) when its name is blank or already used,
    *  a date is not real, its from-date is after its to-date, or it overlaps another period. */
   async addPeriod(period: PeriodInput): Promise<void> {
