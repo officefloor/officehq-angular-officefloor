@@ -1,0 +1,101 @@
+package net.officefloor.hq.app.statement;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.claim.Claim;
+import net.officefloor.hq.app.claim.ClaimStore;
+import net.officefloor.hq.app.person.Person;
+import net.officefloor.hq.app.person.PersonStore;
+import net.officefloor.hq.app.rate.Rate;
+import net.officefloor.hq.app.rate.RateStore;
+import net.officefloor.hq.app.sheet.SheetStore;
+import org.springframework.stereotype.Service;
+
+/**
+ * The sheet's figures as the screen shows them: each person's claimed and due-total, and the
+ * sheet's claimed-total and due-total. A change takes a {@link #snapshot} before it alters
+ * anything and calls {@link #audit} after its own audit lines: one ROLLUP line per person whose
+ * figures moved (in the order they were added; a new person counts as moved), then a TOTALS line
+ * when the sheet's totals moved.
+ */
+@Service
+public class Rollup {
+
+    /** One person's figures: claimed (two decimals) and due-total (two decimals or n/a). */
+    public record Figures(String name, String claimed, String dueTotal) {
+    }
+
+    /** The sheet's figures at one moment: per person id (in the order added), and the totals. */
+    public record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal) {
+    }
+
+    private final SheetStore sheets;
+    private final PersonStore people;
+    private final ClaimStore claims;
+    private final RateStore rates;
+    private final Audit audit;
+
+    public Rollup(SheetStore sheets, PersonStore people, ClaimStore claims, RateStore rates, Audit audit) {
+        this.sheets = sheets;
+        this.people = people;
+        this.claims = claims;
+        this.rates = rates;
+        this.audit = audit;
+    }
+
+    /** The sheet's figures as they stand now. */
+    public Snapshot snapshot(String sheetId) {
+        LocalDate today = sheets.today(sheetId);
+        List<Rate> rateList = rates.list(sheetId);
+        Map<Long, List<Claim>> byPerson = new HashMap<>();
+        for (Claim c : claims.list(sheetId)) byPerson.computeIfAbsent(c.personId(), k -> new ArrayList<>()).add(c);
+        Map<Long, Figures> out = new LinkedHashMap<>();
+        long claimedTotal = 0;
+        long dueTotal = 0;
+        for (Person p : people.list(sheetId)) {
+            long claimed = 0;
+            long due = 0;
+            boolean fixed = false;
+            for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
+                if (!"OPEN".equals(c.status()) && !"SETTLED".equals(c.status())) continue;
+                claimed += Dues.cents(c.amount());
+                Long cents = Dues.figure(c, p.grade(), rateList);
+                if (cents == null) continue;
+                due += cents;
+                if (Dues.fixed(c)) fixed = true;
+            }
+            boolean rated = today != null && Dues.rateOn(rateList, p.grade(), today.toString()) != null;
+            claimedTotal += claimed;
+            String shownDue = "n/a";
+            if (rated || fixed) {
+                dueTotal += due;
+                shownDue = TakeStatement.money(due);
+            }
+            out.put(p.id(), new Figures(p.name(), TakeStatement.money(claimed), shownDue));
+        }
+        return new Snapshot(out, TakeStatement.money(claimedTotal), TakeStatement.money(dueTotal));
+    }
+
+    /** Record the figures that moved since {@code before}; nothing when none did. */
+    public void audit(String sheetId, String user, Snapshot before) {
+        Snapshot after = snapshot(sheetId);
+        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+            Figures now = e.getValue();
+            Figures was = before.people().get(e.getKey());
+            if (was != null && was.claimed().equals(now.claimed()) && was.dueTotal().equals(now.dueTotal()))
+                continue;
+            audit.change("ROLLUP", sheetId, user, "person=" + now.name(), "claimed=" + now.claimed(),
+                    "due-total=" + now.dueTotal());
+        }
+        if (!Objects.equals(before.claimedTotal(), after.claimedTotal())
+                || !Objects.equals(before.dueTotal(), after.dueTotal()))
+            audit.change("TOTALS", sheetId, user, "claimed-total=" + after.claimedTotal(),
+                    "due-total=" + after.dueTotal());
+    }
+}

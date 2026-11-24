@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.claim;
 
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.statement.Rollup;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -11,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public class ChangeClaimStatus {
     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
-            @RequestBody ClaimStatusRequest request, ClaimStore store, Audit audit,
+            @RequestBody ClaimStatusRequest request, ClaimStore store, Audit audit, Rollup rollup,
             ObjectResponse<Claim> response) throws InvalidClaimException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String user = request == null || request.user() == null ? "" : request.user().trim();
@@ -49,6 +50,7 @@ public class ChangeClaimStatus {
             }
             default -> throw new InvalidClaimException("Unknown claim action.");
         }
+        Rollup.Snapshot before = rollup.snapshot(sheet);
         // Only move from the status read, so a concurrent change by another user is refused.
         // Settling fixes the claim's due as it stands now; later rate changes do not alter it.
         boolean changed = "SETTLED".equals(to) ? store.settle(sheet, id, user)
@@ -71,6 +73,7 @@ public class ChangeClaimStatus {
             fields[fields.length - 1] = "due=" + (due == null ? "n/a" : due);
         }
         audit.change(event, sheet, user, fields);
+        rollup.audit(sheet, user, before);
         response.send(saved);
     }
 }

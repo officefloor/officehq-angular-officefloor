@@ -26,7 +26,7 @@ public class TakeStatement {
 
     public void take(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @RequestBody StatementRequest request, SheetStore sheets, PersonStore people, ClaimStore claims,
-            RateStore rates, StatementStore statements, Audit audit, ObjectResponse<StatementTaken> response)
+            RateStore rates, StatementStore statements, Audit audit, Rollup rollup, ObjectResponse<StatementTaken> response)
             throws InvalidPersonException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String user = request == null || request.user() == null ? "" : request.user().trim();
@@ -42,6 +42,7 @@ public class TakeStatement {
         synchronized (LOCK) {
             Person person = people.find(sheet, id);
             if (person == null) throw new InvalidPersonException("No such person on this sheet.");
+            Rollup.Snapshot before = rollup.snapshot(sheet);
             List<Rate> rateList = rates.list(sheet);
             long sum = 0;
             int counted = 0;
@@ -65,6 +66,7 @@ public class TakeStatement {
             statements.add(sheet, id, dueTotal, counted, today, user);
             audit.change("STATEMENT", sheet, user, "name=" + person.name(), "due-total=" + dueTotal,
                     "claims=" + counted);
+            rollup.audit(sheet, user, before);
             response.send(new StatementTaken(statements.of(sheet, id), claims.listOf(sheet, id)));
         }
     }

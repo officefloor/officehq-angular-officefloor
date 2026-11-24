@@ -3,6 +3,7 @@ package net.officefloor.hq.app.claim;
 import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.sheet.SheetStore;
+import net.officefloor.hq.app.statement.Rollup;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -10,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** PUT /api/sheets/{sheetId}/claims/{claimId}: change a claim's amount, date and note. */
 public class EditClaim {
     public void edit(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
-            @RequestBody ClaimRequest request, SheetStore sheets, ClaimStore store, Audit audit,
+            @RequestBody ClaimRequest request, SheetStore sheets, ClaimStore store, Audit audit, Rollup rollup,
             ObjectResponse<Claim> response) throws InvalidClaimException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         LocalDate today = sheets.today(sheet);
@@ -22,9 +23,11 @@ public class EditClaim {
         } catch (NumberFormatException e) {
             throw new InvalidClaimException("No such claim on this sheet.");
         }
+        Rollup.Snapshot before = rollup.snapshot(sheet);
         Claim saved = store.update(sheet, id, in);
         if (saved == null) throw new InvalidClaimException("No such claim on this sheet.");
         audit.change("CLAIM_EDITED", sheet, in.user(), saved.auditFields(store.personName(sheet, saved.personId())));
+        rollup.audit(sheet, in.user(), before);
         response.send(saved);
     }
 }

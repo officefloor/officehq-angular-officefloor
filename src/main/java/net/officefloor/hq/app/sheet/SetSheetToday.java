@@ -2,6 +2,7 @@ package net.officefloor.hq.app.sheet;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import net.officefloor.hq.app.statement.Rollup;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -9,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** PUT /api/sheets/{sheetId}/today: change the sheet's today and return the sheet. */
 public class SetSheetToday {
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SheetTodayRequest request,
-            SheetStore store, ObjectResponse<Sheet> response) throws InvalidSheetException {
+            SheetStore store, Rollup rollup, ObjectResponse<Sheet> response) throws InvalidSheetException {
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
         String raw = request == null || request.date() == null ? "" : request.date().trim();
@@ -21,8 +22,10 @@ public class SetSheetToday {
         } catch (DateTimeParseException e) {
             throw new InvalidSheetException("Enter a date as yyyy-mm-dd.");
         }
+        Rollup.Snapshot before = rollup.snapshot(id);
         Sheet sheet = store.setToday(id, date);
         if (sheet == null) throw new InvalidSheetException("Load the sheet first.");
+        rollup.audit(id, by, before);
         response.send(sheet);
     }
 }
