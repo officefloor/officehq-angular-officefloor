@@ -1,0 +1,104 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+index 8d36650a..218f63b2 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkSettleClaims.java
+@@ -17,8 +17,9 @@ import org.springframework.web.bind.annotation.RequestBody;
+ /**
+  * POST /api/sheets/{sheetId}/claims/settle: settle the selected claims together, by the signed-in user. They are taken in list
+  * order (people in the order they were added, each person's claims newest first), each by the rules
+- * of settling one claim: one that goes PENDING counts as settled; one that cannot be settled is left as it is
+- * and counted as refused. One that settles at least one claim is the sheet's next settle batch.
++ * of settling one claim: one that goes PENDING counts as settled. All or nothing: if any selected claim cannot be
++ * settled, none is, every one counts as refused and nothing is written. Otherwise the settle is the sheet's next
++ * settle batch, written after the claims' own lines as BATCH_SETTLED batch= count= total= (the SETTLED ones' frozen figures).
+  */
+ public class BulkSettleClaims {
+     public void settle(@PathVariable("sheetId") String sheetId, @RequestBody BulkSettleRequest request, ClaimStore store,
+@@ -33,16 +34,31 @@ public class BulkSettleClaims {
+         List<Long> ordered = new ArrayList<>();
+         for (Person p : people.list(sheet))
+             for (Claim c : store.listOf(sheet, p.id())) if (selected.contains(c.id())) ordered.add(c.id());
+-        int settled = 0;
+-        List<Claim> claims = new ArrayList<>();
++        // All or nothing: if any selected claim would be refused (a selected id not on the sheet too),
++        // none is settled, every one counts as refused and nothing is written.
++        boolean refused = ordered.size() < selected.size();
+         for (long id : ordered) {
++            if (refused) break;
+             try {
+-                claims.add(ClaimStatusChanger.change(sheet, user, "settle", id, store, periods, settings, audit, rollup));
+-                settled++;
++                ClaimStatusChanger.check(sheet, user, "settle", id, store, periods, settings, rollup);
+             } catch (InvalidClaimException e) {
+-                // left as it is: counted as refused below
++                refused = true;
+             }
+         }
++        if (refused) {
++            response.send(new BulkSettled(0, selected.size(), List.of(), null));
++            return;
++        }
++        int settled = 0;
++        List<Claim> claims = new ArrayList<>();
++        java.math.BigDecimal total = java.math.BigDecimal.ZERO;
++        for (long id : ordered) {
++            Claim c = ClaimStatusChanger.change(sheet, user, "settle", id, store, periods, settings, audit, rollup);
++            claims.add(c);
++            settled++;
++            if ("SETTLED".equals(c.status()) && c.due() != null && !"n/a".equals(c.due()))
++                total = total.add(new java.math.BigDecimal(c.due().replaceAll("[^0-9.-]", "")));
++        }
+         // A bulk settle that settles at least one claim is the sheet's next batch; each claim it settled carries its number.
+         Integer batch = null;
+         if (settled > 0) {
+@@ -54,6 +70,8 @@ public class BulkSettleClaims {
+                 marked.add(now == null ? c : now);
+             }
+             claims = marked;
++            audit.change("BATCH_SETTLED", sheet, user, "batch=" + batch, "count=" + settled,
++                    "total=" + total.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString());
+         }
+         response.send(new BulkSettled(settled, selected.size() - settled, claims, batch));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+index 440551c7..9e04bcdb 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+@@ -22,13 +22,28 @@ final class ClaimStatusChanger {
+ 
+     static Claim change(String sheet, String user, String action, String reason, long id, ClaimStore store,
+             PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup) throws InvalidClaimException {
++        return change(sheet, user, action, reason, id, store, periods, settings, audit, rollup, false);
++    }
++
++    /** Throw the refusal the change would give, writing nothing; the claim as it stands when it would go through. */
++    static Claim check(String sheet, String user, String action, long id, ClaimStore store, PeriodStore periods,
++            SettingsStore settings, Rollup rollup) throws InvalidClaimException {
++        return change(sheet, user, action, null, id, store, periods, settings, null, rollup, true);
++    }
++
++    private static Claim change(String sheet, String user, String action, String reason, long id, ClaimStore store,
++            PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup, boolean checkOnly)
++            throws InvalidClaimException {
+         // A viewer changes nothing: a single change shows the error, a bulk one counts it as refused.
+         if (settings.viewer(sheet, user)) throw new InvalidClaimException(Role.VIEWER_REFUSED);
+         if (settings.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
+         Claim claim = store.find(sheet, id);
+         if (claim == null) throw new InvalidClaimException("No such claim on this sheet.");
+         ClaimGuard.notClosed(periods, sheet, claim);
+-        if ("resettle".equals(action)) return resettle(sheet, user, claim, store, settings, audit, rollup);
++        if ("resettle".equals(action)) {
++            if (checkOnly) throw new InvalidClaimException("Unknown claim action.");
++            return resettle(sheet, user, claim, store, settings, audit, rollup);
++        }
+         String from = claim.status();
+         String to;
+         String event;
+@@ -105,6 +120,7 @@ final class ClaimStatusChanger {
+             }
+             default -> throw new InvalidClaimException("Unknown claim action.");
+         }
++        if (checkOnly) return claim;
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+         // Only move from the status read, so a concurrent change by another user is refused.
+         // Settling fixes the claim's due as it stands now; later rate changes do not alter it.
