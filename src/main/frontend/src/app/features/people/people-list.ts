@@ -283,6 +283,32 @@ import { Session, errorMessage } from '../../core/session';
           <p role="alert" data-testid="bulk-settle-error">{{ bulkSettleError() }}</p>
         }
       </div>
+      <div class="bulk-reassign">
+        <label for="bulk-reassign-to">Move selected claims to</label>
+        <select id="bulk-reassign-to" data-testid="bulk-reassign-to" #bulkReassignSel (change)="bulkReassignError.set('')">
+          <option value="">Choose a person…</option>
+          @for (p of people.list(); track p.id) {
+            <option [value]="p.id">{{ p.name }}</option>
+          }
+        </select>
+        <button
+          type="button"
+          data-testid="bulk-reassign"
+          [disabled]="bulkReassigning()"
+          (click)="bulkReassign(bulkReassignSel.value)"
+        >
+          Move selected claims
+        </button>
+        @if (bulkReassignResult(); as r) {
+          <p role="status">
+            Moved: <strong data-testid="bulk-reassigned">{{ r.reassigned }}</strong>
+            Refused: <strong data-testid="bulk-reassign-refused">{{ r.refused }}</strong>
+          </p>
+        }
+        @if (bulkReassignError()) {
+          <p role="alert" data-testid="bulk-reassign-error">{{ bulkReassignError() }}</p>
+        }
+      </div>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ total() }}</strong></p>
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueRollup() }}</strong></p>
       <p>Settled total: <strong data-testid="rollup-settled-total">{{ money(splitRollup().settled) }}</strong></p>
@@ -510,6 +536,29 @@ export class PeopleList {
       this.bulkSettleError.set(errorMessage(err, 'Could not settle the claims.'));
     } finally {
       this.bulkSettling.set(false);
+    }
+  }
+  /** How many the last bulk move moved and refused; cleared while the next one runs. */
+  protected readonly bulkReassignResult = signal<{ reassigned: number; refused: number } | null>(null);
+  protected readonly bulkReassignError = signal('');
+  protected readonly bulkReassigning = signal(false);
+
+  /** Move the selected claims to the chosen person together; a failure of the whole request is shown as an error. */
+  protected async bulkReassign(personId: string): Promise<void> {
+    if (this.bulkReassigning()) return;
+    this.bulkReassignResult.set(null);
+    this.bulkReassignError.set('');
+    if (!personId) {
+      this.bulkReassignError.set('Choose the person to move the claims to.');
+      return;
+    }
+    this.bulkReassigning.set(true);
+    try {
+      this.bulkReassignResult.set(await this.claims.bulkReassign(Number(personId)));
+    } catch (err) {
+      this.bulkReassignError.set(errorMessage(err, 'Could not move the claims.'));
+    } finally {
+      this.bulkReassigning.set(false);
     }
   }
   protected readonly total = computed(() => money(this.claims.totalCents()));

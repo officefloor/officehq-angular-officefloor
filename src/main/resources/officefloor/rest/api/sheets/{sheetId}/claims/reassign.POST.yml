@@ -1,0 +1,6 @@
+# POST /api/sheets/{sheetId}/claims/reassign: move the selected claims to one person together, in list order.
+reassign:
+  class: net.officefloor.hq.app.claim.BulkReassignClaims
+  govern: [ transaction ]
+handle:
+  class: net.officefloor.hq.app.claim.HandleInvalidClaim

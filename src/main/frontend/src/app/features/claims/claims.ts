@@ -449,6 +449,25 @@ export class Claims {
     return { settled: r.settled, refused: r.refused };
   }
 
+  /** Move the ticked claims to one person together, in list order, by the signed-in user; how many
+   *  were moved and refused. Each moved claim is listed first under its new person. */
+  async bulkReassign(personId: number): Promise<{ reassigned: number; refused: number }> {
+    const sheet = this.requireSheet();
+    const r = await firstValueFrom(
+      this.http.post<{ reassigned: number; refused: number; claims: Claim[] }>(`${this.url(sheet)}/claims/reassign`, {
+        claimIds: [...this.selected()],
+        personId,
+        user: this.session.user() ?? '',
+      }),
+    );
+    if (this.session.sheetId() === sheet) {
+      const moved = new Set(r.claims.map((c) => c.id));
+      this.list.update((l) => [...[...r.claims].reverse(), ...l.filter((x) => !moved.has(x.id))]);
+      this.selected.set(new Set());
+    }
+    return { reassigned: r.reassigned, refused: r.refused };
+  }
+
   /** Replace a person's claims with those the server now holds for them. */
   replacePerson(sheet: string, personId: number, claims: Claim[]): void {
     if (this.session.sheetId() !== sheet) return;
