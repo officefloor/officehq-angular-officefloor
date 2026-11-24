@@ -9,6 +9,8 @@ export class Session {
 
   readonly user = signal<string | null>(null);
   readonly sheetId = signal<string | null>(null);
+  /** The active sheet's today (yyyy-mm-dd): the only date the app uses, never the real clock. */
+  readonly today = signal<string | null>(null);
 
   async signIn(name: string): Promise<void> {
     const res = await firstValueFrom(this.http.post<{ name: string }>('/api/signin', { name }));
@@ -17,12 +19,30 @@ export class Session {
 
   async loadSheet(id: string): Promise<void> {
     const res = await firstValueFrom(
-      this.http.put<{ id: string }>(`/api/sheets/${encodeURIComponent(id)}`, null, {
+      this.http.put<SheetResponse>(`/api/sheets/${encodeURIComponent(id)}`, null, {
         params: { user: this.user() ?? '' },
       }),
     );
     this.sheetId.set(res.id);
+    this.today.set(res.today);
   }
+
+  async setToday(date: string): Promise<void> {
+    const id = this.sheetId();
+    if (!id) throw new Error('No sheet loaded.');
+    const res = await firstValueFrom(
+      this.http.put<SheetResponse>(`/api/sheets/${encodeURIComponent(id)}/today`, {
+        date,
+        user: this.user() ?? '',
+      }),
+    );
+    if (this.sheetId() === res.id) this.today.set(res.today);
+  }
+}
+
+interface SheetResponse {
+  id: string;
+  today: string;
 }
 
 /** The message to show for a failed request. */

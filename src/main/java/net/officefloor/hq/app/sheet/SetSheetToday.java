@@ -1,0 +1,28 @@
+package net.officefloor.hq.app.sheet;
+
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/** PUT /api/sheets/{sheetId}/today: change the sheet's today and return the sheet. */
+public class SetSheetToday {
+    public void set(@PathVariable("sheetId") String sheetId, @RequestBody SheetTodayRequest request,
+            SheetStore store, ObjectResponse<Sheet> response) throws InvalidSheetException {
+        String id = sheetId == null ? "" : sheetId.trim();
+        String by = request == null || request.user() == null ? "" : request.user().trim();
+        String raw = request == null || request.date() == null ? "" : request.date().trim();
+        if (id.isEmpty() || id.length() > 200) throw new InvalidSheetException("Enter a sheet id.");
+        if (by.isEmpty()) throw new InvalidSheetException("Sign in first.");
+        LocalDate date;
+        try {
+            date = LocalDate.parse(raw);
+        } catch (DateTimeParseException e) {
+            throw new InvalidSheetException("Enter a date as yyyy-mm-dd.");
+        }
+        Sheet sheet = store.setToday(id, date);
+        if (sheet == null) throw new InvalidSheetException("Load the sheet first.");
+        response.send(sheet);
+    }
+}

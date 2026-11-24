@@ -1,0 +1,4 @@
+# PUT /api/sheets/{sheetId}/today: change the sheet's today (the date the whole sheet works to).
+set:
+  class: net.officefloor.hq.app.sheet.SetSheetToday
+  govern: [ transaction ]
