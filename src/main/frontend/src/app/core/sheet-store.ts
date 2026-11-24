@@ -369,6 +369,8 @@ export interface SheetDto {
   escalateAfter: string;
   /** The proof kinds, comma separated ('' when none). */
   proofKinds: string;
+  /** The default grade a new person takes from the quick-add bar or a blank import grade ('' when blank: A). Not dated. */
+  defaultGrade: string;
   /** The sheet's notes, newest first: "<sheet's today when added> <user>: <text>" (under an as-of
    *  date, those added while the sheet's today was on or before it). */
   notes: string[];
@@ -522,6 +524,7 @@ export interface SettingsChange {
   alertThreshold?: string;
   escalateAfter?: string;
   proofKinds?: string;
+  defaultGrade?: string;
   reviewSla?: string;
   rounding?: string;
   roundingFrom?: string;

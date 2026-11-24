@@ -9,7 +9,7 @@ import { ImportPeopleResult, SheetStore } from '../../core/sheet-store';
   selector: 'app-import-people',
   template: `
     <form (submit)="submit($event)" aria-label="Import people">
-      <label for="import-people">Import people (name,grade,terms,contact — one per line; terms and contact may be left out)</label>
+      <label for="import-people">Import people (name,grade,terms,contact — one per line; a blank grade takes the default grade; terms and contact may be left out)</label>
       <textarea
         id="import-people"
         data-testid="import-people"

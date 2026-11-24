@@ -214,6 +214,13 @@ function reasonOf(err: unknown, fallback: string): string {
         }
       </p>
       <p>
+        Default grade of a new person:
+        <strong data-testid="setting-default-grade-current">{{ defaultGrade() }}</strong>
+        @if (defaultGrade() === '') {
+          <span>(A)</span>
+        }
+      </p>
+      <p>
         Review SLA (days):
         <strong data-testid="setting-review-sla-current">{{ reviewSla() }}</strong>
         @if (reviewSla() === '') {
@@ -529,6 +536,14 @@ function reasonOf(err: unknown, fallback: string): string {
           (input)="onReviewSla($event)"
           (focus)="reviewSlaTouched = true"
         />
+        <label for="setting-default-grade">Default grade of a new person: A, B or C (blank: A)</label>
+        <input
+          id="setting-default-grade"
+          data-testid="setting-default-grade"
+          [value]="defaultGradeField()"
+          (input)="onDefaultGrade($event)"
+          (focus)="defaultGradeTouched = true"
+        />
         <label for="setting-fiscal-start-month">Fiscal year start month (1 to 12)</label>
         <input
           id="setting-fiscal-start-month"
@@ -673,6 +688,9 @@ export class Settings {
   protected readonly proofKinds = computed(() => this.sheets.current()?.proofKinds ?? '');
   protected readonly proofKindsField = signal('');
   protected proofKindsTouched = false;
+  protected readonly defaultGrade = computed(() => this.sheets.current()?.defaultGrade ?? '');
+  protected readonly defaultGradeField = signal('');
+  protected defaultGradeTouched = false;
   protected readonly reviewSla = computed(() => this.sheets.current()?.reviewSla ?? '');
   protected readonly reviewSlaField = signal('');
   protected reviewSlaTouched = false;
@@ -755,6 +773,8 @@ export class Settings {
         this.reviewSlaTouched = false;
         this.proofKindsField.set(this.proofKinds());
         this.proofKindsTouched = false;
+        this.defaultGradeField.set(this.defaultGrade());
+        this.defaultGradeTouched = false;
         this.fiscalStartMonthField.set(this.fiscalStartMonth());
         this.fiscalStartMonthTouched = false;
         this.parentField.set(this.parent());
@@ -866,6 +886,12 @@ export class Settings {
   protected onGraceDays(e: Event): void {
     this.graceDaysField.set((e.target as HTMLInputElement).value);
     this.graceDaysTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onDefaultGrade(e: Event): void {
+    this.defaultGradeField.set((e.target as HTMLInputElement).value);
+    this.defaultGradeTouched = true;
     this.settingsError.set('');
   }
 
@@ -1059,6 +1085,11 @@ export class Settings {
         this.settingsError.set('The proof kinds must be receipt or photo, comma separated, or blank for none.');
         return;
       }
+      const defaultGrade = this.defaultGradeField().trim();
+      if (this.defaultGradeTouched && defaultGrade !== '' && !['A', 'B', 'C'].includes(defaultGrade)) {
+        this.settingsError.set('The default grade must be A, B or C, or blank for A.');
+        return;
+      }
       const pot = this.potField().trim();
       if (this.potTouched && pot !== '' && !LIMIT.test(pot)) {
         this.settingsError.set('The pot must be a number of 0.00 or more, with up to two decimals, or blank for none.');
@@ -1087,7 +1118,7 @@ export class Settings {
           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
           !this.proofThresholdTouched && !this.noteThresholdTouched && !this.reviewThresholdTouched && !this.roundingTouched && this.permTouched.size === 0 &&
           !this.graceDaysTouched && !this.entryDateTouched && this.gradeGraceTouched.size === 0 &&
-          this.gradeProofTouched.size === 0 && !this.potTouched && !this.alertThresholdTouched && !this.escalateAfterTouched && !this.reviewSlaTouched && !this.proofKindsTouched && !this.parentTouched &&
+          this.gradeProofTouched.size === 0 && !this.potTouched && !this.alertThresholdTouched && !this.escalateAfterTouched && !this.reviewSlaTouched && !this.proofKindsTouched && !this.defaultGradeTouched && !this.parentTouched &&
           !this.fiscalStartMonthTouched)
       ) {
         settings.clerkLimit = limit;
@@ -1108,6 +1139,7 @@ export class Settings {
       if (this.escalateAfterTouched) settings.escalateAfter = escalateAfter;
       if (this.reviewSlaTouched) settings.reviewSla = reviewSla;
       if (this.proofKindsTouched) settings.proofKinds = proofKinds;
+      if (this.defaultGradeTouched) settings.defaultGrade = defaultGrade;
       if (this.parentTouched) settings.parent = this.parentField().trim();
       if (this.fiscalStartMonthTouched) settings.fiscalStartMonth = fiscalStartMonth;
       if (this.entryDateTouched) settings.entryDate = entryDate;
@@ -1200,6 +1232,8 @@ export class Settings {
         this.reviewSlaField.set(this.reviewSla());
         this.proofKindsTouched = false;
         this.proofKindsField.set(this.proofKinds());
+        this.defaultGradeTouched = false;
+        this.defaultGradeField.set(this.defaultGrade());
         this.fiscalStartMonthTouched = false;
         this.fiscalStartMonthField.set(this.fiscalStartMonth());
         this.parentTouched = false;

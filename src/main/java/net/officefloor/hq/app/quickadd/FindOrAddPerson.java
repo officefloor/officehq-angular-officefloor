@@ -30,12 +30,13 @@ public class FindOrAddPerson {
         }
         if (found == null) {
             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
-            Person added = new Person(sheet.getId(), request.name(), request.grade());
+            String grade = sheet.defaultGradeOrA();
+            Person added = new Person(sheet.getId(), request.name(), grade);
             added.setPosition(people.nextPosition(sheet.getId()));
             found = people.save(added);
             people.flush(); // a refused write fails here, before anything is audited
             String user = Audit.user(http);
-            audit.change("PERSON_ADDED", sheet.getId(), user, "name=" + request.name(), "grade=" + request.grade());
+            audit.change("PERSON_ADDED", sheet.getId(), user, "name=" + request.name(), "grade=" + grade);
             RollupLines.record(before, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit,
                     user);
         }

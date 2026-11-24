@@ -645,6 +645,25 @@ public class Sheet {
                 : java.util.List.of(proofKinds.split(","));
     }
 
+    /** The default grade (null: A): the grade the quick-add bar gives a new person and an import line
+     *  with a blank grade takes. Not dated. */
+    @Column(name = "default_grade")
+    private String defaultGrade;
+
+    /** The default grade as stored, or null when blank (A). */
+    public String getDefaultGrade() {
+        return defaultGrade;
+    }
+
+    public void setDefaultGrade(String defaultGrade) {
+        this.defaultGrade = defaultGrade;
+    }
+
+    /** The grade a new person takes when none is given: the default grade, or A when blank. */
+    public String defaultGradeOrA() {
+        return defaultGrade == null || defaultGrade.isEmpty() ? "A" : defaultGrade;
+    }
+
     /** The review SLA in whole days (null: none): a REVIEW claim whose review day plus this many days
      *  is before the sheet's today is review-late. Not dated. */
     @Column(name = "review_sla")
@@ -953,6 +972,7 @@ public class Sheet {
         copy.escalateAfter = escalateAfter;
         copy.reviewSla = reviewSla;
         copy.proofKinds = proofKinds;
+        copy.defaultGrade = defaultGrade;
         copy.fiscalStartMonth = fiscalStartMonth;
         copy.parent = parent;
         copy.clonedFrom = this.id;

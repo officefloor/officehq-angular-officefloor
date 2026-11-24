@@ -58,17 +58,19 @@ public class ImportPeople {
         int added = 0;
         int updated = 0;
         for (int i = 0; i < imported.lines().size(); i++) {
-            PersonRequest request = imported.lines().get(i).person();
+            ImportedPeople.Line importedLine = imported.lines().get(i);
+            PersonRequest request = importedLine.person();
+            String grade = importedLine.gradeBlank() ? sheet.defaultGradeOrA() : request.grade();
             Person existing = matched.get(i);
             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
             if (existing == null) {
-                Person person = new Person(sheet.getId(), request.name(), request.grade());
+                Person person = new Person(sheet.getId(), request.name(), grade);
                 person.setTerms(request.termDays());
                 person.setContact(request.contact());
                 person.setPosition(people.nextPosition(sheet.getId()));
                 people.save(person);
                 people.flush();
-                List<String> fields = new ArrayList<>(List.of("name=" + request.name(), "grade=" + request.grade()));
+                List<String> fields = new ArrayList<>(List.of("name=" + request.name(), "grade=" + grade));
                 if (request.termDays() != null) {
                     fields.add("terms=" + request.termDays());
                 }
@@ -88,8 +90,8 @@ public class ImportPeople {
                 if (contactChanged) {
                     existing.setContact(request.contact());
                 }
-                if (!request.grade().equals(existing.gradeOn(today))) {
-                    existing.recordGrade(request.grade(), today);
+                if (!grade.equals(existing.gradeOn(today))) {
+                    existing.recordGrade(grade, today);
                 }
                 people.save(existing);
                 people.flush();

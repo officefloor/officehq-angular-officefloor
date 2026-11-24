@@ -38,6 +38,7 @@ public class ValidateSettings {
         String rawEscalate = request == null ? null : request.escalateAfter();
         String rawSla = request == null ? null : request.reviewSla();
         String rawKinds = request == null ? null : request.proofKinds();
+        String rawDefaultGrade = request == null ? null : request.defaultGrade();
         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
         if (request != null) {
             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
@@ -63,7 +64,7 @@ public class ValidateSettings {
                         && rawGrace == null && rawNote == null && rawEntry == null && rawGradeGrace.isEmpty()
                         && rawGradeProof.isEmpty() && rawPot == null && rawParent == null && rawFiscal == null
                         && rawAlert == null && rawRounding == null && rawReview == null && rawEscalate == null
-                        && rawSla == null && rawKinds == null);
+                        && rawSla == null && rawKinds == null && rawDefaultGrade == null);
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -316,6 +317,13 @@ public class ValidateSettings {
             }
             proofKinds = String.join(",", kinds);
         }
+        String defaultGrade = null;
+        if (rawDefaultGrade != null && !rawDefaultGrade.trim().isEmpty()) {
+            defaultGrade = rawDefaultGrade.trim();
+            if (!java.util.List.of("A", "B", "C").contains(defaultGrade)) {
+                throw new InvalidSettingException("The default grade must be A, B or C, or blank for A.");
+            }
+        }
         java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
         for (String action : Sheet.PERM_ACTIONS) {
             String raw = rawPerms.get(action);
@@ -366,7 +374,8 @@ public class ValidateSettings {
                 rawParent != null, rawParent == null || rawParent.trim().isEmpty() ? null : rawParent.trim(), fiscalStartMonth,
                 rawAlert != null, alertThreshold, rawRounding != null, rounding,
                 rawReview != null, reviewThreshold, rawEscalate != null, escalateAfter,
-                rawSla != null, reviewSla, rawKinds != null, proofKinds));
+                rawSla != null, reviewSla, rawKinds != null, proofKinds,
+                rawDefaultGrade != null, defaultGrade));
     }
 
     /** Put {@code key}'s from-date into {@code from} when one is given (blank: none, the sheet's today). */

@@ -78,6 +78,9 @@ public class ApplySettings {
         if (input.proofKindsGiven()) {
             sheet.setProofKinds(input.proofKinds());
         }
+        if (input.defaultGradeGiven()) {
+            sheet.setDefaultGrade(input.defaultGrade());
+        }
         if (input.fiscalStartMonth() != null) {
             sheet.setFiscalStartMonth(input.fiscalStartMonth());
         }

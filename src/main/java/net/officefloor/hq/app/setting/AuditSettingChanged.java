@@ -93,6 +93,10 @@ public class AuditSettingChanged {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=proof-kinds",
                     "value=" + (input.proofKinds() == null ? "" : input.proofKinds()));
         }
+        if (input.defaultGradeGiven()) {
+            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=default-grade",
+                    "value=" + (input.defaultGrade() == null ? "" : input.defaultGrade()));
+        }
         if (input.fiscalStartMonth() != null) {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=fiscal-start-month",
                     "value=" + input.fiscalStartMonth());

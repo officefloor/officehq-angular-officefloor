@@ -26,9 +26,11 @@ public class ValidateImportPeople {
             }
             int number = i + 1;
             String[] fields = line.split(",", 4);
+            String rawGrade = fields.length > 1 ? fields[1] : "";
+            boolean gradeBlank = rawGrade.trim().isEmpty();
             PersonRequest person;
             try {
-                person = PersonChecks.check(new PersonRequest(fields[0], fields.length > 1 ? fields[1] : "", null,
+                person = PersonChecks.check(new PersonRequest(fields[0], gradeBlank ? "A" : rawGrade, null,
                         "", null, fields.length > 2 ? fields[2] : "", null, fields.length > 3 ? fields[3] : null, null, null, null));
             } catch (InvalidPersonException e) {
                 throw new InvalidPersonException("Line " + number + ": " + e.getMessage());
@@ -40,7 +42,7 @@ public class ValidateImportPeople {
                 throw new InvalidPersonException("Line " + number + ": the contact " + person.contact()
                         + " is already in this paste.");
             }
-            lines.add(new ImportedPeople.Line(number, person));
+            lines.add(new ImportedPeople.Line(number, person, gradeBlank));
         }
         if (lines.isEmpty()) {
             throw new InvalidPersonException("Paste at least one line of name,grade,terms,contact.");
