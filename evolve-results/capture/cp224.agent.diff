@@ -1,0 +1,136 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 6df6bd0..9dee763 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -133,7 +133,7 @@ export interface PersonDto {
+   patrons: string;
+   /** The patrons' settled figures over their SETTLED claims dated within the 90 days up to the sheet's today (0.00 with none). */
+   backing: string;
+-  /** How far the sum of their due figures is above the sheet's cap (0.00 when not). */
++  /** How far the sum of their due figures is above the sheet's cap less their cut total (not below 0.00; 0.00 when not). */
+   excess: string;
+   /** The person's due-total for each of the sheet's periods, by from-date (fixed once closed). */
+   periodTotals: PersonPeriodTotalDto[];
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 23858ee..593304f 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -26,7 +26,7 @@ import net.officefloor.hq.app.statement.Statement;
+  *  it is overdue. patrons are the names of the people they named as patrons (sorted, comma and
+  *  space separated) and backing the sum of those patrons' recent SETTLED claims' frozen figures (see
+  *  {@link #withPatrons}). excess is how far the sum of their due figures is above the sheet's
+- *  cap in force on its today (0.00 when not, see {@link #withCap}). terms are the person's own terms in days ("" when none). periodTotals are their due-totals for each of the
++ *  cap in force on its today less their cut total (0.00 when not, see {@link #withCap}). terms are the person's own terms in days ("" when none). periodTotals are their due-totals for each of the
+  *  sheet's periods (see {@link #withPeriodTotals}). active is yes when they have an OPEN or PENDING
+  *  claim that counts dated within the 30 days up to and including the sheet's today, else no.
+  *  aged0to30, aged31to60 and aged61 split the due of their OPEN and PENDING claims that count by
+@@ -196,20 +196,21 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         return out;
+     }
+ 
+-    /** The person with their due-total held to the sheet's {@code cap} (null: no cap): above it, the
+-     *  due-total shows the cap and excess the difference; otherwise excess is 0.00. An n/a due-total
+-     *  is not capped. */
+-    public PersonResponse withCap(BigDecimal cap) {
++    /** The person with their due-total held to the sheet's {@code cap} (null: no cap) less their
++     *  {@code cutTotal} (not below 0.00): above that limit, the due-total shows the limit and excess what
++     *  the due-total exceeds it by; otherwise excess is 0.00. An n/a due-total is not capped. */
++    public PersonResponse withCap(BigDecimal cap, BigDecimal cutTotal) {
+         if (cap == null || "n/a".equals(dueTotal)) {
+             return this;
+         }
++        BigDecimal limit = cap.subtract(cutTotal == null ? BigDecimal.ZERO : cutTotal).max(BigDecimal.ZERO);
+         BigDecimal sum = new BigDecimal(dueTotal);
+-        if (sum.compareTo(cap) <= 0) {
++        if (sum.compareTo(limit) <= 0) {
+             return this;
+         }
+-        return new PersonResponse(id, name, grade, version, claimed, claims, cap.setScale(2).toPlainString(),
++        return new PersonResponse(id, name, grade, version, claimed, claims, limit.setScale(2).toPlainString(),
+                 statementCount, statedTotal, statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal,
+-                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal);
++                patrons, backing, holds, sum.subtract(limit).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal);
+     }
+ 
+     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 0f34e90..73b290c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -183,7 +183,10 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 .map(p -> PersonResponse.from(p, byPerson.getOrDefault(p.getId(), List.of()), rates, sheet,
+                         statementsOf.getOrDefault(p.getId(), List.of()), periods))
+                 .toList(), people, claims, today).stream()
+-                .map(p -> p.withCap(sheet.getCap()))
++                .toList();
++        Map<Long, BigDecimal> cutsOf = cutTotals(pools(sheet, people));
++        shown = shown.stream()
++                .map(p -> p.withCap(sheet.getCap(), cutsOf.getOrDefault(p.id(), BigDecimal.ZERO)))
+                 .toList();
+         Map<Long, PersonResponse> byId = shown.stream()
+                 .collect(Collectors.toMap(PersonResponse::id, p -> p));
+@@ -340,6 +343,26 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         return pool.name() + "\n" + (m.memberPool().isEmpty() ? String.valueOf(m.personId()) : "pool-" + m.memberPool());
+     }
+ 
++    /** Each person's cut total: their cuts added up across every pool they are a member of (a pool
++     *  showing no cuts adds nothing), by person id. */
++    public static Map<Long, BigDecimal> cutTotals(List<PoolRow> pools) {
++        Map<Long, BigDecimal> out = new java.util.HashMap<>();
++        for (PoolRow pool : pools) {
++            for (PoolMemberRow m : pool.members()) {
++                if (!m.memberPool().isEmpty() || m.cut().isEmpty()) {
++                    continue;
++                }
++                out.merge(m.personId(), new BigDecimal(m.cut()), BigDecimal::add);
++            }
++        }
++        return out;
++    }
++
++    /** As {@link #cutTotals(List)} for the {@code sheet}'s pools among {@code people}. */
++    public static Map<Long, BigDecimal> cutTotals(Sheet sheet, List<Person> people) {
++        return cutTotals(pools(sheet, people));
++    }
++
+     private static final BigDecimal FULL_SHARE = new BigDecimal("100.00");
+ 
+     /** A pool worked out: its members shown, whether each is retired, total, balanced and cuts (null: none). */
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index 5d6c83e..6201d36 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -33,6 +33,7 @@ public class TakeStatement {
+     public void take(@Val Sheet sheet, @Val Person person, @Val StatementAsOf asOf, ClaimRepository claims,
+             RateRepository rates, StatementRepository statements, SheetHistoryRepository history,
+             net.officefloor.hq.app.history.SheetHistories histories,
++            net.officefloor.hq.app.person.PersonRepository people,
+             Out<Statement> statementOut) throws StatementRefusedException {
+         LocalDate today = sheet.getToday();
+         LocalDate date = asOf.date() == null ? today : asOf.date();
+@@ -46,6 +47,7 @@ public class TakeStatement {
+         Person basisPerson = person;
+         List<Claim> basisClaims = theirs;
+         List<Rate> basisRates = rates.findInForce(sheet.getId());
++        List<Person> basisPeople = people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId());
+         if (date.isBefore(today)) {
+             SheetHistory held = history.findFirstBySheetIdAndHeldOnLessThanEqualOrderByIdDesc(sheet.getId(), date)
+                     .orElseThrow(() -> new StatementRefusedException(
+@@ -56,6 +58,7 @@ public class TakeStatement {
+                 throw new StatementRefusedException(person.getName() + " was not on the sheet on " + date + ".");
+             }
+             basisSheet = state.sheet;
++            basisPeople = state.people;
+             basisSheet.setToday(date); // the as-of date stands in for the sheet's today
+             basisClaims = state.claimsOf(person.getId());
+             basisRates = new java.util.ArrayList<>(state.rates);
+@@ -63,7 +66,8 @@ public class TakeStatement {
+         }
+ 
+         String dueTotal = PersonResponse.from(basisPerson, basisClaims, basisRates, basisSheet, List.of(), List.of())
+-                .withCap(basisSheet.getCap()).dueTotal();
++                .withCap(basisSheet.getCap(), net.officefloor.hq.app.sheet.SheetResponse.cutTotals(basisSheet, basisPeople)
++                        .getOrDefault(basisPerson.getId(), BigDecimal.ZERO)).dueTotal();
+         Map<Long, BigDecimal> figures = new HashMap<>();
+         for (Claim claim : basisClaims) {
+             if (claim.countsFor(basisPerson, date)) {
