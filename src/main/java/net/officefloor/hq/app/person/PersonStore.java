@@ -279,6 +279,16 @@ public class PersonStore {
         if (contactInUse(sheetId, in.contact(), -1)) throw new InvalidPersonException(CONTACT_IN_USE);
     }
 
+    /** Refuse, writing nothing, an edit of {@code current} to {@code in} that the person form's
+     *  update would refuse: a name or contact in use by another person, or a name or alias clashing
+     *  with another sheet of the sheet's tree. */
+    public void checkEdit(String sheetId, Person current, PersonInput in) throws InvalidPersonException {
+        if (nameInUse(sheetId, in.name(), current.id()) || aliasInUse(sheetId, in.name()))
+            throw new InvalidPersonException(NAME_IN_USE);
+        if (clashes(in.name(), current.aliases(), treeNames(sheetId))) throw new InvalidPersonException(NAME_IN_TREE);
+        if (contactInUse(sheetId, in.contact(), current.id())) throw new InvalidPersonException(CONTACT_IN_USE);
+    }
+
     public Person add(String sheetId, PersonInput in) throws InvalidPersonException {
         checkAdd(sheetId, in);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
