@@ -1,6 +1,7 @@
 import { Component, computed, effect, inject, isSignal, signal, untracked, WritableSignal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { SettingsChange, SheetStore } from '../../core/sheet-store';
+import { downloadCsv } from '../../core/csv';
 
 const LIMIT = /^\d{1,10}(\.\d{1,2})?$/;
 const DAYS = /^\d{1,5}$/;
@@ -257,6 +258,7 @@ function reasonOf(err: unknown, fallback: string): string {
         Policy version:
         <strong data-testid="policy-version">{{ policyVersion() }}</strong>
         <button type="button" data-testid="policy-show" (click)="policyShown.set(true)">Show policy versions</button>
+        <button type="button" data-testid="export-policy" (click)="exportPolicy()">Export policy versions (CSV)</button>
       </p>
       @if (policyShown()) {
         <ul aria-label="Policy versions">
@@ -838,6 +840,14 @@ export class Settings {
   protected readonly policyVersion = computed(() => this.sheets.current()?.policyVersion ?? '0');
   protected readonly policyLines = computed(() => this.sheets.current()?.policyLines ?? []);
   protected readonly policyShown = signal(false);
+
+  /** Downloads the policy versions, oldest first, as a CSV file: each with its claims' count and the
+   *  due of those that count, added up. */
+  protected exportPolicy(): void {
+    const rows = this.sheets.current()?.policyRows ?? [];
+    downloadCsv([['version', 'from', 'key', 'value', 'claims', 'due-total'], ...rows],
+      'policy-' + (this.sheetId() || 'sheet') + '.csv');
+  }
   protected readonly pendingSla = computed(() => this.sheets.current()?.pendingSla ?? '');
   protected readonly pendingSlaField = signal('');
   protected pendingSlaTouched = false;

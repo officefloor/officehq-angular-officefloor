@@ -424,6 +424,8 @@ export interface SheetDto {
   /** The policy versions, oldest first, each as "<version> <from-date or start> <key>=<value> <count of
    *  claims whose policy version it is>". */
   policyLines: string[];
+  /** The policy versions as export rows: version, from, key, value, claims, due-total. */
+  policyRows: string[][];
   /** The most OPEN or PENDING claims a person may have, a whole number ('' when none). Not dated. */
   maxOpen: string;
   /** The sheet's retired grades, sorted: none of them can be chosen for a person. */
