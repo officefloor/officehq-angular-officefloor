@@ -30,7 +30,7 @@ public class EditPerson {
         if (today == null) throw new InvalidPersonException("Load the sheet first.");
         Rollup.Snapshot before = rollup.snapshot(sheet);
         Person was = store.find(sheet, id);
-        Person saved = store.update(sheet, id, request.version(), in, today);
+        Person saved = store.update(sheet, id, request.version(), in, today, true);
         if (saved == null) throw new InvalidPersonException("No such person on this sheet.");
         Integer had = was == null ? null : was.terms();
         java.util.List<String> fields = new java.util.ArrayList<>(

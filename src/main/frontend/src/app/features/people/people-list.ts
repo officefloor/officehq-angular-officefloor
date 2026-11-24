@@ -62,6 +62,7 @@ import { Session, errorMessage } from '../../core/session';
             <th scope="col">Overdue</th>
             <th scope="col">Overdue total</th>
             <th scope="col">Aliases</th>
+            <th scope="col">Clashing</th>
             <th scope="col">Patrons</th>
             <th scope="col">Backing</th>
             <th scope="col">Claims</th>
@@ -127,6 +128,7 @@ import { Session, errorMessage } from '../../core/session';
               <td data-testid="person-overdue-count">{{ overdueOf(p.id).count }}</td>
               <td data-testid="person-overdue-total">{{ money(overdueOf(p.id).cents) }}</td>
               <td data-testid="person-aliases">{{ aliasNames(p) }}</td>
+              <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
               <td data-testid="person-patrons">{{ patronNames(p) }}</td>
               <td data-testid="person-backing">{{ backing(p) }}</td>
               <td><app-person-claims [personId]="p.id" [personName]="p.name" [person]="p" /></td>

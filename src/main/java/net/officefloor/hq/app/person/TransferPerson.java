@@ -43,8 +43,8 @@ public class TransferPerson {
         if (person.retiredFrom() != null) throw new InvalidPersonException("A retired person cannot be transferred.");
         if (to.isEmpty()) throw new InvalidPersonException("Enter the id of the sheet to transfer to.");
         if (to.equals(sheet)) throw new InvalidPersonException("Choose another sheet than this one.");
-        LocalDate otherToday = sheets.today(to);
-        if (otherToday == null) throw new InvalidPersonException("No sheet has that id.");
+        // a sheet id never used starts an empty sheet, as loading it would
+        sheets.open(to, user);
         if (roles.archived(to)) throw new InvalidPersonException("The other sheet is archived; nothing on it can change.");
         String conflict = store.transferConflict(to, person);
         if (conflict != null) throw new InvalidPersonException(conflict);

@@ -48,9 +48,78 @@ public class PersonStore {
                             .add(rs.getString("alias"));
                 }, sheetId);
         String today = today(sheetId);
+        java.util.Set<String> treeNames = treeNames(sheetId);
         return people.stream().map(p -> complete(p, patrons.getOrDefault(p.id(), List.of()),
                 grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()),
-                aliases.getOrDefault(p.id(), List.of()), today)).toList();
+                aliases.getOrDefault(p.id(), List.of()), today))
+                .map(p -> withClashing(p, treeNames)).toList();
+    }
+
+    /** The person, showing whether their name or an alias is used as a name or alias on another
+     *  sheet of the tree, whose names (lower-cased) are {@code treeNames}. */
+    private static Person withClashing(Person p, java.util.Set<String> treeNames) {
+        boolean clash = clashes(p.name(), p.aliases(), treeNames);
+        return new Person(p.id(), p.name(), p.grade(), p.version(), p.retiredFrom(), p.held(), p.patrons(),
+                p.grades(), p.holds(), p.terms(), p.contact(), p.aliases(), clash);
+    }
+
+    private static boolean clashes(String name, List<String> aliases, java.util.Set<String> treeNames) {
+        if (treeNames.isEmpty()) return false;
+        if (name != null && treeNames.contains(key(name))) return true;
+        for (String a : aliases) if (treeNames.contains(key(a))) return true;
+        return false;
+    }
+
+    private static String key(String name) {
+        return name.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** The other sheets of the sheet's tree, among the sheets that exist: its ancestors (walking up
+     *  the parent links), and its descendants and theirs. */
+    public java.util.Set<String> treeSheets(String sheetId) {
+        java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+        seen.add(sheetId);
+        String at = parentOf(sheetId);
+        while (at != null && seen.add(at)) at = parentOf(at);
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
+        queue.add(sheetId);
+        while (!queue.isEmpty()) {
+            String parent = queue.poll();
+            for (String child : jdbc.queryForList("SELECT id FROM sheet WHERE parent_id = ? ORDER BY id",
+                    String.class, parent))
+                if (seen.add(child)) queue.add(child);
+        }
+        seen.remove(sheetId);
+        java.util.Set<String> existing = new java.util.LinkedHashSet<>();
+        for (String s : seen) {
+            Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, s);
+            if (n != null && n > 0) existing.add(s);
+        }
+        return existing;
+    }
+
+    private String parentOf(String sheetId) {
+        List<String> found = jdbc.queryForList("SELECT parent_id FROM sheet WHERE id = ?", String.class, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Every name and alias (lower-cased) in use on the other sheets of the sheet's tree. */
+    private java.util.Set<String> treeNames(String sheetId) {
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (String s : treeSheets(sheetId)) {
+            for (String n : jdbc.queryForList("SELECT name FROM person WHERE sheet_id = ?", String.class, s))
+                names.add(key(n));
+            for (String a : jdbc.queryForList("SELECT alias FROM person_alias WHERE sheet_id = ?", String.class, s))
+                names.add(key(a));
+        }
+        return names;
+    }
+
+    static final String NAME_IN_TREE = "That name is already in use on a sheet of this sheet's tree.";
+
+    /** True when this name is a name or alias on another sheet of the sheet's tree, ignoring case. */
+    public boolean usedInTree(String sheetId, String name) {
+        return name != null && treeNames(sheetId).contains(key(name));
     }
 
     /** The person with their patrons and grades, showing the grade in force on {@code today}. */
@@ -60,7 +129,7 @@ public class PersonStore {
         String shown = GradeFrom.on(all, today);
         return new Person(p.id(), p.name(), shown == null ? p.grade() : shown, p.version(), p.retiredFrom(),
                 !holds.isEmpty(), List.copyOf(patrons), all, List.copyOf(holds), p.terms(), p.contact(),
-                List.copyOf(aliases));
+                List.copyOf(aliases), false);
     }
 
     private static Hold holdRow(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -92,8 +161,8 @@ public class PersonStore {
     }
 
     private Person complete(String sheetId, Person p) {
-        return complete(p, patronsOf(sheetId, p.id()), gradesOf(sheetId, p.id()), holdsOf(sheetId, p.id()),
-                aliasesOf(sheetId, p.id()), today(sheetId));
+        return withClashing(complete(p, patronsOf(sheetId, p.id()), gradesOf(sheetId, p.id()), holdsOf(sheetId, p.id()),
+                aliasesOf(sheetId, p.id()), today(sheetId)), treeNames(sheetId));
     }
 
     /** Record the person's grade from {@code from} (null: from the beginning of time), replacing the
@@ -119,6 +188,7 @@ public class PersonStore {
     public Person addAlias(String sheetId, long id, String alias, String user) throws InvalidPersonException {
         if (nameInUse(sheetId, alias, -1) || aliasInUse(sheetId, alias))
             throw new InvalidPersonException(NAME_IN_USE);
+        if (usedInTree(sheetId, alias)) throw new InvalidPersonException(NAME_IN_TREE);
         try {
             jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias, created_by) VALUES (?, ?, ?, ?)",
                     sheetId, id, alias, user);
@@ -156,7 +226,7 @@ public class PersonStore {
         java.sql.Date retired = rs.getDate("retired_from");
         return new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
                 retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
-                rs.getObject("terms_days") == null ? null : rs.getInt("terms_days"), rs.getString("contact"), List.of());
+                rs.getObject("terms_days") == null ? null : rs.getInt("terms_days"), rs.getString("contact"), List.of(), false);
     }
 
     /** The person as stored on the sheet; null when no such person is on it. */
@@ -204,6 +274,7 @@ public class PersonStore {
     public Person add(String sheetId, PersonInput in) throws InvalidPersonException {
         if (nameInUse(sheetId, in.name(), -1) || aliasInUse(sheetId, in.name()))
             throw new InvalidPersonException(NAME_IN_USE);
+        if (usedInTree(sheetId, in.name())) throw new InvalidPersonException(NAME_IN_TREE);
         if (contactInUse(sheetId, in.contact(), -1)) throw new InvalidPersonException(CONTACT_IN_USE);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         try {
@@ -234,11 +305,21 @@ public class PersonStore {
      *  null when no such person is on it. Refused, writing nothing, when someone else saved it since. */
     public Person update(String sheetId, long id, long version, PersonInput in, java.time.LocalDate today)
             throws InvalidPersonException, PersonConflictException {
+        return update(sheetId, id, version, in, today, false);
+    }
+
+    /** As {@link #update(String, long, long, PersonInput, java.time.LocalDate)}; with {@code treeChecked}
+     *  (the person form) also refused while the new name, or any alias the person keeps, is a name or
+     *  alias on another sheet of the sheet's tree. */
+    public Person update(String sheetId, long id, long version, PersonInput in, java.time.LocalDate today,
+            boolean treeChecked) throws InvalidPersonException, PersonConflictException {
         Person current = find(sheetId, id);
         if (current == null) return null;
         if (current.version() != version) throw new PersonConflictException(current);
         if (nameInUse(sheetId, in.name(), id) || aliasInUse(sheetId, in.name()))
             throw new InvalidPersonException(NAME_IN_USE);
+        if (treeChecked && clashes(in.name(), current.aliases(), treeNames(sheetId)))
+            throw new InvalidPersonException(NAME_IN_TREE);
         if (contactInUse(sheetId, in.contact(), id)) throw new InvalidPersonException(CONTACT_IN_USE);
         int n;
         try {

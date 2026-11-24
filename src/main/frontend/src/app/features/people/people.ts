@@ -51,6 +51,8 @@ export interface Person {
   contact: string | null;
   /** The person's aliases (trimmed), sorted as names are compared. */
   aliases: string[];
+  /** Whether the person's name or an alias is a name or alias on another sheet of the sheet's tree. */
+  clashing?: boolean;
 }
 
 /** The person's grade in force on a date (yyyy-mm-dd): the recorded one with the latest from-date
