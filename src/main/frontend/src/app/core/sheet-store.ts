@@ -41,6 +41,10 @@ export interface ClaimDto {
   deferredUntil: string;
   /** How many proofs the claim has. */
   proofs: number;
+  /** How many of its proofs are receipts. */
+  proofReceipts: number;
+  /** How many of its proofs are photos. */
+  proofPhotos: number;
   /** For a claim split off another, the number of that claim; else ''. */
   splitFrom: string;
   /** The user whose open editor locks the claim for everyone else; '' when not locked. */
@@ -359,6 +363,8 @@ export interface SheetDto {
   alertThreshold: string;
   /** The escalation gap, whole days ('' when off). Not dated. */
   escalateAfter: string;
+  /** The proof kinds, comma separated ('' when none). */
+  proofKinds: string;
   /** The review SLA, whole days ('' when none). Not dated. */
   reviewSla: string;
   /** The rounding mode in force on the sheet's today: half-up or half-even, '' when none. */
@@ -508,6 +514,7 @@ export interface SettingsChange {
   pot?: string;
   alertThreshold?: string;
   escalateAfter?: string;
+  proofKinds?: string;
   reviewSla?: string;
   rounding?: string;
   roundingFrom?: string;
@@ -991,12 +998,12 @@ export class SheetStore {
   }
 
   /** Add a proof to a claim (not a SETTLED or VOID one). Rejects (HTTP 400) when refused. */
-  async addProof(claimId: number): Promise<void> {
+  async addProof(claimId: number, kind = ''): Promise<void> {
     const sheet = this.requireSheet();
     await this.apply(
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/proof`,
-        {},
+        { kind },
       ),
     );
   }

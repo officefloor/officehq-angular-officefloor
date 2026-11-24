@@ -75,6 +75,9 @@ public class ApplySettings {
         if (input.reviewSlaGiven()) {
             sheet.setReviewSla(input.reviewSla());
         }
+        if (input.proofKindsGiven()) {
+            sheet.setProofKinds(input.proofKinds());
+        }
         if (input.fiscalStartMonth() != null) {
             sheet.setFiscalStartMonth(input.fiscalStartMonth());
         }

@@ -10,10 +10,10 @@ import net.officefloor.hq.app.sheet.Sheet;
 import net.officefloor.plugin.variable.Val;
 
 /** Record the proof added in the audit file (once the change is written), named like every claim
- *  line, then the claim's proofs count. */
+ *  line, then the claim's proofs count, then the kind when one was chosen. */
 public class AuditClaimProofAdded {
 
-    public void audit(@Val Claim claim, @Val Sheet sheet, ClaimRepository repository, PersonRepository people,
+    public void audit(@Val ProofInput proof, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository, PersonRepository people,
             Audit audit, HttpServletRequest http) {
         repository.flush(); // a refused write fails here, before anything is audited
         String person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
@@ -23,6 +23,9 @@ public class AuditClaimProofAdded {
             fields.add("number=" + claim.getNumber());
         }
         fields.add("proofs=" + claim.getProofs());
+        if (proof.chosen()) {
+            fields.add("kind=" + proof.kind());
+        }
         audit.change("CLAIM_PROOF_ADDED", sheet.getId(), Audit.user(http), fields.toArray(String[]::new));
     }
 }

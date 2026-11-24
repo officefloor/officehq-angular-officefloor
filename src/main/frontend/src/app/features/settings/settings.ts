@@ -7,6 +7,7 @@ const DAYS = /^\d{1,5}$/;
 const PCT = /^\d{1,5}(\.\d{1,2})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ROLES = ['clerk', 'steward'];
+const PROOF_KINDS = ['receipt', 'photo'];
 /** The roles a user name can be assigned: a viewer sees everything and changes nothing. */
 const ASSIGNABLE_ROLES = ['clerk', 'steward', 'viewer'];
 const GRADES = ['A', 'B', 'C'] as const;
@@ -203,6 +204,13 @@ function reasonOf(err: unknown, fallback: string): string {
         <strong data-testid="setting-escalate-after-current">{{ escalateAfter() }}</strong>
         @if (escalateAfter() === '') {
           <span>(off)</span>
+        }
+      </p>
+      <p>
+        Proof kinds:
+        <strong data-testid="setting-proof-kinds-current">{{ proofKinds() }}</strong>
+        @if (proofKinds() === '') {
+          <span>(none)</span>
         }
       </p>
       <p>
@@ -504,6 +512,14 @@ function reasonOf(err: unknown, fallback: string): string {
           (input)="onEscalateAfter($event)"
           (focus)="escalateAfterTouched = true"
         />
+        <label for="setting-proof-kinds">Proof kinds a claim above the proof threshold needs, comma separated: receipt, photo (blank: none)</label>
+        <input
+          id="setting-proof-kinds"
+          data-testid="setting-proof-kinds"
+          [value]="proofKindsField()"
+          (input)="onProofKinds($event)"
+          (focus)="proofKindsTouched = true"
+        />
         <label for="setting-review-sla">Review SLA, days a claim may stay in review (blank: none)</label>
         <input
           id="setting-review-sla"
@@ -654,6 +670,9 @@ export class Settings {
   protected readonly escalateAfter = computed(() => this.sheets.current()?.escalateAfter ?? '');
   protected readonly escalateAfterField = signal('');
   protected escalateAfterTouched = false;
+  protected readonly proofKinds = computed(() => this.sheets.current()?.proofKinds ?? '');
+  protected readonly proofKindsField = signal('');
+  protected proofKindsTouched = false;
   protected readonly reviewSla = computed(() => this.sheets.current()?.reviewSla ?? '');
   protected readonly reviewSlaField = signal('');
   protected reviewSlaTouched = false;
@@ -734,6 +753,8 @@ export class Settings {
         this.escalateAfterTouched = false;
         this.reviewSlaField.set(this.reviewSla());
         this.reviewSlaTouched = false;
+        this.proofKindsField.set(this.proofKinds());
+        this.proofKindsTouched = false;
         this.fiscalStartMonthField.set(this.fiscalStartMonth());
         this.fiscalStartMonthTouched = false;
         this.parentField.set(this.parent());
@@ -845,6 +866,12 @@ export class Settings {
   protected onGraceDays(e: Event): void {
     this.graceDaysField.set((e.target as HTMLInputElement).value);
     this.graceDaysTouched = true;
+    this.settingsError.set('');
+  }
+
+  protected onProofKinds(e: Event): void {
+    this.proofKindsField.set((e.target as HTMLInputElement).value);
+    this.proofKindsTouched = true;
     this.settingsError.set('');
   }
 
@@ -1023,6 +1050,15 @@ export class Settings {
         this.settingsError.set('The review SLA must be a whole number of days, 0 or more, or blank for none.');
         return;
       }
+      const proofKinds = this.proofKindsField().trim();
+      if (
+        this.proofKindsTouched &&
+        proofKinds !== '' &&
+        !proofKinds.split(',').every((k) => PROOF_KINDS.includes(k.trim().toLowerCase()))
+      ) {
+        this.settingsError.set('The proof kinds must be receipt or photo, comma separated, or blank for none.');
+        return;
+      }
       const pot = this.potField().trim();
       if (this.potTouched && pot !== '' && !LIMIT.test(pot)) {
         this.settingsError.set('The pot must be a number of 0.00 or more, with up to two decimals, or blank for none.');
@@ -1051,7 +1087,7 @@ export class Settings {
           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
           !this.proofThresholdTouched && !this.noteThresholdTouched && !this.reviewThresholdTouched && !this.roundingTouched && this.permTouched.size === 0 &&
           !this.graceDaysTouched && !this.entryDateTouched && this.gradeGraceTouched.size === 0 &&
-          this.gradeProofTouched.size === 0 && !this.potTouched && !this.alertThresholdTouched && !this.escalateAfterTouched && !this.reviewSlaTouched && !this.parentTouched &&
+          this.gradeProofTouched.size === 0 && !this.potTouched && !this.alertThresholdTouched && !this.escalateAfterTouched && !this.reviewSlaTouched && !this.proofKindsTouched && !this.parentTouched &&
           !this.fiscalStartMonthTouched)
       ) {
         settings.clerkLimit = limit;
@@ -1071,6 +1107,7 @@ export class Settings {
       if (this.alertThresholdTouched) settings.alertThreshold = alertThreshold;
       if (this.escalateAfterTouched) settings.escalateAfter = escalateAfter;
       if (this.reviewSlaTouched) settings.reviewSla = reviewSla;
+      if (this.proofKindsTouched) settings.proofKinds = proofKinds;
       if (this.parentTouched) settings.parent = this.parentField().trim();
       if (this.fiscalStartMonthTouched) settings.fiscalStartMonth = fiscalStartMonth;
       if (this.entryDateTouched) settings.entryDate = entryDate;
@@ -1161,6 +1198,8 @@ export class Settings {
         this.escalateAfterField.set(this.escalateAfter());
         this.reviewSlaTouched = false;
         this.reviewSlaField.set(this.reviewSla());
+        this.proofKindsTouched = false;
+        this.proofKindsField.set(this.proofKinds());
         this.fiscalStartMonthTouched = false;
         this.fiscalStartMonthField.set(this.fiscalStartMonth());
         this.parentTouched = false;

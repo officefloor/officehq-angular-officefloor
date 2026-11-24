@@ -1,5 +1,9 @@
-# Add a proof to a claim: its proofs count goes up by one. A SETTLED or VOID claim, or a claim in a
+# Add a proof to a claim, of a kind (receipt or photo; receipt when none is chosen): its proofs count,
+# and that of its kind, go up by one. Another kind is refused (400). A SETTLED or VOID claim, or a claim in a
 # closed period, is refused (400) and writes nothing.
+validate:
+  class: net.officefloor.hq.app.claim.ValidateProof
+  next: load
 load:
   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
   govern: [ transaction ]

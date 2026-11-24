@@ -37,6 +37,7 @@ public class ValidateSettings {
         String rawReview = request == null ? null : request.reviewThreshold();
         String rawEscalate = request == null ? null : request.escalateAfter();
         String rawSla = request == null ? null : request.reviewSla();
+        String rawKinds = request == null ? null : request.proofKinds();
         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
         if (request != null) {
             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
@@ -62,7 +63,7 @@ public class ValidateSettings {
                         && rawGrace == null && rawNote == null && rawEntry == null && rawGradeGrace.isEmpty()
                         && rawGradeProof.isEmpty() && rawPot == null && rawParent == null && rawFiscal == null
                         && rawAlert == null && rawRounding == null && rawReview == null && rawEscalate == null
-                        && rawSla == null);
+                        && rawSla == null && rawKinds == null);
         BigDecimal limit = null;
         if (limitGiven) {
             String text = rawLimit == null ? "" : rawLimit.trim();
@@ -300,6 +301,21 @@ public class ValidateSettings {
                 reviewSla = Integer.valueOf(text);
             }
         }
+        String proofKinds = null;
+        if (rawKinds != null && !rawKinds.trim().isEmpty()) {
+            java.util.List<String> kinds = new java.util.ArrayList<>();
+            for (String part : rawKinds.split(",", -1)) {
+                String kind = part.trim().toLowerCase(java.util.Locale.ROOT);
+                if (!net.officefloor.hq.app.claim.ProofKind.isKind(kind)) {
+                    throw new InvalidSettingException(
+                            "The proof kinds must be receipt or photo, comma separated, or blank for none.");
+                }
+                if (!kinds.contains(kind)) {
+                    kinds.add(kind);
+                }
+            }
+            proofKinds = String.join(",", kinds);
+        }
         java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
         for (String action : Sheet.PERM_ACTIONS) {
             String raw = rawPerms.get(action);
@@ -350,7 +366,7 @@ public class ValidateSettings {
                 rawParent != null, rawParent == null || rawParent.trim().isEmpty() ? null : rawParent.trim(), fiscalStartMonth,
                 rawAlert != null, alertThreshold, rawRounding != null, rounding,
                 rawReview != null, reviewThreshold, rawEscalate != null, escalateAfter,
-                rawSla != null, reviewSla));
+                rawSla != null, reviewSla, rawKinds != null, proofKinds));
     }
 
     /** Put {@code key}'s from-date into {@code from} when one is given (blank: none, the sheet's today). */

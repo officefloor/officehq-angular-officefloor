@@ -20,7 +20,8 @@ import java.math.BigDecimal;
  *  whether the rounding mode is saved and its value, half-up or half-even (null: none);
  *  whether the review threshold is saved and its value with two decimals (null: none);
  *  whether the escalation gap is saved and its days (null: off);
- *  whether the review SLA is saved and its days (null: none). */
+ *  whether the review SLA is saved and its days (null: none);
+ *  whether the proof kinds are saved and their list, comma separated (null: none). */
 public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigDecimal floor, Integer terms, BigDecimal latePct,
         boolean policyDateGiven, java.time.LocalDate policyDate,
         boolean periodNumberingFromGiven, java.time.LocalDate periodNumberingFrom,
@@ -37,7 +38,8 @@ public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigD
         boolean roundingGiven, String rounding,
         boolean reviewThresholdGiven, BigDecimal reviewThreshold,
         boolean escalateAfterGiven, Integer escalateAfter,
-        boolean reviewSlaGiven, Integer reviewSla) {
+        boolean reviewSlaGiven, Integer reviewSla,
+        boolean proofKindsGiven, String proofKinds) {
 
     /** The from-date given for {@code key}, or null when none was (the sheet's today). */
     public java.time.LocalDate fromOf(String key) {

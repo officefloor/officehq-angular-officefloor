@@ -180,14 +180,20 @@ public class ApplyClaimAction {
         boolean fixes = action == ClaimAction.SETTLE || action == ClaimAction.APPROVE;
         BigDecimal due = !fixes ? null
                 : liveDue(claim, sheet, people, rates);
-        if (fixes && claim.getProofs() == 0 && due != null) {
+        java.util.List<String> kinds = sheet.proofKindList();
+        boolean lacksKind = kinds.stream().anyMatch(k -> claim.proofsOf(k) == 0);
+        if (fixes && (claim.getProofs() == 0 || lacksKind) && due != null) {
             Person owner = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).orElse(null);
             BigDecimal threshold = sheet.proofThresholdFor(
                     owner == null ? null : owner.gradeOn(claim.getDate()), claim.getDate());
             if (threshold != null && due.compareTo(threshold) > 0) {
+                String verb = action == ClaimAction.SETTLE ? "settled" : "approved";
+                if (claim.getProofs() == 0) {
+                    throw new InvalidClaimException("A claim whose due is above the proof threshold (" + threshold
+                            + ") cannot be " + verb + " without a proof.");
+                }
                 throw new InvalidClaimException("A claim whose due is above the proof threshold (" + threshold
-                        + ") cannot be " + (action == ClaimAction.SETTLE ? "settled" : "approved")
-                        + " without a proof.");
+                        + ") cannot be " + verb + " without a proof of each kind: " + String.join(", ", kinds) + ".");
             }
         }
     }

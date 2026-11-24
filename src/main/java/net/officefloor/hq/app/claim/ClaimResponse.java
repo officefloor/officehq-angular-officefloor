@@ -19,6 +19,7 @@ import net.officefloor.hq.app.sheet.Sheet;
  *  log is the claim's status log, oldest first; deferred is "yes" while the claim is deferred (see
  *  {@link Claim#isDeferredOn}), or a claim voided while deferred is still before its deferral date, else "no"; deferredUntil is the date the claim was last deferred
  *  until (still shown once that date has passed or the claim has left OPEN), else ""; proofs is the claim's proofs count;
+ *  proofReceipts and proofPhotos are its counts of proofs of each kind;
  *  splitFrom is, for a claim split off another, the number of that claim, else "";
  *  lockedBy is the user whose open editor locks the claim, else "";
  *  reminded is the last sheet-today a reminder was written for the claim, else "";
@@ -33,7 +34,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         String overdue, String corrects, java.util.List<String> log, String deferred, String deferredUntil,
         int proofs, String splitFrom, String lockedBy, String lateEntry, String reminded, String ref, String tags,
         java.util.List<String> comments, String batch, java.util.List<String> lines, String reviewLate,
-        String waived) {
+        String waived, int proofReceipts, int proofPhotos) {
 
     /** {@code pct} is the rate for the claim's person's grade on the claim's date, or null when none;
      *  {@code period} is the name of the period containing the claim's due-by ("" when none). The
@@ -57,7 +58,8 @@ public record ClaimResponse(long id, String amount, String date, String note, St
                 claim.getRef() == null ? "" : claim.getRef(), ClaimTags.shown(claim.getTags()),
                 claim.getComments(), claim.getBatch() == null ? "" : claim.getBatch().toString(),
                 claim.getLines().stream().map(ClaimLine::shown).toList(),
-                isReviewLate(claim, sheet) ? "yes" : "no", claim.isWaived() ? "yes" : "no");
+                isReviewLate(claim, sheet) ? "yes" : "no", claim.isWaived() ? "yes" : "no",
+                claim.getProofReceipts(), claim.getProofPhotos());
     }
 
     /** Whether the claim is review-late: REVIEW, and its review day plus the sheet's review SLA is

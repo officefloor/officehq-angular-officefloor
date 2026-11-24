@@ -239,6 +239,37 @@ public class Claim {
         return proofs;
     }
 
+    /** How many receipt proofs the claim has. */
+    @Column(name = "proof_receipts", nullable = false)
+    private int proofReceipts;
+
+    /** How many photo proofs the claim has. */
+    @Column(name = "proof_photos", nullable = false)
+    private int proofPhotos;
+
+    public int getProofReceipts() {
+        return proofReceipts;
+    }
+
+    public int getProofPhotos() {
+        return proofPhotos;
+    }
+
+    /** How many proofs of {@code kind} (receipt or photo) the claim has. */
+    public int proofsOf(String kind) {
+        return ProofKind.PHOTO.equals(kind) ? proofPhotos : ProofKind.RECEIPT.equals(kind) ? proofReceipts : 0;
+    }
+
+    /** Raise the proofs count, and that of {@code kind} (receipt or photo), by one. */
+    public void addProof(String kind) {
+        if (ProofKind.PHOTO.equals(kind)) {
+            proofPhotos++;
+        } else {
+            proofReceipts++;
+        }
+        addProof();
+    }
+
     /** Raise the proofs count by one. */
     public void addProof() {
         proofs++;
@@ -579,6 +610,8 @@ public class Claim {
         copy.lateEntry = lateEntry;
         copy.splitFrom = splitFrom;
         copy.proofs = proofs;
+        copy.proofReceipts = proofReceipts;
+        copy.proofPhotos = proofPhotos;
         copy.comments = comments;
         copy.lines = lines;
         copy.addedKey = getAddedKey();

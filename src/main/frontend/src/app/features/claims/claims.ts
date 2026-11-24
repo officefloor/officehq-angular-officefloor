@@ -113,6 +113,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             — deferred <span data-testid="claim-deferred">{{ c.deferred }}</span>
             @if (c.deferredUntil) {until }<span data-testid="claim-deferred-until">{{ c.deferredUntil }}</span>
             — proofs <span data-testid="claim-proofs">{{ c.proofs }}</span>
+            (receipts <span data-testid="claim-proofs-receipt">{{ c.proofReceipts }}</span>,
+            photos <span data-testid="claim-proofs-photo">{{ c.proofPhotos }}</span>)
             @if (c.splitFrom) {— split from No. }<span data-testid="claim-split-from">{{ c.splitFrom }}</span>
             — late entry <span data-testid="claim-late-entry">{{ c.lateEntry }}</span>
             @if (c.reminded) {— reminded }<span data-testid="claim-reminded">{{ c.reminded }}</span>
@@ -286,6 +288,16 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             >
               Split
             </button>
+            <label [for]="'claim-proof-kind-' + c.id">Proof kind</label>
+            <select
+              [id]="'claim-proof-kind-' + c.id"
+              data-testid="claim-proof-kind"
+              (change)="onProofKind(c, $event)"
+            >
+              <option value="" [selected]="!proofKinds()[c.id]">Choose a kind (receipt)</option>
+              <option value="receipt" [selected]="proofKinds()[c.id] === 'receipt'">Receipt</option>
+              <option value="photo" [selected]="proofKinds()[c.id] === 'photo'">Photo</option>
+            </select>
             <button
               type="button"
               data-testid="claim-proof"
@@ -414,6 +426,8 @@ export class Claims {
   protected readonly redates = signal<Record<number, string>>({});
   /** Each claim row's typed amount to split off it, by claim id. */
   protected readonly splitAmounts = signal<Record<number, string>>({});
+  /** The proof kind chosen on each claim's row ('' or absent: none, a receipt). */
+  protected readonly proofKinds = signal<Record<number, string>>({});
   /** Each claim row's typed new amount, saved in the row itself, by claim id. */
   protected readonly inlineAmounts = signal<Record<number, string>>({});
   /** Each claim row's chosen person to move it to, by claim id. */
@@ -831,10 +845,20 @@ export class Claims {
     }
   }
 
+  protected onProofKind(c: ClaimDto, e: Event): void {
+    const value = (e.target as HTMLSelectElement).value;
+    this.proofKinds.update((kinds) => ({ ...kinds, [c.id]: value }));
+    this.setRowError(c.id, '');
+  }
+
   protected async addProof(c: ClaimDto): Promise<void> {
     this.setRowError(c.id, '');
     try {
-      await this.sheets.addProof(c.id);
+      await this.sheets.addProof(c.id, this.proofKinds()[c.id] ?? '');
+      this.proofKinds.update((kinds) => {
+        const { [c.id]: _, ...rest } = kinds;
+        return rest;
+      });
     } catch (err) {
       const reason =
         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'

@@ -606,6 +606,26 @@ public class Sheet {
         this.escalateAfter = escalateAfter;
     }
 
+    /** The proof kinds (null: none), comma separated: while set, a claim above the proof threshold
+     *  needs at least one proof of each before it can be settled or approved. Not dated. */
+    @Column(name = "proof_kinds")
+    private String proofKinds;
+
+    /** The proof kinds, comma separated, or null when none. */
+    public String getProofKinds() {
+        return proofKinds;
+    }
+
+    public void setProofKinds(String proofKinds) {
+        this.proofKinds = proofKinds;
+    }
+
+    /** The proof kinds as a list (empty when none). */
+    public java.util.List<String> proofKindList() {
+        return proofKinds == null || proofKinds.isEmpty() ? java.util.List.of()
+                : java.util.List.of(proofKinds.split(","));
+    }
+
     /** The review SLA in whole days (null: none): a REVIEW claim whose review day plus this many days
      *  is before the sheet's today is review-late. Not dated. */
     @Column(name = "review_sla")
@@ -900,6 +920,7 @@ public class Sheet {
         copy.alertThreshold = alertThreshold;
         copy.escalateAfter = escalateAfter;
         copy.reviewSla = reviewSla;
+        copy.proofKinds = proofKinds;
         copy.fiscalStartMonth = fiscalStartMonth;
         copy.parent = parent;
         copy.lastBatch = lastBatch;
