@@ -34,9 +34,10 @@ final class Dues {
         return round(c, policy, cents(c.amount()) * bp);
     }
 
-    /** True when the claim is settled with a frozen figure. */
+    /** True when the claim is settled with a frozen figure, or was and has since been voided (it keeps
+     *  the frozen figure it shows; a void claim counts in no total). */
     static boolean settled(Claim c) {
-        return "SETTLED".equals(c.status()) && c.due() != null;
+        return ("SETTLED".equals(c.status()) || "VOID".equals(c.status())) && c.due() != null;
     }
 
     /** The late charge in cents on a claim whose figure is {@code figure}: when it is OPEN or PENDING and past its

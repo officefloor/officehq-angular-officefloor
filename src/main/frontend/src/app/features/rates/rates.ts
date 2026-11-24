@@ -91,12 +91,13 @@ export function lateCents(c: Claim, figure: number, late: LateTerms): number {
   return sum;
 }
 
-/** A claim's figure in cents before its late charge and floor: a settled claim's frozen due; else
+/** A claim's figure in cents before its late charge and floor: a settled claim's frozen due (kept
+ *  by a settled claim since voided); else
  *  the rate figure its person's latest statement bound it to; otherwise its amount times its person's
  *  grade rate in force on the claim's date, rounded as the policy date says (see roundsHalfUp);
  *  undefined when no figure applies. */
 export function claimFigureCents(c: Claim, grade: string, rates: Rate[], policy: string | null): number | undefined {
-  if (c.status === 'SETTLED' && c.due !== null) return toCents(c.due);
+  if ((c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null) return toCents(c.due);
   if (bound(c)) return c.statedDue === null ? undefined : toCents(c.statedDue);
   const bp = rateOn(rates, grade, c.date);
   if (bp === undefined) return undefined;
@@ -109,7 +110,7 @@ export function claimFigureCents(c: Claim, grade: string, rates: Rate[], policy:
 export function claimDueCents(c: Claim, grade: string, rates: Rate[], floorOn: (date: string) => number, late: LateTerms): number | undefined {
   const figure = claimFigureCents(c, grade, rates, late.policy);
   if (figure === undefined) return undefined;
-  if ((c.status === 'SETTLED' && c.due !== null) || isCorrection(c)) return figure;
+  if (((c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null) || isCorrection(c)) return figure;
   return Math.max(floorOn(c.date), figure + lateCents(c, figure, late));
 }
 

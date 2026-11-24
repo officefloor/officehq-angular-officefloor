@@ -10,7 +10,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * PUT /api/sheets/{sheetId}/claims/{claimId}/status: open a DRAFT claim, settle an OPEN claim, or
- * void a DRAFT, OPEN or PENDING claim. SETTLED and VOID claims cannot change status. A clerk's settle of
+ * void a DRAFT, OPEN or PENDING claim, or (a steward, within 7 days of its settlement) a SETTLED one. VOID
+ * claims cannot change status. A clerk's settle of
  * a claim whose due is above the sheet's clerk limit leaves it PENDING; a steward (not its opener)
  * approves it (SETTLED) or rejects it with a reason (back to OPEN).
  */

@@ -78,9 +78,13 @@ final class ClaimStatusChanger {
                 event = "CLAIM_REJECTED";
             }
             case "void" -> {
-                permitted(sheet, user, "void", "void a claim", settings);
-                if (!"DRAFT".equals(from) && !"OPEN".equals(from) && !"PENDING".equals(from))
-                    throw new InvalidClaimException("Only a draft, open or pending claim can be voided.");
+                if ("SETTLED".equals(from)) {
+                    settledVoidable(sheet, user, claim, store, settings);
+                } else {
+                    permitted(sheet, user, "void", "void a claim", settings);
+                    if (!"DRAFT".equals(from) && !"OPEN".equals(from) && !"PENDING".equals(from))
+                        throw new InvalidClaimException("Only a draft, open, pending or settled claim can be voided.");
+                }
                 to = "VOID";
                 event = "CLAIM_VOIDED";
             }
@@ -113,6 +117,10 @@ final class ClaimStatusChanger {
         if ("SETTLED".equals(to)) {
             fields = java.util.Arrays.copyOf(fields, fields.length + 1);
             fields[fields.length - 1] = "due=" + (due == null ? "n/a" : due);
+        } else if ("VOID".equals(to) && "SETTLED".equals(from)) {
+            // The frozen figure leaves every total; the line says how much was reversed.
+            fields = java.util.Arrays.copyOf(fields, fields.length + 1);
+            fields[fields.length - 1] = "reversed=" + (claim.due() == null ? "n/a" : claim.due());
         } else if ("reject".equals(action)) {
             fields = java.util.Arrays.copyOf(fields, fields.length + 1);
             fields[fields.length - 1] = "reason=" + reason;
@@ -129,6 +137,26 @@ final class ClaimStatusChanger {
         String person = store.personName(sheet, claim.personId());
         for (String watcher : store.watchers(sheet, claim.personId()))
             audit.change("NOTIFY", sheet, user, "user=" + watcher, "person=" + person, "number=" + number);
+    }
+
+    /** Days after its settlement within which a steward may still void a settled claim. */
+    static final int VOID_SETTLED_DAYS = 7;
+
+    /** Refuse voiding a SETTLED claim unless the user is a steward and the sheet's today is no more than
+     *  {@link #VOID_SETTLED_DAYS} days after the claim's settlement (its status log's last SETTLED date).
+     *  A claim dated in a closed period is refused before this. */
+    private static void settledVoidable(String sheet, String user, Claim claim, ClaimStore store,
+            SettingsStore settings) throws InvalidClaimException {
+        if (!Role.STEWARD.equals(settings.role(sheet, user)))
+            throw new InvalidClaimException("Only a steward can void a settled claim.");
+        String settledOn = null;
+        if (claim.log() != null)
+            for (ClaimLogEntry e : claim.log()) if ("SETTLED".equals(e.status())) settledOn = e.on();
+        LocalDate today = store.today(sheet);
+        if (settledOn == null || today == null
+                || java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(settledOn), today) > VOID_SETTLED_DAYS)
+            throw new InvalidClaimException("A settled claim can be voided only within " + VOID_SETTLED_DAYS
+                    + " days of its settlement.");
     }
 
     /** Refuse the action when the user's role is not allowed it by the sheet's permission matrix. */
