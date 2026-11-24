@@ -1,0 +1,68 @@
+{
+  "checkpoint": 4,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp04_name-uniqueness",
+  "phase": "early",
+  "type": "mutative",
+  "mutates": [
+    3
+  ],
+  "replaced_tests": [
+    "cp03_people.spec.ts::people"
+  ],
+  "request": {
+    "spec": "A person's name must be unique on the sheet, comparing without regard to case and ignoring\nspaces before and after the name. Names are stored with those surrounding spaces removed and\nshown that way. Adding or editing a person to a name already in use is refused with an error on\nthe form, and nothing is saved.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person's name must be unique on the sheet, comparing without regard to case and ignoring\nspaces before and after the name. Names are stored with those surrounding spaces removed and\nshown that way. Adding or editing a person to a name already in use is refused with an error on\nthe form, and nothing is saved.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "06c2ae40424fd06505e883e7177d17114432edb9",
+  "reset_sha": "",
+  "preagent_sha": "f885e44659058c3edeb35b2472456b9f539d8014",
+  "prev_sha": "f885e44659058c3edeb35b2472456b9f539d8014",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.31131659999999994,
+    "input_tokens": 12,
+    "output_tokens": 3345,
+    "cache_read_tokens": 161563,
+    "cache_creation_tokens": 26507,
+    "num_turns": 7,
+    "duration_ms": 134274,
+    "duration_api_ms": 31431,
+    "model": "claude-opus-5-5",
+    "session_id": "cdcb3cab-cbff-4e5b-836e-b1c819d65366",
+    "stop_reason": "success",
+    "result_text": "Duplicate person names are now refused, and `bin/e2e` passes.\n\n- **Rule:** adding or editing a person to a name already on the sheet is refused, ignoring case and spaces around the name. The form shows \"That name is already in use on this sheet.\" and nothing is saved. Editing a person and keeping their own name is still allowed.\n- **Trimming:** this already worked before my change. The form and the server both removed the spaces around a name, so names were stored and shown trimmed.\n\n**What I changed:**\n- **Database** (`src/main/resources/db/migration/V4__person_name_unique.sql`): trims any names already stored, adds a lower-case copy of the name, and adds a unique index on the sheet plus that lower-case name. The database itself rejects a duplicate, so two users adding the same name at the same moment can't both get through.\n- **Server** (`PersonStore.java`): before an add or an edit, it checks whether another person on the sheet already has the name. If the database rejects a duplicate anyway, the server turns that into the same \"name in use\" message, so the user gets the form error rather than a server failure.\n- **Front end:** no change needed. The form already shows the server's error message in `person-form-error`.\n\nThe new index would make the migration fail if a database already held duplicate names. That can't happen here, because the database is in-memory and starts empty on each run, but it would need handling if the app moved to a database that keeps its data.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.31131659999999994,
+        "num_turns": 7,
+        "duration_ms": 134274,
+        "duration_api_ms": 31431,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp04.agent.jsonl",
+  "agent_diff_file": "cp04.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
