@@ -26,7 +26,7 @@ import net.officefloor.hq.app.statement.Statement;
  *  it is overdue. patrons are the names of the people they named as patrons (sorted, comma and
  *  space separated) and backing the sum of those patrons' recent SETTLED claims' frozen figures (see
  *  {@link #withPatrons}). excess is how far the sum of their due figures is above the sheet's
- *  cap in force on its today less their cut total (0.00 when not, see {@link #withCap}). terms are the person's own terms in days ("" when none). periodTotals are their due-totals for each of the
+ *  cap in force on the date of their latest claim that counts (see {@link #capFor}) less their cut total (0.00 when not, see {@link #withCap}). terms are the person's own terms in days ("" when none). periodTotals are their due-totals for each of the
  *  sheet's periods (see {@link #withPeriodTotals}). active is yes when they have an OPEN or PENDING
  *  claim that counts dated within the 30 days up to and including the sheet's today, else no.
  *  aged0to30, aged31to60 and aged61 split the due of their OPEN and PENDING claims that count by
@@ -194,6 +194,17 @@ public record PersonResponse(long id, String name, String grade, long version, S
             out.add(each);
         }
         return out;
+    }
+
+    /** The cap that applies to {@code person}: the one in force on the date of their latest claim among
+     *  {@code claims} that counts on the sheet's today, or on the sheet's today when none counts (null: no cap). */
+    public static BigDecimal capFor(Person person, List<Claim> claims, Sheet sheet) {
+        LocalDate today = sheet.getToday();
+        LocalDate latest = person == null ? null : claims.stream()
+                .filter(c -> c.countsFor(person, today))
+                .map(Claim::getDate)
+                .max(LocalDate::compareTo).orElse(null);
+        return sheet.capOn(latest != null ? latest : today);
     }
 
     /** The person with their due-total held to the sheet's {@code cap} (null: no cap) less their

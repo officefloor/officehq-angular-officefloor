@@ -79,6 +79,8 @@ export interface ClaimDto {
   reviewAssigned: string;
   /** 'yes' when the claim is PENDING and its pending day plus the pending SLA is before the sheet's today. */
   pendingLate: 'yes' | 'no';
+  /** The number of the policy version in force on the claim's date (0: none). */
+  policy: number;
 }
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
@@ -417,6 +419,8 @@ export interface SheetDto {
   reviewSla: string;
   /** The pending SLA, whole days ('' when none). Not dated. */
   pendingSla: string;
+  /** The number of the current policy version: how many changes to the policy settings have been made. */
+  policyVersion: string;
   /** The most OPEN or PENDING claims a person may have, a whole number ('' when none). Not dated. */
   maxOpen: string;
   /** The sheet's retired grades, sorted: none of them can be chosen for a person. */

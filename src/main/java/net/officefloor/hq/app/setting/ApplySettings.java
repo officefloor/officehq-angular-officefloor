@@ -9,7 +9,8 @@ import net.officefloor.plugin.variable.Val;
 /** Store the settings given. A setting that carries a figure (the clerk limit, floor, terms, late
  *  percent, a grade's terms, cap) is recorded from its from-date (default the sheet's today), keeping
  *  the values already recorded; one already recorded from that date is replaced. The policy date and
- *  period numbering are not dated. */
+ *  period numbering are not dated. Each change to a policy setting (see {@link Sheet#POLICY_KEYS})
+ *  makes a new policy version, in force from its from-date. */
 public class ApplySettings {
 
     public void apply(@Val SettingsInput input, @Val Sheet sheet, SheetRepository repository)
@@ -132,7 +133,11 @@ public class ApplySettings {
 
     private static void record(Sheet sheet, SettingsInput input, String key, String value) {
         LocalDate from = input.fromOf(key);
-        sheet.recordSetting(key, from != null ? from : sheet.getToday(), value);
+        LocalDate in = from != null ? from : sheet.getToday();
+        sheet.recordSetting(key, in, value);
+        if (Sheet.POLICY_KEYS.contains(key)) {
+            sheet.addPolicyVersion(in); // every change to a policy setting is a new policy version
+        }
     }
 
     private static String money(BigDecimal value) {

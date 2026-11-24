@@ -254,6 +254,10 @@ function reasonOf(err: unknown, fallback: string): string {
         }
       </p>
       <p>
+        Policy version:
+        <strong data-testid="policy-version">{{ policyVersion() }}</strong>
+      </p>
+      <p>
         Pending SLA (days):
         <strong data-testid="setting-pending-sla-current">{{ pendingSla() }}</strong>
         @if (pendingSla() === '') {
@@ -821,6 +825,7 @@ export class Settings {
   protected defaultGradeTouched = false;
   protected readonly reviewSla = computed(() => this.sheets.current()?.reviewSla ?? '');
   protected readonly reviewSlaField = signal('');
+  protected readonly policyVersion = computed(() => this.sheets.current()?.policyVersion ?? '0');
   protected readonly pendingSla = computed(() => this.sheets.current()?.pendingSla ?? '');
   protected readonly pendingSlaField = signal('');
   protected pendingSlaTouched = false;

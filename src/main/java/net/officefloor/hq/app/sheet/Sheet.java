@@ -31,6 +31,13 @@ public class Sheet {
     @CollectionTable(name = "sheet_setting", joinColumns = @JoinColumn(name = "sheet_id"))
     private List<SheetSetting> settings = new ArrayList<>();
 
+    /** The sheet's policy versions, in the order made: each change to a policy setting (see
+     *  {@link #POLICY_KEYS}) is one, numbered from 1 by its place here. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "sheet_policy_version", joinColumns = @JoinColumn(name = "sheet_id"))
+    @jakarta.persistence.OrderColumn(name = "seq")
+    private List<PolicyVersion> policyVersions = new ArrayList<>();
+
     /** The sheet's holidays: a claim's due-by, fixed when it is created, counts business days, skipping them. */
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "sheet_holiday", joinColumns = @JoinColumn(name = "sheet_id"))
@@ -522,6 +529,34 @@ public class Sheet {
     public static final String HALF_UP = "half-up";
     public static final String HALF_EVEN = "half-even";
 
+    /** The policy settings, versioned together: the rounding mode, floor, cap, terms, late percent and
+     *  clerk limit (the sheet's own, not a grade's). */
+    public static final java.util.Set<String> POLICY_KEYS = java.util.Set.of(ROUNDING, FLOOR, CAP, TERMS, LATE_PCT,
+            CLERK_LIMIT);
+
+    /** The number of the current policy version: how many have been made (0: none). */
+    public int getPolicyVersion() {
+        return policyVersions == null ? 0 : policyVersions.size();
+    }
+
+    /** The policy version in force on {@code date}: how many versions have a from-date on or before it
+     *  (a version with no from-date counts always). */
+    public int policyVersionOn(LocalDate date) {
+        if (policyVersions == null) {
+            return 0;
+        }
+        return (int) policyVersions.stream()
+                .filter(v -> v.getFrom() == null || (date != null && !v.getFrom().isAfter(date))).count();
+    }
+
+    /** Record a new policy version, in force from {@code from} (null: always). */
+    public void addPolicyVersion(LocalDate from) {
+        if (policyVersions == null) {
+            policyVersions = new ArrayList<>();
+        }
+        policyVersions.add(new PolicyVersion(from));
+    }
+
     /** The actions the permission matrix covers, in the order they are saved and shown. */
     public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
 
@@ -916,13 +951,24 @@ public class Sheet {
     /** The clerk limit in force on the sheet's today for a person of {@code grade}: the grade's own
      *  when one is set, else the sheet's (null: no limit). */
     public BigDecimal clerkLimitFor(String grade) {
-        BigDecimal own = getGradeClerkLimit(grade);
-        return own != null ? own : getClerkLimit();
+        return clerkLimitFor(grade, today);
+    }
+
+    /** The clerk limit in force on {@code date} for a person of {@code grade}: the grade's own when one
+     *  is set then, else the sheet's (null: no limit). */
+    public BigDecimal clerkLimitFor(String grade, LocalDate date) {
+        BigDecimal own = grade == null ? null : moneyOn(gradeClerkLimitKey(grade), date);
+        return own != null ? own : moneyOn(CLERK_LIMIT, date);
     }
 
     /** The cap in force on the sheet's today (null: no cap). */
     public BigDecimal getCap() {
-        return moneyOn(CAP, today);
+        return capOn(today);
+    }
+
+    /** The cap in force on {@code date} (null: no cap). */
+    public BigDecimal capOn(LocalDate date) {
+        return moneyOn(CAP, date);
     }
 
     /** The proof threshold in force on {@code date} (null: none). */
@@ -1103,6 +1149,9 @@ public class Sheet {
     public Sheet cloneAs(String id) {
         Sheet copy = new Sheet(id, today);
         settings.forEach(s -> copy.settings.add(new SheetSetting(s.getKey(), s.getFrom(), s.getValue())));
+        if (policyVersions != null) {
+            policyVersions.forEach(v -> copy.policyVersions.add(new PolicyVersion(v.getFrom())));
+        }
         copy.holidays.addAll(holidays);
         if (tags != null) {
             copy.tags.addAll(tags);

@@ -101,6 +101,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             @if (c.tags) {— tags }<span data-testid="claim-tags">{{ c.tags }}</span>
             @if (c.corrects) {— corrects No. }<span data-testid="claim-corrects">{{ c.corrects }}</span>
             — due <span data-testid="claim-due">{{ c.due }}</span>
+            — policy v<span data-testid="claim-policy">{{ c.policy }}</span>
             <span data-testid="claim-status">{{ c.status }}</span>
             — review late <span data-testid="claim-review-late">{{ c.reviewLate }}</span>
             — pending late <span data-testid="claim-pending-late">{{ c.pendingLate }}</span>

@@ -70,7 +70,7 @@ public class TakeStatement {
         }
 
         String dueTotal = PersonResponse.from(basisPerson, basisClaims, basisRates, basisSheet, List.of(), List.of())
-                .withCap(basisSheet.getCap(), net.officefloor.hq.app.sheet.SheetResponse.cutTotals(basisSheet, basisPeople)
+                .withCap(PersonResponse.capFor(basisPerson, basisClaims, basisSheet), net.officefloor.hq.app.sheet.SheetResponse.cutTotals(basisSheet, basisPeople)
                         .getOrDefault(basisPerson.getId(), BigDecimal.ZERO)).dueTotal();
         if (basisAll == null) {
             basisAll = claims.findBySheetIdOrderByListedDescIdDesc(sheet.getId());

@@ -303,7 +303,8 @@ public class ApplyClaimAction {
         BigDecimal clerkLimit = null;
         if (action == ClaimAction.SETTLE && due != null && !steward) {
             Person limitOwner = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).orElse(null);
-            clerkLimit = sheet.clerkLimitFor(limitOwner == null ? null : limitOwner.gradeOn(sheet.getToday()));
+            clerkLimit = sheet.clerkLimitFor(limitOwner == null ? null : limitOwner.gradeOn(sheet.getToday()),
+                    claim.getDate()); // the limit in force on the claim's own date
         }
         boolean pending = clerkLimit != null && due.compareTo(clerkLimit) > 0;
         boolean review = action == ClaimAction.OPEN && needsReview(claim, sheet, people, rates);
