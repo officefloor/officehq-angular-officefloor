@@ -19,7 +19,7 @@ public class ClaimStore {
         this.jdbc = jdbc;
     }
 
-    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from, c.locked_by, c.late_entry,"
+    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from, c.locked_by, c.late_entry, c.reminded_on,"
             // the date the claim rounds by: a correction's is the date of the claim it corrects
             + " COALESCE((SELECT o.claim_date FROM claim o WHERE o.sheet_id = c.sheet_id AND o.person_id = c.person_id"
             + " AND o.number = c.corrects_number FETCH FIRST 1 ROW ONLY), c.claim_date) AS round_on";
@@ -31,7 +31,8 @@ public class ClaimStore {
             rs.getString("corrects_number"), rs.getDate("round_on").toLocalDate().toString(),
             rs.getDate("due_by").toLocalDate().toString(), List.of(),
             rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate().toString(), rs.getInt("proofs"),
-            rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry"));
+            rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry"),
+            rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate().toString());
 
     private static String due(Long cents) {
         return cents == null ? null : Claim.money(cents);
@@ -94,6 +95,13 @@ public class ClaimStore {
     public boolean defer(String sheetId, long id, java.time.LocalDate until) {
         return jdbc.update("UPDATE claim SET deferred_until = ? WHERE id = ? AND sheet_id = ? AND status = 'OPEN'",
                 Date.valueOf(until), id, sheetId) == 1;
+    }
+
+    /** Record {@code today} as an OPEN or PENDING claim's reminded date; false when it is in another
+     *  status or was already reminded on that day. */
+    public boolean remind(String sheetId, long id, java.time.LocalDate today) {
+        return jdbc.update("UPDATE claim SET reminded_on = ? WHERE id = ? AND sheet_id = ? AND status IN ('OPEN', 'PENDING')"
+                + " AND (reminded_on IS NULL OR reminded_on <> ?)", Date.valueOf(today), id, sheetId, Date.valueOf(today)) == 1;
     }
 
     /** Re-date a claim still at {@code status} and dated {@code from}; its due-by and any bound figure stay. */

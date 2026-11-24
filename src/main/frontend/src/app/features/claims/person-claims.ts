@@ -111,6 +111,11 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
           <span data-testid="claim-late-entry" [attr.aria-label]="c.lateEntry ? 'Late entry' : 'Not a late entry'">{{
             c.lateEntry ? 'yes' : 'no'
           }}</span>
+          <span
+            data-testid="claim-reminded"
+            [attr.aria-label]="c.remindedOn === null ? 'Never reminded' : 'Last reminded on ' + c.remindedOn"
+            >{{ c.remindedOn ?? '' }}</span
+          >
           <span data-testid="claim-opened-by" [attr.aria-label]="c.openedBy ? 'Opened by ' + c.openedBy : 'Not opened'">{{
             c.openedBy ?? ''
           }}</span>
@@ -172,6 +177,15 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
             (click)="act(c, 'reject')"
           >
             Reject
+          </button>
+          <button
+            type="button"
+            data-testid="claim-remind"
+            [attr.aria-label]="'Remind claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="remind(c)"
+          >
+            Remind
           </button>
           <label>
             <span class="visually-hidden">Date to defer claim of {{ c.amount }} on {{ c.date }} until</span>
@@ -372,6 +386,20 @@ export class PersonClaims {
       await this.claims.defer(c.id, until);
     } catch (err) {
       this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not defer the claim.') });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** Remind an OPEN or PENDING claim; a refusal is shown on the row. */
+  protected async remind(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    this.acting.set(c.id);
+    try {
+      await this.claims.remind(c.id);
+    } catch (err) {
+      this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not remind the claim.') });
     } finally {
       this.acting.set(null);
     }

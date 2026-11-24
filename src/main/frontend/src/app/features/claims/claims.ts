@@ -44,6 +44,8 @@ export interface Claim {
   lockedBy: string | null;
   /** Added while its period was soft-closed. */
   lateEntry: boolean;
+  /** The last day (the sheet's today, yyyy-mm-dd) a reminder was written for the claim; null when never reminded. */
+  remindedOn: string | null;
 }
 
 /** One line of a claim's status log. */
@@ -299,6 +301,17 @@ export class Claims {
     const sheet = this.requireSheet();
     const c = await firstValueFrom(
       this.http.put<Claim>(`${this.url(sheet)}/claims/${id}/defer`, { until, user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
+    }
+  }
+
+  /** Remind an OPEN or PENDING claim (once per sheet-today): it shows the sheet's today as its reminded date. */
+  async remind(id: number): Promise<void> {
+    const sheet = this.requireSheet();
+    const c = await firstValueFrom(
+      this.http.post<Claim>(`${this.url(sheet)}/claims/${id}/remind`, { user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));

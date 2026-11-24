@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/remind: remind an OPEN or PENDING claim, once per sheet-today.
+remind:
+  class: net.officefloor.hq.app.claim.RemindClaim
+  govern: [ transaction ]
