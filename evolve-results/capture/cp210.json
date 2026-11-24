@@ -1,0 +1,64 @@
+{
+  "checkpoint": 210,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp210_score-bands",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has score thresholds (settings, whole numbers, not dated; SETTING_CHANGED key=score-mid\nand key=score-high). While both are set, each person shows a band: HIGH when the score is at or\nabove the high threshold, MID when at or above the mid one, else LOW; nothing while either is\nblank.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has score thresholds (settings, whole numbers, not dated; SETTING_CHANGED key=score-mid\nand key=score-high). While both are set, each person shows a band: HIGH when the score is at or\nabove the high threshold, MID when at or above the mid one, else LOW; nothing while either is\nblank.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5722af487a2fef02fe499e8f1a5390ac14148244",
+  "reset_sha": "",
+  "preagent_sha": "41eb26e464e17eba13232fa28b97fe52c82fe73b",
+  "prev_sha": "41eb26e464e17eba13232fa28b97fe52c82fe73b",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0557518,
+    "input_tokens": 46,
+    "output_tokens": 11587,
+    "cache_read_tokens": 1255139,
+    "cache_creation_tokens": 71600,
+    "num_turns": 24,
+    "duration_ms": 610077,
+    "duration_api_ms": 105379,
+    "model": "claude-opus-5-5",
+    "session_id": "adf4bc91-e075-4cdc-80ed-57e2e0001161",
+    "stop_reason": "success",
+    "result_text": "Score bands now work, and all 4 tests in `bin/e2e` pass.\n\n**What you'll see**\n- **Settings:** two new whole-number settings, mid and high score threshold (`setting-score-mid` / `setting-score-high`). Each shows its current value (`setting-score-mid-current` / `setting-score-high-current`). Neither is dated, and both can be cleared back to blank.\n- **People list:** each person now shows `person-band` next to their score. It reads **HIGH** if the score is at or above the high threshold, **MID** if at or above the mid one, and **LOW** otherwise. It is empty while either threshold is blank.\n- **Audit:** saving a threshold writes `SETTING_CHANGED sheet=<id> by=<user> key=score-mid value=<n>` (or `key=score-high`), with an empty value when cleared.\n\n**How it's built**\n- **Database:** new migration `V101__score_thresholds.sql` adds two nullable whole-number columns to the sheet. They're copied when a sheet is cloned, like the review SLA setting I used as the pattern.\n- **Server:**\n  - **Request:** the settings request carries `scoreMid` and `scoreHigh`, both optional.\n  - **Validation:** a whole number is accepted, negatives included, since scores can go below zero (the test reaches -5). Anything else is refused with the usual settings error.\n  - **Response:** the sheet sends both values back.\n- **Front end:** the band is worked out on screen from the score the page already shows and the two thresholds. The settings form checks the input the same way the server does.\n\nOne fix turned up while testing: when a settings save has no recognised fields, the server treats it as \"clear the clerk limit\". It didn't know about the new fields yet, so every threshold save also wrote a stray `key=clerk-limit value=` audit line. I added the two thresholds to that check and the extra line is gone.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0557518,
+        "num_turns": 24,
+        "duration_ms": 610077,
+        "duration_api_ms": 105379,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp210.agent.jsonl",
+  "agent_diff_file": "cp210.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
