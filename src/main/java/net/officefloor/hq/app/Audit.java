@@ -89,6 +89,23 @@ public class Audit {
         }
     }
 
+    /**
+     * The lines the file holds for one sheet (those whose sheet= field is the sheet's id), exactly as
+     * written, in file order. Reads the file; it keeps no copy of its own.
+     */
+    public synchronized java.util.List<String> lines(String sheetId) {
+        if (!Files.exists(file)) return java.util.List.of();
+        String token = "sheet=" + sheetId;
+        try (java.util.stream.Stream<String> all = Files.lines(file, StandardCharsets.UTF_8)) {
+            return all.filter(l -> !l.isEmpty()).filter(l -> {
+                String[] parts = l.split(" ", 3);
+                return parts.length > 1 && parts[1].equals(token);
+            }).toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     /** Truncate the audit file (called by /__test__/reset for per-spec isolation). */
     public synchronized void clear() {
         try {
