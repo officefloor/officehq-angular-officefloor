@@ -1,0 +1,32 @@
+# Roll a fiscal year over (body: year). Validate first so a year that is not yyyy is refused (400) and
+# nothing is written. Only a steward rolls over, and the old year must have periods. The next fiscal
+# year's twelve periods are made exactly as the fiscal year generator makes them; each person's open
+# figure at the end of the old year's last period is added to their carried figure for the new year's
+# first period (OPENING_SET), then ROLLOVER fy=<old FY> periods=<made> is written. The answer carries the
+# sheet and how many periods were made.
+validate:
+  class: net.officefloor.hq.app.period.ValidateRollover
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: plan
+plan:
+  class: net.officefloor.hq.app.period.PlanRollover
+  govern: [ transaction ]
+  next: resolve
+resolve:
+  class: net.officefloor.hq.app.period.ResolveFiscalYear
+  govern: [ transaction ]
+  next: generate
+generate:
+  class: net.officefloor.hq.app.period.GeneratePeriods
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.period.ApplyRollover
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithGeneratePeriods
+  govern: [ transaction ]

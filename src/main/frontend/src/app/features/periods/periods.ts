@@ -172,6 +172,23 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
           <p role="alert" data-testid="period-generate-error">{{ genError() }}</p>
         }
       </form>
+      <form aria-label="Roll the year over" (submit)="rollover($event)">
+        <label for="rollover-year">Roll over fiscal year (yyyy)</label>
+        <input
+          id="rollover-year"
+          data-testid="rollover-year"
+          inputmode="numeric"
+          [value]="rollYear()"
+          (input)="onRollYear($event)"
+        />
+        <button type="submit" data-testid="rollover">Roll the year over</button>
+        @if (rolled() !== null) {
+          <p role="status">Made <span data-testid="rollover-made">{{ rolled() }}</span></p>
+        }
+        @if (rollError()) {
+          <p role="alert" data-testid="rollover-error">{{ rollError() }}</p>
+        }
+      </form>
     </section>
   `,
 })
@@ -191,6 +208,11 @@ export class Periods {
   protected readonly generated = signal<number | null>(null);
   protected readonly genError = signal('');
   private genBusy = false;
+  protected readonly rollYear = signal('');
+  /** How many periods the last rollover made; null while one runs or before any. */
+  protected readonly rolled = signal<number | null>(null);
+  protected readonly rollError = signal('');
+  private rollBusy = false;
   /** Each period's last refused action, by name; cleared when its next action is taken. */
   protected readonly rowErrors = signal<Record<string, string>>({});
   /** A submit is waiting for its answer: another submit meanwhile is ignored. */
@@ -214,6 +236,9 @@ export class Periods {
         this.genQuarterYear.set('');
         this.generated.set(null);
         this.genError.set('');
+        this.rollYear.set('');
+        this.rolled.set(null);
+        this.rollError.set('');
       });
     });
   }
@@ -251,6 +276,37 @@ export class Periods {
   protected onGenYear(e: Event): void {
     this.genYear.set((e.target as HTMLInputElement).value);
     this.genError.set('');
+  }
+
+  protected onRollYear(e: Event): void {
+    this.rollYear.set((e.target as HTMLInputElement).value);
+    this.rollError.set('');
+  }
+
+  /** Roll the fiscal year over: the next year's periods are made and open figures carried into it. */
+  protected async rollover(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.rollBusy) return;
+    this.rollBusy = true;
+    this.rolled.set(null);
+    this.rollError.set('');
+    try {
+      const year = this.rollYear().trim();
+      if (!/^\d{4}$/.test(year)) {
+        this.rollError.set('The fiscal year must be a year (yyyy).');
+        return;
+      }
+      const result = await this.sheets.rollover(year);
+      this.rolled.set(result.made);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.rollError.set(reason || 'The year could not be rolled over.');
+    } finally {
+      this.rollBusy = false;
+    }
   }
 
   protected onGenQuarterYear(e: Event): void {

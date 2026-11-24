@@ -1447,6 +1447,22 @@ export class SheetStore {
     return { made: answer.made };
   }
 
+  /** Roll fiscal year FY<year> over: make the next fiscal year's periods and carry each person's open
+   *  figure into its first period. Rejects (HTTP 400) for a bad year, a year with no periods, or a
+   *  user who is not a steward. */
+  async rollover(year: string): Promise<GeneratePeriodsResult> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const answer = await firstValueFrom(
+      this.http.post<{ sheet: SheetDto } & GeneratePeriodsResult>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/periods/rollover`,
+        { year },
+      ),
+    );
+    if (mine === this.seq) this.current.set(answer.sheet);
+    return { made: answer.made };
+  }
+
   /** Generate the four calendar quarters of the year as periods named <yyyy>-Q1 to <yyyy>-Q4, leaving
    *  out a quarter already named or overlapping a period. Rejects (HTTP 400) when the year is not yyyy. */
   async generateQuarters(year: string): Promise<GeneratePeriodsResult> {
