@@ -566,6 +566,7 @@ export interface SettingsChange {
   permReassign?: string;
   permClose?: string;
   permReopen?: string;
+  permToday?: string;
   clerkLimit?: string;
   floor?: string;
   terms?: string;

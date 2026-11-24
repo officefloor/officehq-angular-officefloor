@@ -41,7 +41,7 @@ const FROM_FIELD: Record<DatedKey, keyof SettingsChange> = {
   'clerk-limit-C': 'clerkLimitCFrom',
 };
 /** The actions of the permission matrix, the request field carrying each, and its standing rule. */
-const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'] as const;
+const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'] as const;
 type PermAction = (typeof PERM_ACTIONS)[number];
 const PERM_FIELD: Record<PermAction, keyof SettingsChange> = {
   open: 'permOpen',
@@ -50,6 +50,7 @@ const PERM_FIELD: Record<PermAction, keyof SettingsChange> = {
   reassign: 'permReassign',
   close: 'permClose',
   reopen: 'permReopen',
+  today: 'permToday',
 };
 const PERM_DEFAULT: Record<PermAction, string> = {
   open: 'clerk and steward',
@@ -58,8 +59,19 @@ const PERM_DEFAULT: Record<PermAction, string> = {
   reassign: 'steward',
   close: 'clerk and steward',
   reopen: 'steward',
+  today: 'anyone but a viewer',
 };
-const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
+/** What each action of the permission matrix does, as its label reads. */
+const PERM_VERB: Record<PermAction, string> = {
+  open: 'open',
+  settle: 'settle',
+  void: 'void',
+  reassign: 'reassign',
+  close: 'close',
+  reopen: 'reopen',
+  today: "change the sheet's today",
+};
+const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '', today: '' };
 
 const NO_FROM: Record<DatedKey, string> = {
   'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'note-threshold': '', 'review-threshold': '',
@@ -671,7 +683,7 @@ function reasonOf(err: unknown, fallback: string): string {
           (focus)="parentTouched = true"
         />
         @for (a of permActions; track a) {
-          <label [for]="'setting-perm-' + a">Roles that may {{ a }}, comma separated (blank: {{ permDefault[a] }})</label>
+          <label [for]="'setting-perm-' + a">Roles that may {{ permVerb[a] }}, comma separated (blank: {{ permDefault[a] }})</label>
           <input
             [id]="'setting-perm-' + a"
             [attr.data-testid]="'setting-perm-' + a"
@@ -833,6 +845,7 @@ export class Settings {
   protected parentTouched = false;
   protected readonly permActions = PERM_ACTIONS;
   protected readonly permDefault = PERM_DEFAULT;
+  protected readonly permVerb = PERM_VERB;
   protected readonly perms = computed(() => {
     const own = this.sheets.current()?.perms ?? {};
     const shown = { ...NO_PERMS };

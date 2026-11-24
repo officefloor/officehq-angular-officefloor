@@ -9,7 +9,8 @@ package net.officefloor.hq.app.setting;
  *  from-date (clerkLimitFrom ... capFrom): yyyy-MM-dd, blank or left out for the sheet's today.
  *  proofThreshold: up to two decimals, blank for none; dated by proofThresholdFrom like the rest.
  *  permOpen ... permReopen: the permission matrix, the roles (clerk, steward) that may take each
- *  action, comma separated; blank for the standing rule. Not dated.
+ *  action, comma separated; blank for the standing rule. Not dated. permToday: the roles that may
+ *  change the sheet's today, likewise (blank: anyone but a viewer).
  *  graceDays: a whole number of days, 0 or more, blank for off. Not dated.
  *  noteThreshold: up to two decimals, blank for none; dated by noteThresholdFrom like the rest.
  *  entryDate: yyyy-MM-dd, blank for off: the default date of a new claim. Not dated.
@@ -46,7 +47,7 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
         String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla,
         String proofKinds, String defaultGrade, String clerkLimitA, String clerkLimitB, String clerkLimitC,
         String clerkLimitAFrom, String clerkLimitBFrom, String clerkLimitCFrom,
-        String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
+        String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla, String permToday) {
 
     /** The permission matrix entries given, by action (an entry left out is absent). */
     public java.util.Map<String, String> perms() {
@@ -57,6 +58,7 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
         if (permReassign != null) m.put("reassign", permReassign);
         if (permClose != null) m.put("close", permClose);
         if (permReopen != null) m.put("reopen", permReopen);
+        if (permToday != null) m.put("today", permToday);
         return m;
     }
 }

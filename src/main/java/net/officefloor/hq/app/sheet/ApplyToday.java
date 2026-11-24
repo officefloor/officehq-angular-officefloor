@@ -18,7 +18,12 @@ public class ApplyToday {
 
     public void apply(@Val LocalDate today, @Val Sheet sheet, SheetRepository repository, ClaimRepository claims,
             SheetHistories history, @Val RollupSnapshot before, Audit audit, HttpServletRequest http,
-            net.officefloor.hq.app.person.PersonRepository people) {
+            net.officefloor.hq.app.person.PersonRepository people,
+            net.officefloor.hq.app.setting.SheetRoleRepository roles) throws InvalidTodayException {
+        String role = roles.roleOf(sheet.getId(), Audit.user(http));
+        if (!sheet.allows("today", role)) {
+            throw new InvalidTodayException("A " + role + " may not change the sheet's today.");
+        }
         if (!today.equals(sheet.getToday())) {
             String user = Audit.user(http);
             history.hold(sheet); // the state as it stood at the end of the day left, before its snapshot lines

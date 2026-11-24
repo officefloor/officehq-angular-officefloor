@@ -523,7 +523,7 @@ public class Sheet {
     public static final String HALF_EVEN = "half-even";
 
     /** The actions the permission matrix covers, in the order they are saved and shown. */
-    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
+    public static final List<String> PERM_ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
 
     /** The key of {@code action}'s permitted roles (not dated: recorded from the beginning of time). */
     public static String permKey(String action) {
@@ -531,7 +531,7 @@ public class Sheet {
     }
 
     /** The roles {@code action} is by when its entry is blank: reassign and reopen by stewards, the
-     *  rest by clerks and stewards. */
+     *  rest (changing the sheet's today too: anyone but a viewer) by clerks and stewards. */
     public static List<String> defaultRoles(String action) {
         return switch (action) {
             case "reassign", "reopen" -> List.of("steward");
