@@ -1,0 +1,64 @@
+{
+  "checkpoint": 213,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp213_parent-plans",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A plan on a sheet may name one of the sheet's descendants (a sheet id on the plan form; PLAN_ADDED\ngains sheet=<id> at its end; a sheet that is not a descendant is refused). Its claims are then\ngenerated for the person of the same name on that sheet (none when there is no such person), by\nthat sheet's rules and written in that sheet's audit; the plan still counts what it made.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA plan on a sheet may name one of the sheet's descendants (a sheet id on the plan form; PLAN_ADDED\ngains sheet=<id> at its end; a sheet that is not a descendant is refused). Its claims are then\ngenerated for the person of the same name on that sheet (none when there is no such person), by\nthat sheet's rules and written in that sheet's audit; the plan still counts what it made.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c69bf44ee16e14262bb40a8a50d16bdd55037a62",
+  "reset_sha": "",
+  "preagent_sha": "9f5ee78f210d22c7a50013eee8dafabf4d2b7988",
+  "prev_sha": "9f5ee78f210d22c7a50013eee8dafabf4d2b7988",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1416454,
+    "input_tokens": 46,
+    "output_tokens": 16293,
+    "cache_read_tokens": 1294567,
+    "cache_creation_tokens": 69586,
+    "num_turns": 25,
+    "duration_ms": 367844,
+    "duration_api_ms": 138956,
+    "model": "claude-opus-5-5",
+    "session_id": "a484ccae-7233-4e8c-84e7-ddfce870e93c",
+    "stop_reason": "success",
+    "result_text": "A plan can now name one of its sheet's descendants, and its claims are generated on that sheet. `bin/e2e` passes all 4 tests: the new \"parent plans\" test and the three regression scenarios.\n\n**How it behaves**\n- **Plan form:** there's a new field for the target sheet (`plan-form-sheet`). If you name a sheet that isn't a descendant, the plan is refused with `plan-error` and nothing is written. Naming the plan's own sheet is refused too. The plan row shows its target sheet (`plan-sheet`) when it has one.\n- **Audit:** `PLAN_ADDED` gets `sheet=<id>` at the end of the line, only when a target is given. Plans without one are written exactly as before.\n- **Generating:** for a plan with a target, claims go to the person on that sheet whose name matches (same matching as elsewhere: trimmed, case ignored). That sheet's closed periods, due terms, late entries, retirement and rates apply. The `CLAIM_ADDED`/`LATE_ENTRY` lines and any changed rollup figures go to that sheet's audit. If no one there has that name, nothing is made and those dates aren't marked as done, so they'll be made on a later generate if that person is added. The plan's made-count and the generate result include claims made on the child sheet.\n\n**Choices you may want to revisit**\n- Which dates are due is decided by the plan's own sheet's today, not the child sheet's. The test needs this: the child's today stays at 2026-03-01 while claims up to 03-11 are made.\n- If the target sheet has been archived (or no longer exists), its claims are skipped quietly when generating.\n\n**Changes**\n- A new database migration, `V103__plan_sheet.sql`, adds the `target_sheet` column.\n- The server changes are in `PlanRequest`, `PlanInput`, `ValidatePlan`, `ApplyPlan` (the descendant check), `AuditPlanAdded`, `Plan`, `Sheet`, `SheetResponse` and `GeneratePlans`.\n- The front end changes are in `person-plans.ts` and `sheet-store.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1416454,
+        "num_turns": 25,
+        "duration_ms": 367844,
+        "duration_api_ms": 138956,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp213.agent.jsonl",
+  "agent_diff_file": "cp213.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

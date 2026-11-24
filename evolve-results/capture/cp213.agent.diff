@@ -1,0 +1,416 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index b6c07d9..f21dbf9 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -433,6 +433,8 @@ export interface PlanDto {
+   paused: boolean;
+   /** The plan's amount changes, oldest first, as "<date> amount=<amount>". */
+   changes: string[];
++  /** The descendant sheet the plan makes its claims on ('' for this sheet). */
++  sheet: string;
+ }
+ 
+ /** The plan form's values as typed ('' start: the sheet's today; a day of the month instead of every
+@@ -443,6 +445,8 @@ export interface PlanInput {
+   every: string;
+   day: string;
+   end: string;
++  /** The id of a descendant sheet to make the claims on ('' for this sheet). */
++  sheet: string;
+ }
+ 
+ /** The answer to a generate of the plans: how many claims were made. */
+diff --git a/src/main/frontend/src/app/features/plans/person-plans.ts b/src/main/frontend/src/app/features/plans/person-plans.ts
+index d2aa741..040541d 100644
+--- a/src/main/frontend/src/app/features/plans/person-plans.ts
++++ b/src/main/frontend/src/app/features/plans/person-plans.ts
+@@ -19,6 +19,9 @@ import { PersonDto, SheetStore } from '../../core/sheet-store';
+                 every <span data-testid="plan-every">{{ pl.every }}</span> days
+               }
+               to <span data-testid="plan-end">{{ pl.end }}</span>
++              @if (pl.sheet) {
++                on sheet <span data-testid="plan-sheet">{{ pl.sheet }}</span>
++              }
+               — made <span data-testid="plan-generated">{{ pl.generated }}</span>
+               — next <span data-testid="plan-next-dates">{{ pl.nextDates.join(', ') }}</span>
+               — paused <span data-testid="plan-paused">{{ pl.paused ? 'yes' : 'no' }}</span>
+@@ -78,6 +81,13 @@ import { PersonDto, SheetStore } from '../../core/sheet-store';
+           [value]="day()"
+           (input)="onField(day, $event)"
+         />
++        <label [for]="'plan-form-sheet-' + person().id">On sheet (a descendant; blank for this sheet)</label>
++        <input
++          [id]="'plan-form-sheet-' + person().id"
++          data-testid="plan-form-sheet"
++          [value]="sheet()"
++          (input)="onField(sheet, $event)"
++        />
+         <label [for]="'plan-form-end-' + person().id">End</label>
+         <input
+           [id]="'plan-form-end-' + person().id"
+@@ -105,6 +115,7 @@ export class PersonPlans {
+   protected readonly every = signal('');
+   protected readonly day = signal('');
+   protected readonly end = signal('');
++  protected readonly sheet = signal('');
+   protected readonly error = signal('');
+   /** The plan the shown error belongs to (a pause or resume); null for the add form's error. */
+   protected readonly errorPlan = signal<number | null>(null);
+@@ -124,6 +135,7 @@ export class PersonPlans {
+         this.every.set('');
+         this.day.set('');
+         this.end.set('');
++        this.sheet.set('');
+         this.newAmounts.set({});
+         this.error.set('');
+       });
+@@ -186,12 +198,14 @@ export class PersonPlans {
+         every: this.every().trim(),
+         day: this.day().trim(),
+         end: this.end().trim(),
++        sheet: this.sheet().trim(),
+       });
+       this.amount.set('');
+       this.start.set('');
+       this.every.set('');
+       this.day.set('');
+       this.end.set('');
++      this.sheet.set('');
+     } catch (err) {
+       const reason =
+         err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+diff --git a/src/main/java/net/officefloor/hq/app/claim/GeneratePlans.java b/src/main/java/net/officefloor/hq/app/claim/GeneratePlans.java
+index ad26d4d..b247f86 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/GeneratePlans.java
++++ b/src/main/java/net/officefloor/hq/app/claim/GeneratePlans.java
+@@ -4,7 +4,9 @@ import jakarta.servlet.http.HttpServletRequest;
+ import java.math.BigDecimal;
+ import java.time.LocalDate;
+ import java.util.ArrayList;
++import java.util.LinkedHashMap;
+ import java.util.List;
++import java.util.Map;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.period.PeriodRepository;
+ import net.officefloor.hq.app.person.Person;
+@@ -16,6 +18,7 @@ import net.officefloor.hq.app.setting.SheetRoleRepository;
+ import net.officefloor.hq.app.rollup.RollupSnapshot;
+ import net.officefloor.hq.app.sheet.Plan;
+ import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.hq.app.statement.StatementRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+@@ -25,19 +28,25 @@ import net.officefloor.plugin.variable.Val;
+  *  and the sheet's today that it has made none for yet. Each is checked as the claim form checks an add
+  *  (its due-by not in a closed period, not after the person's retirement): a date refused is skipped and
+  *  tried again next time. Each claim made is written as CLAIM_ADDED (then LATE_ENTRY when it is one),
+- *  then the figures the generate moved. */
++ *  then the figures the generate moved. A plan naming a descendant sheet makes its claims there instead,
++ *  for the person of the same name on it (none when there is none), by that sheet's rules and written in
++ *  its audit; the plan still counts what it made. */
+ public class GeneratePlans {
+ 
+     public void generate(@Val Sheet sheet, PersonRepository people, ClaimRepository claims, PeriodRepository periods,
+             RateRepository rates, StatementRepository statements, Audit audit, HttpServletRequest http,
+-            SheetRoleRepository roles, Out<GeneratePlansResult> resultOut) {
++            SheetRoleRepository roles, SheetRepository sheets, Out<GeneratePlansResult> resultOut) {
+         String user = Audit.user(http);
+         if (sheet.isArchived() || SheetRole.VIEWER.equals(roles.roleOf(sheet.getId(), user))) {
+             resultOut.set(new GeneratePlansResult(0)); // like a bulk action: nothing made, nothing written
+             return;
+         }
+-        RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);
+-        record Made(Person person, BigDecimal amount, LocalDate date, boolean late) {
++        // the sheets claims are made on, this one first, each with its figures before the generate
++        Map<String, Sheet> onSheets = new LinkedHashMap<>();
++        Map<String, RollupSnapshot> before = new LinkedHashMap<>();
++        onSheets.put(sheet.getId(), sheet);
++        before.put(sheet.getId(), RollupSnapshot.of(sheet, people, claims, rates, statements));
++        record Made(Sheet on, Person person, BigDecimal amount, LocalDate date, boolean late) {
+         }
+         List<Made> made = new ArrayList<>();
+         for (Plan plan : sheet.getPlans()) {
+@@ -45,39 +54,59 @@ public class GeneratePlans {
+             if (person == null) {
+                 continue;
+             }
++            Sheet on = sheet;
++            if (plan.getTarget() != null) {
++                // a plan naming a descendant makes its claims there, for the person of the same name
++                on = onSheets.get(plan.getTarget());
++                if (on == null) {
++                    on = sheets.findById(plan.getTarget()).orElse(null);
++                    if (on == null || on.isArchived()) {
++                        continue;
++                    }
++                    onSheets.put(on.getId(), on);
++                    before.put(on.getId(), RollupSnapshot.of(on, people, claims, rates, statements));
++                }
++                person = people.findBySheetIdAndNameKey(on.getId(), Person.nameKey(person.getName())).orElse(null);
++                if (person == null) {
++                    continue;
++                }
++            }
+             for (LocalDate date : plan.datesUpTo(sheet.getToday())) {
+                 if (plan.hasMade(date)) {
+                     continue;
+                 }
+-                LocalDate dueBy = ClosedPeriods.dueByFor(person, sheet, date);
++                LocalDate dueBy = ClosedPeriods.dueByFor(person, on, date);
+                 try {
+-                    ClosedPeriods.refuseIfClosed(periods, sheet.getId(), "added", dueBy);
++                    ClosedPeriods.refuseIfClosed(periods, on.getId(), "added", dueBy);
+                     RetiredPeople.refuseIfAfterRetirement(person, date);
+                 } catch (InvalidClaimException e) {
+                     continue; // tried again next time
+                 }
+-                Claim claim = new Claim(sheet.getId(), person.getId(), plan.getAmount(), date, "", null);
++                Claim claim = new Claim(on.getId(), person.getId(), plan.getAmount(), date, "", null);
+                 claim.setDueBy(dueBy);
+-                claim.setDueTerms(ClosedPeriods.termsFor(person, sheet, date));
+-                boolean late = ClosedPeriods.isLateEntry(periods, sheet.getId(), dueBy);
++                claim.setDueTerms(ClosedPeriods.termsFor(person, on, date));
++                boolean late = ClosedPeriods.isLateEntry(periods, on.getId(), dueBy);
+                 claim.setLateEntry(late);
+-                ClaimLog.record(claim, sheet, person, rates, user);
++                ClaimLog.record(claim, on, person, rates, user);
+                 claims.save(claim);
+                 claims.flush(); // each claim takes its place in the list in the order made
+                 plan.markMade(date);
+-                made.add(new Made(person, plan.getAmount(), date, late));
++                made.add(new Made(on, person, plan.getAmount(), date, late));
+             }
+         }
+         for (Made m : made) {
+             String amount = m.amount().setScale(2).toPlainString();
+-            audit.change("CLAIM_ADDED", sheet.getId(), user, "person=" + m.person().getName(), "amount=" + amount,
++            audit.change("CLAIM_ADDED", m.on().getId(), user, "person=" + m.person().getName(), "amount=" + amount,
+                     "date=" + m.date());
+             if (m.late()) {
+-                audit.change("LATE_ENTRY", sheet.getId(), user, "person=" + m.person().getName(),
++                audit.change("LATE_ENTRY", m.on().getId(), user, "person=" + m.person().getName(),
+                         "amount=" + amount, "date=" + m.date());
+             }
+         }
+-        RollupLines.record(before, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit, user);
++        for (Sheet on : onSheets.values()) {
++            RollupLines.record(before.get(on.getId()), RollupSnapshot.of(on, people, claims, rates, statements), on,
++                    audit, user);
++        }
+         resultOut.set(new GeneratePlansResult(made.size()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/ApplyPlan.java b/src/main/java/net/officefloor/hq/app/plan/ApplyPlan.java
+index 22cc67b..8a41399 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/ApplyPlan.java
++++ b/src/main/java/net/officefloor/hq/app/plan/ApplyPlan.java
+@@ -1,21 +1,45 @@
+ package net.officefloor.hq.app.plan;
+ 
+ import java.time.LocalDate;
++import java.util.HashSet;
++import java.util.Set;
+ import net.officefloor.hq.app.person.Person;
+ import net.officefloor.hq.app.sheet.Plan;
+ import net.officefloor.hq.app.sheet.Sheet;
++import net.officefloor.hq.app.sheet.SheetRepository;
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+-/** Add the plan to the person; a blank start takes the sheet's today. An end before the start is refused. */
++/** Add the plan to the person; a blank start takes the sheet's today. An end before the start is refused,
++ *  as is a named sheet that is not one of this sheet's descendants. */
+ public class ApplyPlan {
+ 
+-    public void apply(@Val PlanInput input, @Val Sheet sheet, @Val Person person, Out<Plan> planOut)
+-            throws InvalidPlanException {
++    public void apply(@Val PlanInput input, @Val Sheet sheet, @Val Person person, SheetRepository sheets,
++            Out<Plan> planOut) throws InvalidPlanException {
+         LocalDate start = input.start() != null ? input.start() : sheet.getToday();
+         if (input.end().isBefore(start)) {
+             throw new InvalidPlanException("The end date must be on or after the start date.");
+         }
+-        planOut.set(sheet.addPlan(person.getId(), input.amount(), start, input.every(), input.day(), input.end()));
++        if (input.target() != null && !isDescendant(sheets, sheet.getId(), input.target())) {
++            throw new InvalidPlanException("Sheet " + input.target() + " is not a descendant of this sheet.");
++        }
++        planOut.set(sheet.addPlan(person.getId(), input.amount(), start, input.every(), input.day(), input.end(),
++                input.target()));
++    }
++
++    /** Whether {@code candidate} (not {@code sheetId} itself) has {@code sheetId} up its parent chain. */
++    static boolean isDescendant(SheetRepository sheets, String sheetId, String candidate) {
++        if (candidate.equals(sheetId)) {
++            return false;
++        }
++        Set<String> seen = new HashSet<>();
++        String id = sheets.findById(candidate).map(Sheet::getParent).orElse(null);
++        while (id != null && seen.add(id)) {
++            if (id.equals(sheetId)) {
++                return true;
++            }
++            id = sheets.findById(id).map(Sheet::getParent).orElse(null);
++        }
++        return false;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/AuditPlanAdded.java b/src/main/java/net/officefloor/hq/app/plan/AuditPlanAdded.java
+index 6146300..43be216 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/AuditPlanAdded.java
++++ b/src/main/java/net/officefloor/hq/app/plan/AuditPlanAdded.java
+@@ -14,8 +14,12 @@ public class AuditPlanAdded {
+     public void audit(@Val Plan plan, @Val Sheet sheet, @Val Person person, SheetRepository sheets, Audit audit,
+             HttpServletRequest http) {
+         sheets.flush(); // a refused write fails here, before anything is audited
+-        audit.change("PLAN_ADDED", sheet.getId(), Audit.user(http), "name=" + person.getName(),
++        java.util.List<String> fields = new java.util.ArrayList<>(java.util.List.of("name=" + person.getName(),
+                 "amount=" + plan.getAmount().setScale(2).toPlainString(), "start=" + plan.getStart(),
+-                plan.getDay() != null ? "day=" + plan.getDay() : "every=" + plan.getEvery(), "end=" + plan.getEnd());
++                plan.getDay() != null ? "day=" + plan.getDay() : "every=" + plan.getEvery(), "end=" + plan.getEnd()));
++        if (plan.getTarget() != null) {
++            fields.add("sheet=" + plan.getTarget());
++        }
++        audit.change("PLAN_ADDED", sheet.getId(), Audit.user(http), fields.toArray(String[]::new));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanInput.java b/src/main/java/net/officefloor/hq/app/plan/PlanInput.java
+index 76b40a3..90935e7 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanInput.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanInput.java
+@@ -4,6 +4,7 @@ import java.math.BigDecimal;
+ import java.time.LocalDate;
+ 
+ /** A plan's checked values; {@code start} is null when it takes the sheet's today. A monthly plan has
+- *  {@code day} (1 to 31) and every 0; a plan every N days has {@code day} null. */
+-public record PlanInput(BigDecimal amount, LocalDate start, int every, Integer day, LocalDate end) {
++ *  {@code day} (1 to 31) and every 0; a plan every N days has {@code day} null.
++ *  {@code target} is the descendant sheet the claims are made on (trimmed), null for the plan's own sheet. */
++public record PlanInput(BigDecimal amount, LocalDate start, int every, Integer day, LocalDate end, String target) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanRequest.java b/src/main/java/net/officefloor/hq/app/plan/PlanRequest.java
+index 9aef64e..a3f3731 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanRequest.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanRequest.java
+@@ -1,6 +1,7 @@
+ package net.officefloor.hq.app.plan;
+ 
+ /** The plan form's values as typed: amount, start date (yyyy-MM-dd, blank for the sheet's today),
+- *  every (whole days, at least 1) or day (of the month, 1 to 31; blank for a plan every N days) and end date (yyyy-MM-dd). */
+-public record PlanRequest(String amount, String start, String every, String end, String day) {
++ *  every (whole days, at least 1) or day (of the month, 1 to 31; blank for a plan every N days) and end date (yyyy-MM-dd);
++ *  sheet: the id of one of the sheet's descendants to make the claims on, blank for this sheet. */
++public record PlanRequest(String amount, String start, String every, String end, String day, String sheet) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/ValidatePlan.java b/src/main/java/net/officefloor/hq/app/plan/ValidatePlan.java
+index 3e26a46..1a8e37d 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/ValidatePlan.java
++++ b/src/main/java/net/officefloor/hq/app/plan/ValidatePlan.java
+@@ -53,7 +53,9 @@ public class ValidatePlan {
+         if (start != null && end.isBefore(start)) {
+             throw new InvalidPlanException("The end date must be on or after the start date.");
+         }
+-        body.set(new PlanInput(new BigDecimal(amount).setScale(2), start, day != null ? 0 : Integer.parseInt(every), day, end));
++        String target = request.sheet() == null || request.sheet().trim().isEmpty() ? null : request.sheet().trim();
++        body.set(new PlanInput(new BigDecimal(amount).setScale(2), start, day != null ? 0 : Integer.parseInt(every), day, end,
++                target));
+     }
+ 
+     private static LocalDate date(String text, String what) throws InvalidPlanException {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Plan.java b/src/main/java/net/officefloor/hq/app/sheet/Plan.java
+index 80fd58d..670d17b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Plan.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Plan.java
+@@ -38,6 +38,11 @@ public class Plan {
+     @Column(name = "end_date", nullable = false)
+     private LocalDate end;
+ 
++    /** The descendant sheet the plan makes its claims on (for the person of the same name there); null
++     *  for the plan's own sheet. */
++    @Column(name = "target_sheet")
++    private String target;
++
+     @Column(name = "made", nullable = false)
+     private String made = "";
+ 
+@@ -58,8 +63,10 @@ public class Plan {
+     }
+ 
+     /** A plan every {@code every} days, or (with {@code day} given, every 0) monthly on that day of the month. */
+-    public Plan(int seq, Long personId, BigDecimal amount, LocalDate start, int every, Integer day, LocalDate end) {
++    public Plan(int seq, Long personId, BigDecimal amount, LocalDate start, int every, Integer day, LocalDate end,
++            String target) {
+         this.seq = seq;
++        this.target = target;
+         this.day = day;
+         this.personId = personId;
+         this.amount = amount;
+@@ -101,6 +108,11 @@ public class Plan {
+         return end;
+     }
+ 
++    /** The descendant sheet the plan makes its claims on; null for the plan's own sheet. */
++    public String getTarget() {
++        return target;
++    }
++
+     /** Change the plan's amount from {@code on}: claims made from then on take it, those made keep theirs. */
+     public void changeAmount(LocalDate on, BigDecimal newAmount) {
+         amount = newAmount;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 14fb55f..b41750c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -91,13 +91,14 @@ public class Sheet {
+                 : plans.stream().sorted(java.util.Comparator.comparingInt(Plan::getSeq)).toList();
+     }
+ 
+-    /** Add a plan for the person of {@code personId}; the plan added. */
+-    public Plan addPlan(Long personId, BigDecimal amount, LocalDate start, int every, Integer day, LocalDate end) {
++    /** Add a plan for the person of {@code personId} (its claims made on the sheet {@code target}, null: this one); the plan added. */
++    public Plan addPlan(Long personId, BigDecimal amount, LocalDate start, int every, Integer day, LocalDate end,
++            String target) {
+         if (plans == null) {
+             plans = new ArrayList<>();
+         }
+         Plan plan = new Plan(plans.stream().mapToInt(Plan::getSeq).max().orElse(0) + 1, personId, amount, start,
+-                every, day, end);
++                every, day, end, target);
+         plans.add(plan);
+         return plan;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 68e031a..d9c50bc 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -53,9 +53,10 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+      *  decimals), start, every (days; 0 for a monthly plan), end, how many claims it has made so far and
+      *  the day of the month a monthly plan runs on (null for a plan every N days), and its next dates: the
+      *  first five plan dates after the sheet's today, on or before its end, leaving out those skipped by a
+-     *  pause; whether it is paused now; and its amount changes, oldest first, as "<date> amount=<amount>". */
++     *  pause; whether it is paused now; and its amount changes, oldest first, as "<date> amount=<amount>"; and the descendant sheet
++ *  it makes its claims on ("" for this sheet). */
+     public record PlanRow(int id, long personId, String amount, String start, int every, String end, int generated,
+-            Integer day, List<String> nextDates, boolean paused, List<String> changes) {
++            Integer day, List<String> nextDates, boolean paused, List<String> changes, String sheet) {
+     }
+ 
+     /** The sheet with the ids of the people the signed-in user watches. */
+@@ -249,7 +250,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                         pl.getAmount().setScale(2).toPlainString(), pl.getStart().toString(), pl.getEvery(),
+                         pl.getEnd().toString(), pl.madeCount(), pl.getDay(),
+                         pl.nextDates(sheet.getToday(), 5).stream().map(LocalDate::toString).toList(), pl.isPaused(),
+-                        pl.changeLines())).toList(),
++                        pl.changeLines(), pl.getTarget() == null ? "" : pl.getTarget())).toList(),
+                 String.valueOf(sheet.getFiscalStartMonth()),
+                 sheet.getAlertThreshold() == null ? "" : sheet.getAlertThreshold().setScale(2).toPlainString(),
+                 sheet.getRounding() == null ? "" : sheet.getRounding(),
+diff --git a/src/main/resources/db/migration/V103__plan_sheet.sql b/src/main/resources/db/migration/V103__plan_sheet.sql
+new file mode 100644
+index 0000000..1aaa391
+--- /dev/null
++++ b/src/main/resources/db/migration/V103__plan_sheet.sql
+@@ -0,0 +1,3 @@
++-- A plan may name one of the sheet's descendants: its claims are then made on that sheet, for the
++-- person of the same name there. NULL: the plan's own sheet.
++ALTER TABLE sheet_plan ADD COLUMN target_sheet VARCHAR(200);
