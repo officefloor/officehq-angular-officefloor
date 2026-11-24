@@ -32,14 +32,15 @@ import net.officefloor.plugin.variable.Val;
  *  a member).</li>
  *  <li>The merged person's figures fixed by a closed (or soft-closed) period, and their opening balances,
  *  are added to the other's.</li>
- *  <li>Their holds, watchers and contact are dropped, and the merged person is removed.</li>
+ *  <li>Their watchers are dropped, and the merged person is hidden (their holds and contact with
+ *  them), the merge kept so it can be undone (see {@link UndoMerge}).</li>
  *  </ul> */
 public class MergePerson {
 
     public void merge(@Val MergeInput input, @Val Person person, @Val Sheet sheet, PersonRepository people,
             ClaimRepository claims, PatronRepository patrons, PersonWatchRepository watches,
             StatementRepository statements, SheetRepository sheets,
-            net.officefloor.hq.app.period.PeriodRepository periods, SheetRoleRepository roles, HttpServletRequest http,
+            net.officefloor.hq.app.period.PeriodRepository periods, SheetRoleRepository roles, PersonMergeRepository merges, HttpServletRequest http,
             Out<Merger> mergerOut) throws InvalidPersonException {
         String role = roles.roleOf(sheet.getId(), Audit.user(http));
         if (!SheetRole.STEWARD.equals(role)) {
@@ -61,7 +62,9 @@ public class MergePerson {
         List<Claim> moving = new ArrayList<>(claims.findBySheetIdAndPersonIdOrderByIdDesc(sheetId, fromId));
         moving.sort(Comparator.comparing(Claim::getListed, Comparator.nullsFirst(Comparator.naturalOrder()))
                 .thenComparing(Claim::getId));
+        List<Long> movedIds = new ArrayList<>();
         for (Claim claim : moving) {
+            movedIds.add(claim.getId());
             claim.setPersonId(intoId);
             claims.save(claim);
             claims.relist(claim.getId());
@@ -107,16 +110,22 @@ public class MergePerson {
         List<String> names = new ArrayList<>();
         names.add(person.getName());
         person.getAliases().forEach(a -> names.add(a.getAlias()));
+        List<String> ownAliases = new ArrayList<>(names.subList(1, names.size()));
         String fromName = person.getName();
-        people.delete(person);
+        person.hideAsMerged(intoId);
+        people.save(person);
         people.flush();
 
+        List<String> addedAliases = new ArrayList<>();
         for (String name : names) {
             if (!into.hasAliasKey(Person.nameKey(name))) {
                 into.addAlias(name);
+                addedAliases.add(name);
             }
         }
         people.save(into);
+        merges.save(new PersonMerge(sheetId, fromId, intoId, Audit.user(http), sheet.getToday(), movedIds,
+                ownAliases, addedAliases));
         mergerOut.set(new Merger(fromName, into.getName()));
     }
 }

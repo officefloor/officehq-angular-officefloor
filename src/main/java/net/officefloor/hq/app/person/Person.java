@@ -20,7 +20,13 @@ import java.util.Objects;
 /** A person on a sheet: a name and their dated grades (A, B or C), see {@link #gradeOn}. */
 @Entity
 @Table(name = "person")
+@org.hibernate.annotations.SQLRestriction("merged_into is null")
 public class Person {
+
+    /** The person this one was merged into, while merged (hidden from every load); null otherwise. */
+    @Column(name = "merged_into")
+    @org.hibernate.annotations.OptimisticLock(excluded = true)
+    private Long mergedInto;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -140,6 +146,28 @@ public class Person {
     private String approver;
 
     protected Person() {
+    }
+
+    /** Hide the person as merged into {@code intoId}: their aliases are dropped (the caller keeps them)
+     *  and their name is freed on the sheet until the merge is undone (see {@link #restoreFromMerge}). */
+    public void hideAsMerged(Long intoId) {
+        this.mergedInto = intoId;
+        this.nameKey = "#merged#" + id;
+        this.aliases.clear();
+    }
+
+    /** Back from a merge: their name and {@code ownAliases} again, at {@code position} in the list. */
+    public void restoreFromMerge(List<String> ownAliases, long position) {
+        this.mergedInto = null;
+        this.nameKey = nameKey(name);
+        this.position = position;
+        this.aliases.clear();
+        ownAliases.forEach(this::addAlias);
+    }
+
+    /** Drop the alias whose key (see {@link #nameKey}) is {@code key}, if any. */
+    public void removeAliasKey(String key) {
+        aliases.removeIf(a -> a.getAliasKey().equals(key));
     }
 
     /** The person's approver; null when none. */

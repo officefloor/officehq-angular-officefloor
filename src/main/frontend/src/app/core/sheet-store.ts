@@ -999,6 +999,19 @@ export class SheetStore {
     );
   }
 
+  /** Undo the last merge into a person: the merged person is back with the claims that came from them
+   *  and their own aliases. Rejects (HTTP 400) unless the user is the steward who made it, on the
+   *  sheet's today it was made, for a person with a merge to undo. */
+  async mergeUndo(personId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/merge-undo`,
+        {},
+      ),
+    );
+  }
+
   /** Give a person an alias. Rejects (HTTP 400) for a blank alias or one equal (as names are
    *  compared) to any name or alias on the sheet. */
   async addAlias(personId: number, alias: string): Promise<void> {

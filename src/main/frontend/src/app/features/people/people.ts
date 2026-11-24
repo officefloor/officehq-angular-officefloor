@@ -500,6 +500,14 @@ import { Session } from '../../core/session';
               >
                 Undo transfer
               </button>
+              <button
+                type="button"
+                data-testid="person-merge-undo"
+                [attr.aria-label]="'Undo the last merge into ' + p.name"
+                (click)="mergeUndo(p)"
+              >
+                Undo merge
+              </button>
               @if (patronErrors()[p.id]; as patronError) {
                 <p role="alert" data-testid="person-patron-error">{{ patronError }}</p>
               }
@@ -816,6 +824,20 @@ export class People {
           ? err.error
           : '';
       this.setRowError(p.id, reason || 'The transfer could not be undone.');
+    }
+  }
+
+  protected async mergeUndo(p: PersonDto): Promise<void> {
+    this.setRowError(p.id, '');
+    this.setPatronError(p.id, '');
+    try {
+      await this.sheets.mergeUndo(p.id);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(p.id, reason || 'The merge could not be undone.');
     }
   }
 
