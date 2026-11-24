@@ -52,7 +52,7 @@ export class SheetCompare {
       if (mine !== this.seq || !got.exists) return;
       const active = (this.sheets.current()?.people ?? []).filter((p) => p.retired !== 'yes');
       this.lines.set(
-        GRADES.map((grade) => {
+        (this.sheets.current()?.grades ?? GRADES).map((grade) => {
           const mineTotal = active
             .filter((p) => p.grade === grade && p.dueTotal !== 'n/a')
             .reduce((sum, p) => sum + cents(p.dueTotal), 0);

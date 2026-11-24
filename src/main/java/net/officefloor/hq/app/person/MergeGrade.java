@@ -19,7 +19,9 @@ import net.officefloor.plugin.variable.Val;
  *  the sheet's today is the merged grade, in list order (by position), is given the other grade from the
  *  sheet's today exactly as the person form would (see {@link ApplyPerson}), each as its own change: its
  *  PERSON_EDITED line, then the ROLLUP and TOTALS lines it moved; the merge then ends with the ROLLUP and
- *  TOTALS lines it moved as a whole. Refused, writing nothing, when the user
+ *  TOTALS lines it moved as a whole, after every grade record of the merged grade those people hold,
+ *  whatever its date, is made the other grade (retroactive: frozen and statement-bound figures stay).
+ *  Refused, writing nothing, when the user
  *  is not a steward or the other grade is retired while anyone would be given it. */
 public class MergeGrade {
 
@@ -50,6 +52,12 @@ public class MergeGrade {
                     "name=" + person.getName(), "grade=" + person.gradeOn(today));
             RollupLines.record(before, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit, user);
         }
+        // the merge is retroactive: every grade record of the merged grade, whatever its date, becomes the other
+        for (Person person : merged) {
+            person.regradeAll(merge.from(), merge.into());
+            people.save(person);
+        }
+        people.flush();
         // the merge as a whole is a change too: the ROLLUP and TOTALS lines it moved, after its people's own
         RollupLines.record(start, RollupSnapshot.of(sheet, people, claims, rates, statements), sheet, audit, user);
         resultOut.set(new GradeMergeResult(merged.size()));

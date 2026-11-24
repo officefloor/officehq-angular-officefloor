@@ -296,6 +296,20 @@ public class Person {
         grades.add(new PersonGrade(from, grade));
     }
 
+    /** Re-grade every grade record of {@code from} as {@code into}, whatever its from-date (a retroactive
+     *  grade merge): the claims of any date then use {@code into}'s rates, terms and thresholds. */
+    public void regradeAll(String from, String into) {
+        for (int i = 0; i < grades.size(); i++) {
+            PersonGrade g = grades.get(i);
+            if (from.equals(g.getGrade())) {
+                grades.set(i, new PersonGrade(g.getFrom(), into));
+            }
+        }
+        if (from.equals(this.grade)) {
+            this.grade = into;
+        }
+    }
+
     public LocalDate getRetiredFrom() {
         return retiredFrom;
     }
