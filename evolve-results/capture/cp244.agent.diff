@@ -1,0 +1,152 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 6fb8550..7562255 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -687,6 +687,12 @@ export interface ConsolidatedDto {
+   dueTotal: string;
+   /** Two decimals. */
+   overdueTotal: string;
++  /** Everyone's settled-total over the tree added up once, single highest and lowest left out when three or more. */
++  settledTotal: string;
++  /** Everyone's open-total over the tree, trimmed the same way. */
++  openTotal: string;
++  /** Everyone's cut total over the tree, trimmed the same way. */
++  cutTotal: string;
+   /** Per grade (A, B, C): the due-totals of the people on it, retired people left out, two decimals. */
+   gradeDueTotals: Record<string, string>;
+   /** Per claim status: how many claims over the tree have it. */
+diff --git a/src/main/frontend/src/app/features/consolidated/consolidated.ts b/src/main/frontend/src/app/features/consolidated/consolidated.ts
+index 766728e..0c3eea8 100644
+--- a/src/main/frontend/src/app/features/consolidated/consolidated.ts
++++ b/src/main/frontend/src/app/features/consolidated/consolidated.ts
+@@ -14,6 +14,9 @@ import { STATUSES } from '../summary/summary';
+         <li>People: <strong data-testid="consolidated-people-count">{{ figures()?.peopleCount ?? '' }}</strong></li>
+         <li>Due total: <strong data-testid="consolidated-due-total">{{ figures()?.dueTotal ?? '' }}</strong></li>
+         <li>Overdue total: <strong data-testid="consolidated-overdue-total">{{ figures()?.overdueTotal ?? '' }}</strong></li>
++        <li>Settled total: <strong data-testid="consolidated-settled-total">{{ figures()?.settledTotal ?? '' }}</strong></li>
++        <li>Open total: <strong data-testid="consolidated-open-total">{{ figures()?.openTotal ?? '' }}</strong></li>
++        <li>Cut total: <strong data-testid="consolidated-cut-total">{{ figures()?.cutTotal ?? '' }}</strong></li>
+       </ul>
+       <table>
+         <caption>By grade (retired people excluded)</caption>
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index cdb1be8..2db845c 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -623,10 +623,17 @@ export class People {
+     }
+     return cents;
+   });
+-  /** The sheet's cut total: everyone's cut totals added up, two decimals. */
+-  protected readonly cutTotal = computed(() =>
+-    (Array.from(this.cutCents().values()).reduce((a, b) => a + b, 0) / 100).toFixed(2),
+-  );
++  /** The sheet's cut total: everyone's cut totals (0.00 for a person in no pool) added up, leaving out
++   *  the single highest and lowest when there are three or more, two decimals. */
++  protected readonly cutTotal = computed(() => {
++    const cents = this.cutCents();
++    const figures = (this.sheets.current()?.people ?? []).map((p) => cents.get(p.id) ?? 0);
++    let sum = figures.reduce((a, b) => a + b, 0);
++    if (figures.length >= 3) {
++      sum -= Math.max(...figures) + Math.min(...figures);
++    }
++    return (sum / 100).toFixed(2);
++  });
+   /** A person's cut total, two decimals. */
+   /** The person's score: settled figures of claims that correct nothing / 100, minus 5 per overdue counting claim, rounded half to
+    *  even to a whole number. Worked in exact integer hundredths of a cent-hundred (1/10000). */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ConsolidatedResponse.java b/src/main/java/net/officefloor/hq/app/sheet/ConsolidatedResponse.java
+index 44f27a0..38aac67 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ConsolidatedResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ConsolidatedResponse.java
+@@ -7,7 +7,9 @@ import java.util.Map;
+  *  dueTotal and overdueTotal (every person's figure over the tree, n/a skipped, added up leaving out the
+  *  single highest and lowest when three or more, two decimals), gradeDueTotals (per grade A, B, C: the due-totals of the people on that
+  *  grade, retired people left out, skipping n/a, added up, two decimals) and statusCounts (per claim
+- *  status: how many claims have it) and overdueCount (each sheet's overdue count, as it shows it, added up). */
++ *  status: how many claims have it) and overdueCount (each sheet's overdue count, as it shows it, added up), settledTotal, openTotal and cutTotal (every person's figure over the tree added up once,
++ *  leaving out the single highest and lowest when three or more, two decimals). */
+ public record ConsolidatedResponse(int peopleCount, String dueTotal, String overdueTotal,
+-        Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts, int overdueCount) {
++        Map<String, String> gradeDueTotals, Map<String, Integer> statusCounts, int overdueCount,
++        String settledTotal, String openTotal, String cutTotal) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java
+index 1a94b3e..5343828 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithConsolidated.java
+@@ -35,7 +35,8 @@ import org.springframework.web.bind.annotation.RequestParam;
+  *  as it stood at the end of that day, the date standing in for its today (see
+  *  {@link SheetHistories#asOf}); the tree is the one named now. A sheet never loaded has nothing on it.
+  *  The due-total and overdue-total: every person's figure over the tree (n/a skipped for due), added
+- *  up once, leaving out the single highest and lowest when three or more. The people count counts each
++ *  up once, leaving out the single highest and lowest when three or more; the settled-total, open-total and
++ *  cut total likewise (each person's figure, a person in no pool cutting 0.00). The people count counts each
+  *  person once across the tree: people whose names or aliases match (as names are compared) are one.
+  *  Per grade, the due-totals of the people on it (retired people left out, n/a adding nothing) added
+  *  up over the tree; per status, the count of claims in it over the tree; the overdue count, each
+@@ -61,6 +62,9 @@ public class RespondWithConsolidated {
+         }
+         List<BigDecimal> dueFigures = new ArrayList<>();
+         List<BigDecimal> overdueFigures = new ArrayList<>();
++        List<BigDecimal> settledFigures = new ArrayList<>();
++        List<BigDecimal> openFigures = new ArrayList<>();
++        List<BigDecimal> cutFigures = new ArrayList<>();
+         List<Set<String>> persons = new ArrayList<>();
+         Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
+         for (String grade : GRADES) {
+@@ -90,11 +94,15 @@ public class RespondWithConsolidated {
+                     statements.findBySheetIdOrderByIdAsc(id), periods.findBySheetIdOrderByFromAsc(id), List.of(),
+                     patrons.findBySheetIdOrderByIdAsc(id));
+             overdueCount += shown.overdueCount();
++            Map<Long, BigDecimal> cutsOf = SheetResponse.cutTotals(shown.pools());
+             for (PersonResponse person : shown.people()) {
+                 if (person.dueTotal() != null && !"n/a".equals(person.dueTotal())) {
+                     dueFigures.add(amount(person.dueTotal()));
+                 }
+                 overdueFigures.add(amount(person.overdueTotal()));
++                settledFigures.add(amount(person.settledTotal()));
++                openFigures.add(amount(person.openTotal()));
++                cutFigures.add(cutsOf.getOrDefault(person.id(), BigDecimal.ZERO));
+                 persons.add(keysOf(person));
+                 if (!"yes".equals(person.retired()) && gradeDue.containsKey(person.grade())) {
+                     gradeDue.merge(person.grade(), amount(person.dueTotal()), BigDecimal::add);
+@@ -110,7 +118,13 @@ public class RespondWithConsolidated {
+         BigDecimal due = SheetResponse.trimmedSum(dueFigures);
+         BigDecimal overdue = SheetResponse.trimmedSum(overdueFigures);
+         response.send(new ConsolidatedResponse(distinctPeople(persons), due.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+-                overdue.setScale(2, RoundingMode.HALF_UP).toPlainString(), gradeDueTotals, statusCounts, overdueCount));
++                overdue.setScale(2, RoundingMode.HALF_UP).toPlainString(), gradeDueTotals, statusCounts, overdueCount,
++                total(settledFigures), total(openFigures), total(cutFigures)));
++    }
++
++    /** The figures trimmed once (see {@link SheetResponse#trimmedSum}), two decimals. */
++    private static String total(List<BigDecimal> figures) {
++        return SheetResponse.trimmedSum(figures).setScale(2, RoundingMode.HALF_UP).toPlainString();
+     }
+ 
+     /** The keys a person is known by: their name and each alias, compared as names are. */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 970088c..15df6b5 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -32,7 +32,7 @@ import net.officefloor.hq.app.statement.Statement;
+  *  when it has none and uses the sheet's terms), cap (two decimals, "" when none: each person's due-total
+  *  is at most it, and every sum of due-totals uses the capped figure), proofThreshold (two decimals, "" when none,
+  *  the value in force on the sheet's today), perms (the permission matrix: each action's roles, comma
+- *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals simply added up, not trimmed), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags), gradeProof (each grade's own proof threshold in force on the sheet's today, two decimals, "" when none), voidReasons (the sheet's list of void reasons, sorted, each with the count of VOID claims voided with it), lastBatch (the number of the sheet's last bulk-settle batch, "" when none), templates (the sheet's claim templates, sorted by name), pools (the sheet's pools in the order added, each with its total share and balanced, see {@link PoolRow}), pot (two decimals, "" when none), alertThreshold (two decimals, "" when off), parent (the parent sheet's id, "" when none), clashing (the ids of its people whose name or an alias another sheet of its tree uses, see {@link #withClashing}), monthTotals (for every calendar month, yyyy-MM, any claim on the sheet is dated in, earliest first: the due of the claims dated in it that count, skipping n/a, two decimals), rounding (the rounding mode in force on the sheet's today, half-up or half-even, "" when none), escalateAfter (the escalation gap in whole days, "" when off), proofKinds (the proof kinds, comma separated, "" when none), defaultGrade (the default grade, "" when blank, A), gradeClerkLimit (each grade's own clerk limit in force on the sheet's today, two decimals, "" when none), aged0to30, aged31to60 and aged61 (everyone's age buckets simply added up, not trimmed), scoreMid and scoreHigh (the score thresholds, whole numbers, "" when blank), scoreLog (the score log switch, "on" or "" when off), pendingSla (the pending SLA in whole days, "" when none). Each person shows their
++ *  separated, "" when blank and the standing rule applies), graceDays (whole days, "" when off), archived (yes/no), noteThreshold (two decimals, "" when none, the value in force on the sheet's today), entryDate (yyyy-MM-dd, "" when off), watched (the ids of the people the signed-in user watches), holidays (the sheet's holidays, yyyy-MM-dd, earliest first), settledTotal and openTotal (everyone's settled- and open-totals added up, leaving out the single highest and lowest person's figure when there are three or more), gradeGrace (each grade's grace days in force on the sheet's today, "" when none), tagTotals (for every tag ever used on the sheet, sorted: the due of the claims that count carrying it, skipping n/a, two decimals; a claim counts under each of its tags), gradeProof (each grade's own proof threshold in force on the sheet's today, two decimals, "" when none), voidReasons (the sheet's list of void reasons, sorted, each with the count of VOID claims voided with it), lastBatch (the number of the sheet's last bulk-settle batch, "" when none), templates (the sheet's claim templates, sorted by name), pools (the sheet's pools in the order added, each with its total share and balanced, see {@link PoolRow}), pot (two decimals, "" when none), alertThreshold (two decimals, "" when off), parent (the parent sheet's id, "" when none), clashing (the ids of its people whose name or an alias another sheet of its tree uses, see {@link #withClashing}), monthTotals (for every calendar month, yyyy-MM, any claim on the sheet is dated in, earliest first: the due of the claims dated in it that count, skipping n/a, two decimals), rounding (the rounding mode in force on the sheet's today, half-up or half-even, "" when none), escalateAfter (the escalation gap in whole days, "" when off), proofKinds (the proof kinds, comma separated, "" when none), defaultGrade (the default grade, "" when blank, A), gradeClerkLimit (each grade's own clerk limit in force on the sheet's today, two decimals, "" when none), aged0to30, aged31to60 and aged61 (everyone's age buckets simply added up, not trimmed), scoreMid and scoreHigh (the score thresholds, whole numbers, "" when blank), scoreLog (the score log switch, "on" or "" when off), pendingSla (the pending SLA in whole days, "" when none). Each person shows their
+  *  patrons and backing (see {@link PersonResponse#withPatrons}). */
+ public record SheetResponse(String id, String today, List<PersonResponse> people, String claimedTotal,
+         Map<String, String> rates, String dueTotal, List<RateRow> rateRows, List<PeriodRow> periods,
+@@ -250,8 +250,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                 List.of(), sheet.isArchived() ? "yes" : "no",
+                 sheet.getNoteThreshold() == null ? "" : sheet.getNoteThreshold().toPlainString(),
+                 sheet.getEntryDate() == null ? "" : sheet.getEntryDate().toString(),
+-                plainSum(shown.stream().map(PersonResponse::settledTotal).toList()),
+-                plainSum(shown.stream().map(PersonResponse::openTotal).toList()),
++                trimmedSum(shown.stream().map(p -> new BigDecimal(p.settledTotal())).toList()).toPlainString(),
++                trimmedSum(shown.stream().map(p -> new BigDecimal(p.openTotal())).toList()).toPlainString(),
+                 sheet.getHolidays().stream().map(LocalDate::toString).toList(), gradeGrace(sheet),
+                 tagTotals(sheet, claims, shown), voidReasons(sheet, claims), gradeProof(sheet),
+                 monthTotals(claims, shown, today), sheet.getLastBatch() == null ? "" : sheet.getLastBatch().toString(),
