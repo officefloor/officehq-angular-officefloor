@@ -1,0 +1,350 @@
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 9066476e..199f17ab 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -60,6 +60,7 @@ import { Session, errorMessage } from '../../core/session';
+             <th scope="col">On hold</th>
+             <th scope="col">Overdue</th>
+             <th scope="col">Overdue total</th>
++            <th scope="col">Aliases</th>
+             <th scope="col">Patrons</th>
+             <th scope="col">Backing</th>
+             <th scope="col">Claims</th>
+@@ -124,6 +125,7 @@ import { Session, errorMessage } from '../../core/session';
+               </td>
+               <td data-testid="person-overdue-count">{{ overdueOf(p.id).count }}</td>
+               <td data-testid="person-overdue-total">{{ money(overdueOf(p.id).cents) }}</td>
++              <td data-testid="person-aliases">{{ aliasNames(p) }}</td>
+               <td data-testid="person-patrons">{{ patronNames(p) }}</td>
+               <td data-testid="person-backing">{{ backing(p) }}</td>
+               <td><app-person-claims [personId]="p.id" [personName]="p.name" [person]="p" /></td>
+@@ -216,6 +218,19 @@ import { Session, errorMessage } from '../../core/session';
+                 >
+                   Add patron
+                 </button>
++                <label>
++                  <span class="visually-hidden">Alias for {{ p.name }}</span>
++                  <input type="text" data-testid="person-alias-input" #aliasInput (input)="clearRowError(p.id)" />
++                </label>
++                <button
++                  type="button"
++                  data-testid="person-alias-add"
++                  [attr.aria-label]="'Add alias for ' + p.name"
++                  [disabled]="aliasing() === p.id"
++                  (click)="addAlias(p.id, aliasInput)"
++                >
++                  Add alias
++                </button>
+                 @if (patronError()?.id === p.id) {
+                   <p role="alert" data-testid="person-patron-error">{{ patronError()?.message }}</p>
+                 }
+@@ -334,6 +349,40 @@ export class PeopleList {
+   protected readonly patronError = signal<{ id: number; message: string } | null>(null);
+   protected readonly patroning = signal<number | null>(null);
+ 
++  protected readonly aliasing = signal<number | null>(null);
++
++  /** The person's aliases, sorted as names are compared, comma and space separated. */
++  protected aliasNames(p: Person): string {
++    return [...(p.aliases ?? [])]
++      .sort((a, b) => {
++        const x = a.trim().toLowerCase();
++        const y = b.trim().toLowerCase();
++        return x < y ? -1 : x > y ? 1 : 0;
++      })
++      .join(', ');
++  }
++
++  /** Add the alias entered to the person; a refusal is shown on the row. */
++  protected async addAlias(personId: number, input: HTMLInputElement): Promise<void> {
++    if (this.aliasing() !== null) return;
++    this.rowError.set(null);
++    this.clearPatronError(personId);
++    const alias = input.value.trim();
++    if (!alias) {
++      this.rowError.set({ id: personId, message: 'Enter an alias.' });
++      return;
++    }
++    this.aliasing.set(personId);
++    try {
++      await this.people.addAlias(personId, alias);
++      input.value = '';
++    } catch (err) {
++      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not add the alias.') });
++    } finally {
++      this.aliasing.set(null);
++    }
++  }
++
+   private readonly byId = computed(() => new Map(this.people.list().map((p) => [p.id, p])));
+ 
+   /** The other people on the sheet the person could still name as a patron. */
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 3f824111..5fe52aba 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -49,6 +49,8 @@ export interface Person {
+   terms: number | null;
+   /** The person's contact (trimmed, lower-cased); null when they have none. */
+   contact: string | null;
++  /** The person's aliases (trimmed), sorted as names are compared. */
++  aliases: string[];
+ }
+ 
+ /** The person's grade in force on a date (yyyy-mm-dd): the recorded one with the latest from-date
+@@ -206,6 +208,15 @@ export class People {
+     if (this.session.sheetId() === sheet) this.replace(p);
+   }
+ 
++  /** Add an alias to the person. */
++  async addAlias(id: number, alias: string): Promise<void> {
++    const sheet = this.requireSheet();
++    const p = await firstValueFrom(
++      this.http.post<Person>(`${this.url(sheet)}/${id}/aliases`, { alias, user: this.session.user() ?? '' }),
++    );
++    if (this.session.sheetId() === sheet) this.replace(p);
++  }
++
+   /** Tick or untick a person for a bulk grade. */
+   select(id: number, on: boolean): void {
+     this.selected.update((s) => {
+diff --git a/src/main/java/net/officefloor/hq/app/person/AddAlias.java b/src/main/java/net/officefloor/hq/app/person/AddAlias.java
+new file mode 100644
+index 00000000..8549f28a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/AddAlias.java
+@@ -0,0 +1,38 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.settings.Role;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.SheetStore;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** POST /api/sheets/{sheetId}/people/{personId}/aliases: add an alias to the person (trimmed, not
++ *  blank, equal to no name or alias on the sheet as names are compared) and return the person. */
++public class AddAlias {
++    public void add(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @RequestBody AliasRequest request, SheetStore sheets, PersonStore store, Audit audit,
++            SettingsStore roles, ObjectResponse<Person> response) throws InvalidPersonException {
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        String user = request == null || request.user() == null ? "" : request.user().trim();
++        if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
++        if (roles.viewer(sheet, user)) throw new InvalidPersonException(Role.VIEWER_REFUSED);
++        if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
++        if (sheets.today(sheet) == null) throw new InvalidPersonException("Load the sheet first.");
++        long id;
++        try {
++            id = Long.parseLong(personId == null ? "" : personId.trim());
++        } catch (NumberFormatException e) {
++            throw new InvalidPersonException("No such person on this sheet.");
++        }
++        Person person = store.find(sheet, id);
++        if (person == null) throw new InvalidPersonException("No such person on this sheet.");
++        String alias = request.alias() == null ? "" : request.alias().trim();
++        if (alias.isEmpty()) throw new InvalidPersonException("Enter an alias.");
++        if (alias.length() > 200) throw new InvalidPersonException("An alias is at most 200 characters.");
++        Person saved = store.addAlias(sheet, person.id(), alias, user);
++        audit.change("PERSON_ALIAS_ADDED", sheet, user, "name=" + saved.name(), "alias=" + alias);
++        response.send(saved);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/AliasRequest.java b/src/main/java/net/officefloor/hq/app/person/AliasRequest.java
+new file mode 100644
+index 00000000..f82d29a9
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/AliasRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** The body of adding an alias: the alias and who makes the change. */
++public record AliasRequest(String alias, String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index abbf6c38..aa31572d 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -6,10 +6,11 @@ package net.officefloor.hq.app.person;
+  *  people they have named as patrons, in the order named, every grade recorded for them with its
+  *  from-date (the first one null), and their holds in the order placed (their OPEN claims dated
+  *  within a hold, unless bound by a statement, count in no live total), and their own terms in days
+- *  (null for none), and their contact (trimmed, lower-cased; null for none). */
++ *  (null for none), and their contact (trimmed, lower-cased; null for none), and their aliases
++ *  (trimmed, sorted as names are compared). */
+ public record Person(long id, String name, String grade, long version, String retiredFrom, boolean held,
+         java.util.List<Long> patrons, java.util.List<GradeFrom> grades, java.util.List<Hold> holds, Integer terms,
+-        String contact) implements java.io.Serializable {
++        String contact, java.util.List<String> aliases) implements java.io.Serializable {
+ 
+     /** The grade in force on {@code date} (yyyy-mm-dd). */
+     public String gradeOn(String date) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index 79d03d13..9f99a2a1 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -41,18 +41,26 @@ public class PersonStore {
+                     holds.computeIfAbsent(rs.getLong("person_id"), k -> new java.util.ArrayList<>())
+                             .add(holdRow(rs));
+                 }, sheetId);
++        java.util.Map<Long, List<String>> aliases = new java.util.HashMap<>();
++        jdbc.query("SELECT person_id, alias FROM person_alias WHERE sheet_id = ? ORDER BY alias_key, id",
++                (java.sql.ResultSet rs) -> {
++                    aliases.computeIfAbsent(rs.getLong("person_id"), k -> new java.util.ArrayList<>())
++                            .add(rs.getString("alias"));
++                }, sheetId);
+         String today = today(sheetId);
+         return people.stream().map(p -> complete(p, patrons.getOrDefault(p.id(), List.of()),
+-                grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()), today)).toList();
++                grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()),
++                aliases.getOrDefault(p.id(), List.of()), today)).toList();
+     }
+ 
+     /** The person with their patrons and grades, showing the grade in force on {@code today}. */
+     private static Person complete(Person p, List<Long> patrons, List<GradeFrom> grades, List<Hold> holds,
+-            String today) {
++            List<String> aliases, String today) {
+         List<GradeFrom> all = grades.isEmpty() ? List.of(new GradeFrom(p.grade(), null)) : List.copyOf(grades);
+         String shown = GradeFrom.on(all, today);
+         return new Person(p.id(), p.name(), shown == null ? p.grade() : shown, p.version(), p.retiredFrom(),
+-                !holds.isEmpty(), List.copyOf(patrons), all, List.copyOf(holds), p.terms(), p.contact());
++                !holds.isEmpty(), List.copyOf(patrons), all, List.copyOf(holds), p.terms(), p.contact(),
++                List.copyOf(aliases));
+     }
+ 
+     private static Hold holdRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+@@ -85,7 +93,7 @@ public class PersonStore {
+ 
+     private Person complete(String sheetId, Person p) {
+         return complete(p, patronsOf(sheetId, p.id()), gradesOf(sheetId, p.id()), holdsOf(sheetId, p.id()),
+-                today(sheetId));
++                aliasesOf(sheetId, p.id()), today(sheetId));
+     }
+ 
+     /** Record the person's grade from {@code from} (null: from the beginning of time), replacing the
+@@ -100,6 +108,34 @@ public class PersonStore {
+                     sheetId, id, grade, d, user);
+     }
+ 
++    /** The person's aliases, sorted as names are compared. */
++    private List<String> aliasesOf(String sheetId, long id) {
++        return jdbc.queryForList("SELECT alias FROM person_alias WHERE sheet_id = ? AND person_id = ?"
++                + " ORDER BY alias_key, id", String.class, sheetId, id);
++    }
++
++    /** Add an alias (trimmed, not blank) to the person; returns the person as now stored. Refused
++     *  when it equals, as names are compared, any name or alias on the sheet. */
++    public Person addAlias(String sheetId, long id, String alias, String user) throws InvalidPersonException {
++        if (nameInUse(sheetId, alias, -1) || aliasInUse(sheetId, alias))
++            throw new InvalidPersonException(NAME_IN_USE);
++        try {
++            jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias, created_by) VALUES (?, ?, ?, ?)",
++                    sheetId, id, alias, user);
++        } catch (DuplicateKeyException e) {
++            throw new InvalidPersonException(NAME_IN_USE);
++        }
++        return find(sheetId, id);
++    }
++
++    /** True when any person on the sheet has this alias, ignoring case. */
++    private boolean aliasInUse(String sheetId, String name) {
++        Integer n = jdbc.queryForObject(
++                "SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)",
++                Integer.class, sheetId, name);
++        return n != null && n > 0;
++    }
++
+     private List<Long> patronsOf(String sheetId, long id) {
+         return jdbc.queryForList("SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ?"
+                 + " ORDER BY created_at, patron_id", Long.class, sheetId, id);
+@@ -120,7 +156,7 @@ public class PersonStore {
+         java.sql.Date retired = rs.getDate("retired_from");
+         return new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
+                 retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
+-                rs.getObject("terms_days") == null ? null : rs.getInt("terms_days"), rs.getString("contact"));
++                rs.getObject("terms_days") == null ? null : rs.getInt("terms_days"), rs.getString("contact"), List.of());
+     }
+ 
+     /** The person as stored on the sheet; null when no such person is on it. */
+@@ -131,11 +167,16 @@ public class PersonStore {
+         return found.isEmpty() ? null : complete(sheetId, found.get(0));
+     }
+ 
+-    /** The person on the sheet with this name, ignoring case; null when there is none. */
++    /** The person on the sheet with this name or alias, ignoring case; null when there is none. */
+     public Person findByName(String sheetId, String name) {
+         List<Person> found = jdbc.query(
+                 "SELECT id, name, grade, version, retired_from, terms_days, contact FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
+                 PersonStore::row, sheetId, name);
++        if (found.isEmpty())
++            found = jdbc.query(
++                    "SELECT p.id, p.name, p.grade, p.version, p.retired_from, p.terms_days, p.contact FROM person p"
++                    + " JOIN person_alias a ON a.person_id = p.id WHERE a.sheet_id = ? AND a.alias_key = LOWER(?)",
++                    PersonStore::row, sheetId, name);
+         return found.isEmpty() ? null : complete(sheetId, found.get(0));
+     }
+ 
+@@ -161,7 +202,8 @@ public class PersonStore {
+     }
+ 
+     public Person add(String sheetId, PersonInput in) throws InvalidPersonException {
+-        if (nameInUse(sheetId, in.name(), -1)) throw new InvalidPersonException(NAME_IN_USE);
++        if (nameInUse(sheetId, in.name(), -1) || aliasInUse(sheetId, in.name()))
++            throw new InvalidPersonException(NAME_IN_USE);
+         if (contactInUse(sheetId, in.contact(), -1)) throw new InvalidPersonException(CONTACT_IN_USE);
+         GeneratedKeyHolder keys = new GeneratedKeyHolder();
+         try {
+@@ -195,7 +237,8 @@ public class PersonStore {
+         Person current = find(sheetId, id);
+         if (current == null) return null;
+         if (current.version() != version) throw new PersonConflictException(current);
+-        if (nameInUse(sheetId, in.name(), id)) throw new InvalidPersonException(NAME_IN_USE);
++        if (nameInUse(sheetId, in.name(), id) || aliasInUse(sheetId, in.name()))
++            throw new InvalidPersonException(NAME_IN_USE);
+         if (contactInUse(sheetId, in.contact(), id)) throw new InvalidPersonException(CONTACT_IN_USE);
+         int n;
+         try {
+diff --git a/src/main/java/net/officefloor/hq/app/statement/SheetHistory.java b/src/main/java/net/officefloor/hq/app/statement/SheetHistory.java
+index 056b93fa..f4f1ecb4 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/statement/SheetHistory.java
+@@ -170,7 +170,7 @@ public class SheetHistory {
+         if (s == null) s = State.empty();
+         String on = date.toString();
+         List<Person> shown = s.people().stream().map(p -> new Person(p.id(), p.name(), p.gradeOn(on), p.version(),
+-                p.retiredFrom(), p.held(), p.patrons(), p.grades(), p.holds(), p.terms(), p.contact())).toList();
++                p.retiredFrom(), p.held(), p.patrons(), p.grades(), p.holds(), p.terms(), p.contact(), p.aliases())).toList();
+         Settings base = s.settings() != null ? s.settings()
+                 : new Settings(null, List.of(), null, 0, null, "", "", null, null, null, Map.of(), "", List.of(), "");
+         DatedSettings dated = s.dated() == null ? new DatedSettings(Map.of()) : s.dated();
+diff --git a/src/main/resources/db/migration/V61__person_alias.sql b/src/main/resources/db/migration/V61__person_alias.sql
+new file mode 100644
+index 00000000..0c6697b7
+--- /dev/null
++++ b/src/main/resources/db/migration/V61__person_alias.sql
+@@ -0,0 +1,13 @@
++-- A person's aliases: other names they go by, stored trimmed. An alias shares the names'
++-- uniqueness on the sheet (compared lower-cased), against every name and every alias.
++CREATE TABLE person_alias (
++  id         BIGINT       AUTO_INCREMENT PRIMARY KEY,
++  sheet_id   VARCHAR(200) NOT NULL REFERENCES sheet (id),
++  person_id  BIGINT       NOT NULL REFERENCES person (id),
++  alias      VARCHAR(200) NOT NULL,
++  alias_key  VARCHAR(200) GENERATED ALWAYS AS (LOWER(alias)),
++  created_by VARCHAR(200) NOT NULL,
++  created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
++);
++CREATE UNIQUE INDEX person_alias_sheet_key ON person_alias (sheet_id, alias_key);
++CREATE INDEX person_alias_person ON person_alias (person_id);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/aliases.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/aliases.POST.yml
+new file mode 100644
+index 00000000..def7332f
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/aliases.POST.yml
+@@ -0,0 +1,4 @@
++# POST /api/sheets/{sheetId}/people/{personId}/aliases: add an alias to a person.
++add:
++  class: net.officefloor.hq.app.person.AddAlias
++  govern: [ transaction ]

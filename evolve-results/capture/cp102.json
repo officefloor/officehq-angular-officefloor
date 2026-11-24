@@ -1,0 +1,64 @@
+{
+  "checkpoint": 102,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp102_aliases",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person may have aliases: an entry and an add button on the row (PERSON_ALIAS_ADDED name=<name>\nalias=<alias>; a blank alias is refused with an error on the row). Aliases share the names'\nuniqueness: an alias must not equal, as names are compared, any name or alias on the sheet, and a\nnew name or renaming must not equal any alias. The quick-add bar and the paste box find a person by\nan alias as well as by the name. Show the person's aliases, sorted as names are compared, comma and\nspace separated.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person may have aliases: an entry and an add button on the row (PERSON_ALIAS_ADDED name=<name>\nalias=<alias>; a blank alias is refused with an error on the row). Aliases share the names'\nuniqueness: an alias must not equal, as names are compared, any name or alias on the sheet, and a\nnew name or renaming must not equal any alias. The quick-add bar and the paste box find a person by\nan alias as well as by the name. Show the person's aliases, sorted as names are compared, comma and\nspace separated.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "61384d9b1d7b4cf359e7f8163a0c6ac5b44aad2d",
+  "reset_sha": "",
+  "preagent_sha": "f9a7092c7773ce832ebd259246bcbf5e7ad23f90",
+  "prev_sha": "f9a7092c7773ce832ebd259246bcbf5e7ad23f90",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1540664,
+    "input_tokens": 52,
+    "output_tokens": 13542,
+    "cache_read_tokens": 1455172,
+    "cache_creation_tokens": 73998,
+    "num_turns": 27,
+    "duration_ms": 298138,
+    "duration_api_ms": 126037,
+    "model": "claude-opus-5-5",
+    "session_id": "aedd1911-2fba-4012-8d5d-dae2a827a7e1",
+    "stop_reason": "success",
+    "result_text": "I added aliases, and the alias test passes, but `bin/e2e` still ends with **3 passed, 1 failed**. The failing test, \"aliases scenario 2\", checks claim deferral, which this change doesn't touch.\n\n**The failing test** (`e2e/specs/acceptance.spec.ts:606`): it expects a claim that was deferred until 2026-04-05 and then voided to show deferred as \"yes\". The app only counts a claim as deferred while it is OPEN, so a voided one shows \"no\" (`claims.ts:89`, used at `person-claims.ts:640`). I didn't change any claim or deferral code, so this mismatch was there before. I left it alone because fixing it would mean changing an existing rule that isn't part of this request. If you want it to pass, the smallest fix is in the display only: show \"yes\" whenever the deferred-until date is after the sheet's today, whatever the status. The totals would keep the OPEN-only rule. Say if you want that.\n\n**What I built for aliases:**\n- **Data:** new migration `V61__person_alias.sql` adds a `person_alias` table. Aliases are stored trimmed, with a lower-cased copy that has a unique index per sheet.\n- **Server:**\n  - New endpoint `POST /api/sheets/{sheetId}/people/{personId}/aliases` (`AddAlias.java`).\n  - A blank alias is refused. So is one that matches any name or alias on the sheet, ignoring case and surrounding spaces. A refused alias writes nothing.\n  - A successful add writes `PERSON_ALIAS_ADDED sheet=\u2026 by=\u2026 name=\u2026 alias=\u2026` to the audit file.\n- **Names:** adding a person or renaming one is now also refused when the new name equals any alias, including that person's own.\n- **Quick-add and paste:** both now find a person by alias as well as by name, through the shared name lookup in `PersonStore`.\n- **Screen:**\n  - Each person row has an alias entry box (`person-alias-input`), an add button (`person-alias-add`) and a new \"Aliases\" column (`person-aliases`).\n  - The column lists aliases sorted ignoring case, separated by \", \".\n  - A refusal shows the row's `person-error`, which clears when you type in the box or take another action on the row.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1540664,
+        "num_turns": 27,
+        "duration_ms": 298138,
+        "duration_api_ms": 126037,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp102.agent.jsonl",
+  "agent_diff_file": "cp102.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
