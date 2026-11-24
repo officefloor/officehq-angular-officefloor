@@ -1,0 +1,537 @@
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index abe7b1f..c41fbbb 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -158,7 +158,7 @@ export class PersonClaims {
+   /** A settled claim's due as fixed when it was settled; otherwise the claim's amount times its
+    *  person's grade rate in force on the claim's date / 100, rounded half to even; n/a when none applies. */
+   protected due(c: Claim): string {
+-    const cents = claimDueCents(c, this.grade(), this.rates.list(), this.settings.floorCents());
++    const cents = claimDueCents(c, this.grade(), this.rates.list(), this.settings.floorCents(), this.settings.late());
+     return cents === undefined ? 'n/a' : money(cents);
+   }
+ 
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 3f71600..acc9b99 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -197,6 +197,7 @@ export class PeopleList {
+   private readonly dueTotals = computed(() => {
+     const rates = this.rates.list();
+     const floor = this.settings.floorCents();
++    const late = this.settings.late();
+     const current = this.rates.current();
+     const byPerson = this.claims.byPerson();
+     const out = new Map<number, number | null>();
+@@ -206,7 +207,7 @@ export class PeopleList {
+       let frozen = false;
+       for (const c of byPerson.get(p.id) ?? []) {
+         if (!counts(c, held)) continue;
+-        const cents = claimDueCents(c, p.grade, rates, floor);
++        const cents = claimDueCents(c, p.grade, rates, floor, late);
+         if (cents === undefined) continue;
+         sum += cents;
+         if ((c.status === 'SETTLED' && c.due !== null) || (c.stated && c.statedDue !== null)) frozen = true;
+@@ -225,6 +226,7 @@ export class PeopleList {
+     const rates = this.rates.list();
+     const floor = this.settings.floorCents();
+     const terms = this.settings.termsDays();
++    const late = this.settings.late();
+     const today = this.session.today();
+     const byPerson = this.claims.byPerson();
+     const held = this.people.heldIds();
+@@ -235,7 +237,7 @@ export class PeopleList {
+       for (const c of byPerson.get(p.id) ?? []) {
+         if (!counts(c, held) || !overdue(c, terms, today)) continue;
+         count++;
+-        sum += claimDueCents(c, p.grade, rates, floor) ?? 0;
++        sum += claimDueCents(c, p.grade, rates, floor, late) ?? 0;
+       }
+       out.set(p.id, { count, cents: sum });
+     }
+diff --git a/src/main/frontend/src/app/features/periods/period-panel.ts b/src/main/frontend/src/app/features/periods/period-panel.ts
+index 131dae5..026b6c5 100644
+--- a/src/main/frontend/src/app/features/periods/period-panel.ts
++++ b/src/main/frontend/src/app/features/periods/period-panel.ts
+@@ -87,6 +87,7 @@ export class PeriodPanel {
+     const periods = this.periods.list();
+     const rates = this.rates.list();
+     const floor = this.settings.floorCents();
++    const late = this.settings.late();
+     const grades = new Map(this.people.list().map((p) => [p.id, p.grade]));
+     const out = new Map<string, number>(periods.map((p) => [p.name, 0]));
+     const held = this.people.heldIds();
+@@ -95,7 +96,7 @@ export class PeriodPanel {
+       const period = periodOf(periods, c.date);
+       const grade = grades.get(c.personId);
+       if (!period || grade === undefined) continue;
+-      const cents = claimDueCents(c, grade, rates, floor);
++      const cents = claimDueCents(c, grade, rates, floor, late);
+       if (cents !== undefined) out.set(period.name, (out.get(period.name) ?? 0) + cents);
+     }
+     return out;
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 82133da..6253ea4 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
+ import { Injectable, computed, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+-import { Claim, toCents } from '../claims/claims';
++import { Claim, overdue, toCents } from '../claims/claims';
+ 
+ export interface Rate {
+   grade: string;
+@@ -39,17 +39,52 @@ export function dueCents(cents: number, bp: number): number {
+   return Number(r > 5000n || (r === 5000n && q % 2n === 1n) ? q + 1n : q);
+ }
+ 
++/** What a late charge needs: the sheet's today, its terms in days and its late percent in
++ *  hundredths of a percent. */
++export interface LateTerms {
++  today: string | null;
++  terms: number;
++  bp: number;
++}
++
++/** Whole days from one yyyy-mm-dd date to a later one. */
++function daysBetween(from: string, to: string): number {
++  const utc = (d: string) => {
++    const [y, m, day] = d.split('-').map(Number);
++    return Date.UTC(y, m - 1, day);
++  };
++  return Math.round((utc(to) - utc(from)) / 86_400_000);
++}
++
++/** The late charge in cents on an OPEN claim past its due-by whose figure is {@code figure}: the
++ *  late percent of the figure for every full 30 days it is overdue, rounded half to even; else 0.
++ *  It is never bound by a statement: it follows the sheet's today. */
++export function lateCents(c: Claim, figure: number, late: LateTerms): number {
++  if (late.bp === 0 || !overdue(c, late.terms, late.today) || late.today === null) return 0;
++  const [y, m, d] = c.date.split('-').map(Number);
++  const dueBy = new Date(Date.UTC(y, m - 1, d + late.terms)).toISOString().slice(0, 10);
++  const periods = Math.floor(daysBetween(dueBy, late.today) / 30);
++  return dueCents(figure, late.bp * periods);
++}
++
+ /** A claim's due figure in cents: a settled claim's frozen figure; else the figure its person's
+  *  latest statement bound it to; otherwise its amount times its person's grade rate in force on the
+  *  claim's date, rounded half to even and at least the sheet's floor (in cents); undefined when no
+  *  figure applies. A settled or bound figure is never moved by the floor. */
+-export function claimDueCents(c: Claim, grade: string, rates: Rate[], floor: number): number | undefined {
++export function claimFigureCents(c: Claim, grade: string, rates: Rate[], floor: number): number | undefined {
+   if (c.status === 'SETTLED' && c.due !== null) return toCents(c.due);
+   if (c.stated) return c.statedDue === null ? undefined : toCents(c.statedDue);
+   const bp = rateOn(rates, grade, c.date);
+   return bp === undefined ? undefined : Math.max(dueCents(toCents(c.amount), bp), floor);
+ }
+ 
++/** A claim's due in cents: its figure (see claimFigureCents) with its late charge on top (an
++ *  overdue claim's; a settled claim's charge is frozen into its figure); undefined when no figure applies. */
++export function claimDueCents(c: Claim, grade: string, rates: Rate[], floor: number, late: LateTerms): number | undefined {
++  const figure = claimFigureCents(c, grade, rates, floor);
++  return figure === undefined ? undefined : figure + lateCents(c, figure, late);
++}
++
+ /** The active sheet's rates (per grade, one per from-date); re-read on every sheet load. */
+ @Injectable({ providedIn: 'root' })
+ export class Rates {
+diff --git a/src/main/frontend/src/app/features/settings/settings-panel.ts b/src/main/frontend/src/app/features/settings/settings-panel.ts
+index b9fc136..8e9529f 100644
+--- a/src/main/frontend/src/app/features/settings/settings-panel.ts
++++ b/src/main/frontend/src/app/features/settings/settings-panel.ts
+@@ -37,6 +37,14 @@ const ROLES = ['clerk', 'steward'];
+           [value]="terms()"
+           (input)="onTerms($event)"
+         />
++        <label for="setting-late-pct">Late percent (added per full 30 days overdue)</label>
++        <input
++          id="setting-late-pct"
++          data-testid="setting-late-pct"
++          inputmode="decimal"
++          [value]="latePct()"
++          (input)="onLatePct($event)"
++        />
+         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
+         @if (settingsError()) {
+           <p role="alert" data-testid="settings-error">{{ settingsError() }}</p>
+@@ -58,6 +66,11 @@ const ROLES = ['clerk', 'steward'];
+         <span data-testid="setting-terms-current">{{ settings.pending() ? '' : (settings.terms() ?? '') }}</span>
+       </p>
+ 
++      <p>
++        Late percent in force:
++        <span data-testid="setting-late-pct-current">{{ settings.pending() ? '' : (settings.latePct() ?? '') }}</span>
++      </p>
++
+       <h3 id="roles-heading">Roles</h3>
+       <form (submit)="saveRole($event)" aria-label="Set role">
+         <label for="role-form-user">User name</label>
+@@ -106,6 +119,7 @@ export class SettingsPanel {
+   protected readonly limit = signal('');
+   protected readonly floor = signal('');
+   protected readonly terms = signal('');
++  protected readonly latePct = signal('');
+   /** The settings typed into since the last save; only those are saved. */
+   private readonly edited = new Set<string>();
+   protected readonly roleUser = signal('');
+@@ -132,6 +146,12 @@ export class SettingsPanel {
+     this.settingsError.set('');
+   }
+ 
++  protected onLatePct(e: Event): void {
++    this.latePct.set((e.target as HTMLInputElement).value);
++    this.edited.add('late-pct');
++    this.settingsError.set('');
++  }
++
+   protected onRoleUser(e: Event): void {
+     this.roleUser.set((e.target as HTMLInputElement).value);
+     this.roleError.set('');
+@@ -147,10 +167,11 @@ export class SettingsPanel {
+     if (this.busy()) return;
+     this.settingsError.set('');
+     // With nothing typed into, the clerk limit is saved as it stands.
+-    const keys = this.edited.size === 0 ? ['clerk-limit'] : ['clerk-limit', 'floor', 'terms'].filter((k) => this.edited.has(k));
++    const keys = this.edited.size === 0 ? ['clerk-limit'] : ['clerk-limit', 'floor', 'terms', 'late-pct'].filter((k) => this.edited.has(k));
+     const value = this.limit().trim();
+     const floor = this.floor().trim();
+     const terms = this.terms().trim();
++    const latePct = this.latePct().trim();
+     if (keys.includes('clerk-limit') && value && !MONEY.test(value)) {
+       this.settingsError.set('Enter a clerk limit of 0.00 or more, with up to two decimals, or leave it blank.');
+       return;
+@@ -163,10 +184,15 @@ export class SettingsPanel {
+       this.settingsError.set('Enter terms as a whole number of days, 0 or more.');
+       return;
+     }
++    if (keys.includes('late-pct') && !MONEY.test(latePct)) {
++      this.settingsError.set('Enter a late percent of 0.00 or more, with up to two decimals.');
++      return;
++    }
++    const values: Record<string, string> = { 'clerk-limit': value, floor, terms, 'late-pct': latePct };
+     this.busy.set(true);
+     try {
+       for (const key of keys) {
+-        await this.settings.setSetting(key, key === 'floor' ? floor : key === 'terms' ? terms : value);
++        await this.settings.setSetting(key, values[key]);
+         this.edited.delete(key);
+       }
+     } catch (err) {
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 15b0e02..6ceec7d 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -17,6 +17,9 @@ export interface SheetSettings {
+   floor: string;
+   /** The terms in days: a claim's due-by is its date plus these. */
+   terms: number;
++  /** The late percent with two decimals: an overdue claim's due gains this share of its figure
++   *  for every full 30 days it is overdue. */
++  latePct: string;
+ }
+ 
+ /** The terms a sheet starts with, in days. */
+@@ -51,6 +54,14 @@ export class Settings {
+   readonly terms = signal<number | null>(null);
+   /** The terms in days, the starting terms until read. */
+   readonly termsDays = computed(() => this.terms() ?? DEFAULT_TERMS);
++  /** The late percent with two decimals; null until read. */
++  readonly latePct = signal<string | null>(null);
++  /** What a late charge needs: the sheet's today, the terms and the late percent (0.00 until read). */
++  readonly late = computed(() => ({
++    today: this.session.today(),
++    terms: this.termsDays(),
++    bp: cents(this.latePct() ?? '0.00'),
++  }));
+   /** True while the settings are being read or saved. */
+   readonly pending = signal(false);
+ 
+@@ -71,6 +82,7 @@ export class Settings {
+     this.roles.set(s.roles);
+     this.floor.set(s.floor);
+     this.terms.set(s.terms);
++    this.latePct.set(s.latePct);
+   }
+ 
+   private async reload(sheet: string | null): Promise<void> {
+@@ -79,6 +91,7 @@ export class Settings {
+     this.roles.set([]);
+     this.floor.set(null);
+     this.terms.set(null);
++    this.latePct.set(null);
+     if (!sheet) return;
+     this.pending.set(true);
+     try {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index 5067ab9..bd7dcab 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -48,7 +48,8 @@ public class ChangeClaimStatus {
+                 // A clerk settles only within the sheet's clerk limit; a due of n/a is within any limit.
+                 if (!Role.STEWARD.equals(settings.role(sheet, user))) {
+                     Long limit = settings.clerkLimit(sheet);
+-                    Long due = limit == null ? null : store.settleDue(sheet, id);
++                    Long figure = limit == null ? null : store.settleDue(sheet, id);
++                    Long due = figure == null ? null : figure + rollup.lateCents(sheet, claim, figure);
+                     if (due != null && due > limit)
+                         throw new InvalidClaimException("The due is above the clerk limit; a steward must settle it.");
+                 }
+@@ -66,7 +67,9 @@ public class ChangeClaimStatus {
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+         // Only move from the status read, so a concurrent change by another user is refused.
+         // Settling fixes the claim's due as it stands now; later rate changes do not alter it.
+-        boolean changed = "SETTLED".equals(to) ? store.settle(sheet, id, user)
++        // The late charge on the figure, as it stands on the sheet's today, is frozen in with it.
++        long late = "SETTLED".equals(to) ? rollup.lateCents(sheet, claim, store.settleDue(sheet, id)) : 0;
++        boolean changed = "SETTLED".equals(to) ? store.settle(sheet, id, user, late)
+                 : "OPEN".equals(to) ? store.open(sheet, id, user)
+                 : store.changeStatus(sheet, id, from, to);
+         if (!changed)
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 431d42c..f909e7a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -57,15 +57,17 @@ public class ClaimStore {
+      * Settle an OPEN claim, fixing its due in the same update: its amount times its person's grade
+      * rate in force on the claim's date (the latest from-date on or before it) / 100, in cents rounded
+      * half to even and at least the sheet's floor (NULL when no rate applies); a claim bound by a statement freezes its bound figure. False when it is no
+-     * longer OPEN, or when {@code user} is the one who opened it.
++     * longer OPEN, or when {@code user} is the one who opened it. The late charge {@code lateCents}
++     * is frozen in on top of the figure.
+      */
+-    public boolean settle(String sheetId, long id, String user) {
+-        return jdbc.update("UPDATE claim c SET status = 'SETTLED', due_cents = " + SETTLE_DUE
++    public boolean settle(String sheetId, long id, String user, long lateCents) {
++        return jdbc.update("UPDATE claim c SET status = 'SETTLED', due_cents = (" + SETTLE_DUE + ") + ?"
+                 + " WHERE c.id = ? AND c.sheet_id = ? AND c.status = 'OPEN'"
+-                + " AND (c.opened_by IS NULL OR c.opened_by <> ?)", id, sheetId, user) == 1;
++                + " AND (c.opened_by IS NULL OR c.opened_by <> ?)", lateCents, id, sheetId, user) == 1;
+     }
+ 
+-    /** The due, in cents, that settling the claim now would fix; null when no figure applies (n/a). */
++    /** The claim's figure, in cents, that settling it now would fix before its late charge; null when
++     *  no figure applies (n/a). */
+     public Long settleDue(String sheetId, long id) {
+         List<Long> found = jdbc.query("SELECT " + SETTLE_DUE + " AS due FROM claim c WHERE c.id = ? AND c.sheet_id = ?",
+                 (rs, i) -> rs.getObject("due", Long.class), id, sheetId);
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SetSetting.java b/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
+index 1bdce20..4c3e315 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
+@@ -10,7 +10,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** PUT /api/sheets/{sheetId}/settings: change a setting (clerk-limit: an amount with up to two
+  *  decimals, blank for no limit; floor: an amount with up to two decimals, the least a claim's live
+- *  due can be; terms: a whole number of days, a claim's due-by being its date plus them) and return the sheet's settings. A floor change records the figures it moved. */
++ *  due can be; terms: a whole number of days, a claim's due-by being its date plus them; late-pct: a percent
++ *  with up to two decimals, the share of an overdue claim's figure added per full 30 days overdue) and return the sheet's settings. A floor or late-pct change records the figures it moved. */
+ public class SetSetting {
+ 
+     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
+@@ -33,6 +34,14 @@ public class SetSetting {
+             store.setFloor(sheet, cents);
+             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + SettingsStore.money(cents));
+             rollup.audit(sheet, user, before);
++        } else if ("late-pct".equals(key)) {
++            if (!MONEY.matcher(value).matches())
++                throw new InvalidSettingException("Enter a late percent of 0.00 or more, with up to two decimals.");
++            long bp = cents(value);
++            Rollup.Snapshot before = rollup.snapshot(sheet);
++            store.setLatePct(sheet, bp);
++            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + SettingsStore.money(bp));
++            rollup.audit(sheet, user, before);
+         } else if ("clerk-limit".equals(key)) {
+             Long cents = null;
+             if (!value.isEmpty()) {
+diff --git a/src/main/java/net/officefloor/hq/app/settings/Settings.java b/src/main/java/net/officefloor/hq/app/settings/Settings.java
+index e1ee2d1..e0df5a4 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/Settings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/Settings.java
+@@ -5,6 +5,7 @@ import java.util.List;
+ /** A sheet's settings as the screen shows them: the clerk limit (two decimals; null when there is
+  *  no limit), the roles set for user names (a name not listed is a clerk), and the floor (two
+  *  decimals): the least a claim's live due can be, and the terms in days: a claim's due-by is its
+- *  date plus the terms. */
+-public record Settings(String clerkLimit, List<Role> roles, String floor, int terms) {
++ *  date plus the terms, and the late percent (two decimals): an overdue claim's due gains this
++ *  share of its figure for every full 30 days it is overdue. */
++public record Settings(String clerkLimit, List<Role> roles, String floor, int terms, String latePct) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index ff8f4ce..b3bbfce 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -18,7 +18,8 @@ public class SettingsStore {
+         Long limit = clerkLimit(sheetId);
+         List<Role> roles = jdbc.query("SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
+                 (rs, i) -> new Role(rs.getString("user_name"), rs.getString("role")), sheetId);
+-        return new Settings(limit == null ? null : money(limit), roles, money(floor(sheetId)), terms(sheetId));
++        return new Settings(limit == null ? null : money(limit), roles, money(floor(sheetId)), terms(sheetId),
++                money(latePct(sheetId)));
+     }
+ 
+     /** The sheet's floor in cents: the least a claim's live due can be (1.00 unless set). */
+@@ -43,6 +44,17 @@ public class SettingsStore {
+         jdbc.update("UPDATE sheet SET terms_days = ? WHERE id = ?", days, sheetId);
+     }
+ 
++    /** The sheet's late percent in hundredths of a percent (0.00 unless set). */
++    public long latePct(String sheetId) {
++        List<Long> found = jdbc.query("SELECT late_bp FROM sheet WHERE id = ?",
++                (rs, i) -> rs.getLong("late_bp"), sheetId);
++        return found.isEmpty() ? 0 : found.get(0);
++    }
++
++    public void setLatePct(String sheetId, long bp) {
++        jdbc.update("UPDATE sheet SET late_bp = ? WHERE id = ?", bp, sheetId);
++    }
++
+     /** The sheet's clerk limit in cents; null when there is no limit. */
+     public Long clerkLimit(String sheetId) {
+         List<Long> found = jdbc.query("SELECT clerk_limit_cents FROM sheet WHERE id = ?",
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Dues.java b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+index 4d63690..0b2b647 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+@@ -1,5 +1,7 @@
+ package net.officefloor.hq.app.statement;
+ 
++import java.time.LocalDate;
++import java.time.temporal.ChronoUnit;
+ import java.util.List;
+ import net.officefloor.hq.app.claim.Claim;
+ import net.officefloor.hq.app.rate.Rate;
+@@ -30,6 +32,30 @@ final class Dues {
+         return Math.max(due, floor);
+     }
+ 
++    /** The late charge in cents on a claim whose figure is {@code figure}: when it is OPEN and past its
++     *  due-by (its date plus the terms) on {@code today}, the late percent (hundredths of a percent)
++     *  of the figure for every full 30 days it is overdue, rounded half to even; else 0. */
++    static long late(Claim c, Long figure, LocalDate today, int terms, long lateBp) {
++        if (figure == null || today == null || lateBp == 0 || !"OPEN".equals(c.status())) return 0;
++        LocalDate dueBy = LocalDate.parse(c.date()).plusDays(terms);
++        if (!dueBy.isBefore(today)) return 0;
++        long periods = ChronoUnit.DAYS.between(dueBy, today) / 30;
++        return halfEven(figure * lateBp * periods);
++    }
++
++    /** The claim's due in cents with its late charge on top; null when no figure applies. */
++    static Long total(Claim c, String grade, List<Rate> rates, long floor, LocalDate today, int terms, long lateBp) {
++        Long f = figure(c, grade, rates, floor);
++        return f == null ? null : f + late(c, f, today, terms, lateBp);
++    }
++
++    /** n / 10000, rounded half to even. */
++    static long halfEven(long n) {
++        long q = n / 10000;
++        long r = n % 10000;
++        return r > 5000 || (r == 5000 && q % 2 == 1) ? q + 1 : q;
++    }
++
+     /** The grade's rate on a date in hundredths of a percent: the latest from-date on or before it. */
+     static Long rateOn(List<Rate> rates, String grade, String date) {
+         Rate best = null;
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index ede4a94..b353ef2 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -58,6 +58,8 @@ public class Rollup {
+         LocalDate today = sheets.today(sheetId);
+         List<Rate> rateList = rates.list(sheetId);
+         long floor = settings.floor(sheetId);
++        int terms = settings.terms(sheetId);
++        long lateBp = settings.latePct(sheetId);
+         Map<Long, List<Claim>> byPerson = new HashMap<>();
+         for (Claim c : claims.list(sheetId)) byPerson.computeIfAbsent(c.personId(), k -> new ArrayList<>()).add(c);
+         Map<Long, Figures> out = new LinkedHashMap<>();
+@@ -70,7 +72,7 @@ public class Rollup {
+             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
+                 if (!counts(c, p.held())) continue;
+                 claimed += Dues.cents(c.amount());
+-                Long cents = Dues.figure(c, p.grade(), rateList, floor);
++                Long cents = Dues.total(c, p.grade(), rateList, floor, today, terms, lateBp);
+                 if (cents == null) continue;
+                 due += cents;
+                 if (Dues.fixed(c)) fixed = true;
+@@ -92,6 +94,9 @@ public class Rollup {
+     public long dueCentsBetween(String sheetId, String from, String to) {
+         List<Rate> rateList = rates.list(sheetId);
+         long floor = settings.floor(sheetId);
++        LocalDate today = sheets.today(sheetId);
++        int terms = settings.terms(sheetId);
++        long lateBp = settings.latePct(sheetId);
+         Map<Long, String> grades = new HashMap<>();
+         Map<Long, Boolean> held = new HashMap<>();
+         for (Person p : people.list(sheetId)) {
+@@ -104,12 +109,18 @@ public class Rollup {
+             if (c.date().compareTo(from) < 0 || c.date().compareTo(to) > 0) continue;
+             String grade = grades.get(c.personId());
+             if (grade == null) continue;
+-            Long cents = Dues.figure(c, grade, rateList, floor);
++            Long cents = Dues.total(c, grade, rateList, floor, today, terms, lateBp);
+             if (cents != null) total += cents;
+         }
+         return total;
+     }
+ 
++    /** The late charge in cents a claim whose figure is {@code figure} carries on the sheet's today
++     *  (0 when it is not overdue or there is no figure). */
++    public long lateCents(String sheetId, Claim c, Long figure) {
++        return Dues.late(c, figure, sheets.today(sheetId), settings.terms(sheetId), settings.latePct(sheetId));
++    }
++
+     /** True when the claim counts in live totals: OPEN or SETTLED, but not OPEN while its person is held. */
+     static boolean counts(Claim c, boolean held) {
+         return "SETTLED".equals(c.status()) || ("OPEN".equals(c.status()) && !held);
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index 8570b8e..9ef70ae 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -18,7 +18,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+  * POST /api/sheets/{sheetId}/people/{personId}/statement: take the person's statement. Records
+- * their due-total as it stands, binds every claim of theirs that counts (OPEN or SETTLED) to the
++ * their due-total as it stands, binds every claim of theirs that counts (OPEN or SETTLED, but not
++ * a held person's OPEN ones) to the
+  * due figure it shows now, and unbinds those that do not count.
+  */
+ public class TakeStatement {
+@@ -46,11 +47,14 @@ public class TakeStatement {
+             Rollup.Snapshot before = rollup.snapshot(sheet);
+             List<Rate> rateList = rates.list(sheet);
+             long floor = settings.floor(sheet);
++            int terms = settings.terms(sheet);
++            long lateBp = settings.latePct(sheet);
+             long sum = 0;
+             int counted = 0;
+             boolean fixed = false;
+             for (Claim c : claims.listOf(sheet, id)) {
+-                boolean counts = "OPEN".equals(c.status()) || "SETTLED".equals(c.status());
++                // A held person's OPEN claims count in nothing, so a statement neither counts nor binds them.
++                boolean counts = Rollup.counts(c, person.held());
+                 if (!counts) {
+                     if (c.stated()) claims.bind(sheet, c.id(), false, null);
+                     continue;
+@@ -58,7 +62,8 @@ public class TakeStatement {
+                 counted++;
+                 Long cents = Dues.figure(c, person.grade(), rateList, floor);
+                 if (cents != null) {
+-                    sum += cents;
++                    // The statement binds the figure; its late charge keeps following the sheet's today.
++                    sum += cents + Dues.late(c, cents, today, terms, lateBp);
+                     if (Dues.fixed(c)) fixed = true;
+                 }
+                 claims.bind(sheet, c.id(), true, cents);
+diff --git a/src/main/resources/db/migration/V21__late_pct.sql b/src/main/resources/db/migration/V21__late_pct.sql
+new file mode 100644
+index 0000000..0c1be7e
+--- /dev/null
++++ b/src/main/resources/db/migration/V21__late_pct.sql
+@@ -0,0 +1,3 @@
++-- A sheet's late percent in hundredths of a percent: an overdue claim's due gains this share of its
++-- figure for every full 30 days it is overdue. Starts at 0.00.
++ALTER TABLE sheet ADD COLUMN late_bp BIGINT DEFAULT 0 NOT NULL CHECK (late_bp >= 0);
