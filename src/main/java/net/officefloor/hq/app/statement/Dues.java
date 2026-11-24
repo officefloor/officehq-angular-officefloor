@@ -37,18 +37,22 @@ final class Dues {
     }
 
     /** The late charge in cents on a claim whose figure is {@code figure}: when it is OPEN or PENDING and past its
-     *  due-by (fixed when it was created) on {@code today}, the late percent in force on the claim's
-     *  date (hundredths of a percent) of the figure for every full 30 days it is overdue, rounded as
-     *  the policy date says; else 0. */
+     *  due-by (fixed when it was created) on {@code today}, for each full 30 days it is overdue, the late
+     *  percent in force on that boundary date (the due-by plus 30, 60, 90 ... days; hundredths of a
+     *  percent) of the figure, rounded as the policy date says, the charges added up; else 0. */
     static long late(Claim c, Long figure, LocalDate today, DatedSettings dated, LocalDate policy) {
         if (correction(c)) return 0;
-        long lateBp = dated.latePctOn(c.date());
-        if (figure == null || today == null || lateBp == 0 || !("OPEN".equals(c.status()) || "PENDING".equals(c.status()))) return 0;
+        if (figure == null || today == null || !("OPEN".equals(c.status()) || "PENDING".equals(c.status()))) return 0;
         if (c.deferredOn(today)) return 0;
         LocalDate dueBy = LocalDate.parse(c.dueBy());
         if (!dueBy.isBefore(today)) return 0;
         long periods = ChronoUnit.DAYS.between(dueBy, today) / 30;
-        return round(c, policy, figure * lateBp * periods);
+        long sum = 0;
+        for (long k = 1; k <= periods; k++) {
+            long bp = dated.latePctOn(dueBy.plusDays(30 * k).toString());
+            if (bp != 0) sum += round(c, policy, figure * bp);
+        }
+        return sum;
     }
 
     /** The claim's due in cents with its late charge on top; null when no figure applies. */

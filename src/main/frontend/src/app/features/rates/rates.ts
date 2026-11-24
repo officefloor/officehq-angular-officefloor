@@ -69,14 +69,26 @@ function daysBetween(from: string, to: string): number {
   return Math.round((utc(to) - utc(from)) / 86_400_000);
 }
 
-/** The late charge in cents on an OPEN or PENDING claim past its due-by whose figure is {@code figure}: the
- *  late percent in force on the claim's date of the figure for every full 30 days it is overdue, rounded as the policy date says; else 0.
+/** The yyyy-mm-dd date some days after another. */
+function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/** The late charge in cents on an OPEN or PENDING claim past its due-by whose figure is {@code figure}:
+ *  for each full 30 days it is overdue, the late percent in force on that boundary date (the due-by
+ *  plus 30, 60, 90 ... days) of the figure, rounded as the policy date says, the charges added up; else 0.
  *  It is never bound by a statement: it follows the sheet's today. A correction carries none. */
 export function lateCents(c: Claim, figure: number, late: LateTerms): number {
-  const bp = late.bpOn(c.date);
-  if (isCorrection(c) || bp === 0 || !overdue(c, late.today) || late.today === null) return 0;
+  if (isCorrection(c) || !overdue(c, late.today) || late.today === null) return 0;
   const periods = Math.floor(daysBetween(c.dueBy, late.today) / 30);
-  return dueCents(figure, bp * periods, roundsHalfUp(c, late.policy));
+  const halfUp = roundsHalfUp(c, late.policy);
+  let sum = 0;
+  for (let k = 1; k <= periods; k++) {
+    const bp = late.bpOn(addDays(c.dueBy, 30 * k));
+    if (bp !== 0) sum += dueCents(figure, bp, halfUp);
+  }
+  return sum;
 }
 
 /** A claim's due figure in cents: a settled claim's frozen figure; else the figure its person's
