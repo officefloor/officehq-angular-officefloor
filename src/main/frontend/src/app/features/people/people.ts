@@ -180,6 +180,8 @@ import { Session } from '../../core/session';
               />
               <span data-testid="person-name">{{ p.name }} ({{ p.grade }})</span>
               — grade <span data-testid="person-grade">{{ p.grade }}</span>
+              — open claims <span data-testid="person-claims-OPEN-count">{{ claimCount(p, 'OPEN') }}</span>,
+              settled claims <span data-testid="person-claims-SETTLED-count">{{ claimCount(p, 'SETTLED') }}</span>
               @if (col('terms')) {— own terms <span data-testid="person-terms">{{ p.terms }}</span>}
               <label [for]="'person-inline-grade-' + p.id">Grade from today</label>
               <select
@@ -1157,6 +1159,11 @@ export class People {
           : '';
       this.setRowError(p.id, message || 'The approver could not be set.');
     }
+  }
+
+  /** How many of the person's claims are in the given status. */
+  protected claimCount(p: PersonDto, status: 'OPEN' | 'SETTLED'): number {
+    return p.claims.filter((c) => c.status === status).length;
   }
 
   protected isSelected(p: PersonDto): boolean {

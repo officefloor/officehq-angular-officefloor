@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, isSignal, signal, untracked, WritableSignal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { SettingsChange, SheetStore } from '../../core/sheet-store';
 
@@ -869,6 +869,8 @@ export class Settings {
   private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
   /** A submit is waiting for its answer: another submit meanwhile is ignored. */
   private busy = false;
+  /** A settings save asked for while another was waiting: made once that one is answered. */
+  private resubmit = false;
 
   constructor() {
     // A different sheet empties the forms; the limit field starts at the sheet's limit.
@@ -1168,6 +1170,11 @@ export class Settings {
 
   protected async saveSettings(e: Event): Promise<void> {
     e.preventDefault();
+    if (this.busy) {
+      // A save is waiting for its answer: this one is made once that answer is in.
+      this.resubmit = true;
+      return;
+    }
     await this.once(async () => {
       this.settingsError.set('');
       const limit = this.limit().trim();
@@ -1424,7 +1431,9 @@ export class Settings {
         settings[FROM_FIELD[key]] = from;
       }
       try {
+        const sent = this.editState();
         await this.sheets.saveSettings(settings);
+        const typedMeanwhile = this.editState();
         this.limitTouched = false;
         this.floorTouched = false;
         this.termsTouched = false;
@@ -1488,10 +1497,44 @@ export class Settings {
         this.fiscalStartMonthField.set(this.fiscalStartMonth());
         this.parentTouched = false;
         this.parentField.set(this.parent());
+        this.keepEdits(sent, typedMeanwhile);
       } catch (err) {
         this.settingsError.set(reasonOf(err, 'The settings could not be saved.'));
       }
     });
+    if (this.resubmit) {
+      this.resubmit = false;
+      await this.saveSettings(e);
+    }
+  }
+
+  /** The form's fields and which of them were typed into, as they stand now. */
+  private editState(): Map<string, unknown> {
+    const state = new Map<string, unknown>();
+    for (const [key, value] of Object.entries(this as Record<string, unknown>)) {
+      if (key.endsWith('Touched')) {
+        state.set(key, value instanceof Set ? new Set(value) : value);
+      } else if ((key.endsWith('Field') || key === 'limit') && isSignal(value)) {
+        state.set(key, JSON.stringify(value()));
+      }
+    }
+    return state;
+  }
+
+  /** Put back what was typed while a save was waiting for its answer, which the save cleared. */
+  private keepEdits(sent: Map<string, unknown>, meanwhile: Map<string, unknown>): void {
+    const self = this as Record<string, unknown>;
+    for (const [key, now] of meanwhile) {
+      const before = sent.get(key);
+      if (now instanceof Set && before instanceof Set) {
+        const current = self[key] as Set<unknown>;
+        for (const item of now) if (!before.has(item)) current.add(item);
+      } else if (typeof now === 'boolean') {
+        if (now && !before) self[key] = true;
+      } else if (now !== before) {
+        (self[key] as WritableSignal<unknown>).set(JSON.parse(now as string));
+      }
+    }
   }
 
   protected async saveRole(e: Event): Promise<void> {
