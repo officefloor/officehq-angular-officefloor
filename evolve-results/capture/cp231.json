@@ -1,0 +1,64 @@
+{
+  "checkpoint": 231,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp231_period-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button downloads the period figures as a CSV file: a header line person,period,figure,carried\nthen one line per person and period, people in list order and periods in the order added, with the\nfigures as the rows show them.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button downloads the period figures as a CSV file: a header line person,period,figure,carried\nthen one line per person and period, people in list order and periods in the order added, with the\nfigures as the rows show them.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e8ac809924d0a7dd6d8ac2fc08f27d5c2cdcc895",
+  "reset_sha": "",
+  "preagent_sha": "3c5067f1b159e79a65cce997bfc0bf9161bdb8a9",
+  "prev_sha": "3c5067f1b159e79a65cce997bfc0bf9161bdb8a9",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.444382,
+    "input_tokens": 30,
+    "output_tokens": 3239,
+    "cache_read_tokens": 492410,
+    "cache_creation_tokens": 35125,
+    "num_turns": 15,
+    "duration_ms": 336654,
+    "duration_api_ms": 39226,
+    "model": "claude-opus-5-5",
+    "session_id": "71194a53-ec89-4c09-8430-46112baaa43a",
+    "stop_reason": "success",
+    "result_text": "I added the period-figures export, and all 4 acceptance tests pass on `bin/e2e`.\n\n- **Button:** \"Export period figures (CSV)\" (`data-testid=\"export-periods\"`) sits next to the existing people and claims export buttons in `src/main/frontend/src/app/features/people/people.ts`.\n- **File contents:** it starts with the header `person,period,figure,carried`, then has one line per person and period. People are in list order and each person's periods are in the order they were added. The figure and carried values are the same ones the rows show.\n- **How it's built:** it reuses the app's existing CSV download helper, so a name with a comma such as `Lee, Jo` comes out quoted.\n- **No server changes:** everything the file needs is already in the sheet data the screen loads, so I only changed the front end.\n\n**One judgement call:** like the existing people and claims exports, the file includes everyone on the sheet, retired people too, even when they're hidden from the list. The tests don't check this either way.\n\n**First test run:** every test failed because the browser couldn't connect to the app (it tried port 3004, though the script defaults to 3000). I reran it without changing anything and all four passed, so it looks like a one-off start-up problem rather than something in this change.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.444382,
+        "num_turns": 15,
+        "duration_ms": 336654,
+        "duration_api_ms": 39226,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp231.agent.jsonl",
+  "agent_diff_file": "cp231.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
