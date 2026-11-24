@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { Claims, counts, money } from '../claims/claims';
 import { PersonClaims } from '../claims/person-claims';
 import { PersonForm } from './person-form';
+import { QuickAdd } from './quick-add';
 import { Rates, claimDueCents } from '../rates/rates';
 import { People } from './people';
 import { Statements } from './statements';
@@ -11,11 +12,12 @@ import { errorMessage } from '../../core/session';
  *  claimed and due-total; and the sheet's claimed-total and due-total. */
 @Component({
   selector: 'app-people-list',
-  imports: [PersonForm, PersonClaims],
+  imports: [PersonForm, PersonClaims, QuickAdd],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <app-person-form #form />
+      <app-quick-add />
       <table data-testid="people-list">
         <thead>
           <tr>

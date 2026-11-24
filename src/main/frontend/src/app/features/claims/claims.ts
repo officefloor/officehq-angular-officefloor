@@ -120,6 +120,12 @@ export class Claims {
     }
   }
 
+  /** Show a claim the server has just added (e.g. by a quick-add) on the sheet it was added to. */
+  added(sheet: string, c: Claim): void {
+    if (this.session.sheetId() !== sheet) return;
+    this.list.update((l) => (l.some((x) => x.id === c.id) ? l : [c, ...l]));
+  }
+
   async edit(id: number, v: ClaimValues): Promise<void> {
     const sheet = this.requireSheet();
     const c = await firstValueFrom(

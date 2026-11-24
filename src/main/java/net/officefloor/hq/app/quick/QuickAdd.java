@@ -1,0 +1,59 @@
+package net.officefloor.hq.app.quick;
+
+import java.time.LocalDate;
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.claim.Claim;
+import net.officefloor.hq.app.claim.ClaimInput;
+import net.officefloor.hq.app.claim.ClaimRequest;
+import net.officefloor.hq.app.claim.ClaimStore;
+import net.officefloor.hq.app.claim.InvalidClaimException;
+import net.officefloor.hq.app.period.PeriodStore;
+import net.officefloor.hq.app.person.InvalidPersonException;
+import net.officefloor.hq.app.person.Person;
+import net.officefloor.hq.app.person.PersonInput;
+import net.officefloor.hq.app.person.PersonRequest;
+import net.officefloor.hq.app.person.PersonStore;
+import net.officefloor.hq.app.sheet.SheetStore;
+import net.officefloor.hq.app.statement.Rollup;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/**
+ * POST /api/sheets/{sheetId}/quick-add: add a DRAFT claim of the amount, dated the sheet's today
+ * with an empty note, to the named person, first adding them with grade A when the name is not on
+ * the sheet. One change: every rule of the person and claim forms is checked before anything is
+ * written, and a refusal (rolled back with the transaction) leaves no person behind.
+ */
+public class QuickAdd {
+    public void create(@PathVariable("sheetId") String sheetId, @RequestBody QuickAddRequest request,
+            SheetStore sheets, PersonStore people, ClaimStore claims, PeriodStore periods, Audit audit,
+            Rollup rollup, ObjectResponse<QuickAdded> response) throws InvalidPersonException, InvalidClaimException {
+        String sheet = sheetId == null ? "" : sheetId.trim();
+        LocalDate today = sheets.today(sheet);
+        if (today == null) throw new InvalidPersonException("Load the sheet first.");
+        String name = request == null ? null : request.name();
+        String amount = request == null ? null : request.amount();
+        String user = request == null ? null : request.user();
+        PersonInput person = PersonInput.of(new PersonRequest(name, "A", user, null));
+        ClaimInput claim = ClaimInput.of(new ClaimRequest(amount, "", "", user), today);
+        String closed = periods.closedOn(sheet, claim.date());
+        if (closed != null)
+            throw new InvalidClaimException("Period " + closed + " is closed; its claims cannot change.");
+
+        Person p = people.findByName(sheet, person.name());
+        boolean added = p == null;
+        if (added) {
+            Rollup.Snapshot before = rollup.snapshot(sheet);
+            p = people.add(sheet, person);
+            audit.change("PERSON_ADDED", sheet, person.user(), "name=" + p.name(), "grade=" + p.grade());
+            rollup.audit(sheet, person.user(), before);
+        }
+        Rollup.Snapshot before = rollup.snapshot(sheet);
+        Claim saved = claims.add(sheet, p.id(), claim);
+        audit.change("CLAIM_ADDED", sheet, claim.user(), "person=" + p.name(),
+                "amount=" + saved.amount(), "date=" + saved.date());
+        rollup.audit(sheet, claim.user(), before);
+        response.send(new QuickAdded(p, added, saved));
+    }
+}

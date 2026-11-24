@@ -1,0 +1,5 @@
+# POST /api/sheets/{sheetId}/quick-add: add a DRAFT claim to the named person, adding them (grade A)
+# first when the name is not on the sheet; all of it is one change.
+create:
+  class: net.officefloor.hq.app.quick.QuickAdd
+  govern: [ transaction ]

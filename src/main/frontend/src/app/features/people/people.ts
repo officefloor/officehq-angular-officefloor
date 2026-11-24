@@ -95,6 +95,12 @@ export class People {
     if (this.session.sheetId() === sheet) this.replace(p);
   }
 
+  /** Show a person the server has just stored (e.g. by a quick-add) on the sheet it was stored on. */
+  stored(sheet: string, p: Person): void {
+    if (this.session.sheetId() !== sheet) return;
+    this.list.update((l) => (l.some((x) => x.id === p.id) ? l : [...l, p]));
+  }
+
   private replace(p: Person): void {
     this.list.update((l) => l.map((x) => (x.id === p.id ? p : x)));
   }

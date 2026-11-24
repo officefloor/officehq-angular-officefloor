@@ -35,6 +35,14 @@ public class PersonStore {
         return found.isEmpty() ? null : found.get(0);
     }
 
+    /** The person on the sheet with this name, ignoring case; null when there is none. */
+    public Person findByName(String sheetId, String name) {
+        List<Person> found = jdbc.query(
+                "SELECT id, name, grade, version FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
+                PersonStore::row, sheetId, name);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     static final String NAME_IN_USE = "That name is already in use on this sheet.";
 
     /** True when another person on the sheet (not {@code exceptId}) has this name, ignoring case. */
