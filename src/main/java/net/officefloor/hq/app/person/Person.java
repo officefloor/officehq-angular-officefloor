@@ -212,7 +212,7 @@ public class Person {
         datedTerms.add(new PersonTerms(from, terms));
     }
 
-    /** The terms in days for a claim of this person dated {@code date}: their own terms in force on that
+    /** The terms in days in force for this person on {@code date} (a claim takes them on the day it is created): their own terms in force on that
      *  date, else those of the grade in force on that date, else the sheet's, each as in force on {@code date}. */
     public int termsOn(net.officefloor.hq.app.sheet.Sheet sheet, LocalDate date) {
         Integer own = ownTermsOn(date);

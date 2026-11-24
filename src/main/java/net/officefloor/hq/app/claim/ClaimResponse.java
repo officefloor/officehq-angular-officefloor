@@ -73,7 +73,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
     /** The claim's due-by: the one fixed when it was created (or, for a claim without one, the business day that
      *  many of the sheet's terms in force on its date after it). */
     public static LocalDate dueBy(Claim claim, Sheet sheet) {
-        return claim.getDueBy() != null ? claim.getDueBy() : sheet.businessDaysAfter(claim.getDate(), sheet.termsOn(claim.getDate()));
+        return claim.getDueBy() != null ? claim.getDueBy() : sheet.businessDaysAfter(claim.getDate(), sheet.termsOn(claim.createdOn()));
     }
 
     /** The date the claim's overdue is counted from: its due-by plus the grace days in force on the

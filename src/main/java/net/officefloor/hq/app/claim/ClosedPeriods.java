@@ -46,17 +46,20 @@ final class ClosedPeriods {
         }
     }
 
-    /** The due-by a claim of {@code person} dated {@code date} is fixed with when created: the terms-th
-     *  business day after its date (skipping Saturdays, Sundays and the sheet's holidays), with the terms in force for it then. */
+    /** The due-by a claim of {@code person} dated {@code date} is fixed with when created (on the sheet's
+     *  today): the terms-th business day after its date (skipping Saturdays, Sundays and the sheet's
+     *  holidays), with the terms in force on the day it is created. */
     static LocalDate dueByFor(net.officefloor.hq.app.person.Person person, net.officefloor.hq.app.sheet.Sheet sheet,
             LocalDate date) {
         return sheet.businessDaysAfter(date, termsFor(person, sheet, date));
     }
 
-    /** The terms a claim of {@code person} dated {@code date} has its due-by fixed with. */
+    /** The terms a claim of {@code person} created now has its due-by fixed with: those in force on the
+     *  sheet's today (the day it is created), whatever the claim's date ({@code date} is not used). */
     static int termsFor(net.officefloor.hq.app.person.Person person, net.officefloor.hq.app.sheet.Sheet sheet,
             LocalDate date) {
-        return person == null ? sheet.termsFor(null, date) : person.termsOn(sheet, date);
+        LocalDate created = sheet.getToday();
+        return person == null ? sheet.termsFor(null, created) : person.termsOn(sheet, created);
     }
 
     /** Whether {@code date} (a claim's due-by) falls inside a soft-closed period of the sheet (a claim added then is a late entry). */

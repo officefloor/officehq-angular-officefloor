@@ -25,7 +25,7 @@ export interface ClaimDto {
   /** The name of the sheet's period whose dates contain the claim's due-by; '' when none does. */
   period: string;
   /** Fixed when the claim was created: its date plus the first of the person's own terms, their
-   *  grade's terms and the sheet's terms, as in force on that date (yyyy-MM-dd). */
+   *  grade's terms and the sheet's terms, as in force on the day it was created (yyyy-MM-dd). */
   dueBy: string;
   /** 'yes' when the claim is OPEN or PENDING and its due-by is before the sheet's today. */
   overdue: 'yes' | 'no';

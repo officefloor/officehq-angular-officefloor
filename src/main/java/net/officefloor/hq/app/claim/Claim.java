@@ -83,8 +83,8 @@ public class Claim {
     @Column(name = "listed", insertable = false, updatable = false)
     private Long listed;
 
-    /** The claim's due-by: fixed when the claim is created, from the terms of its person's grade in
-     *  force on its date; it changes later only when a holiday is added on or before it (see ApplyHoliday). */
+    /** The claim's due-by: fixed when the claim is created, from the terms (the person's own, else
+     *  their grade's, else the sheet's) in force on the day it is created (the sheet's today then); it changes later only when a holiday is added on or before it (see ApplyHoliday). */
     @Column(name = "due_by")
     private LocalDate dueBy;
 
@@ -326,6 +326,18 @@ public class Claim {
     /** The claim's status log lines, oldest first. */
     public java.util.List<String> getStatusLog() {
         return statusLog == null || statusLog.isEmpty() ? java.util.List.of() : java.util.List.of(statusLog.split("\n"));
+    }
+
+    /** The sheet's today on which the claim was created (its status log's first line), else its date. */
+    public java.time.LocalDate createdOn() {
+        java.util.List<String> log = getStatusLog();
+        if (!log.isEmpty()) {
+            java.util.regex.Matcher m = LOG_LINE.matcher(log.get(0));
+            if (m.matches()) {
+                return java.time.LocalDate.parse(m.group(2));
+            }
+        }
+        return date;
     }
 
     /** The sheet's today on which the claim was last settled (its status log's last SETTLED line), or null. */
