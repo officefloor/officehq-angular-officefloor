@@ -60,7 +60,7 @@ export class PeopleList {
 
   /** Everyone's due-total added up, skipping people whose grade has no rate. */
   protected readonly dueRollup = computed(() => {
-    const rates = this.rates.byGrade();
+    const rates = this.rates.current();
     const claimed = this.claims.claimedCents();
     let sum = 0;
     for (const p of this.people.list()) {
@@ -70,9 +70,9 @@ export class PeopleList {
     return money(sum);
   });
 
-  /** The person's claimed times their grade's rate / 100, rounded half up; n/a with no rate. */
+  /** The person's claimed times their grade's rate in force on the sheet's today / 100, rounded half up; n/a with no rate. */
   protected dueTotal(personId: number, grade: string): string {
-    const bp = this.rates.byGrade().get(grade);
+    const bp = this.rates.current().get(grade);
     return bp === undefined ? 'n/a' : money(dueCents(this.claims.claimedCents().get(personId) ?? 0, bp));
   }
 

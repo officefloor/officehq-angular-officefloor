@@ -1,11 +1,13 @@
-import { Component, computed, inject, signal } from '@angular/core';
-import { errorMessage } from '../../core/session';
+import { Component, inject, signal } from '@angular/core';
+import { Session, errorMessage } from '../../core/session';
 import { GRADES } from '../people/people';
+import { money } from '../claims/claims';
 import { Rates } from './rates';
 
 const RATE = /^\d+(\.\d{1,2})?$/;
 
-/** The sheet's rate for each grade, and the form that sets one. */
+/** Each grade's rate in force on the sheet's today, every rate with its from-date, and the form
+ *  that sets one. */
 @Component({
   selector: 'app-rate-panel',
   template: `
@@ -26,12 +28,21 @@ const RATE = /^\d+(\.\d{1,2})?$/;
           [value]="pct()"
           (input)="onPct($event)"
         />
+        <label for="rate-form-from">From (optional)</label>
+        <input
+          id="rate-form-from"
+          data-testid="rate-form-from"
+          type="date"
+          [value]="from()"
+          (input)="onFrom($event)"
+        />
         <button type="submit" data-testid="rate-form-submit" [disabled]="busy()">Set rate</button>
         @if (error()) {
           <p role="alert" data-testid="rate-form-error">{{ error() }}</p>
         }
       </form>
-      <table data-testid="rate-list">
+      <table data-testid="rate-current-list">
+        <caption>In force on {{ today() ?? 'today' }}</caption>
         <thead>
           <tr>
             <th scope="col">Grade</th>
@@ -40,15 +51,28 @@ const RATE = /^\d+(\.\d{1,2})?$/;
         </thead>
         <tbody>
           @for (g of grades; track g) {
-            <tr [attr.data-testid]="current().has(g) ? 'rate-row-' + g + '-start' : null">
+            <tr>
               <th scope="row">{{ g }}</th>
-              <td [attr.data-testid]="'rate-current-' + g">
-                @if (current().get(g); as r) {
-                  <span data-testid="rate-pct">{{ r }}</span>
-                } @else {
-                  n/a
-                }
-              </td>
+              <td [attr.data-testid]="'rate-current-' + g">{{ current(g) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <table data-testid="rate-list">
+        <caption>All rates</caption>
+        <thead>
+          <tr>
+            <th scope="col">Grade</th>
+            <th scope="col">From</th>
+            <th scope="col">Rate (%)</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of rates.list(); track r.grade + '-' + (r.from ?? 'start')) {
+            <tr [attr.data-testid]="'rate-row-' + r.grade + '-' + (r.from ?? 'start')">
+              <th scope="row">{{ r.grade }}</th>
+              <td data-testid="rate-from">{{ r.from ?? 'start' }}</td>
+              <td data-testid="rate-pct">{{ r.rate }}</td>
             </tr>
           }
         </tbody>
@@ -57,13 +81,20 @@ const RATE = /^\d+(\.\d{1,2})?$/;
   `,
 })
 export class RatePanel {
-  private readonly rates = inject(Rates);
+  protected readonly rates = inject(Rates);
+  protected readonly today = inject(Session).today;
   protected readonly grades = GRADES;
   protected readonly grade = signal<string>('A');
   protected readonly pct = signal('');
+  protected readonly from = signal('');
   protected readonly error = signal('');
   protected readonly busy = signal(false);
-  protected readonly current = computed(() => new Map(this.rates.list().map((r) => [r.grade, r.rate])));
+
+  /** The grade's rate in force on the sheet's today, as a percent; n/a when none is. */
+  protected current(grade: string): string {
+    const bp = this.rates.current().get(grade);
+    return bp === undefined ? 'n/a' : money(bp);
+  }
 
   protected onGrade(e: Event): void {
     this.grade.set((e.target as HTMLSelectElement).value);
@@ -72,6 +103,11 @@ export class RatePanel {
 
   protected onPct(e: Event): void {
     this.pct.set((e.target as HTMLInputElement).value);
+    this.error.set('');
+  }
+
+  protected onFrom(e: Event): void {
+    this.from.set((e.target as HTMLInputElement).value);
     this.error.set('');
   }
 
@@ -90,7 +126,7 @@ export class RatePanel {
     }
     this.busy.set(true);
     try {
-      await this.rates.set(this.grade(), pct);
+      await this.rates.set(this.grade(), pct, this.from().trim());
     } catch (err) {
       this.error.set(errorMessage(err, 'Could not set the rate.'));
     } finally {

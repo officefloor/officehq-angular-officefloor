@@ -7,6 +7,20 @@ export interface Rate {
   grade: string;
   /** A percent with two decimals, e.g. "12.50". */
   rate: string;
+  /** The date it applies from (yyyy-mm-dd); null when it applies from the beginning of time. */
+  from: string | null;
+}
+
+/** The rate (in hundredths of a percent) of a grade in force on a date: the one whose from-date is
+ *  the latest on or before the date, a rate with no from-date counting as the earliest; undefined
+ *  when none applies. */
+export function rateOn(rates: Rate[], grade: string, date: string): number | undefined {
+  let best: Rate | undefined;
+  for (const r of rates) {
+    if (r.grade !== grade || (r.from !== null && r.from > date)) continue;
+    if (!best || (best.from ?? '') < (r.from ?? '')) best = r;
+  }
+  return best ? toBasisPoints(best.rate) : undefined;
 }
 
 /** A percent with two decimals ("12.50") in hundredths of a percent. */
@@ -20,7 +34,7 @@ export function dueCents(cents: number, bp: number): number {
   return Number((BigInt(cents) * BigInt(bp) + 5000n) / 10000n);
 }
 
-/** The active sheet's rate per grade; re-read on every sheet load. */
+/** The active sheet's rates (per grade, one per from-date); re-read on every sheet load. */
 @Injectable({ providedIn: 'root' })
 export class Rates {
   private readonly http = inject(HttpClient);
@@ -29,8 +43,23 @@ export class Rates {
 
   readonly list = signal<Rate[]>([]);
 
-  /** Each grade's rate in hundredths of a percent; a grade with no rate is absent. */
-  readonly byGrade = computed(() => new Map(this.list().map((r) => [r.grade, toBasisPoints(r.rate)])));
+  /** Each grade's rate in force on the sheet's today, in hundredths of a percent; a grade with no
+   *  rate in force is absent. */
+  readonly current = computed(() => {
+    const today = this.session.today();
+    const out = new Map<string, number>();
+    if (!today) return out;
+    for (const g of new Set(this.list().map((r) => r.grade))) {
+      const bp = rateOn(this.list(), g, today);
+      if (bp !== undefined) out.set(g, bp);
+    }
+    return out;
+  });
+
+  /** A grade's rate in force on a date, in hundredths of a percent; undefined when none applies. */
+  on(grade: string, date: string): number | undefined {
+    return rateOn(this.list(), grade, date);
+  }
 
   constructor() {
     effect(() => {
@@ -56,15 +85,17 @@ export class Rates {
     }
   }
 
-  async set(grade: string, rate: string): Promise<void> {
+  async set(grade: string, rate: string, from: string): Promise<void> {
     const sheet = this.session.sheetId();
     if (!sheet) throw new Error('No sheet loaded.');
     const r = await firstValueFrom(
-      this.http.put<Rate>(this.url(sheet), { grade, rate, user: this.session.user() ?? '' }),
+      this.http.put<Rate>(this.url(sheet), { grade, rate, from, user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) =>
-        [...l.filter((x) => x.grade !== r.grade), r].sort((a, b) => a.grade.localeCompare(b.grade)),
+        [...l.filter((x) => x.grade !== r.grade || x.from !== r.from), r].sort(
+          (a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? ''),
+        ),
       );
     }
   }

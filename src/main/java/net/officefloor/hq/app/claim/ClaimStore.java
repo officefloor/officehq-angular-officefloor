@@ -48,14 +48,17 @@ public class ClaimStore {
 
     /**
      * Settle an OPEN claim, fixing its due in the same update: its amount times its person's grade
-     * rate / 100, in cents rounded half up (NULL when the grade has no rate). False when it is no
+     * rate in force on the claim's date (the latest from-date on or before it) / 100, in cents rounded
+     * half up (NULL when no rate applies). False when it is no
      * longer OPEN.
      */
     public boolean settle(String sheetId, long id) {
         return jdbc.update("UPDATE claim c SET status = 'SETTLED', due_cents = ("
                 + "SELECT (c.amount_cents * r.rate_bp + 5000) / 10000 FROM person p"
                 + " JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
-                + " WHERE p.id = c.person_id AND p.sheet_id = c.sheet_id)"
+                + " WHERE p.id = c.person_id AND p.sheet_id = c.sheet_id"
+                + " AND (r.from_date IS NULL OR r.from_date <= c.claim_date)"
+                + " ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY)"
                 + " WHERE c.id = ? AND c.sheet_id = ? AND c.status = 'OPEN'", id, sheetId) == 1;
     }
 
