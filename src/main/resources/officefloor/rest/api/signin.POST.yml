@@ -1,0 +1,2 @@
+signIn:
+  class: net.officefloor.hq.app.signin.SignIn

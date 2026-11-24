@@ -1,0 +1,4 @@
+# PUT /api/sheets/{sheetId}: open a sheet, creating it empty the first time its id is loaded.
+load:
+  class: net.officefloor.hq.app.sheet.LoadSheet
+  govern: [ transaction ]

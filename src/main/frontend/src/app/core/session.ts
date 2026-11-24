@@ -1,0 +1,35 @@
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Injectable, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+
+/** Who is signed in and which sheet is active. Everything else in the app is kept per sheet. */
+@Injectable({ providedIn: 'root' })
+export class Session {
+  private readonly http = inject(HttpClient);
+
+  readonly user = signal<string | null>(null);
+  readonly sheetId = signal<string | null>(null);
+
+  async signIn(name: string): Promise<void> {
+    const res = await firstValueFrom(this.http.post<{ name: string }>('/api/signin', { name }));
+    this.user.set(res.name);
+  }
+
+  async loadSheet(id: string): Promise<void> {
+    const res = await firstValueFrom(
+      this.http.put<{ id: string }>(`/api/sheets/${encodeURIComponent(id)}`, null, {
+        params: { user: this.user() ?? '' },
+      }),
+    );
+    this.sheetId.set(res.id);
+  }
+}
+
+/** The message to show for a failed request. */
+export function errorMessage(e: unknown, fallback: string): string {
+  if (e instanceof HttpErrorResponse) {
+    const body = e.error as { error?: unknown } | null;
+    if (body && typeof body.error === 'string') return body.error;
+  }
+  return fallback;
+}
