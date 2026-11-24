@@ -1,0 +1,157 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 8ea5106..0019c5f 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -1448,6 +1448,15 @@ export class SheetStore {
+     );
+   }
+ 
++  /** The people of the sheet's whole tree (this sheet first in list order, then the other sheets by
++   *  sheet id), each row sheet id, name, grade and due-total as that sheet shows them. A read. */
++  async treeExport(id: string): Promise<string[][]> {
++    const res = await firstValueFrom(
++      this.http.get<{ rows: string[][] }>(`/api/sheets/${encodeURIComponent(id)}/tree-export`),
++    );
++    return res.rows;
++  }
++
+   async treeSearch(id: string, text: string): Promise<string[]> {
+     const res = await firstValueFrom(
+       this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(id)}/search`, { params: { text } }),
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 2452ecd..38f9ebe 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -128,6 +128,7 @@ import { Session } from '../../core/session';
+       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+       <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
+       <button type="button" data-testid="export-periods" (click)="exportPeriods()">Export period figures (CSV)</button>
++      <button type="button" data-testid="export-tree" (click)="exportTree()">Export tree people (CSV)</button>
+       <label>
+         <input
+           type="checkbox"
+@@ -868,6 +869,15 @@ export class People {
+     downloadCsv(lines, 'claims-' + (this.sheetId() || 'sheet') + '.csv');
+   }
+ 
++  /** Downloads the people of the sheet's whole tree (this sheet first in list order, then the other
++   *  sheets of the tree by sheet id) as a CSV file, re-read from the store. */
++  protected async exportTree(): Promise<void> {
++    const id = this.sheets.current()?.id;
++    if (!id) return;
++    const rows = await this.sheets.treeExport(id);
++    downloadCsv([['sheet', 'name', 'grade', 'due-total'], ...rows], 'tree-people-' + id + '.csv');
++  }
++
+   /** Downloads the period figures (people in list order, each person's periods in the order they
+    *  were added) as a CSV file, with the figures as the rows show them. */
+   protected exportPeriods(): void {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithTreeExport.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithTreeExport.java
+new file mode 100644
+index 0000000..bbe12bb
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithTreeExport.java
+@@ -0,0 +1,45 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.TreeSet;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.PatronRepository;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonResponse;
++import net.officefloor.hq.app.person.SheetTree;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.statement.StatementRepository;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Respond with every person of the sheet's tree: this sheet's people first in list order, then the
++ *  other sheets' by sheet id, each row sheet id, name, grade (in force on that sheet's today) and
++ *  due-total as that sheet shows it. Reads only. */
++public class RespondWithTreeExport {
++
++    public void respond(@PathVariable("sheetId") String sheetId, SheetTree tree, SheetRepository sheets,
++            PersonRepository people, ClaimRepository claims, RateRepository rates, StatementRepository statements,
++            PeriodRepository periods, PatronRepository patrons, ObjectResponse<TreeExportResponse> response) {
++        String id = sheetId.trim();
++        List<String> order = new ArrayList<>();
++        order.add(id);
++        order.addAll(new TreeSet<>(tree.othersOf(id)));
++        List<List<String>> rows = new ArrayList<>();
++        for (String sid : order) {
++            Sheet sheet = sheets.findById(sid).orElse(null);
++            if (sheet == null) {
++                continue;
++            }
++            SheetResponse shown = SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(sid),
++                    claims.findBySheetIdOrderByListedDescIdDesc(sid), rates.findInForce(sid),
++                    statements.findBySheetIdOrderByIdAsc(sid), periods.findBySheetIdOrderByFromAsc(sid), List.of(),
++                    patrons.findBySheetIdOrderByIdAsc(sid));
++            for (PersonResponse p : shown.people()) {
++                rows.add(List.of(sid, p.name(), p.grade(), p.dueTotal() == null ? "" : p.dueTotal()));
++            }
++        }
++        response.send(new TreeExportResponse(rows));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/TreeExportResponse.java b/src/main/java/net/officefloor/hq/app/sheet/TreeExportResponse.java
+new file mode 100644
+index 0000000..0f7511d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/TreeExportResponse.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.List;
++
++/** The people of a sheet's tree for export, each row [sheet-id, name, grade, due-total]. */
++public record TreeExportResponse(List<List<String>> rows) {
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/waive.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/waive.POST.yml
+index cddc6f1..d7dd721 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/waive.POST.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/waive.POST.yml
+@@ -1,5 +1,5 @@
+ # Waive an OPEN or PENDING claim's late charge (steward only): it bears none from then on and
+-# CLAIM_WAIVED is audited. Anyone else, any other status, or a claim already waived is refused (400)
++# CLAIM_WAIVED is audited, then the ROLLUP and TOTALS lines it moved. Anyone else, any other status, or a claim already waived is refused (400)
+ # and writes nothing.
+ load:
+   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+@@ -8,6 +8,10 @@ load:
+ hold:
+   class: net.officefloor.hq.app.claim.HoldSheet
+   govern: [ transaction ]
++  next: rollupBefore
++rollupBefore:
++  class: net.officefloor.hq.app.rollup.SnapshotRollup
++  govern: [ transaction ]
+   next: loadClaim
+ loadClaim:
+   class: net.officefloor.hq.app.claim.LoadClaim
+@@ -20,6 +24,10 @@ apply:
+ audit:
+   class: net.officefloor.hq.app.claim.AuditClaimWaived
+   govern: [ transaction ]
++  next: rollup
++rollup:
++  class: net.officefloor.hq.app.rollup.AuditRollup
++  govern: [ transaction ]
+   next: respond
+ respond:
+   class: net.officefloor.hq.app.sheet.RespondWithSheet
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tree-export.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tree-export.GET.yml
+new file mode 100644
+index 0000000..63114c5
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tree-export.GET.yml
+@@ -0,0 +1,6 @@
++# The people of the sheet's whole tree for a CSV export: this sheet's people first in list order,
++# then the other sheets' of the tree by sheet id, each with sheet id, name, grade (in force on that
++# sheet's today) and due-total as that sheet shows it. A read: nothing is saved and nothing is audited.
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithTreeExport
++  govern: [ readonly-transaction ]
