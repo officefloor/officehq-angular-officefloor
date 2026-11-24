@@ -2,7 +2,7 @@ import { Component, computed, inject, input, signal } from '@angular/core';
 import { Session, errorMessage } from '../../core/session';
 import { Rates, claimDueCents } from '../rates/rates';
 import { Settings } from '../settings/settings';
-import { Person, gradeOn } from '../people/people';
+import { People, Person, gradeOn } from '../people/people';
 import { Periods, periodOf } from '../periods/periods';
 import { Claim, ClaimAction, Claims, dueBy, money, overdue } from './claims';
 
@@ -151,6 +151,28 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
           >
             Void
           </button>
+          <label>
+            <span class="visually-hidden">Person to move claim of {{ c.amount }} on {{ c.date }} to</span>
+            <select
+              data-testid="claim-reassign-to"
+              [value]="reassignTo().get(c.id) ?? ''"
+              (change)="setReassignTo(c.id, selected($event))"
+            >
+              <option value="">Move to…</option>
+              @for (p of others(); track p.id) {
+                <option [value]="p.id">{{ p.name }}</option>
+              }
+            </select>
+          </label>
+          <button
+            type="button"
+            data-testid="claim-reassign"
+            [attr.aria-label]="'Move claim of ' + c.amount + ' on ' + c.date + ' to another person'"
+            [disabled]="acting() === c.id"
+            (click)="reassign(c)"
+          >
+            Move
+          </button>
           <button
             type="button"
             data-testid="claim-edit"
@@ -194,6 +216,45 @@ export class PersonClaims {
   protected readonly acting = signal<number | null>(null);
   /** The reason typed for rejecting each pending claim, by claim id. */
   protected readonly rejectReasons = signal<ReadonlyMap<number, string>>(new Map());
+
+  private readonly people = inject(People);
+  /** The other people on the sheet a claim can be moved to. */
+  protected readonly others = computed(() => this.people.list().filter((p) => p.id !== this.personId()));
+  /** The person chosen to move each claim to, by claim id. */
+  protected readonly reassignTo = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setReassignTo(id: number, personId: string): void {
+    this.rowError.update((e) => (e?.id === id ? null : e));
+    this.reassignTo.update((m) => new Map(m).set(id, personId));
+  }
+
+  protected selected(e: Event): string {
+    return (e.target as HTMLSelectElement).value;
+  }
+
+  /** Move a claim to the person chosen for it; a refusal is shown on the row. */
+  protected async reassign(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const to = Number(this.reassignTo().get(c.id) ?? '');
+    if (!to) {
+      this.rowError.set({ id: c.id, message: 'Choose the person to move the claim to.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      await this.claims.reassign(c.id, to);
+      this.reassignTo.update((m) => {
+        const next = new Map(m);
+        next.delete(c.id);
+        return next;
+      });
+    } catch (err) {
+      this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not move the claim.') });
+    } finally {
+      this.acting.set(null);
+    }
+  }
 
   protected setRejectReason(id: number, reason: string): void {
     this.rejectReasons.update((m) => new Map(m).set(id, reason));

@@ -193,6 +193,20 @@ export class Claims {
     }
   }
 
+  /** Move a claim to another person; it is listed first under them. */
+  async reassign(id: number, personId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    const c = await firstValueFrom(
+      this.http.put<Claim>(`${this.url(sheet)}/claims/${id}/person`, {
+        personId,
+        user: this.session.user() ?? '',
+      }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) => [c, ...l.filter((x) => x.id !== c.id)]);
+    }
+  }
+
   /** Tick or untick a claim for a bulk action. */
   select(id: number, on: boolean): void {
     this.selected.update((s) => {

@@ -1,0 +1,6 @@
+# PUT /api/sheets/{sheetId}/claims/{claimId}/person: a steward moves a claim to another person.
+reassign:
+  class: net.officefloor.hq.app.claim.ReassignClaim
+  govern: [ transaction ]
+handle:
+  class: net.officefloor.hq.app.claim.HandleInvalidClaim

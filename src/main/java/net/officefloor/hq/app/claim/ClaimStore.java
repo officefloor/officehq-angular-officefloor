@@ -35,7 +35,7 @@ public class ClaimStore {
     }
 
     public List<Claim> list(String sheetId) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM claim c WHERE c.sheet_id = ? ORDER BY c.id DESC", ROW, sheetId);
+        return jdbc.query("SELECT " + COLUMNS + " FROM claim c WHERE c.sheet_id = ? ORDER BY c.list_seq DESC, c.id DESC", ROW, sheetId);
     }
 
     /** The claim on the sheet; null when no such claim is on it. */
@@ -96,7 +96,7 @@ public class ClaimStore {
 
     /** The person's claims, newest first. */
     public List<Claim> listOf(String sheetId, long personId) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM claim c WHERE c.sheet_id = ? AND c.person_id = ? ORDER BY c.id DESC",
+        return jdbc.query("SELECT " + COLUMNS + " FROM claim c WHERE c.sheet_id = ? AND c.person_id = ? ORDER BY c.list_seq DESC, c.id DESC",
                 ROW, sheetId, personId);
     }
 
@@ -126,12 +126,12 @@ public class ClaimStore {
                 String.class, sheetId, personId);
     }
 
-    public Claim add(String sheetId, long personId, ClaimInput in) {
+    public synchronized Claim add(String sheetId, long personId, ClaimInput in) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, corrects_number)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, corrects_number, list_seq)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
                     new String[] {"ID"});
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -140,6 +140,7 @@ public class ClaimStore {
             ps.setString(5, in.note());
             ps.setString(6, in.user());
             ps.setObject(7, in.corrects());
+            ps.setString(8, sheetId);
             return ps;
         }, keys);
         long id = Objects.requireNonNull(keys.getKey()).longValue();
@@ -151,5 +152,16 @@ public class ClaimStore {
         int n = jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ?, corrects_number = ? WHERE id = ? AND sheet_id = ?"
                 + " AND status = 'DRAFT'", in.cents(), Date.valueOf(in.date()), in.note(), in.corrects(), id, sheetId);
         return n == 1 ? find(sheetId, id) : null;
+    }
+
+    /**
+     * Move a claim at status {@code from} to another person, unbinding it from any statement and
+     * listing it as their newest claim; false when it is no longer at {@code from} or with {@code fromPerson}.
+     */
+    public synchronized boolean reassign(String sheetId, long id, long fromPerson, String from, long toPerson) {
+        return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_cents = NULL,"
+                + " list_seq = (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?)"
+                + " WHERE id = ? AND sheet_id = ? AND person_id = ? AND status = ?",
+                toPerson, sheetId, id, sheetId, fromPerson, from) == 1;
     }
 }
