@@ -1,0 +1,20 @@
+# Add a grade to the sheet. Validate first so a code that is not one to three capital letters is refused
+# (400) and nothing is written; a code that is already one of the sheet's grades is refused too.
+validate:
+  class: net.officefloor.hq.app.setting.ValidateGradeAdd
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.setting.ApplyGradeAdd
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.setting.AuditGradeAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

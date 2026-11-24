@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Grade, SheetStore } from '../../core/sheet-store';
+import { BASE_GRADES, Grade, SheetStore } from '../../core/sheet-store';
 
 /** The reason a 400 gave, or `fallback`. */
 function reasonOf(err: unknown, fallback: string): string {
@@ -9,7 +9,7 @@ function reasonOf(err: unknown, fallback: string): string {
   return reason || fallback;
 }
 
-// The sheet's grades, each shown retired or not, a form to retire one and a form to merge one into another. A retired grade cannot be
+// The sheet's grades (A, B, C and any added), each shown retired or not, a form to add one, a form to retire one and a form to merge one into another. A retired grade cannot be
 // chosen for a person; the people already on it keep it.
 @Component({
   selector: 'app-grades',
@@ -21,7 +21,7 @@ function reasonOf(err: unknown, fallback: string): string {
           <tr><th scope="col">Grade</th><th scope="col">Retired</th></tr>
         </thead>
         <tbody>
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <tr [attr.data-testid]="'grade-row-' + g">
               <th scope="row">{{ g }}</th>
               <td data-testid="grade-retired">{{ retired().includes(g) ? 'yes' : 'no' }}</td>
@@ -29,10 +29,15 @@ function reasonOf(err: unknown, fallback: string): string {
           }
         </tbody>
       </table>
+      <form (submit)="add($event)" aria-label="Add grade">
+        <label for="grade-add-code">New grade (one to three capital letters)</label>
+        <input id="grade-add-code" data-testid="grade-add-code" [value]="newGrade()" (input)="onNewGrade($event)" />
+        <button type="submit" data-testid="grade-add">Add grade</button>
+      </form>
       <form (submit)="retire($event)" aria-label="Retire grade">
         <label for="grade-retire-select">Grade to retire</label>
         <select id="grade-retire-select" data-testid="grade-retire-select" (change)="onGrade($event)">
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
@@ -41,13 +46,13 @@ function reasonOf(err: unknown, fallback: string): string {
       <form (submit)="merge($event)" aria-label="Merge grade">
         <label for="grade-merge-from">Grade to merge</label>
         <select id="grade-merge-from" data-testid="grade-merge-from" (change)="onMergeFrom($event)">
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === mergeFrom()">{{ g }}</option>
           }
         </select>
         <label for="grade-merge-into">Into grade</label>
         <select id="grade-merge-into" data-testid="grade-merge-into" (change)="onMergeInto($event)">
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === mergeInto()">{{ g }}</option>
           }
         </select>
@@ -64,10 +69,12 @@ function reasonOf(err: unknown, fallback: string): string {
 })
 export class Grades {
   private readonly sheets = inject(SheetStore);
-  protected readonly grades: Grade[] = ['A', 'B', 'C'];
+  protected readonly grades = computed(() => this.sheets.current()?.grades ?? [...BASE_GRADES]);
   protected readonly retired = computed(() => this.sheets.current()?.retiredGrades ?? []);
   protected readonly grade = signal<Grade>('A');
   protected readonly error = signal('');
+  /** The code typed for a new grade. */
+  protected readonly newGrade = signal('');
   protected readonly mergeFrom = signal<Grade>('A');
   protected readonly mergeInto = signal<Grade>('B');
   /** How many people the last merge changed; null before one, or while one runs. */
@@ -81,12 +88,35 @@ export class Grades {
       this.sheetId();
       untracked(() => {
         this.grade.set('A');
+        this.newGrade.set('');
         this.mergeFrom.set('A');
         this.mergeInto.set('B');
         this.merged.set(null);
         this.error.set('');
       });
     });
+  }
+
+  protected onNewGrade(e: Event): void {
+    this.newGrade.set((e.target as HTMLInputElement).value);
+    this.error.set('');
+  }
+
+  protected async add(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      this.error.set('');
+      try {
+        await this.sheets.addGrade(this.newGrade());
+        this.newGrade.set('');
+      } catch (err) {
+        this.error.set(reasonOf(err, 'The grade could not be added.'));
+      }
+    } finally {
+      this.busy = false;
+    }
   }
 
   protected onGrade(e: Event): void {

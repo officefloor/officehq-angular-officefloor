@@ -31,6 +31,8 @@ public class MergeGrade {
         if (!SheetRole.STEWARD.equals(roles.roleOf(sheet.getId(), user))) {
             throw new InvalidPersonException("Only a steward can merge grades.");
         }
+        PersonChecks.requireGrade(sheet, merge.from());
+        PersonChecks.requireGrade(sheet, merge.into());
         LocalDate today = sheet.getToday();
         List<Person> merged = people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId()).stream()
                 .filter(p -> merge.from().equals(p.gradeOn(today))).toList();

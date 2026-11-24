@@ -629,7 +629,7 @@ function reasonOf(err: unknown, fallback: string): string {
           (input)="onScoreLog($event)"
           (focus)="scoreLogTouched = true"
         />
-        <label for="setting-default-grade">Default grade of a new person: A, B or C (blank: A)</label>
+        <label for="setting-default-grade">Default grade of a new person: one of the sheet's grades (blank: A)</label>
         <input
           id="setting-default-grade"
           data-testid="setting-default-grade"
@@ -1269,8 +1269,8 @@ export class Settings {
         return;
       }
       const defaultGrade = this.defaultGradeField().trim();
-      if (this.defaultGradeTouched && defaultGrade !== '' && !['A', 'B', 'C'].includes(defaultGrade)) {
-        this.settingsError.set('The default grade must be A, B or C, or blank for A.');
+      if (this.defaultGradeTouched && defaultGrade !== '' && !(this.sheets.current()?.grades ?? ['A', 'B', 'C']).includes(defaultGrade)) {
+        this.settingsError.set("The default grade must be one of the sheet's grades, or blank for A.");
         return;
       }
       const pot = this.potField().trim();

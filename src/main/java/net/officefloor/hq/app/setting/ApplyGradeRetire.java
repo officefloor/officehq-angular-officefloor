@@ -8,6 +8,9 @@ import net.officefloor.plugin.variable.Val;
 public class ApplyGradeRetire {
 
     public void apply(@Val RetiredGrade grade, @Val Sheet sheet, SheetRepository sheets) throws InvalidSettingException {
+        if (!sheet.hasGrade(grade.grade())) {
+            throw new InvalidSettingException("The grade must be one of the sheet's grades.");
+        }
         if (!sheet.retireGrade(grade.grade())) {
             throw new InvalidSettingException("Grade " + grade.grade() + " is already retired.");
         }

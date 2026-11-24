@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Grade, PersonDto, SheetStore } from '../../core/sheet-store';
+import { BASE_GRADES, Grade, PersonDto, SheetStore } from '../../core/sheet-store';
 import { downloadCsv } from '../../core/csv';
 import { Claims } from '../claims/claims';
 import { QuickAdd } from './quick-add';
@@ -68,7 +68,7 @@ import { Session } from '../../core/session';
           [value]="grade()"
           (change)="onGrade($event)"
         >
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
@@ -183,7 +183,7 @@ import { Session } from '../../core/session';
                 data-testid="person-inline-grade"
                 (change)="onInlineGrade(p.id, $event)"
               >
-                @for (g of grades; track g) {
+                @for (g of grades(); track g) {
                   <option [value]="g" [selected]="g === (inlineGrades()[p.id] ?? p.grade)">{{ g }}</option>
                 }
               </select>
@@ -517,7 +517,7 @@ export class People {
   private readonly session = inject(Session);
   /** The people-list columns this user's screen can switch off. */
   protected readonly columns = PERSON_COLUMNS;
-  protected readonly grades: Grade[] = ['A', 'B', 'C'];
+  protected readonly grades = computed(() => this.sheets.current()?.grades ?? [...BASE_GRADES]);
   /** Whether retired people are listed; off when the screen opens, kept across sheet loads. */
   protected readonly showRetired = signal(false);
   protected readonly people = computed(() => {

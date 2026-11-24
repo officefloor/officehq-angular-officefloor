@@ -1,4 +1,4 @@
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { ConsolidatedDto, SheetStore } from '../../core/sheet-store';
 import { STATUSES } from '../summary/summary';
 
@@ -24,7 +24,7 @@ import { STATUSES } from '../summary/summary';
           </tr>
         </thead>
         <tbody>
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <tr>
               <th scope="row">{{ g }}</th>
               <td [attr.data-testid]="'consolidated-grade-' + g + '-due-total'">{{ figures()?.gradeDueTotals?.[g] ?? '' }}</td>
@@ -54,7 +54,10 @@ import { STATUSES } from '../summary/summary';
 })
 export class Consolidated {
   private readonly sheets = inject(SheetStore);
-  protected readonly grades = ['A', 'B', 'C'];
+  protected readonly grades = computed(() => {
+    const totals = this.figures()?.gradeDueTotals;
+    return totals ? Object.keys(totals) : ['A', 'B', 'C'];
+  });
   protected readonly statuses = STATUSES;
   protected readonly figures = signal<ConsolidatedDto | null>(null);
   private seq = 0;

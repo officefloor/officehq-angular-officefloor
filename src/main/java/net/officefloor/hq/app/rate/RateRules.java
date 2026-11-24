@@ -7,7 +7,6 @@ import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.regex.Pattern;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.claim.ClaimRepository;
@@ -17,7 +16,15 @@ import net.officefloor.hq.app.sheet.Sheet;
  *  and writing its RATE_SET line. */
 public final class RateRules {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
+    /** The refusal of a grade that is not one of the sheet's grades. */
+    public static final String UNKNOWN_GRADE = "The grade must be one of the sheet's grades.";
+
+    /** Refuse {@code grade} when it is not one of the sheet's grades. */
+    public static void requireGrade(Sheet sheet, String grade) throws InvalidRateException {
+        if (!sheet.hasGrade(grade)) {
+            throw new InvalidRateException(UNKNOWN_GRADE);
+        }
+    }
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);
     private static final Pattern PCT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
@@ -28,8 +35,8 @@ public final class RateRules {
     /** Check a rate by the rate form's rules: the rate it sets, or why it is refused. */
     public static RateInput check(RateRequest request) throws InvalidRateException {
         String grade = request == null || request.grade() == null ? "" : request.grade().trim();
-        if (!GRADES.contains(grade)) {
-            throw new InvalidRateException("The grade must be A, B or C.");
+        if (!Sheet.isGradeCode(grade)) {
+            throw new InvalidRateException(UNKNOWN_GRADE);
         }
         String pct = request.pct() == null ? "" : request.pct().trim();
         if (!PCT.matcher(pct).matches()) {

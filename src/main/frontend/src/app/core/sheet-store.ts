@@ -3,7 +3,11 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, firstValueFrom } from 'rxjs';
 import { PreviewDate } from './preview-date';
 
-export type Grade = 'A' | 'B' | 'C';
+/** A grade code: A, B, C or one the sheet added (one to three capital letters). */
+export type Grade = string;
+
+/** The grades every sheet has. */
+export const BASE_GRADES: readonly Grade[] = ['A', 'B', 'C'];
 
 export interface ClaimDto {
   id: number;
@@ -405,6 +409,8 @@ export interface SheetDto {
   maxOpen: string;
   /** The sheet's retired grades, sorted: none of them can be chosen for a person. */
   retiredGrades: Grade[];
+  /** The sheet's grades: A, B and C, then those added, in the order they were added. */
+  grades: Grade[];
   /** The score thresholds, whole numbers ('' when blank). Not dated. */
   scoreMid: string;
   scoreHigh: string;
@@ -1806,6 +1812,12 @@ export class SheetStore {
     await this.apply(
       this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/void-reasons`, { reason }),
     );
+  }
+
+  /** Add a grade to the sheet (one to three capital letters, not yet a grade). Rejects (HTTP 400) anything else. */
+  async addGrade(grade: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/grades`, { grade }));
   }
 
   /** Retire a grade on the sheet: it can no longer be chosen for a person. */

@@ -49,6 +49,13 @@ public class Sheet {
     @Column(name = "reason", nullable = false)
     private java.util.Set<String> voidReasons = new java.util.HashSet<>();
 
+    /** The grades added to the sheet beyond A, B and C, in the order they were added. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "sheet_grade", joinColumns = @JoinColumn(name = "sheet_id"))
+    @jakarta.persistence.OrderColumn(name = "seq")
+    @Column(name = "grade", nullable = false)
+    private List<String> addedGrades = new ArrayList<>();
+
     /** The sheet's retired grades: none of them can be chosen for a person. */
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "sheet_retired_grade", joinColumns = @JoinColumn(name = "sheet_id"))
@@ -394,6 +401,39 @@ public class Sheet {
     /** The sheet's void reasons, sorted. */
     public List<String> getVoidReasons() {
         return voidReasons == null ? List.of() : voidReasons.stream().sorted().toList();
+    }
+
+    /** The built-in grades every sheet has. */
+    public static final List<String> BASE_GRADES = List.of("A", "B", "C");
+
+    /** A grade code a sheet may add: one to three capital letters. */
+    public static boolean isGradeCode(String grade) {
+        return grade != null && grade.matches("[A-Z]{1,3}");
+    }
+
+    /** The sheet's grades: A, B and C, then those added, in the order they were added. */
+    public List<String> getGrades() {
+        List<String> all = new ArrayList<>(BASE_GRADES);
+        if (addedGrades != null) {
+            all.addAll(addedGrades);
+        }
+        return all;
+    }
+
+    /** Whether {@code grade} is one of the sheet's grades. */
+    public boolean hasGrade(String grade) {
+        return grade != null && getGrades().contains(grade);
+    }
+
+    /** Add {@code grade} to the sheet's grades; false when it already is one. */
+    public boolean addGrade(String grade) {
+        if (hasGrade(grade)) {
+            return false;
+        }
+        if (addedGrades == null) {
+            addedGrades = new ArrayList<>();
+        }
+        return addedGrades.add(grade);
     }
 
     /** The sheet's retired grades, sorted. */
@@ -1056,6 +1096,9 @@ public class Sheet {
         }
         if (voidReasons != null) {
             copy.voidReasons.addAll(voidReasons);
+        }
+        if (addedGrades != null) {
+            copy.addedGrades.addAll(addedGrades);
         }
         if (retiredGrades != null) {
             copy.retiredGrades.addAll(retiredGrades);

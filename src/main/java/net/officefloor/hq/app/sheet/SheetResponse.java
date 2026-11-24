@@ -48,7 +48,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         Map<String, String> rateCalendar, String reviewSla, String proofKinds, List<String> notes, String defaultGrade,
         Map<String, String> gradeClerkLimit, String aged0to30, String aged31to60, String aged61,
         String scoreMid, String scoreHigh, String scoreLog, String maxOpen,
-        List<String> retiredGrades) {
+        List<String> retiredGrades, List<String> grades) {
 
     /** A person's plan: its id (its place in the order plans were added), the person's id, amount (two
      *  decimals), start, every (days; 0 for a monthly plan), end, how many claims it has made so far and
@@ -64,7 +64,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withWatched(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades);
+                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades);
     }
 
     /** The sheet with the ids of its people whose name or an alias is used on another sheet of its tree
@@ -72,14 +72,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withClashing(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades);
+                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades);
     }
 
     /** The sheet showing {@code shownToday} as its today (a preview keeps the sheet's real today on show). */
     public SheetResponse withToday(String shownToday) {
         return new SheetResponse(id, shownToday, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades);
+                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades);
     }
 
     /** The sheet with the notes {@code sheet} holds that were added while its today was on or before
@@ -87,7 +87,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withNotesOf(Sheet sheet, LocalDate asOf) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notesOf(sheet, asOf), defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades);
+                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notesOf(sheet, asOf), defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades);
     }
 
     /** The sheet's notes, newest first, as "<sheet's today when added> <user>: <text>": those added while
@@ -108,7 +108,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withDelegations(List<DelegationRow> rows) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades);
+                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes, defaultGrade, gradeClerkLimit, aged0to30, aged31to60, aged61, scoreMid, scoreHigh, scoreLog, maxOpen, retiredGrades, grades);
     }
 
     /** The sheet with the people {@code user} watches and the sheet's delegations. */
@@ -269,7 +269,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 plainSum(shown.stream().map(PersonResponse::dueTotal).filter(d -> !"n/a".equals(d)).toList()),
                 sheet.getReviewThreshold() == null ? "" : sheet.getReviewThreshold().setScale(2).toPlainString(),
                 sheet.getEscalateAfter() == null ? "" : String.valueOf(sheet.getEscalateAfter()),
-                crews(sheet, shown), rateCalendar(rates, today),
+                crews(sheet, shown), rateCalendar(rates, today, sheet.getGrades()),
                 sheet.getReviewSla() == null ? "" : String.valueOf(sheet.getReviewSla()),
                 sheet.getProofKinds() == null ? "" : sheet.getProofKinds(), notesOf(sheet, null),
                 sheet.getDefaultGrade() == null ? "" : sheet.getDefaultGrade(), gradeClerkLimit(sheet),
@@ -280,14 +280,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sheet.getScoreHigh() == null ? "" : String.valueOf(sheet.getScoreHigh()),
                 sheet.isScoreLog() ? "on" : "",
                 sheet.getMaxOpen() == null ? "" : String.valueOf(sheet.getMaxOpen()),
-                sheet.getRetiredGrades());
+                sheet.getRetiredGrades(), sheet.getGrades());
     }
 
     /** The rate calendar: for each grade (A, B, C) and each month of the sheet's today's calendar year,
      *  keyed "grade-yyyy-MM", the rate in force on the first day of that month (two decimals, "" when none). */
-    static Map<String, String> rateCalendar(List<Rate> rates, LocalDate today) {
+    static Map<String, String> rateCalendar(List<Rate> rates, LocalDate today, List<String> grades) {
         Map<String, String> calendar = new java.util.LinkedHashMap<>();
-        for (String g : List.of("A", "B", "C")) {
+        for (String g : grades) {
             for (int m = 1; m <= 12; m++) {
                 LocalDate first = LocalDate.of(today.getYear(), m, 1);
                 BigDecimal pct = Rate.pctOn(rates, g, first);
@@ -676,7 +676,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
 
     private static Map<String, String> gradeClerkLimit(Sheet sheet) {
         Map<String, String> limit = new TreeMap<>();
-        for (String g : List.of("A", "B", "C")) {
+        for (String g : sheet.getGrades()) {
             BigDecimal own = sheet.getGradeClerkLimit(g);
             limit.put(g, own == null ? "" : own.toPlainString());
         }
@@ -685,7 +685,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
 
     private static Map<String, String> gradeProof(Sheet sheet) {
         Map<String, String> proof = new TreeMap<>();
-        for (String g : List.of("A", "B", "C")) {
+        for (String g : sheet.getGrades()) {
             BigDecimal own = sheet.getGradeProofThreshold(g);
             proof.put(g, own == null ? "" : own.toPlainString());
         }
@@ -694,7 +694,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
 
     private static Map<String, String> gradeGrace(Sheet sheet) {
         Map<String, String> grace = new TreeMap<>();
-        for (String g : List.of("A", "B", "C")) {
+        for (String g : sheet.getGrades()) {
             Integer own = sheet.getGradeGrace(g);
             grace.put(g, own == null ? "" : own.toString());
         }
@@ -703,7 +703,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
 
     private static Map<String, String> gradeTerms(Sheet sheet) {
         Map<String, String> terms = new TreeMap<>();
-        for (String g : List.of("A", "B", "C")) {
+        for (String g : sheet.getGrades()) {
             Integer own = sheet.getGradeTerms(g);
             terms.put(g, own == null ? "" : own.toString());
         }

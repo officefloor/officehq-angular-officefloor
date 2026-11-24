@@ -364,8 +364,8 @@ public class ValidateSettings {
         String defaultGrade = null;
         if (rawDefaultGrade != null && !rawDefaultGrade.trim().isEmpty()) {
             defaultGrade = rawDefaultGrade.trim();
-            if (!java.util.List.of("A", "B", "C").contains(defaultGrade)) {
-                throw new InvalidSettingException("The default grade must be A, B or C, or blank for A.");
+            if (!Sheet.isGradeCode(defaultGrade)) {
+                throw new InvalidSettingException("The default grade must be one of the sheet's grades, or blank for A.");
             }
         }
         java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();

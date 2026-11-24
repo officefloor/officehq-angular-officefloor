@@ -17,6 +17,9 @@ public class ApplySettings {
         if (input.parentGiven() && input.parent() != null) {
             checkParent(sheet.getId(), input.parent(), repository); // refused before anything is changed
         }
+        if (input.defaultGradeGiven() && input.defaultGrade() != null && !sheet.hasGrade(input.defaultGrade())) {
+            throw new InvalidSettingException("The default grade must be one of the sheet's grades, or blank for A.");
+        }
         if (input.clerkLimitGiven()) {
             record(sheet, input, Sheet.CLERK_LIMIT, money(input.clerkLimit()));
         }

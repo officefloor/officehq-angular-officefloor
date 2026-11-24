@@ -37,7 +37,9 @@ public class ImportPeople {
             String reason = null;
             String lineGrade = line.gradeBlank() ? sheet.defaultGradeOrA() : request.grade();
             boolean gradeChosen = person == null || !lineGrade.equals(person.gradeOn(sheet.getToday()));
-            if (gradeChosen && sheet.isGradeRetired(lineGrade)) {
+            if (gradeChosen && !sheet.hasGrade(lineGrade)) {
+                reason = PersonChecks.UNKNOWN_GRADE;
+            } else if (gradeChosen && sheet.isGradeRetired(lineGrade)) {
                 reason = PersonChecks.retiredGrade(lineGrade);
             } else if (person != null) {
                 if (!seen.add(person.getId())) {

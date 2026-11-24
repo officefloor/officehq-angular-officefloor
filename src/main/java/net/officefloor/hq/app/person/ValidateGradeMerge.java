@@ -10,8 +10,8 @@ public class ValidateGradeMerge {
             throws InvalidPersonException {
         String from = request == null || request.from() == null ? "" : request.from().trim();
         String into = request == null || request.into() == null ? "" : request.into().trim();
-        if (!PersonChecks.GRADES.contains(from) || !PersonChecks.GRADES.contains(into)) {
-            throw new InvalidPersonException("The grade must be A, B or C.");
+        if (!PersonChecks.gradeCode(from) || !PersonChecks.gradeCode(into)) {
+            throw new InvalidPersonException(PersonChecks.UNKNOWN_GRADE);
         }
         if (from.equals(into)) {
             throw new InvalidPersonException("A grade cannot be merged into itself.");

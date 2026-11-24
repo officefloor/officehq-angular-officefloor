@@ -80,6 +80,9 @@ public class RespondWithConsolidated {
                 continue;
             }
             String id = sheet.getId();
+            for (String grade : sheet.getGrades()) {
+                gradeDue.putIfAbsent(grade, BigDecimal.ZERO);
+            }
             SheetResponse shown = date != null ? SheetResponse.of(histories.asOf(sheet, date), "")
                     : preview != null ? SheetResponse.of(histories.preview(sheet, preview), "")
                     : SheetResponse.from(sheet, people.findBySheetIdOrderByPositionAscIdAsc(id),

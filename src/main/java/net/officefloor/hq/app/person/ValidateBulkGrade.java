@@ -25,8 +25,8 @@ public class ValidateBulkGrade {
             throw new InvalidPersonException("Select the people to grade.");
         }
         String grade = request.grade() == null ? "" : request.grade().trim();
-        if (!PersonChecks.GRADES.contains(grade)) {
-            throw new InvalidPersonException("The grade must be A, B or C.");
+        if (!PersonChecks.gradeCode(grade)) {
+            throw new InvalidPersonException(PersonChecks.UNKNOWN_GRADE);
         }
         String from = request.from() == null ? "" : request.from().trim();
         LocalDate fromDate = null;

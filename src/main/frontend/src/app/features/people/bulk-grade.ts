@@ -1,6 +1,6 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Grade, SheetStore } from '../../core/sheet-store';
+import { BASE_GRADES, Grade, SheetStore } from '../../core/sheet-store';
 
 // Give the ticked people a grade together from a from-date (blank: the sheet's today), then show how
 // many were changed.
@@ -10,7 +10,7 @@ import { Grade, SheetStore } from '../../core/sheet-store';
     <section aria-label="Grade selected people">
       <label for="bulk-grade">Grade for selected</label>
       <select id="bulk-grade" data-testid="bulk-grade" (change)="onGrade($event)">
-        @for (g of grades; track g) {
+        @for (g of grades(); track g) {
           <option [value]="g" [selected]="g === grade()">{{ g }}</option>
         }
       </select>
@@ -35,7 +35,7 @@ import { Grade, SheetStore } from '../../core/sheet-store';
 })
 export class BulkGrade {
   private readonly sheets = inject(SheetStore);
-  protected readonly grades: Grade[] = ['A', 'B', 'C'];
+  protected readonly grades = computed(() => this.sheets.current()?.grades ?? [...BASE_GRADES]);
   protected readonly grade = signal<Grade>('A');
   protected readonly from = signal('');
   protected readonly graded = signal<number | null>(null);

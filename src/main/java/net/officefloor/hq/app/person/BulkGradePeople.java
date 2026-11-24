@@ -32,6 +32,7 @@ public class BulkGradePeople {
         Set<Long> ids = new HashSet<>(selected.personIds());
         LocalDate today = sheet.getToday();
         int graded = 0;
+        PersonChecks.requireGrade(sheet, selected.grade());
         // a retired grade cannot be chosen: refused when it would be recorded for anyone selected
         if (sheet.isGradeRetired(selected.grade())) {
             for (Person person : people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId())) {

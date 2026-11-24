@@ -149,7 +149,7 @@ export class Summary {
 
   protected readonly grades = computed(() => {
     const active = this.people().filter((p) => p.retired !== 'yes');
-    return GRADES.map((grade) => {
+    return (this.sheets.current()?.grades ?? GRADES).map((grade) => {
       const on = active.filter((p) => p.grade === grade);
       const total = on
         .filter((p) => p.dueTotal !== 'n/a')

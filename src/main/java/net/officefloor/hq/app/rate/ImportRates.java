@@ -18,7 +18,10 @@ public class ImportRates {
     public void importRates(@Val ImportedRates imported, @Val Sheet sheet, RateRepository rates,
             RateVersionRepository versions, PersonRepository people,
             ClaimRepository claims, StatementRepository statements, Audit audit, HttpServletRequest http,
-            Out<ImportRatesResult> resultOut) {
+            Out<ImportRatesResult> resultOut) throws InvalidRateException {
+        for (RateInput input : imported.lines()) {
+            RateRules.requireGrade(sheet, input.grade()); // refused as a whole before anything is written
+        }
         String user = Audit.user(http);
         for (RateInput input : imported.lines()) {
             RollupSnapshot before = RollupSnapshot.of(sheet, people, claims, rates, statements);

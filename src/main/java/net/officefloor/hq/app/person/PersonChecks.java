@@ -2,12 +2,24 @@ package net.officefloor.hq.app.person;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
-import java.util.Set;
 
 /** The checks of a person's values, shared by every form that takes them. */
 public final class PersonChecks {
 
-    static final Set<String> GRADES = Set.of("A", "B", "C");
+    /** The refusal of a grade that is not one of the sheet's grades. */
+    public static final String UNKNOWN_GRADE = "The grade must be one of the sheet's grades.";
+
+    /** Whether {@code grade} could be a grade (one to three capital letters); the sheet decides whether it is one. */
+    static boolean gradeCode(String grade) {
+        return net.officefloor.hq.app.sheet.Sheet.isGradeCode(grade);
+    }
+
+    /** Refuse {@code grade} when it is not one of the sheet's grades. */
+    public static void requireGrade(net.officefloor.hq.app.sheet.Sheet sheet, String grade) throws InvalidPersonException {
+        if (!sheet.hasGrade(grade)) {
+            throw new InvalidPersonException(UNKNOWN_GRADE);
+        }
+    }
 
     private PersonChecks() {
     }
@@ -24,8 +36,8 @@ public final class PersonChecks {
             throw new InvalidPersonException("Give the person a name.");
         }
         String grade = request.grade() == null ? "" : request.grade().trim();
-        if (!GRADES.contains(grade)) {
-            throw new InvalidPersonException("The grade must be A, B or C.");
+        if (!gradeCode(grade)) {
+            throw new InvalidPersonException(UNKNOWN_GRADE);
         }
         String gradeFrom = request.gradeFrom() == null ? "" : request.gradeFrom().trim();
         LocalDate from = null;
