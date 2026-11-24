@@ -110,6 +110,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             — due by <span data-testid="claim-due-by">{{ c.dueBy }}</span>
             — overdue <span data-testid="claim-overdue">{{ c.overdue }}</span>
             — waived <span data-testid="claim-waived">{{ c.waived }}</span>
+            — held <span data-testid="claim-held">{{ c.held }}</span>
             — deferred <span data-testid="claim-deferred">{{ c.deferred }}</span>
             @if (c.deferredUntil) {until }<span data-testid="claim-deferred-until">{{ c.deferredUntil }}</span>
             — proofs <span data-testid="claim-proofs">{{ c.proofs }}</span>
@@ -232,6 +233,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               (click)="remind(c)"
             >
               Remind
+            </button>
+            <button
+              type="button"
+              data-testid="claim-hold"
+              [attr.aria-label]="(c.held === 'yes' ? 'Release' : 'Hold') + ' claim of ' + c.amount + ' on ' + c.date"
+              (click)="toggleHold(c)"
+            >
+              {{ c.held === 'yes' ? 'Release' : 'Hold' }}
             </button>
             <button
               type="button"
@@ -687,6 +696,19 @@ export class Claims {
           ? err.error
           : '';
       this.setRowError(c.id, reason || 'The claim could not be reminded.');
+    }
+  }
+
+  protected async toggleHold(c: ClaimDto): Promise<void> {
+    this.setRowError(c.id, '');
+    try {
+      await this.sheets.holdClaim(c.id);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.setRowError(c.id, reason || 'The claim could not be held or released.');
     }
   }
 

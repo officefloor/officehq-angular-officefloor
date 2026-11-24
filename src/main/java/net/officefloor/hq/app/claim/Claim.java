@@ -167,6 +167,19 @@ public class Claim {
         this.waived = waived;
     }
 
+    /** Whether the claim is held: it then leaves every live total as a held person's claims do
+     *  (unless a statement binds its figure). */
+    @Column(name = "held", nullable = false)
+    private boolean held;
+
+    public boolean isHeld() {
+        return held;
+    }
+
+    public void setHeld(boolean held) {
+        this.held = held;
+    }
+
     /** The sheet's today when the claim last went to REVIEW (null: never). */
     @Column(name = "review_day")
     private LocalDate reviewDay;
@@ -588,12 +601,12 @@ public class Claim {
     }
 
     /** Whether the claim counts toward live totals for its {@code person} on the sheet's {@code today}:
-     *  a deferred claim counts in none; an OPEN or PENDING claim dated within one of their holds counts
+     *  a deferred claim counts in none; an OPEN or PENDING claim that is held, or dated within one of their holds, counts
      *  in none, unless a statement binds it; so does every OPEN or PENDING claim, unless a statement binds it,
      *  once the person's retirement date is reached on {@code today}. */
     public boolean countsFor(net.officefloor.hq.app.person.Person person, LocalDate today) {
         return !isDeferredOn(today)
-                && getStatus().countsFor((person.heldOn(getDate()) || person.retiredOn(today)) && !isBound());
+                && getStatus().countsFor((held || person.heldOn(getDate()) || person.retiredOn(today)) && !isBound());
     }
 
     /** A copy of this claim on the sheet {@code sheetId} under the person {@code personId}, for a
@@ -618,6 +631,7 @@ public class Claim {
         copy.remindedOn = remindedOn;
         copy.escalated = escalated;
         copy.waived = waived;
+        copy.held = held;
         copy.reviewDay = reviewDay;
         copy.lateEntry = lateEntry;
         copy.splitFrom = splitFrom;

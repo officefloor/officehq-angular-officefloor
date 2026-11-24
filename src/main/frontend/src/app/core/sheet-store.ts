@@ -65,6 +65,8 @@ export interface ClaimDto {
   reviewLate: 'yes' | 'no';
   /** 'yes' once a steward waived the claim's late charge (it bears none from then on); else 'no'. */
   waived: 'yes' | 'no';
+  /** 'yes' while the claim is held (it leaves every live total as a held person's claims do); else 'no'. */
+  held: 'yes' | 'no';
 }
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
@@ -975,6 +977,17 @@ export class SheetStore {
     await this.apply(
       this.http.post<SheetDto>(
         `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/remind`,
+        {},
+      ),
+    );
+  }
+
+  /** Hold or release an OPEN or PENDING claim (a toggle). Rejects (HTTP 400) when refused. */
+  async holdClaim(claimId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/hold`,
         {},
       ),
     );
