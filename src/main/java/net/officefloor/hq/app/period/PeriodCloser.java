@@ -49,13 +49,13 @@ public class PeriodCloser {
         return saved;
     }
 
-    /** With grace days set, close every open period whose to-date plus the grace days is before
+    /** With grace days set, close every open (not soft-closed) period whose to-date plus the grace days is before
      *  today, in order of their to-dates. */
     public void closeLapsed(String sheet, String user, LocalDate today) {
         Integer grace = settings.graceDays(sheet);
         if (grace == null || today == null) return;
         List<Period> lapsed = store.list(sheet).stream()
-                .filter(p -> !p.closed() && LocalDate.parse(p.to()).plusDays(grace).isBefore(today))
+                .filter(p -> !p.closed() && !p.soft() && LocalDate.parse(p.to()).plusDays(grace).isBefore(today))
                 .sorted(Comparator.comparing(Period::to))
                 .toList();
         for (Period p : lapsed) close(sheet, p, user, true);

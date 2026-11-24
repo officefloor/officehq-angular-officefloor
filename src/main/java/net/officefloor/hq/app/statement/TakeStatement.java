@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public class TakeStatement {
 
-    private static final Object LOCK = new Object();
+    static final Object LOCK = new Object();
 
     public void take(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @RequestBody StatementRequest request, SheetStore sheets, PersonStore people, ClaimStore claims,

@@ -123,6 +123,15 @@ import { Session, errorMessage } from '../../core/session';
                 >
                   Statement
                 </button>
+                <button
+                  type="button"
+                  data-testid="person-unstate"
+                  [attr.aria-label]="'Cancel last statement of ' + p.name"
+                  [disabled]="stating() === p.id"
+                  (click)="unstate(p.id)"
+                >
+                  Cancel statement
+                </button>
                 <label>
                   <span class="visually-hidden">Retire {{ p.name }} from</span>
                   <input
@@ -360,6 +369,21 @@ export class PeopleList {
       await this.statements.take(personId);
     } catch (err) {
       this.rowError.set({ id: personId, message: errorMessage(err, 'Could not take the statement.') });
+    } finally {
+      this.stating.set(null);
+    }
+  }
+
+  /** Cancel the person's last statement; a refusal is shown on their row. */
+  protected async unstate(personId: number): Promise<void> {
+    if (this.stating() !== null) return;
+    this.rowError.set(null);
+    this.clearPatronError(personId);
+    this.stating.set(personId);
+    try {
+      await this.statements.cancel(personId);
+    } catch (err) {
+      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not cancel the statement.') });
     } finally {
       this.stating.set(null);
     }

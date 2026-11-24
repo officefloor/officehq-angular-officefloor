@@ -44,4 +44,17 @@ public class StatementStore {
         jdbc.update("INSERT INTO statement (sheet_id, person_id, due_total, claims, taken_on, taken_by)"
                 + " VALUES (?, ?, ?, ?, ?, ?)", sheetId, personId, dueTotal, claims, Date.valueOf(today), user);
     }
+
+    /** The due-total of the person's last statement; null when none was taken. */
+    public String lastDueTotal(String sheetId, long personId) {
+        List<String> found = jdbc.queryForList("SELECT due_total FROM statement WHERE sheet_id = ? AND person_id = ?"
+                + " ORDER BY id DESC FETCH FIRST 1 ROW ONLY", String.class, sheetId, personId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Remove the person's last statement (none removed when none was taken). */
+    public void removeLast(String sheetId, long personId) {
+        jdbc.update("DELETE FROM statement WHERE id = (SELECT MAX(id) FROM statement WHERE sheet_id = ? AND person_id = ?)",
+                sheetId, personId);
+    }
 }

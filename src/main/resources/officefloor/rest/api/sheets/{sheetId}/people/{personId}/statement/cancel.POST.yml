@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/people/{personId}/statement/cancel: a steward cancels the person's last statement.
+cancel:
+  class: net.officefloor.hq.app.statement.CancelStatement
+  govern: [ transaction ]

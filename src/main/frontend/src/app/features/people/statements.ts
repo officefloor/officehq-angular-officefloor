@@ -66,4 +66,18 @@ export class Statements {
     this.claims.replacePerson(sheet, personId, res.claims);
     this.byPerson.update((m) => new Map(m).set(personId, res.summary));
   }
+
+  /** Cancel the person's last statement (a steward only): the claims it bound become live again. */
+  async cancel(personId: number): Promise<void> {
+    const sheet = this.session.sheetId();
+    if (!sheet) throw new Error('No sheet loaded.');
+    const res = await firstValueFrom(
+      this.http.post<StatementTaken>(`${this.url(sheet)}/people/${personId}/statement/cancel`, {
+        user: this.session.user() ?? '',
+      }),
+    );
+    if (this.session.sheetId() !== sheet) return;
+    this.claims.replacePerson(sheet, personId, res.claims);
+    this.byPerson.update((m) => new Map(m).set(personId, res.summary));
+  }
 }
