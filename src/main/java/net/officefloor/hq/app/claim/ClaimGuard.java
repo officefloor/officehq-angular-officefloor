@@ -40,4 +40,10 @@ final class ClaimGuard {
         if (from != null && date.isAfter(from))
             throw new InvalidClaimException("This person is retired from " + from + "; a claim cannot be dated after that.");
     }
+
+    /** Refuse a reference another claim on the sheet (not {@code exceptId}) already carries, without regard to case. */
+    static void refFree(ClaimStore store, String sheet, ClaimInput in, Long exceptId) throws InvalidClaimException {
+        if (in.ref() != null && store.refTaken(sheet, in.ref(), exceptId))
+            throw new InvalidClaimException("The reference " + in.ref() + " is already used on this sheet.");
+    }
 }

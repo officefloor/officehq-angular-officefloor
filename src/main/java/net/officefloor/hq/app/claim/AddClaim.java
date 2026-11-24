@@ -33,13 +33,13 @@ public class AddClaim {
         ClaimGuard.notClosed(periods, sheet, store.dueByFor(sheet, person, in.date()));
         ClaimGuard.notAfterRetirement(people, sheet, person, in.date());
         ClaimGuard.corrects(store, sheet, person, in);
+        ClaimGuard.refFree(store, sheet, in, null);
         Rollup.Snapshot before = rollup.snapshot(sheet);
         Claim added = store.add(sheet, person, in);
         store.log(sheet, added.id(), added.status(), in.user(), today, rollup.dueText(sheet, added));
         Claim saved = store.find(sheet, added.id());
         String name = store.personName(sheet, person);
-        audit.change("CLAIM_ADDED", sheet, in.user(), "person=" + name,
-                "amount=" + saved.amount(), "date=" + saved.date());
+        audit.change("CLAIM_ADDED", sheet, in.user(), saved.addedFields(name));
         saved = LateEntry.record(periods, store, audit, sheet, in.user(), name, saved);
         rollup.audit(sheet, in.user(), before);
         response.send(saved);

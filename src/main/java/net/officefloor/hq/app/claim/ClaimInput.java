@@ -5,8 +5,8 @@ import java.time.format.DateTimeParseException;
 import java.util.regex.Pattern;
 
 /** A validated claim body: amount in cents (negative for a correction), date, trimmed note, user,
- *  and the number of the claim a correction corrects (null when not a correction). */
-public record ClaimInput(long cents, LocalDate date, String note, String user, String corrects) {
+ *  and the number of the claim a correction corrects (null when not a correction), and its trimmed external reference (null when none). */
+public record ClaimInput(long cents, LocalDate date, String note, String user, String corrects, String ref) {
 
     private static final Pattern AMOUNT = Pattern.compile("-?\\d{1,10}(\\.\\d{1,2})?");
 
@@ -17,6 +17,7 @@ public record ClaimInput(long cents, LocalDate date, String note, String user, S
         String note = request == null || request.note() == null ? "" : request.note().trim();
         String user = request == null || request.user() == null ? "" : request.user().trim();
         String corrects = request == null || request.corrects() == null ? "" : request.corrects().trim();
+        String ref = request == null || request.ref() == null ? "" : request.ref().trim();
         if (user.isEmpty()) throw new InvalidClaimException("Sign in first.");
         if (amount.isEmpty()) throw new InvalidClaimException("Enter an amount.");
         if (!AMOUNT.matcher(amount).matches())
@@ -47,6 +48,7 @@ public record ClaimInput(long cents, LocalDate date, String note, String user, S
             }
         }
         if (note.length() > 1000) throw new InvalidClaimException("The note is too long.");
-        return new ClaimInput(cents, d, note, user, corrected);
+        if (ref.length() > 255) throw new InvalidClaimException("The reference is too long.");
+        return new ClaimInput(cents, d, note, user, corrected, ref.isEmpty() ? null : ref);
     }
 }

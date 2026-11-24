@@ -52,6 +52,14 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
           (input)="corrects.set(value($event)); error.set('')"
         />
       </label>
+      <label>
+        Reference
+        <input
+          data-testid="claim-form-ref"
+          [value]="ref()"
+          (input)="ref.set(value($event)); error.set('')"
+        />
+      </label>
       <button type="submit" data-testid="claim-form-submit" [disabled]="busy()">
         {{ editing() ? 'Save claim' : 'Add claim' }}
       </button>
@@ -90,6 +98,9 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
           >
           <span data-testid="claim-period">{{ period(c) }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
+          <span data-testid="claim-ref" [attr.aria-label]="c.ref === null ? 'No reference' : 'Reference ' + c.ref">{{
+            c.ref ?? ''
+          }}</span>
           <span data-testid="claim-stated" [attr.aria-label]="c.stated ? 'Stated' : 'Not stated'">{{
             c.stated ? 'yes' : 'no'
           }}</span>
@@ -335,6 +346,7 @@ export class PersonClaims {
   protected readonly date = signal('');
   protected readonly note = signal('');
   protected readonly corrects = signal('');
+  protected readonly ref = signal('');
   protected readonly editing = signal<number | null>(null);
   protected readonly error = signal('');
   protected readonly busy = signal(false);
@@ -475,7 +487,7 @@ export class PersonClaims {
     }
     this.acting.set(c.id);
     try {
-      await this.claims.edit(c.id, { amount, date: c.date, note: c.note, corrects: c.corrects ?? '' });
+      await this.claims.edit(c.id, { amount, date: c.date, note: c.note, corrects: c.corrects ?? '', ref: c.ref ?? '' });
       this.inlineAmounts.update((m) => {
         const next = new Map(m);
         next.delete(c.id);
@@ -623,6 +635,7 @@ export class PersonClaims {
     this.date.set(c.date);
     this.note.set(c.note);
     this.corrects.set(c.corrects ?? '');
+    this.ref.set(c.ref ?? '');
     this.error.set('');
   }
 
@@ -652,6 +665,7 @@ export class PersonClaims {
       date: this.date(),
       note: this.note(),
       corrects: this.corrects(),
+      ref: this.ref(),
     };
     const pending = this.claims.lock(c.id).then(
       () => {
@@ -661,6 +675,7 @@ export class PersonClaims {
         if (this.date() === before.date) this.date.set(c.date);
         if (this.note() === before.note) this.note.set(c.note);
         if (this.corrects() === before.corrects) this.corrects.set(c.corrects ?? '');
+        if (this.ref() === before.ref) this.ref.set(c.ref ?? '');
         this.error.set('');
         return true;
       },
@@ -670,6 +685,7 @@ export class PersonClaims {
         this.date.set(before.date);
         this.note.set(before.note);
         this.corrects.set(before.corrects);
+        this.ref.set(before.ref);
         this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not open the claim for editing.') });
         return false;
       },
@@ -694,6 +710,7 @@ export class PersonClaims {
     this.date.set('');
     this.note.set('');
     this.corrects.set('');
+    this.ref.set('');
     this.error.set('');
   }
 
@@ -712,7 +729,9 @@ export class PersonClaims {
       this.error.set('Enter an amount with up to two decimals.');
       return;
     }
-    const values = { amount, date: this.date().trim(), note: this.note().trim(), corrects: this.corrects().trim() };
+    const values = { amount, date: this.date().trim(), note: this.note().trim(), corrects: this.corrects().trim(),
+      ref: this.ref().trim(),
+    };
     const id = this.editing();
     this.busy.set(true);
     try {

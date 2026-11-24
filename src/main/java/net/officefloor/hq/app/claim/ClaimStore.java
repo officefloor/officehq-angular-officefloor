@@ -19,7 +19,7 @@ public class ClaimStore {
         this.jdbc = jdbc;
     }
 
-    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from, c.locked_by, c.late_entry, c.reminded_on,"
+    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from, c.locked_by, c.late_entry, c.reminded_on, c.ref,"
             // the date the claim rounds by: a correction's is the date of the claim it corrects
             + " COALESCE((SELECT o.claim_date FROM claim o WHERE o.sheet_id = c.sheet_id AND o.person_id = c.person_id"
             + " AND o.number = c.corrects_number FETCH FIRST 1 ROW ONLY), c.claim_date) AS round_on";
@@ -32,7 +32,8 @@ public class ClaimStore {
             rs.getDate("due_by").toLocalDate().toString(), List.of(),
             rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate().toString(), rs.getInt("proofs"),
             rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry"),
-            rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate().toString());
+            rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate().toString(),
+            rs.getString("ref"));
 
     private static String due(Long cents) {
         return cents == null ? null : Claim.money(cents);
@@ -179,6 +180,13 @@ public class ClaimStore {
     }
 
     /** True when the person is on the sheet. */
+    /** True when another claim on the sheet (not {@code exceptId}) carries {@code ref}, without regard to case. */
+    public boolean refTaken(String sheetId, String ref, Long exceptId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND LOWER(ref) = LOWER(?)"
+                + " AND (? IS NULL OR id <> ?)", Integer.class, sheetId, ref, exceptId, exceptId);
+        return n != null && n > 0;
+    }
+
     public boolean personOnSheet(String sheetId, long personId) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND id = ?",
                 Integer.class, sheetId, personId);
@@ -255,8 +263,8 @@ public class ClaimStore {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, corrects_number, due_by, list_seq)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
+                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, corrects_number, due_by, ref, list_seq)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
                     new String[] {"ID"});
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -266,7 +274,8 @@ public class ClaimStore {
             ps.setString(6, in.user());
             ps.setObject(7, in.corrects());
             ps.setDate(8, Date.valueOf(dueBy));
-            ps.setString(9, sheetId);
+            ps.setString(9, in.ref());
+            ps.setString(10, sheetId);
             return ps;
         }, keys);
         long id = Objects.requireNonNull(keys.getKey()).longValue();
@@ -275,9 +284,9 @@ public class ClaimStore {
 
     /** Update a DRAFT claim on the sheet; null when no such draft is on it. */
     public Claim update(String sheetId, long id, ClaimInput in) {
-        int n = jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ?, corrects_number = ?, locked_by = NULL"
+        int n = jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ?, corrects_number = ?, ref = ?, locked_by = NULL"
                 + " WHERE id = ? AND sheet_id = ? AND status = 'DRAFT' AND (locked_by IS NULL OR locked_by = ?)",
-                in.cents(), Date.valueOf(in.date()), in.note(), in.corrects(), id, sheetId, in.user());
+                in.cents(), Date.valueOf(in.date()), in.note(), in.corrects(), in.ref(), id, sheetId, in.user());
         return n == 1 ? find(sheetId, id) : null;
     }
 

@@ -46,6 +46,8 @@ export interface Claim {
   lateEntry: boolean;
   /** The last day (the sheet's today, yyyy-mm-dd) a reminder was written for the claim; null when never reminded. */
   remindedOn: string | null;
+  /** The claim's external reference (trimmed), unique on the sheet without regard to case; null when it has none. */
+  ref: string | null;
 }
 
 /** One line of a claim's status log. */
@@ -130,6 +132,8 @@ export interface ClaimValues {
   note: string;
   /** The number of the settled claim a correction corrects; blank when not a correction. */
   corrects: string;
+  /** The claim's external reference; blank for none. */
+  ref: string;
 }
 
 /** True when the claim is a correction: its amount is negative. */
