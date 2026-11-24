@@ -12,6 +12,7 @@ import { HolidayPanel } from '../settings/holiday-panel';
 import { VoidReasonPanel } from '../settings/void-reason-panel';
 import { SummaryPanel } from '../summary/summary-panel';
 import { SheetHeader } from '../summary/sheet-header';
+import { ConsolidatedFigures } from '../summary/consolidated-figures';
 import { AuditPanel } from '../audit/audit-panel';
 import { TemplatePanel } from '../claims/template-panel';
 import { PoolPanel } from '../pools/pool-panel';
@@ -19,7 +20,7 @@ import { PoolPanel } from '../pools/pool-panel';
 // The one screen: sign in by name, then choose a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [SheetHeader, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, PeopleList, SummaryPanel, AuditPanel],
+  imports: [SheetHeader, ConsolidatedFigures, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, PeopleList, SummaryPanel, AuditPanel],
   template: `
     <app-sheet-header />
     @if (session.user(); as user) {
@@ -27,6 +28,7 @@ import { PoolPanel } from '../pools/pool-panel';
       <app-sheet-picker />
       @if (session.sheetId()) {
         <app-sheet-today />
+        <app-consolidated-figures />
         <app-as-of />
         <app-rate-panel />
         <app-period-panel />

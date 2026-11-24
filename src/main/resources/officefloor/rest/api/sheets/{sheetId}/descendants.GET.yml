@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/descendants: the figures of the sheet's descendants (its children, their children, ...) added up.
+list:
+  class: net.officefloor.hq.app.sheet.ListDescendantFigures
+  govern: [ readonly-transaction ]
