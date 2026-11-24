@@ -30,20 +30,21 @@ import net.officefloor.hq.app.sheet.Sheet;
  *  held is "yes" while the claim is held (see {@link ApplyHoldClaim}), else "no";
  *  batch is the number of the bulk-settle batch that settled it, else "";
  *  shares are the people it is shared with, "<name> <share>" in the order added, comma and space separated ("" when none);
- *  reviewAssigned is the user a steward assigned the claim's review to, else "".
+ *  reviewAssigned is the user a steward assigned the claim's review to, else "";
+ *  pendingLate is "yes" when the claim is pending-late (see {@link #isPendingLate}), else "no".
  *  A correction (a negative amount) has its amount times the rate, with no floor and no late charge. */
 public record ClaimResponse(long id, String amount, String date, String note, String due,
         String status, String number, String openedBy, String stated, String period, String dueBy,
         String overdue, String corrects, java.util.List<String> log, String deferred, String deferredUntil,
         int proofs, String splitFrom, String lockedBy, String lateEntry, String reminded, String ref, String tags,
         java.util.List<String> comments, String batch, java.util.List<String> lines, String reviewLate,
-        String waived, int proofReceipts, int proofPhotos, String held, String shares, String reviewAssigned) {
+        String waived, int proofReceipts, int proofPhotos, String held, String shares, String reviewAssigned, String pendingLate) {
 
     /** The claim showing its holders. */
     public ClaimResponse withShares(String shown) {
         return new ClaimResponse(id, amount, date, note, due, status, number, openedBy, stated, period, dueBy, overdue,
                 corrects, log, deferred, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, reminded, ref, tags,
-                comments, batch, lines, reviewLate, waived, proofReceipts, proofPhotos, held, shown, reviewAssigned);
+                comments, batch, lines, reviewLate, waived, proofReceipts, proofPhotos, held, shown, reviewAssigned, pendingLate);
     }
 
     /** {@code pct} is the rate for the claim's person's grade on the claim's date, or null when none;
@@ -70,7 +71,16 @@ public record ClaimResponse(long id, String amount, String date, String note, St
                 claim.getLines().stream().map(ClaimLine::shown).toList(),
                 isReviewLate(claim, sheet) ? "yes" : "no", claim.isWaived() ? "yes" : "no",
                 claim.getProofReceipts(), claim.getProofPhotos(), claim.isHeld() ? "yes" : "no", "",
-                claim.getReviewAssigned() == null ? "" : claim.getReviewAssigned());
+                claim.getReviewAssigned() == null ? "" : claim.getReviewAssigned(),
+                isPendingLate(claim, sheet) ? "yes" : "no");
+    }
+
+    /** Whether the claim is pending-late: PENDING, and its pending day plus the sheet's pending SLA is
+     *  before the sheet's today (never when the sheet has no SLA). */
+    public static boolean isPendingLate(Claim claim, Sheet sheet) {
+        Integer sla = sheet.getPendingSla();
+        return sla != null && claim.getStatus() == ClaimStatus.PENDING && claim.getPendingDay() != null
+                && claim.getPendingDay().plusDays(sla).isBefore(sheet.getToday());
     }
 
     /** Whether the claim is review-late: REVIEW, and its review day plus the sheet's review SLA is

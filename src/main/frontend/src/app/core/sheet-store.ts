@@ -77,6 +77,8 @@ export interface ClaimDto {
   held: 'yes' | 'no';
   /** The user a steward assigned the claim's review to; '' when nobody. */
   reviewAssigned: string;
+  /** 'yes' when the claim is PENDING and its pending day plus the pending SLA is before the sheet's today. */
+  pendingLate: 'yes' | 'no';
 }
 
 /** A claim starts DRAFT; OPEN, PENDING and SETTLED claims count toward claimed and due totals.
@@ -405,6 +407,8 @@ export interface SheetDto {
   notes: string[];
   /** The review SLA, whole days ('' when none). Not dated. */
   reviewSla: string;
+  /** The pending SLA, whole days ('' when none). Not dated. */
+  pendingSla: string;
   /** The most OPEN or PENDING claims a person may have, a whole number ('' when none). Not dated. */
   maxOpen: string;
   /** The sheet's retired grades, sorted: none of them can be chosen for a person. */
@@ -575,6 +579,7 @@ export interface SettingsChange {
   proofKinds?: string;
   defaultGrade?: string;
   reviewSla?: string;
+  pendingSla?: string;
   maxOpen?: string;
   scoreMid?: string;
   scoreHigh?: string;

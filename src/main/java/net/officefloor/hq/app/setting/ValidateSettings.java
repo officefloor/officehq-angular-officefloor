@@ -43,6 +43,7 @@ public class ValidateSettings {
         String rawScoreHigh = request == null ? null : request.scoreHigh();
         String rawScoreLog = request == null ? null : request.scoreLog();
         String rawMaxOpen = request == null ? null : request.maxOpen();
+        String rawPendingSla = request == null ? null : request.pendingSla();
         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
         if (request != null) {
             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
@@ -75,7 +76,7 @@ public class ValidateSettings {
                         && rawGradeProof.isEmpty() && rawPot == null && rawParent == null && rawFiscal == null
                         && rawAlert == null && rawRounding == null && rawReview == null && rawEscalate == null
                         && rawSla == null && rawKinds == null && rawDefaultGrade == null
-                        && rawScoreMid == null && rawScoreHigh == null && rawScoreLog == null && rawMaxOpen == null
+                        && rawScoreMid == null && rawScoreHigh == null && rawScoreLog == null && rawMaxOpen == null && rawPendingSla == null
                         && rawGradeLimit.isEmpty());
         BigDecimal limit = null;
         if (limitGiven) {
@@ -326,6 +327,17 @@ public class ValidateSettings {
                 reviewSla = Integer.valueOf(text);
             }
         }
+        Integer pendingSla = null;
+        if (rawPendingSla != null) {
+            String text = rawPendingSla.trim();
+            if (!text.isEmpty()) {
+                if (!DAYS.matcher(text).matches()) {
+                    throw new InvalidSettingException(
+                            "The pending SLA must be a whole number of days, 0 or more, or blank for none.");
+                }
+                pendingSla = Integer.valueOf(text);
+            }
+        }
         Integer maxOpen = null;
         if (rawMaxOpen != null) {
             String text = rawMaxOpen.trim();
@@ -424,7 +436,8 @@ public class ValidateSettings {
                 rawSla != null, reviewSla, rawKinds != null, proofKinds,
                 rawDefaultGrade != null, defaultGrade, gradeLimit,
                 rawScoreMid != null, scoreMid, rawScoreHigh != null, scoreHigh,
-                rawScoreLog != null, scoreLog, rawMaxOpen != null, maxOpen));
+                rawScoreLog != null, scoreLog, rawMaxOpen != null, maxOpen,
+                rawPendingSla != null, pendingSla));
     }
 
     /** A score threshold: a whole number (may be negative), or null when blank or not given. */

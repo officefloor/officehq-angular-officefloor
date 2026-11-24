@@ -98,6 +98,9 @@ export function text(c: number): string {
       <p>
         Late reviews: <span data-testid="summary-review-late-count">{{ reviewLateCount() }}</span>
       </p>
+      <p>
+        Late pending claims: <span data-testid="summary-pending-late-count">{{ pendingLateCount() }}</span>
+      </p>
       <table>
         <caption>Voided by reason</caption>
         <thead>
@@ -176,6 +179,10 @@ export class Summary {
 
   protected readonly reviewLateCount = computed(
     () => this.people().flatMap((p) => p.claims).filter((c) => c.reviewLate === 'yes').length,
+  );
+
+  protected readonly pendingLateCount = computed(
+    () => this.people().flatMap((p) => p.claims).filter((c) => c.pendingLate === 'yes').length,
   );
 
   protected readonly voidReasons = computed(() => this.sheets.current()?.voidReasons ?? []);

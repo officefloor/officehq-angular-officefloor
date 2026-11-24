@@ -103,6 +103,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             — due <span data-testid="claim-due">{{ c.due }}</span>
             <span data-testid="claim-status">{{ c.status }}</span>
             — review late <span data-testid="claim-review-late">{{ c.reviewLate }}</span>
+            — pending late <span data-testid="claim-pending-late">{{ c.pendingLate }}</span>
             @if (c.reviewAssigned) {— review assigned to }<span data-testid="claim-review-assigned">{{ c.reviewAssigned }}</span>
             @if (c.batch) {in batch }<span data-testid="claim-batch">{{ c.batch }}</span>
             @if (c.openedBy) {opened by }<span data-testid="claim-opened-by">{{ c.openedBy }}</span>

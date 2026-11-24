@@ -230,6 +230,18 @@ public class Claim {
         this.reviewDay = reviewDay;
     }
 
+    /** The sheet's today when the claim last went to PENDING (null: never). */
+    @Column(name = "pending_day")
+    private LocalDate pendingDay;
+
+    public LocalDate getPendingDay() {
+        return pendingDay;
+    }
+
+    public void setPendingDay(LocalDate pendingDay) {
+        this.pendingDay = pendingDay;
+    }
+
     /** The user a steward assigned the REVIEW claim to (null: nobody). */
     @Column(name = "review_assigned")
     private String reviewAssigned;
@@ -691,6 +703,7 @@ public class Claim {
         copy.waived = waived;
         copy.held = held;
         copy.reviewDay = reviewDay;
+        copy.pendingDay = pendingDay;
         copy.reviewAssigned = reviewAssigned;
         copy.lateEntry = lateEntry;
         copy.splitFrom = splitFrom;

@@ -26,7 +26,8 @@ import java.math.BigDecimal;
  *  gradeClerkLimit: each grade whose own clerk limit is saved, with its value (empty: none), in grade order;
  *  whether each score threshold is saved and its value (null: blank);
  *  whether the score log switch is saved and whether it is on;
- *  whether the maximum of open claims per person is saved and its value (null: none). */
+ *  whether the maximum of open claims per person is saved and its value (null: none);
+ *  whether the pending SLA is saved and its days (null: none). */
 public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigDecimal floor, Integer terms, BigDecimal latePct,
         boolean policyDateGiven, java.time.LocalDate policyDate,
         boolean periodNumberingFromGiven, java.time.LocalDate periodNumberingFrom,
@@ -49,7 +50,8 @@ public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigD
         java.util.SortedMap<String, java.util.Optional<BigDecimal>> gradeClerkLimit,
         boolean scoreMidGiven, Integer scoreMid, boolean scoreHighGiven, Integer scoreHigh,
         boolean scoreLogGiven, boolean scoreLog,
-        boolean maxOpenGiven, Integer maxOpen) {
+        boolean maxOpenGiven, Integer maxOpen,
+        boolean pendingSlaGiven, Integer pendingSla) {
 
     /** The from-date given for {@code key}, or null when none was (the sheet's today). */
     public java.time.LocalDate fromOf(String key) {

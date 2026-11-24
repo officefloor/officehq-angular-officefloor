@@ -25,6 +25,7 @@ package net.officefloor.hq.app.setting;
  *  proofKinds: the proof kinds (receipt, photo), comma separated, blank for none. Not dated.
  *  defaultGrade: one of the grades (A, B, C), blank for A. Not dated.
  *  reviewSla: a whole number of days, 0 or more, blank for none. Not dated.
+ *  pendingSla: a whole number of days, 0 or more, blank for none. Not dated.
  *  fiscalStartMonth: a whole month, 1 to 12; anything else (blank too) is refused. Not dated.
  *  parent: the id of a sheet already loaded, blank for none; its rates stand in where this sheet has none. Not dated.
 *  reviewThreshold: up to two decimals, blank for none; dated by reviewThresholdFrom like the rest.
@@ -45,7 +46,7 @@ public record SettingsRequest(String clerkLimit, String floor, String terms, Str
         String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla,
         String proofKinds, String defaultGrade, String clerkLimitA, String clerkLimitB, String clerkLimitC,
         String clerkLimitAFrom, String clerkLimitBFrom, String clerkLimitCFrom,
-        String scoreMid, String scoreHigh, String scoreLog, String maxOpen) {
+        String scoreMid, String scoreHigh, String scoreLog, String maxOpen, String pendingSla) {
 
     /** The permission matrix entries given, by action (an entry left out is absent). */
     public java.util.Map<String, String> perms() {

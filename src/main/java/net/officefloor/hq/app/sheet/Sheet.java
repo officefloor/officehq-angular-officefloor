@@ -746,6 +746,19 @@ public class Sheet {
         this.reviewSla = reviewSla;
     }
 
+    /** The sheet's pending SLA in whole days (null: none): a PENDING claim whose pending day plus it
+     *  is before the sheet's today is pending-late. Not dated. */
+    @Column(name = "pending_sla")
+    private Integer pendingSla;
+
+    public Integer getPendingSla() {
+        return pendingSla;
+    }
+
+    public void setPendingSla(Integer pendingSla) {
+        this.pendingSla = pendingSla;
+    }
+
     /** The most OPEN or PENDING claims a person may have (null: none): opening one more is refused.
      *  Not dated. */
     @Column(name = "max_open")
@@ -1113,6 +1126,7 @@ public class Sheet {
         copy.alertThreshold = alertThreshold;
         copy.escalateAfter = escalateAfter;
         copy.reviewSla = reviewSla;
+        copy.pendingSla = pendingSla;
         copy.maxOpen = maxOpen;
         copy.scoreMid = scoreMid;
         copy.scoreHigh = scoreHigh;

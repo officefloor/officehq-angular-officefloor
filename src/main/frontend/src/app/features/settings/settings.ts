@@ -242,6 +242,13 @@ function reasonOf(err: unknown, fallback: string): string {
         }
       </p>
       <p>
+        Pending SLA (days):
+        <strong data-testid="setting-pending-sla-current">{{ pendingSla() }}</strong>
+        @if (pendingSla() === '') {
+          <span>(none)</span>
+        }
+      </p>
+      <p>
         Maximum open claims per person:
         <strong data-testid="setting-max-open-current">{{ maxOpen() }}</strong>
         @if (maxOpen() === '') {
@@ -594,6 +601,15 @@ function reasonOf(err: unknown, fallback: string): string {
           (input)="onReviewSla($event)"
           (focus)="reviewSlaTouched = true"
         />
+        <label for="setting-pending-sla">Pending SLA, days a claim may stay pending (blank: none)</label>
+        <input
+          id="setting-pending-sla"
+          data-testid="setting-pending-sla"
+          inputmode="numeric"
+          [value]="pendingSlaField()"
+          (input)="onPendingSla($event)"
+          (focus)="pendingSlaTouched = true"
+        />
         <label for="setting-max-open">Maximum open or pending claims per person, a whole number (blank: none)</label>
         <input
           id="setting-max-open"
@@ -793,6 +809,9 @@ export class Settings {
   protected defaultGradeTouched = false;
   protected readonly reviewSla = computed(() => this.sheets.current()?.reviewSla ?? '');
   protected readonly reviewSlaField = signal('');
+  protected readonly pendingSla = computed(() => this.sheets.current()?.pendingSla ?? '');
+  protected readonly pendingSlaField = signal('');
+  protected pendingSlaTouched = false;
   protected reviewSlaTouched = false;
   protected readonly maxOpen = computed(() => this.sheets.current()?.maxOpen ?? '');
   protected readonly maxOpenField = signal('');
@@ -885,6 +904,8 @@ export class Settings {
         this.escalateAfterTouched = false;
         this.reviewSlaField.set(this.reviewSla());
         this.reviewSlaTouched = false;
+        this.pendingSlaField.set(this.pendingSla());
+        this.pendingSlaTouched = false;
         this.maxOpenField.set(this.maxOpen());
         this.maxOpenTouched = false;
         this.scoreMidField.set(this.scoreMid());
@@ -1051,6 +1072,11 @@ export class Settings {
   protected onMaxOpen(e: Event): void {
     this.maxOpenField.set((e.target as HTMLInputElement).value);
     this.maxOpenTouched = true;
+  }
+
+  protected onPendingSla(e: Event): void {
+    this.pendingSlaField.set((e.target as HTMLInputElement).value);
+    this.pendingSlaTouched = true;
   }
 
   protected onReviewSla(e: Event): void {
@@ -1239,6 +1265,11 @@ export class Settings {
         this.settingsError.set('The review SLA must be a whole number of days, 0 or more, or blank for none.');
         return;
       }
+      const pendingSla = this.pendingSlaField().trim();
+      if (this.pendingSlaTouched && pendingSla !== '' && !DAYS.test(pendingSla)) {
+        this.settingsError.set('The pending SLA must be a whole number of days, 0 or more, or blank for none.');
+        return;
+      }
       const maxOpen = this.maxOpenField().trim();
       if (this.maxOpenTouched && maxOpen !== '' && !DAYS.test(maxOpen)) {
         this.settingsError.set('The maximum of open claims must be a whole number, 0 or more, or blank for none.');
@@ -1301,7 +1332,7 @@ export class Settings {
           !this.periodNumberingFromTouched && this.gradeTermsTouched.size === 0 && !this.capTouched &&
           !this.proofThresholdTouched && !this.noteThresholdTouched && !this.reviewThresholdTouched && !this.roundingTouched && this.permTouched.size === 0 &&
           !this.graceDaysTouched && !this.entryDateTouched && this.gradeGraceTouched.size === 0 &&
-          this.gradeProofTouched.size === 0 && !this.potTouched && !this.alertThresholdTouched && !this.escalateAfterTouched && !this.reviewSlaTouched && !this.maxOpenTouched && !this.scoreMidTouched && !this.scoreHighTouched && !this.scoreLogTouched && !this.proofKindsTouched && !this.defaultGradeTouched && !this.parentTouched &&
+          this.gradeProofTouched.size === 0 && !this.potTouched && !this.alertThresholdTouched && !this.escalateAfterTouched && !this.reviewSlaTouched && !this.pendingSlaTouched && !this.maxOpenTouched && !this.scoreMidTouched && !this.scoreHighTouched && !this.scoreLogTouched && !this.proofKindsTouched && !this.defaultGradeTouched && !this.parentTouched &&
           !this.fiscalStartMonthTouched && this.gradeClerkLimitTouched.size === 0)
       ) {
         settings.clerkLimit = limit;
@@ -1321,6 +1352,7 @@ export class Settings {
       if (this.alertThresholdTouched) settings.alertThreshold = alertThreshold;
       if (this.escalateAfterTouched) settings.escalateAfter = escalateAfter;
       if (this.reviewSlaTouched) settings.reviewSla = reviewSla;
+      if (this.pendingSlaTouched) settings.pendingSla = pendingSla;
       if (this.maxOpenTouched) settings.maxOpen = maxOpen;
       if (this.scoreMidTouched) settings.scoreMid = scoreMid;
       if (this.scoreHighTouched) settings.scoreHigh = scoreHigh;
@@ -1425,6 +1457,8 @@ export class Settings {
         this.escalateAfterField.set(this.escalateAfter());
         this.reviewSlaTouched = false;
         this.reviewSlaField.set(this.reviewSla());
+        this.pendingSlaTouched = false;
+        this.pendingSlaField.set(this.pendingSla());
         this.maxOpenTouched = false;
         this.maxOpenField.set(this.maxOpen());
         this.scoreMidTouched = false;

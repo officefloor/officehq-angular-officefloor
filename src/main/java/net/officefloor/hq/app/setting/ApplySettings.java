@@ -80,6 +80,9 @@ public class ApplySettings {
         if (input.reviewSlaGiven()) {
             sheet.setReviewSla(input.reviewSla());
         }
+        if (input.pendingSlaGiven()) {
+            sheet.setPendingSla(input.pendingSla());
+        }
         if (input.maxOpenGiven()) {
             sheet.setMaxOpen(input.maxOpen());
         }
