@@ -1,0 +1,294 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings-panel.ts b/src/main/frontend/src/app/features/settings/settings-panel.ts
+index 62f995cd..2d2f0a4e 100644
+--- a/src/main/frontend/src/app/features/settings/settings-panel.ts
++++ b/src/main/frontend/src/app/features/settings/settings-panel.ts
+@@ -10,7 +10,7 @@ const ROLES = ['clerk', 'steward', 'viewer'];
+ /** The roles a permission matrix entry may name: a viewer is never permitted a change. */
+ const PERM_ROLES = ['clerk', 'steward'];
+ /** The settings saved from a from-date. */
+-const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), 'late-pct'];
++const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct'];
+ 
+ /** The sheet's settings (the clerk limit, the cap, the proof threshold, the floor, the terms, the late percent, each saved
+  *  from a from-date, the policy date and the period numbering from-date) with the value of each in
+@@ -78,6 +78,27 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor
+           [value]="fromOf('proof-threshold')"
+           (input)="onFrom('proof-threshold', $event)"
+         />
++        @for (g of grades; track g) {
++          <label [for]="'setting-proof-threshold-' + g">Proof threshold for grade {{ g }} (blank: the sheet's proof threshold)</label>
++          <input
++            [id]="'setting-proof-threshold-' + g"
++            [attr.data-testid]="'setting-proof-threshold-' + g"
++            (focus)="focused = 'proof-threshold-' + g"
++            inputmode="decimal"
++            [value]="gradeProof()[g] ?? ''"
++            (input)="onGradeProof(g, $event)"
++          />
++          <label [for]="'setting-proof-threshold-' + g + '-from'">From (yyyy-mm-dd; blank: the sheet's today)</label>
++          <input
++            [id]="'setting-proof-threshold-' + g + '-from'"
++            [attr.data-testid]="'setting-proof-threshold-' + g + '-from'"
++            (focus)="focused = 'proof-threshold-' + g"
++            type="text"
++            placeholder="yyyy-mm-dd"
++            [value]="fromOf('proof-threshold-' + g)"
++            (input)="onFrom('proof-threshold-' + g, $event)"
++          />
++        }
+         <label for="setting-note-threshold">Note threshold (a claim due above it needs a note to open; blank: none)</label>
+         <input
+           id="setting-note-threshold"
+@@ -271,6 +292,14 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor
+           settings.pending() ? '' : (settings.proofThreshold() ?? '')
+         }}</span>
+       </p>
++      @for (g of grades; track g) {
++        <p>
++          Proof threshold for grade {{ g }} (blank: the sheet's):
++          <span [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{
++            settings.pending() ? '' : (settings.gradeProofThreshold()[g] ?? '')
++          }}</span>
++        </p>
++      }
+       <p>
+         Note threshold in force (blank: none):
+         <span data-testid="setting-note-threshold-current">{{
+@@ -422,6 +451,8 @@ export class SettingsPanel {
+   protected readonly gradeTerms = signal<Record<string, string>>({});
+   /** The grace days typed per grade. */
+   protected readonly gradeGrace = signal<Record<string, string>>({});
++  /** The proof threshold typed per grade. */
++  protected readonly gradeProof = signal<Record<string, string>>({});
+   protected readonly latePct = signal('');
+   protected readonly permActions = PERM_ACTIONS;
+   protected readonly standing: Record<string, string> = {
+@@ -504,6 +535,13 @@ export class SettingsPanel {
+     this.settingsError.set('');
+   }
+ 
++  protected onGradeProof(grade: string, e: Event): void {
++    const value = (e.target as HTMLInputElement).value;
++    this.gradeProof.update((t) => ({ ...t, [grade]: value }));
++    this.edited.add('proof-threshold-' + grade);
++    this.settingsError.set('');
++  }
++
+   protected onLatePct(e: Event): void {
+     this.latePct.set((e.target as HTMLInputElement).value);
+     this.edited.add('late-pct');
+@@ -567,7 +605,7 @@ export class SettingsPanel {
+     if (this.busy()) return;
+     this.settingsError.set('');
+     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
+-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
++    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
+     const value = this.limit().trim();
+     const floor = this.floor().trim();
+     const cap = this.cap().trim();
+@@ -617,6 +655,13 @@ export class SettingsPanel {
+         return;
+       }
+     }
++    for (const g of GRADES) {
++      const t = (this.gradeProof()[g] ?? '').trim();
++      if (keys.includes('proof-threshold-' + g) && t && !MONEY.test(t)) {
++        this.settingsError.set(`Enter a proof threshold for grade ${g} of 0.00 or more, with up to two decimals, or leave it blank.`);
++        return;
++      }
++    }
+     if (keys.includes('late-pct') && !MONEY.test(latePct)) {
+       this.settingsError.set('Enter a late percent of 0.00 or more, with up to two decimals.');
+       return;
+@@ -666,6 +711,7 @@ export class SettingsPanel {
+     };
+     for (const g of GRADES) values['terms-' + g] = (this.gradeTerms()[g] ?? '').trim();
+     for (const g of GRADES) values['grace-' + g] = (this.gradeGrace()[g] ?? '').trim();
++    for (const g of GRADES) values['proof-threshold-' + g] = (this.gradeProof()[g] ?? '').trim();
+     for (const a of PERM_ACTIONS) values['perm-' + a] = (this.perms()[a] ?? '').trim();
+     this.busy.set(true);
+     try {
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index c22e6998..6746e639 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
+ import { Injectable, computed, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
++import { GRADES } from '../people/people';
+ 
+ /** A user name's role on the sheet. A name with no role set is a clerk. */
+ export interface Role {
+@@ -39,7 +40,7 @@ export interface SheetSettings {
+   /** The cap with two decimals: the most a person's due-total can be; null when there is no cap. */
+   cap: string | null;
+   /** Every value recorded for each dated key (floor, late-pct, terms, terms-<grade>, clerk-limit,
+-   *  cap, proof-threshold, note-threshold), in from-date order: two decimals, or days for terms; null for none. */
++   *  cap, proof-threshold, proof-threshold-<grade>, note-threshold), in from-date order: two decimals, or days for terms; null for none. */
+   dated: Record<string, DatedValue[]>;
+   /** The permission matrix: per action, the comma separated roles that may take it; an action not
+    *  listed keeps the standing rule. */
+@@ -158,6 +159,16 @@ export class Settings {
+   readonly cap = computed(() => this.current('cap'));
+   /** The proof threshold in force on the sheet's today (two decimals); null when there is none (or until read). */
+   readonly proofThreshold = computed(() => this.current('proof-threshold'));
++  /** The proof threshold in force on the sheet's today set for grades, by grade (two decimals); a
++   *  grade not listed uses the sheet's proof threshold. */
++  readonly gradeProofThreshold = computed(() => {
++    const out: Record<string, string> = {};
++    for (const g of GRADES) {
++      const v = this.current('proof-threshold-' + g);
++      if (v !== null) out[g] = v;
++    }
++    return out;
++  });
+   /** The note threshold in force on the sheet's today (two decimals); null when there is none (or until read). */
+   readonly noteThreshold = computed(() => this.current('note-threshold'));
+   /** The cap in cents; null when there is none. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+index a16a0193..e907acfe 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+@@ -49,7 +49,7 @@ final class ClaimStatusChanger {
+                     throw new InvalidClaimException("You opened this claim; someone else must settle it.");
+                 if (user.equals(store.editedBy(sheet, id)))
+                     throw new InvalidClaimException("You last edited this claim; someone else must settle it.");
+-                needsProof(sheet, claim, settings, rollup);
++                needsProof(sheet, claim, store, settings, rollup);
+                 // A clerk settles only within the sheet's clerk limit; a due of n/a is within any limit.
+                 // Above it the claim goes PENDING, for a steward to approve or reject.
+                 boolean pending = false;
+@@ -69,7 +69,7 @@ final class ClaimStatusChanger {
+                     throw new InvalidClaimException("You opened this claim; someone else must approve it.");
+                 if (user.equals(store.editedBy(sheet, id)))
+                     throw new InvalidClaimException("You last edited this claim; someone else must approve it.");
+-                needsProof(sheet, claim, settings, rollup);
++                needsProof(sheet, claim, store, settings, rollup);
+                 to = "SETTLED";
+                 event = "CLAIM_APPROVED";
+             }
+@@ -187,11 +187,12 @@ final class ClaimStatusChanger {
+     }
+ 
+     /** Refuse settling or approving a claim with no proof while its due is above the proof threshold
+-     *  in force on its date; a due of n/a is above no threshold. */
+-    private static void needsProof(String sheet, Claim claim, SettingsStore settings, Rollup rollup)
++     *  in force on its date (its person's grade's, on that date, when one is set, else the sheet's); a due of n/a is above no threshold. */
++    private static void needsProof(String sheet, Claim claim, ClaimStore store, SettingsStore settings, Rollup rollup)
+             throws InvalidClaimException {
+         if (claim.proofs() > 0) return;
+-        Long threshold = settings.proofThresholdOn(sheet, LocalDate.parse(claim.date()));
++        LocalDate date = LocalDate.parse(claim.date());
++        Long threshold = settings.proofThresholdFor(sheet, store.gradeOn(sheet, claim.personId(), date), date);
+         if (threshold == null) return;
+         Long due = rollup.settleCents(sheet, claim);
+         if (due != null && due > threshold)
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index a86ff379..b2df5dbc 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -248,13 +248,18 @@ public class ClaimStore {
+         List<Integer> mine = jdbc.queryForList("SELECT terms_days FROM person WHERE sheet_id = ? AND id = ?",
+                 Integer.class, sheetId, personId);
+         if (!mine.isEmpty() && mine.get(0) != null) return mine.get(0);
++        return termsForGrade(sheetId, gradeOn(sheetId, personId, date), date);
++    }
++
++    /** The person's grade in force on the date: the latest recorded on or before it, else their current grade. */
++    public String gradeOn(String sheetId, long personId, java.time.LocalDate date) {
+         List<String> grades = jdbc.queryForList("SELECT grade FROM person_grade WHERE sheet_id = ? AND person_id = ?"
+                 + " AND (from_date IS NULL OR from_date <= ?) ORDER BY from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
+                 String.class, sheetId, personId, Date.valueOf(date));
+-        String grade = grades.isEmpty()
+-                ? jdbc.queryForObject("SELECT grade FROM person WHERE sheet_id = ? AND id = ?", String.class, sheetId, personId)
+-                : grades.get(0);
+-        return termsForGrade(sheetId, grade, date);
++        if (!grades.isEmpty()) return grades.get(0);
++        List<String> current = jdbc.queryForList("SELECT grade FROM person WHERE sheet_id = ? AND id = ?",
++                String.class, sheetId, personId);
++        return current.isEmpty() ? null : current.get(0);
+     }
+ 
+     /** The due-by a claim of the person dated {@code date} would be fixed with: the terms-th
+diff --git a/src/main/java/net/officefloor/hq/app/settings/DatedSettings.java b/src/main/java/net/officefloor/hq/app/settings/DatedSettings.java
+index 4fa1c5e1..a2b37b93 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/DatedSettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/DatedSettings.java
+@@ -88,6 +88,18 @@ public record DatedSettings(Map<String, List<DatedValue>> values) implements jav
+         return amountOn(PROOF_THRESHOLD, date == null ? null : date.toString());
+     }
+ 
++    /** A grade's own proof threshold in cents in force on the date; null when it has none. */
++    public Long gradeProofThresholdOn(String grade, LocalDate date) {
++        if (grade == null) return null;
++        return amountOn(PROOF_THRESHOLD + "-" + grade, date == null ? null : date.toString());
++    }
++
++    /** The proof threshold in cents for a grade on the date: its own when in force, else the sheet's. */
++    public Long proofThresholdFor(String grade, LocalDate date) {
++        Long own = gradeProofThresholdOn(grade, date);
++        return own != null ? own : proofThresholdOn(date);
++    }
++
+     /** The note threshold in cents in force on the date; null for none. */
+     public Long noteThresholdOn(LocalDate date) {
+         return amountOn(NOTE_THRESHOLD, date == null ? null : date.toString());
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SetSetting.java b/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
+index 6843a341..bdf46cd3 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
+@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+  *  with up to two decimals, the share of an overdue claim's figure added per full 30 days overdue;
+  *  policy-date: yyyy-mm-dd, blank for the sheet's today, before which a claim's date rounds half up; cap: an amount with up to two decimals, blank for no cap, the most a person's due-total can be;
+  *  proof-threshold: an amount with up to two decimals, blank for none, above which a claim's due needs a proof to be settled or approved;
++ *  proof-threshold-<grade>: an amount with up to two decimals for that grade (blank: the sheet's proof threshold);
+  *  note-threshold: an amount with up to two decimals, blank for none, above which a claim's due needs a note to be opened;
+  *  period-numbering-from: yyyy-mm-dd, blank for off, from which opened claims are numbered within their period;
+  *  entry-date: yyyy-mm-dd, blank for off, the default date of a new claim in place of the sheet's today (not dated);
+@@ -23,7 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+  *  grace-days: a whole number of days, blank for off, after a period's to-date before a today change closes it (not dated);
+  *  perm-<action> for open, settle, void, reassign, close and reopen: a comma separated list of roles that may take it,
+  *  blank for the standing rule, not dated) and return the sheet's settings.
+- *  The floor, late-pct, terms, terms-<grade>, grace-<grade>, clerk-limit, cap, proof-threshold and note-threshold are dated: the value is recorded from
++ *  The floor, late-pct, terms, terms-<grade>, grace-<grade>, clerk-limit, cap, proof-threshold, proof-threshold-<grade> and note-threshold are dated: the value is recorded from
+  *  the request's from-date (blank: the sheet's today), replacing one already recorded from that date. A floor, late-pct, policy-date or cap change records the figures it moved. */
+ public class SetSetting {
+ 
+@@ -136,6 +137,19 @@ public class SetSetting {
+             store.setDated(sheet, key, from, cents);
+             audit.change("SETTING_CHANGED", sheet, user,
+                     fields(key, cents == null ? "" : SettingsStore.money(cents), fromText));
++        } else if (key.startsWith("proof-threshold-") && GRADES.contains(key.substring("proof-threshold-".length()))) {
++            String grade = key.substring("proof-threshold-".length());
++            Long cents = null;
++            if (!value.isEmpty()) {
++                if (!MONEY.matcher(value).matches())
++                    throw new InvalidSettingException("Enter a proof threshold for grade " + grade
++                            + " of 0.00 or more, with up to two decimals, or leave it blank.");
++                cents = cents(value);
++            }
++            java.time.LocalDate from = from(fromText, sheets.today(sheet));
++            store.setDated(sheet, key, from, cents);
++            audit.change("SETTING_CHANGED", sheet, user,
++                    fields(key, cents == null ? "" : SettingsStore.money(cents), fromText));
+         } else if ("note-threshold".equals(key)) {
+             Long cents = null;
+             if (!value.isEmpty()) {
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index ceb7f9f0..6140bd84 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -129,6 +129,12 @@ public class SettingsStore {
+         return dated(sheetId).proofThresholdOn(date);
+     }
+ 
++    /** The proof threshold in cents for a claim of the grade dated {@code date}: the grade's own
++     *  threshold in force on the date when one is set, else the sheet's; null when there is none. */
++    public Long proofThresholdFor(String sheetId, String grade, LocalDate date) {
++        return dated(sheetId).proofThresholdFor(grade, date);
++    }
++
+     /** The note threshold in cents in force on the date; null when there is none. */
+     public Long noteThresholdOn(String sheetId, LocalDate date) {
+         return dated(sheetId).noteThresholdOn(date);
