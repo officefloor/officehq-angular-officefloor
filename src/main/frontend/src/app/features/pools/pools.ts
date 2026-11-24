@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { PersonDto, PoolDto, PoolMemberDto, SheetStore } from '../../core/sheet-store';
+import { CutHistoryDto, PersonDto, PoolDto, PoolMemberDto, SheetStore } from '../../core/sheet-store';
 import { downloadCsv } from '../../core/csv';
 
 const SHARE = /^\d{1,3}(\.\d{1,2})?$/;
@@ -31,6 +31,9 @@ function reasonOf(err: unknown, fallback: string): string {
           · Cut: <span data-testid="pool-cut">{{ m.cut }}</span>
           @if (m.retired === 'yes') {
             <span> (retired: share spread over the others)</span>
+          }
+          @for (h of historyOf(m); track h.period) {
+            · {{ h.period }}: <span [attr.data-testid]="'pool-cut-' + h.period">{{ h.cut }}</span>
           }
         </li>
       } @empty {
@@ -72,6 +75,8 @@ export class PoolRow {
   readonly pool = input.required<PoolDto>();
   readonly people = input.required<PersonDto[]>();
   readonly pools = input.required<PoolDto[]>();
+  /** The sheet's cut history (see {@link SheetStore#cutHistory}). */
+  readonly history = input<CutHistoryDto[]>([]);
   protected readonly poolNames = computed(() => this.pools().map((p) => p.name));
   protected readonly personId = signal('');
   protected readonly share = signal('');
@@ -93,6 +98,13 @@ export class PoolRow {
   /** A member's key in its data-testid: 'pool-<name>' for a pool, else the person's id. */
   protected memberKey(m: PoolMemberDto): string {
     return m.memberPool ? 'pool-' + m.memberPool : '' + m.personId;
+  }
+
+  /** The member's cut at the end of each ended period, periods in order. */
+  protected historyOf(m: PoolMemberDto): CutHistoryDto[] {
+    const pool = this.pool().name;
+    const key = this.memberKey(m);
+    return this.history().filter((h) => h.pool === pool && h.member === key);
   }
 
   protected onPerson(e: Event): void {
@@ -185,7 +197,7 @@ export class PoolRow {
       <h2>Pools</h2>
       <button type="button" data-testid="export-pools" (click)="exportPools()">Export pools (CSV)</button>
       @for (p of pools(); track p.name) {
-        <app-pool-row [attr.data-testid]="'pool-row-' + p.name" [pool]="p" [people]="people()" [pools]="pools()" />
+        <app-pool-row [attr.data-testid]="'pool-row-' + p.name" [pool]="p" [people]="people()" [pools]="pools()" [history]="history()" />
       } @empty {
         <p>No pools.</p>
       }
@@ -207,9 +219,17 @@ export class Pools {
   protected readonly name = signal('');
   protected readonly error = signal('');
   private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
+  /** The cut history of the sheet shown, re-read each time the sheet shown changes. */
+  protected readonly history = signal<CutHistoryDto[]>([]);
+  private historySeq = 0;
   private busy = false;
 
   constructor() {
+    effect(() => {
+      const sheet = this.sheets.current();
+      const asOf = this.sheets.shownAsOf();
+      untracked(() => void this.loadHistory(sheet?.id ?? '', asOf));
+    });
     // A different sheet empties the form.
     effect(() => {
       this.sheetId();
@@ -218,6 +238,20 @@ export class Pools {
         this.error.set('');
       });
     });
+  }
+
+  private async loadHistory(id: string, asOf: string): Promise<void> {
+    const mine = ++this.historySeq;
+    if (!id) {
+      this.history.set([]);
+      return;
+    }
+    try {
+      const cuts = await this.sheets.cutHistory(id, asOf);
+      if (mine === this.historySeq) this.history.set(cuts);
+    } catch {
+      if (mine === this.historySeq) this.history.set([]);
+    }
   }
 
   protected onName(e: Event): void {

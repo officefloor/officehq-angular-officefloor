@@ -1,0 +1,6 @@
+# Each pool member's cut as it stood at the end of every period whose to-date is on or before the sheet's
+# today (the sheet as it stood then: its pools, their members, the pot and the holds), "" when there was
+# none. Optional asOf (yyyy-MM-dd) stands in for the sheet's today. A read: nothing is saved or audited.
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithCutHistory
+  govern: [ readonly-transaction ]

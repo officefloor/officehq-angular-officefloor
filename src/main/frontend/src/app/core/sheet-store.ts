@@ -592,6 +592,16 @@ export interface RateRowDto {
   version: number;
 }
 
+/** One pool member's cut as it stood at the end of one period (to-date on or before the sheet's today). */
+export interface CutHistoryDto {
+  pool: string;
+  /** 'pool-<name>' for a pool as the member, else the person's id. */
+  member: string;
+  period: string;
+  /** Two decimals; '' when there was none. */
+  cut: string;
+}
+
 /** A sheet's consolidated figures over itself and all its descendants. */
 export interface ConsolidatedDto {
   peopleCount: number;
@@ -1244,6 +1254,18 @@ export class SheetStore {
         asOf ? { params: { asOf } } : {},
       ),
     );
+  }
+
+  /** Each pool member's cut as it stood at the end of every period whose to-date is on or before the
+   *  sheet's today (with {@code asOf}, that date instead), periods by from-date. */
+  async cutHistory(id: string, asOf = ''): Promise<CutHistoryDto[]> {
+    const res = await firstValueFrom(
+      this.http.get<{ cuts: CutHistoryDto[] }>(
+        `/api/sheets/${encodeURIComponent(id)}/cut-history`,
+        asOf ? { params: { asOf } } : {},
+      ),
+    );
+    return res.cuts;
   }
 
   /** Every person of the sheet's tree whose name or an alias contains the text (case ignored), one
