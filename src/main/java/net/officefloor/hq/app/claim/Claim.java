@@ -19,7 +19,7 @@ package net.officefloor.hq.app.claim;
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
         String roundOn, String dueBy, java.util.List<ClaimLogEntry> log, String deferredUntil, int proofs,
-        String splitFrom, String lockedBy, boolean lateEntry) {
+        String splitFrom, String lockedBy, boolean lateEntry) implements java.io.Serializable {
 
     /** This claim with its status log, oldest first. */
     Claim withLog(java.util.List<ClaimLogEntry> entries) {

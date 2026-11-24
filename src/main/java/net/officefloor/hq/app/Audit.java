@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import net.officefloor.hq.app.settings.SettingsStore;
+import net.officefloor.hq.app.statement.SheetHistory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -30,10 +31,13 @@ public class Audit {
 
     private final Path file;
     private final ObjectProvider<SettingsStore> settings;
+    private final ObjectProvider<SheetHistory> history;
 
-    public Audit(@Value("${app.audit.file:.run/audit.log}") String path, ObjectProvider<SettingsStore> settings) {
+    public Audit(@Value("${app.audit.file:.run/audit.log}") String path, ObjectProvider<SettingsStore> settings,
+            ObjectProvider<SheetHistory> history) {
         this.file = Path.of(path);
         this.settings = settings;
+        this.history = history;
     }
 
     /** Append one audit record. Tests assert the exact line(s) in the file. */
@@ -56,7 +60,8 @@ public class Audit {
      * transaction is active the line is written after it commits, so a refused or rolled-back
      * change writes nothing. A change made by a user acting as a steward under a delegation (one
      * covering the sheet's today) ends with {@code for=<the steward who delegated>}, unless the line
-     * only reports figures (ROLLUP, TOTALS, ALERT).
+     * only reports figures (ROLLUP, TOTALS, ALERT). The sheet as it then stands is recorded in its
+     * {@link SheetHistory}.
      */
     public void change(String event, String sheetId, String user, String... fields) {
         StringBuilder line = new StringBuilder(event).append(" sheet=").append(sheetId).append(" by=").append(user);
@@ -69,6 +74,9 @@ public class Audit {
             if (delegator != null) line.append(" for=").append(delegator);
         }
         String entry = line.toString();
+        // every change is recorded against the sheet's today, for statements taken as of a date
+        SheetHistory sheets = history.getIfAvailable();
+        if (sheets != null) sheets.changed(sheetId);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override

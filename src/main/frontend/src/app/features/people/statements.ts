@@ -53,13 +53,15 @@ export class Statements {
     }
   }
 
-  /** Take the person's statement: binds their counting claims to their figures as of now. */
-  async take(personId: number): Promise<void> {
+  /** Take the person's statement: binds their counting claims to their figures as of now, or as of
+   *  {@code asOf} (yyyy-mm-dd, on or before the sheet's today) when given. */
+  async take(personId: number, asOf = ''): Promise<void> {
     const sheet = this.session.sheetId();
     if (!sheet) throw new Error('No sheet loaded.');
     const res = await firstValueFrom(
       this.http.post<StatementTaken>(`${this.url(sheet)}/people/${personId}/statement`, {
         user: this.session.user() ?? '',
+        asOf,
       }),
     );
     if (this.session.sheetId() !== sheet) return;

@@ -36,8 +36,8 @@ public class EditClaim {
         ClaimGuard.notLockedByOther(was, in.user());
         ClaimGuard.notClosed(periods, sheet, LocalDate.parse(was.date()));
         ClaimGuard.notClosed(periods, sheet, in.date());
-        if (!in.date().toString().equals(was.date()))
-            ClaimGuard.notAfterRetirement(people, sheet, was.personId(), in.date());
+        // an edit may not leave the claim dated after its person's retirement
+        ClaimGuard.notAfterRetirement(people, sheet, was.personId(), in.date());
         ClaimGuard.corrects(store, sheet, was.personId(), in);
         Rollup.Snapshot before = rollup.snapshot(sheet);
         Claim saved = store.update(sheet, id, in);

@@ -4,7 +4,7 @@ import java.util.List;
 
 /** One grade recorded for a person: the grade and the date it applies from (yyyy-mm-dd; null for
  *  the first grade the person was given, which applies from the beginning of time). */
-public record GradeFrom(String grade, String from) {
+public record GradeFrom(String grade, String from) implements java.io.Serializable {
 
     /** The grade in force on {@code date} (yyyy-mm-dd): the one with the latest from-date on or
      *  before it; null when none is. */

@@ -2,6 +2,9 @@ package net.officefloor.hq.app.statement;
 
 import net.officefloor.hq.app.settings.Role;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.List;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.claim.Claim;
@@ -23,6 +26,12 @@ import org.springframework.web.bind.annotation.RequestBody;
  * their due-total as it stands, binds every claim of theirs that counts (OPEN, PENDING or SETTLED, but not
  * OPEN ones dated within a hold and not yet bound) to the
  * due figure it shows now, and unbinds those that do not count.
+ *
+ * <p>Taken as of a date (on or before the sheet's today), it works from the sheet as it stood at
+ * the end of that date (see {@link SheetHistory}): the claims that counted then are bound to their
+ * figures as they stood then, with that date standing in for the sheet's today in every figure;
+ * every other claim of the person is unbound. The statement shows that date. A date after the
+ * sheet's today, or one before the person was on the sheet, is refused.
  */
 public class TakeStatement {
 
@@ -30,10 +39,12 @@ public class TakeStatement {
 
     public void take(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @RequestBody StatementRequest request, SheetStore sheets, PersonStore people, ClaimStore claims,
-            RateStore rates, SettingsStore settings, StatementStore statements, Audit audit, Rollup rollup, ObjectResponse<StatementTaken> response)
+            RateStore rates, SettingsStore settings, StatementStore statements, SheetHistory history, Audit audit,
+            Rollup rollup, ObjectResponse<StatementTaken> response)
             throws InvalidPersonException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String user = request == null || request.user() == null ? "" : request.user().trim();
+        String rawAsOf = request == null || request.asOf() == null ? "" : request.asOf().trim();
         if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
         if (settings.viewer(sheet, user)) throw new InvalidPersonException(Role.VIEWER_REFUSED);
         if (settings.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
@@ -45,39 +56,72 @@ public class TakeStatement {
         } catch (NumberFormatException e) {
             throw new InvalidPersonException("No such person on this sheet.");
         }
+        LocalDate asOf = null;
+        if (!rawAsOf.isEmpty()) {
+            try {
+                asOf = LocalDate.parse(rawAsOf);
+            } catch (DateTimeParseException e) {
+                throw new InvalidPersonException("Enter a date as yyyy-mm-dd.");
+            }
+            if (asOf.isAfter(today))
+                throw new InvalidPersonException("A statement cannot be taken as of a date after the sheet's today.");
+        }
         synchronized (LOCK) {
-            Person person = people.find(sheet, id);
-            if (person == null) throw new InvalidPersonException("No such person on this sheet.");
+            Person current = people.find(sheet, id);
+            if (current == null) throw new InvalidPersonException("No such person on this sheet.");
+            // The sheet the figures are worked from: as it stands now, or as it stood at the end of the date.
+            LocalDate on = asOf == null ? today : asOf;
+            Person person = current;
+            List<Claim> theirs = claims.listOf(sheet, id);
+            List<Rate> rateList;
+            DatedSettings dated;
+            LocalDate policy;
+            if (asOf == null) {
+                rateList = rates.list(sheet);
+                dated = settings.dated(sheet);
+                policy = settings.policyDate(sheet);
+            } else {
+                SheetHistory.State then = history.asOf(sheet, asOf);
+                person = then == null ? null : then.person(id);
+                if (person == null)
+                    throw new InvalidPersonException("This person was not on the sheet on " + asOf + ".");
+                theirs = then.claimsOf(id);
+                rateList = then.rates();
+                dated = then.dated();
+                policy = then.policyDate(asOf);
+            }
             Rollup.Snapshot before = rollup.snapshot(sheet);
-            List<Rate> rateList = rates.list(sheet);
-            DatedSettings dated = settings.dated(sheet);
-            LocalDate policy = settings.policyDate(sheet);
+            Map<Long, Long> bound = new LinkedHashMap<>();
             long sum = 0;
             int counted = 0;
             boolean figured = false;
-            for (Claim c : claims.listOf(sheet, id)) {
+            for (Claim c : theirs) {
                 // A deferred OPEN claim, like an OPEN claim dated within a hold, counts in nothing, so a statement neither counts nor
                 // binds it — unless an earlier statement already binds it.
-                boolean counts = Rollup.counts(c, person, today);
-                if (!counts) {
-                    if (c.stated()) claims.bind(sheet, c.id(), false, null);
-                    continue;
-                }
+                if (!Rollup.counts(c, person, on)) continue;
                 counted++;
                 Long cents = Dues.figure(c, person.gradeOn(c.date()), rateList, dated, policy);
                 if (cents != null) {
                     // The statement binds the rate figure; its late charge keeps following the sheet's today,
                     // and the floor is applied last.
-                    sum += Dues.total(c, person.gradeOn(c.date()), rateList, dated, today, policy);
+                    sum += Dues.total(c, person.gradeOn(c.date()), rateList, dated, on, policy);
                     figured = true;
                 }
-                claims.bind(sheet, c.id(), true, cents);
+                bound.put(c.id(), cents);
             }
-            boolean rated = Dues.rateOn(rateList, person.grade(), today.toString()) != null;
-            String dueTotal = rated || figured ? money(Rollup.capped(sum, dated.capOn(today))) : "n/a";
-            statements.add(sheet, id, dueTotal, counted, today, user);
-            audit.change("STATEMENT", sheet, user, "name=" + person.name(), "due-total=" + dueTotal,
-                    "claims=" + counted);
+            for (Claim c : claims.listOf(sheet, id)) {
+                if (bound.containsKey(c.id())) claims.bind(sheet, c.id(), true, bound.get(c.id()));
+                else if (c.stated()) claims.bind(sheet, c.id(), false, null);
+            }
+            boolean rated = Dues.rateOn(rateList, person.gradeOn(on.toString()), on.toString()) != null;
+            String dueTotal = rated || figured ? money(Rollup.capped(sum, dated.capOn(on))) : "n/a";
+            statements.add(sheet, id, dueTotal, counted, on, user);
+            if (asOf == null)
+                audit.change("STATEMENT", sheet, user, "name=" + current.name(), "due-total=" + dueTotal,
+                        "claims=" + counted);
+            else
+                audit.change("STATEMENT", sheet, user, "name=" + current.name(), "due-total=" + dueTotal,
+                        "claims=" + counted, "asof=" + asOf);
             rollup.audit(sheet, user, before);
             response.send(new StatementTaken(statements.of(sheet, id), claims.listOf(sheet, id)));
         }

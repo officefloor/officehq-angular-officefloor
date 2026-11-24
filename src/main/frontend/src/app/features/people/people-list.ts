@@ -114,12 +114,21 @@ import { Session, errorMessage } from '../../core/session';
                 >
                   Edit
                 </button>
+                <label>
+                  <span class="visually-hidden">Statement of {{ p.name }} as of</span>
+                  <input
+                    type="date"
+                    data-testid="person-statement-asof"
+                    #statementAsOf
+                    (input)="clearRowError(p.id)"
+                  />
+                </label>
                 <button
                   type="button"
                   data-testid="person-statement"
                   [attr.aria-label]="'Take statement of ' + p.name"
                   [disabled]="stating() === p.id"
-                  (click)="statement(p.id)"
+                  (click)="statement(p.id, statementAsOf)"
                 >
                   Statement
                 </button>
@@ -359,14 +368,15 @@ export class PeopleList {
     }
   }
 
-  /** Take the person's statement; a refusal is shown on their row. */
-  protected async statement(personId: number): Promise<void> {
+  /** Take the person's statement, as of the date entered beside it (blank: now); a refusal is shown on their row. */
+  protected async statement(personId: number, asOfInput: HTMLInputElement): Promise<void> {
     if (this.stating() !== null) return;
     this.rowError.set(null);
     this.clearPatronError(personId);
     this.stating.set(personId);
     try {
-      await this.statements.take(personId);
+      await this.statements.take(personId, asOfInput.value.trim());
+      asOfInput.value = '';
     } catch (err) {
       this.rowError.set({ id: personId, message: errorMessage(err, 'Could not take the statement.') });
     } finally {

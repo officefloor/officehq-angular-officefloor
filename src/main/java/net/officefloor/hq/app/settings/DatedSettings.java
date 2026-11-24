@@ -9,7 +9,7 @@ import java.util.Map;
  * force on a date is the one with the latest from-date on or before it; before every from-date the
  * key's starting value serves (floor 1.00, late percent 0.00, terms 14 days; none for the rest).
  */
-public record DatedSettings(Map<String, List<DatedValue>> values) {
+public record DatedSettings(Map<String, List<DatedValue>> values) implements java.io.Serializable {
 
     public static final String FLOOR = "floor";
     public static final String LATE_PCT = "late-pct";
@@ -23,7 +23,7 @@ public record DatedSettings(Map<String, List<DatedValue>> values) {
     public static final int START_TERMS = 14;
 
     /** A value recorded from a date: its from-date (yyyy-mm-dd) and amount (null: none). */
-    public record DatedValue(String from, Long amount) {
+    public record DatedValue(String from, Long amount) implements java.io.Serializable {
     }
 
     /** The recorded value of the key in force on the date, or null when none is recorded on or before it. */
