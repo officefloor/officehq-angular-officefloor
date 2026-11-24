@@ -1,0 +1,45 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index b04656f..57577ec 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -609,6 +609,14 @@ public class Claim {
+                 && getStatus().countsFor((held || person.heldOn(getDate()) || person.retiredOn(today)) && !isBound());
+     }
+ 
++    /** Whether the claim counts toward claimed (and so the claimed-total) for its {@code person} on
++     *  the sheet's {@code today}: as {@link #countsFor}, except that a hold (the claim's own or one of
++     *  the person's) does not take it out; a deferred claim and, once the person's retirement date is
++     *  reached, an unbound OPEN or PENDING claim still count in none. */
++    public boolean countsInClaimedFor(net.officefloor.hq.app.person.Person person, LocalDate today) {
++        return !isDeferredOn(today) && getStatus().countsFor(person.retiredOn(today) && !isBound());
++    }
++
+     /** A copy of this claim on the sheet {@code sheetId} under the person {@code personId}, for a
+      *  clone: its status, figures, dates, note and logs kept; unbound (statements are not copied),
+      *  unlocked, and numbered by the caller. */
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 668ff6d..97fa287 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -20,7 +20,7 @@ import net.officefloor.hq.app.statement.Statement;
+  *  statedTotal and statementDate are the last statement's due-total and the sheet's today when it
+  *  was taken ("" when none was). retired is yes once a retirement date is set (whatever the date),
+  *  retiredFrom that date ("" when none). hold is yes while the person has any hold (holds lists them): their OPEN claims
+- *  dated within a hold, unless a statement binds them, count in neither claimed nor dueTotal (their SETTLED claims still do). overdueCount is how
++ *  dated within a hold (and held claims), unless a statement binds them, leave dueTotal and every due figure but still count in claimed. overdueCount is how
+  *  many of their claims that count are overdue, overdueTotal the sum of those claims' due figures,
+  *  skipping those that are n/a (two decimals). A claim's due includes its late charge while
+  *  it is overdue. patrons are the names of the people they named as patrons (sorted, comma and
+@@ -314,9 +314,9 @@ public record PersonResponse(long id, String name, String grade, long version, S
+                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2).toPlainString();
+     }
+ 
+-    /** The sum of the amounts of the person's claims that count (OPEN, PENDING and SETTLED; SETTLED only
+-     *  while the person is held), leaving out corrections (claims that correct another), with two decimals. */
++    /** The sum of the amounts of the person's claims that count toward claimed (OPEN, PENDING and SETTLED,
++     *  held or not; see {@link Claim#countsInClaimedFor}), leaving out corrections (claims that correct another), with two decimals. */
+     public static BigDecimal claimed(Person person, List<Claim> claims, Sheet sheet) {
+-        return claims.stream().filter(c -> c.countsFor(person, sheet.getToday()) && c.getCorrects() == null).map(Claim::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
++        return claims.stream().filter(c -> c.countsInClaimedFor(person, sheet.getToday()) && c.getCorrects() == null).map(Claim::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2);
+     }
+ }
