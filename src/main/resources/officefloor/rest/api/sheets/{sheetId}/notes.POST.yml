@@ -1,0 +1,19 @@
+# Add a note to the sheet. Validate first so a blank note is refused (400) and nothing is written.
+validate:
+  class: net.officefloor.hq.app.setting.ValidateNote
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: apply
+apply:
+  class: net.officefloor.hq.app.setting.ApplyNote
+  govern: [ transaction ]
+  next: audit
+audit:
+  class: net.officefloor.hq.app.setting.AuditNoteAdded
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
+  govern: [ transaction ]

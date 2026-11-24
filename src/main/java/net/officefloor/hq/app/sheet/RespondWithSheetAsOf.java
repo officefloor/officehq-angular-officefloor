@@ -45,6 +45,6 @@ public class RespondWithSheetAsOf {
             throw new InvalidTodayException("The as-of date must be a real date (yyyy-mm-dd).");
         }
         response.send(SheetResponse.of(histories.asOf(sheet, date), Audit.user(http))
-                .withClashing(tree.clashingOn(sheet.getId())));
+                .withClashing(tree.clashingOn(sheet.getId())).withNotesOf(sheet, date));
     }
 }

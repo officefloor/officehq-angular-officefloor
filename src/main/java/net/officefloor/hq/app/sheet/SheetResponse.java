@@ -46,7 +46,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         String lastBatch, List<TemplateRow> templates, List<PoolRow> pools, String pot, String parent,
         List<Long> clashing, List<PlanRow> plans, String fiscalStartMonth, String alertThreshold, String rounding,
         String classicDueTotal, String reviewThreshold, String escalateAfter, List<CrewRow> crews,
-        Map<String, String> rateCalendar, String reviewSla, String proofKinds) {
+        Map<String, String> rateCalendar, String reviewSla, String proofKinds, List<String> notes) {
 
     /** A person's plan: its id (its place in the order plans were added), the person's id, amount (two
      *  decimals), start, every (days; 0 for a monthly plan), end, how many claims it has made so far and
@@ -60,7 +60,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withWatched(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds);
+                proofThreshold, perms, graceDays, ids, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes);
     }
 
     /** The sheet with the ids of its people whose name or an alias is used on another sheet of its tree
@@ -68,14 +68,36 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     public SheetResponse withClashing(List<Long> ids) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds);
+                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, ids, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes);
+    }
+
+    /** The sheet with the notes {@code sheet} holds that were added while its today was on or before
+     *  {@code asOf} (every note when null), newest first. */
+    public SheetResponse withNotesOf(Sheet sheet, LocalDate asOf) {
+        return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
+                floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
+                proofThreshold, perms, graceDays, watched, delegations, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notesOf(sheet, asOf));
+    }
+
+    /** The sheet's notes, newest first, as "<sheet's today when added> <user>: <text>": those added while
+     *  its today was on or before {@code asOf}, or all of them when it is null. */
+    static List<String> notesOf(Sheet sheet, LocalDate asOf) {
+        List<SheetNote> all = sheet.getNotes();
+        java.util.ArrayList<String> lines = new java.util.ArrayList<>();
+        for (int i = all.size() - 1; i >= 0; i--) {
+            SheetNote n = all.get(i);
+            if (asOf == null || !n.getAddedOn().isAfter(asOf)) {
+                lines.add(n.line());
+            }
+        }
+        return lines;
     }
 
     /** The sheet with its delegations, in the order they were made. */
     public SheetResponse withDelegations(List<DelegationRow> rows) {
         return new SheetResponse(id, today, people, claimedTotal, rates, dueTotal, rateRows, periods, clerkLimit, roles,
                 floor, terms, overdueCount, overdueTotal, latePct, policyDate, periodNumberingFrom, gradeTerms, cap,
-                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds);
+                proofThreshold, perms, graceDays, watched, rows, archived, noteThreshold, entryDate, settledTotal, openTotal, holidays, gradeGrace, tagTotals, voidReasons, gradeProof, monthTotals, lastBatch, templates, pools, pot, parent, clashing, plans, fiscalStartMonth, alertThreshold, rounding, classicDueTotal, reviewThreshold, escalateAfter, crews, rateCalendar, reviewSla, proofKinds, notes);
     }
 
     /** The sheet with the people {@code user} watches and the sheet's delegations. */
@@ -104,7 +126,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
         return from(state.sheet, state.people, state.claims, state.rates, state.statements,
                 state.periods.stream().sorted(Comparator.comparing(Period::getFrom)).toList(),
                 state.roles.stream().map(r -> new RoleRow(r.getUser(), r.getRole())).toList(), state.patrons)
-                .forUser(user, state.watches, state.delegations);
+                .forUser(user, state.watches, state.delegations)
+                .withNotesOf(state.sheet, state.sheet.getToday());
     }
 
     /** A delegation of the steward role: who delegated, to whom, and its from- and to-dates (yyyy-MM-dd). */
@@ -232,7 +255,7 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 sheet.getEscalateAfter() == null ? "" : String.valueOf(sheet.getEscalateAfter()),
                 crews(sheet, shown), rateCalendar(rates, today),
                 sheet.getReviewSla() == null ? "" : String.valueOf(sheet.getReviewSla()),
-                sheet.getProofKinds() == null ? "" : sheet.getProofKinds());
+                sheet.getProofKinds() == null ? "" : sheet.getProofKinds(), notesOf(sheet, null));
     }
 
     /** The rate calendar: for each grade (A, B, C) and each month of the sheet's today's calendar year,

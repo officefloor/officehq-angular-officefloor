@@ -367,6 +367,9 @@ export interface SheetDto {
   escalateAfter: string;
   /** The proof kinds, comma separated ('' when none). */
   proofKinds: string;
+  /** The sheet's notes, newest first: "<sheet's today when added> <user>: <text>" (under an as-of
+   *  date, those added while the sheet's today was on or before it). */
+  notes: string[];
   /** The review SLA, whole days ('' when none). Not dated. */
   reviewSla: string;
   /** The rounding mode in force on the sheet's today: half-up or half-even, '' when none. */
@@ -1503,6 +1506,12 @@ export class SheetStore {
     await this.apply(
       this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/void-reasons`, { reason }),
     );
+  }
+
+  /** Add a note to the sheet, by the signed-in user, dated the sheet's today. */
+  async addNote(text: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/notes`, { text }));
   }
 
   /** The active sheet, for a change: refused while an as-of date is set (the screen then shows the

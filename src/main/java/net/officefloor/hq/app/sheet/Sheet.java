@@ -49,6 +49,12 @@ public class Sheet {
     @Column(name = "reason", nullable = false)
     private java.util.Set<String> voidReasons = new java.util.HashSet<>();
 
+    /** The sheet's notes, in the order they were added. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "sheet_note", joinColumns = @JoinColumn(name = "sheet_id"))
+    @jakarta.persistence.OrderColumn(name = "seq")
+    private List<SheetNote> notes = new ArrayList<>();
+
     /** The sheet's claim templates, one per name. */
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "sheet_claim_template", joinColumns = @JoinColumn(name = "sheet_id"))
@@ -363,6 +369,19 @@ public class Sheet {
         }
         templates.removeIf(t -> t.getName().equals(template.getName()));
         templates.add(template);
+    }
+
+    /** The sheet's notes, in the order they were added. */
+    public List<SheetNote> getNotes() {
+        return notes == null ? List.of() : List.copyOf(notes);
+    }
+
+    /** Add {@code note} as the sheet's newest note. */
+    public void addNote(SheetNote note) {
+        if (notes == null) {
+            notes = new ArrayList<>();
+        }
+        notes.add(note);
     }
 
     /** The sheet's void reasons, sorted. */
