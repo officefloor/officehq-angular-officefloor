@@ -47,6 +47,8 @@ final class ClaimStatusChanger {
                     throw new InvalidClaimException("The claim is deferred until " + claim.deferredUntil() + "; it cannot be settled yet.");
                 if (user.equals(claim.openedBy()))
                     throw new InvalidClaimException("You opened this claim; someone else must settle it.");
+                if (user.equals(store.editedBy(sheet, id)))
+                    throw new InvalidClaimException("You last edited this claim; someone else must settle it.");
                 needsProof(sheet, claim, settings, rollup);
                 // A clerk settles only within the sheet's clerk limit; a due of n/a is within any limit.
                 // Above it the claim goes PENDING, for a steward to approve or reject.
@@ -65,6 +67,8 @@ final class ClaimStatusChanger {
                     throw new InvalidClaimException("Only a steward can approve a pending claim.");
                 if (user.equals(claim.openedBy()))
                     throw new InvalidClaimException("You opened this claim; someone else must approve it.");
+                if (user.equals(store.editedBy(sheet, id)))
+                    throw new InvalidClaimException("You last edited this claim; someone else must approve it.");
                 needsProof(sheet, claim, settings, rollup);
                 to = "SETTLED";
                 event = "CLAIM_APPROVED";
