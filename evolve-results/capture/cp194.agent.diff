@@ -1,0 +1,269 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index a717eda..9bf991e 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -971,14 +971,14 @@ export class SheetStore {
+   }
+ 
+   /** Change a claim's status ({@code reason}: why a pending claim is rejected, or the void reason chosen
+-   *  from the sheet's list). Rejects (HTTP 400)
+-   *  when its current status does not allow it. */
+-  async claimAction(claimId: number, action: ClaimAction, reason = ''): Promise<void> {
++   *  from the sheet's list; {@code date}: for settle, the date it is settled as of, blank for now).
++   *  Rejects (HTTP 400) when its current status does not allow it. */
++  async claimAction(claimId: number, action: ClaimAction, reason = '', date = ''): Promise<void> {
+     const sheet = this.requireSheet();
+     await this.apply(
+       this.http.put<SheetDto>(
+         `/api/sheets/${encodeURIComponent(sheet.id)}/claims/${encodeURIComponent(claimId)}/status`,
+-        { action, reason },
++        { action, reason, date },
+       ),
+     );
+   }
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index cc11e79..e794a08 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -200,6 +200,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+                 }
+               </select>
+             }
++            <label [for]="'claim-settle-date-' + c.id">Settle as of</label>
++            <input
++              [id]="'claim-settle-date-' + c.id"
++              type="date"
++              data-testid="claim-settle-date"
++              [value]="settleDates()[c.id] ?? ''"
++              (input)="onSettleDate(c, $event)"
++            />
+             @for (a of actions; track a.action) {
+               <button
+                 type="button"
+@@ -442,6 +450,8 @@ export class Claims {
+   protected readonly voidReasons = computed(() =>
+     (this.sheets.current()?.voidReasons ?? []).map((v) => v.reason),
+   );
++  /** Each claim row's typed date to settle it as of (blank: now), by claim id. */
++  protected readonly settleDates = signal<Record<number, string>>({});
+   /** Each claim row's typed date to defer it until, by claim id. */
+   protected readonly deferDates = signal<Record<number, string>>({});
+   /** Each claim's timeline as last shown: its audit lines, newest first. */
+@@ -553,6 +563,12 @@ export class Claims {
+     this.setRowError(c.id, '');
+   }
+ 
++  protected onSettleDate(c: ClaimDto, e: Event): void {
++    const value = (e.target as HTMLInputElement).value;
++    this.settleDates.update((dates) => ({ ...dates, [c.id]: value }));
++    this.setRowError(c.id, '');
++  }
++
+   protected onVoidReason(c: ClaimDto, e: Event): void {
+     const value = (e.target as HTMLSelectElement).value;
+     this.voidChoices.update((choices) => ({ ...choices, [c.id]: value }));
+@@ -581,7 +597,15 @@ export class Claims {
+         this.setRowError(c.id, 'Choose the reason the claim is voided.');
+         return;
+       }
+-      await this.sheets.claimAction(c.id, action, reason);
++      const date = action === 'settle' ? (this.settleDates()[c.id] ?? '').trim() : '';
++      await this.sheets.claimAction(c.id, action, reason, date);
++      if (action === 'settle') {
++        this.settleDates.update((dates) => {
++          const next = { ...dates };
++          delete next[c.id];
++          return next;
++        });
++      }
+       if (action === 'void') {
+         this.voidChoices.update((choices) => {
+           const next = { ...choices };
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+index f66f464..8a86b5b 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ApplyClaimAction.java
+@@ -1,6 +1,9 @@
+ package net.officefloor.hq.app.claim;
+ 
+ import java.math.BigDecimal;
++import java.time.LocalDate;
++import net.officefloor.hq.app.history.SheetHistories;
++import net.officefloor.hq.app.history.SheetState;
+ import java.util.List;
+ import java.util.Locale;
+ import net.officefloor.hq.app.period.PeriodRepository;
+@@ -36,11 +39,20 @@ public class ApplyClaimAction {
+ 
+     public void apply(@Val ClaimAction action, @Val Claim claim, @Val Sheet sheet, ClaimRepository repository,
+             SheetRepository sheets, PersonRepository people, RateRepository rates, Out<ClaimNumber> numberOut, HttpServletRequest http,
+-            PeriodRepository periods, SheetRoleRepository roles, ClaimNumbering numbering, @Val ClaimReason reason)
++            PeriodRepository periods, SheetRoleRepository roles, ClaimNumbering numbering, @Val ClaimReason reason,
++            @Val SettleAsOf asOf, SheetHistories histories)
+             throws InvalidClaimException {
+         if (action == ClaimAction.VOID) {
+             refuseIfVoidReasonMissing(reason, sheet);
+         }
++        if (action == ClaimAction.SETTLE && asOf.date() != null) {
++            BigDecimal due = dueAsOf(claim, sheet, asOf.date(), histories);
++            String user = Audit.user(http);
++            refuse(action, claim, sheet, people, rates, user, periods, roles);
++            numberOut.set(make(action, claim, sheet, repository, people, rates, user, periods, roles, numbering,
++                    true, due));
++            return;
++        }
+         numberOut.set(change(action, claim, sheet, repository, people, rates, Audit.user(http), periods, roles,
+                 numbering));
+         if (action == ClaimAction.VOID && !reason.value().isEmpty()) {
+@@ -221,15 +233,49 @@ public class ApplyClaimAction {
+         return make(action, claim, sheet, repository, people, rates, user, periods, roles, numbering);
+     }
+ 
++    /** The due the claim showed at the end of {@code date} (null: n/a), as the as-of view works it out
++     *  (see {@link SheetHistories#asOf}); refused when the date is after the sheet's today or the claim
++     *  was not on the sheet then. */
++    static BigDecimal dueAsOf(Claim claim, Sheet sheet, LocalDate date, SheetHistories histories)
++            throws InvalidClaimException {
++        if (date.isAfter(sheet.getToday())) {
++            throw new InvalidClaimException("A claim cannot be settled as of a date after the sheet's today ("
++                    + sheet.getToday() + ").");
++        }
++        SheetState state = histories.asOf(sheet, date);
++        Claim then = state.claims.stream().filter(c -> claim.getId().equals(c.getId())).findFirst().orElse(null);
++        if (then == null) {
++            throw new InvalidClaimException("The claim did not exist on " + date + ".");
++        }
++        Person person = then.getPersonId() == null ? null : state.person(then.getPersonId());
++        String grade = person == null ? null : person.gradeOn(then.getDate());
++        BigDecimal pct = person == null ? null : Rate.pctFor(state.rates, grade, then);
++        if (pct == null) {
++            return then.isBound() ? ClaimResponse.shownDue(then, null, state.sheet, grade) : null;
++        }
++        return ClaimResponse.shownDue(then, pct, state.sheet, grade);
++    }
++
+     /** Make the change to the claim by {@code user}, already checked by {@link #refuse}; the number to audit. */
+     static ClaimNumber make(ClaimAction action, Claim claim, Sheet sheet, ClaimRepository repository,
+             PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
+             SheetRoleRepository roles, ClaimNumbering numbering) throws InvalidClaimException {
++        return make(action, claim, sheet, repository, people, rates, user, periods, roles, numbering, false, null);
++    }
++
++    /** As {@link #make(ClaimAction, Claim, Sheet, ClaimRepository, PersonRepository, RateRepository, String,
++     *  PeriodRepository, SheetRoleRepository, ClaimNumbering)}; with {@code fixed} a settle fixes
++     *  {@code fixedDue} (the due as of a date) instead of the live due. */
++    static ClaimNumber make(ClaimAction action, Claim claim, Sheet sheet, ClaimRepository repository,
++            PersonRepository people, RateRepository rates, String user, PeriodRepository periods,
++            SheetRoleRepository roles, ClaimNumbering numbering, boolean fixed, BigDecimal fixedDue)
++            throws InvalidClaimException {
+         if (action == ClaimAction.OPEN || action == ClaimAction.REVIEW) {
+             ClosedPeriods.refuseIfOverCap(periods, repository, sheet, claim);
+         }
+         boolean steward = SheetRole.STEWARD.equals(roles.roleOf(sheet.getId(), user));
+-        BigDecimal due = action == ClaimAction.SETTLE || action == ClaimAction.APPROVE
++        BigDecimal due = fixed && action == ClaimAction.SETTLE ? fixedDue
++                : action == ClaimAction.SETTLE || action == ClaimAction.APPROVE
+                 ? liveDue(claim, sheet, people, rates) : null;
+         BigDecimal clerkLimit = null;
+         if (action == ClaimAction.SETTLE && due != null && !steward) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
+index 9d5d696..32577f4 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/AuditClaimAction.java
+@@ -17,11 +17,11 @@ import jakarta.servlet.http.HttpServletRequest;
+ public class AuditClaimAction {
+ 
+     public void audit(@Val ClaimAction action, @Val Claim claim, @Val ClaimNumber number, @Val ClaimReason reason,
+-            @Val Sheet sheet,
++            @Val Sheet sheet, @Val SettleAsOf asOf,
+             ClaimRepository repository, PersonRepository people, PersonWatchRepository watches, Audit audit,
+             HttpServletRequest http) {
+         repository.flush(); // a refused write fails here, before anything is audited
+-        record(action, claim, number, reason, sheet, people, audit, Audit.user(http));
++        record(action, claim, number, reason, sheet, people, audit, Audit.user(http), asOf.date());
+         notifyWatchers(action, claim, number, sheet, people, watches, audit, Audit.user(http));
+     }
+ 
+@@ -42,6 +42,13 @@ public class AuditClaimAction {
+     /** Write the claim's status-change line, by {@code user}. */
+     static void record(ClaimAction action, Claim claim, ClaimNumber number, ClaimReason reason, Sheet sheet,
+             PersonRepository people, Audit audit, String user) {
++        record(action, claim, number, reason, sheet, people, audit, user, null);
++    }
++
++    /** As {@link #record(ClaimAction, Claim, ClaimNumber, ClaimReason, Sheet, PersonRepository, Audit, String)};
++     *  a settle as of a date ({@code on}, not null) ends with on=<date>. */
++    static void record(ClaimAction action, Claim claim, ClaimNumber number, ClaimReason reason, Sheet sheet,
++            PersonRepository people, Audit audit, String user, java.time.LocalDate on) {
+         String person = people.findByIdAndSheetId(claim.getPersonId(), sheet.getId()).map(Person::getName).orElse("");
+         if (action == ClaimAction.REVIEW) {
+             String[] base = { "person=" + person, "amount=" + claim.getAmount().setScale(2).toPlainString(),
+@@ -59,6 +66,9 @@ public class AuditClaimAction {
+         boolean pending = claim.getStatus() == ClaimStatus.PENDING;
+         if ((action == ClaimAction.SETTLE && !pending) || action == ClaimAction.APPROVE) {
+             fields.add("due=" + (claim.getSettledDue() == null ? "n/a" : claim.getSettledDue().toPlainString()));
++            if (action == ClaimAction.SETTLE && on != null) {
++                fields.add("on=" + on);
++            }
+         }
+         if (action == ClaimAction.VOID && claim.voidedFromSettled()) {
+             fields.add("reversed=" + (claim.getSettledDue() == null ? "n/a" : claim.getSettledDue().setScale(2).toPlainString()));
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java
+index 0f0a75a..63bdfbe 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusRequest.java
+@@ -2,6 +2,7 @@ package net.officefloor.hq.app.claim;
+ 
+ /** Body of a change of a claim's status: the action, one of open, settle, approve, reject, void,
+  *  delete or restore,
+- *  and, for reject, the reason (for void, the reason chosen from the sheet's list). */
+-public record ClaimStatusRequest(String action, String reason) {
++ *  and, for reject, the reason (for void, the reason chosen from the sheet's list); for settle, the
++ *  date (yyyy-MM-dd) it is settled as of (blank: now). */
++public record ClaimStatusRequest(String action, String reason, String date) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SettleAsOf.java b/src/main/java/net/officefloor/hq/app/claim/SettleAsOf.java
+new file mode 100644
+index 0000000..0965070
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/SettleAsOf.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.claim;
++
++import java.time.LocalDate;
++
++/** The date a claim is settled as of; {@code date} is null for a settle as it stands now (and for every
++ *  other status change). */
++public record SettleAsOf(LocalDate date) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimAction.java b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimAction.java
+index 2e3b794..6c70c76 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ValidateClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ValidateClaimAction.java
+@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+ public class ValidateClaimAction {
+ 
+     public void validate(@RequestBody ClaimStatusRequest request, Out<ClaimAction> actionOut,
+-            Out<ClaimReason> reasonOut)
++            Out<ClaimReason> reasonOut, Out<SettleAsOf> asOfOut)
+             throws InvalidClaimException {
+         String action = request == null || request.action() == null ? "" : request.action().trim();
+         ClaimAction chosen;
+@@ -21,6 +21,17 @@ public class ValidateClaimAction {
+         if (chosen == ClaimAction.REJECT && reason.isEmpty()) {
+             throw new InvalidClaimException("Give the reason the claim is rejected.");
+         }
++        String date = request.date() == null ? "" : request.date().trim();
++        java.time.LocalDate asOf = null;
++        if (chosen == ClaimAction.SETTLE && !date.isEmpty()) {
++            try {
++                asOf = java.time.LocalDate.parse(date, java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd")
++                        .withResolverStyle(java.time.format.ResolverStyle.STRICT));
++            } catch (java.time.format.DateTimeParseException e) {
++                throw new InvalidClaimException("The settle date must be a real date (yyyy-mm-dd).");
++            }
++        }
++        asOfOut.set(new SettleAsOf(asOf));
+         actionOut.set(chosen);
+         reasonOut.set(new ClaimReason(chosen == ClaimAction.REJECT || chosen == ClaimAction.VOID ? reason : ""));
+     }
