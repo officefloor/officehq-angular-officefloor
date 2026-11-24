@@ -1,0 +1,250 @@
+diff --git a/src/main/frontend/src/app/features/dashboard/dashboard.ts b/src/main/frontend/src/app/features/dashboard/dashboard.ts
+new file mode 100644
+index 0000000..3c478f8
+--- /dev/null
++++ b/src/main/frontend/src/app/features/dashboard/dashboard.ts
+@@ -0,0 +1,51 @@
++import { Component, computed, inject } from '@angular/core';
++import { Session } from '../../core/session';
++import { SheetStore } from '../../core/sheet-store';
++import { statusCounts } from '../summary/summary';
++
++// The steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue claims that
++// count, over the sheet. The signed-in user's role is the one they hold on the sheet's today (a
++// delegation covering it makes them a steward, else the role assigned); a user who is not a
++// steward sees the three cells empty. Under an as-of date the sheet, its roles and delegations are
++// as they stood then, so the counts and the role are those of that day.
++@Component({
++  selector: 'app-dashboard',
++  template: `
++    <section aria-label="Steward dashboard">
++      <ul>
++        <li>Pending: <strong data-testid="dash-pending-count">{{ counts()?.pending ?? '' }}</strong></li>
++        <li>In review: <strong data-testid="dash-review-count">{{ counts()?.review ?? '' }}</strong></li>
++        <li>Overdue: <strong data-testid="dash-overdue-count">{{ counts()?.overdue ?? '' }}</strong></li>
++      </ul>
++    </section>
++  `,
++})
++export class Dashboard {
++  private readonly sheets = inject(SheetStore);
++  private readonly session = inject(Session);
++
++  /** Whether the signed-in user is a steward on the shown sheet's today. */
++  private readonly steward = computed(() => {
++    const sheet = this.sheets.current();
++    const user = this.session.user().trim();
++    if (!sheet || user === '') {
++      return false;
++    }
++    const today = sheet.today;
++    const delegated = (sheet.delegations ?? []).some((d) => d.user === user && d.from <= today && today <= d.to);
++    if (delegated) {
++      return true;
++    }
++    return (sheet.roles ?? []).some((r) => r.user === user && r.role === 'steward');
++  });
++
++  protected readonly counts = computed(() => {
++    const sheet = this.sheets.current();
++    if (!sheet || !this.steward()) {
++      return undefined;
++    }
++    const statuses = statusCounts(sheet.people);
++    const of = (s: string) => statuses.find((x) => x.status === s)?.count ?? 0;
++    return { pending: of('PENDING'), review: of('REVIEW'), overdue: sheet.overdueCount };
++  });
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index cc34c1f..90c8e9e 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -16,6 +16,7 @@ import { Pools } from '../pools/pools';
+ import { Crews } from '../crews/crews';
+ import { AuditViewer } from '../audit/audit-viewer';
+ import { Header } from '../header/header';
++import { Dashboard } from '../dashboard/dashboard';
+ import { Consolidated } from '../consolidated/consolidated';
+ import { TreeSearch } from '../consolidated/tree-search';
+ import { People } from '../people/people';
+@@ -29,7 +30,7 @@ import { Summary } from '../summary/summary';
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [AuditViewer, ImportRates, ImportOpenings, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Templates, Pools, Crews, Header, People, Periods, Rates, Settings, Summary],
++  imports: [Dashboard, AuditViewer, ImportRates, ImportOpenings, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Templates, Pools, Crews, Header, People, Periods, Rates, Settings, Summary],
+   template: `
+     @if (session.user(); as user) {
+       <app-header />
+@@ -68,6 +69,7 @@ import { Summary } from '../summary/summary';
+           <p>Today: <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
+           <p>Archived: <strong data-testid="sheet-archived">{{ sheet.archived }}</strong></p>
+           <p>Parent sheet: <strong data-testid="sheet-parent">{{ sheet.parent }}</strong></p>
++          <app-dashboard />
+           <app-consolidated />
+           <app-tree-search />
+           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
+diff --git a/src/main/java/net/officefloor/hq/app/history/SheetHistories.java b/src/main/java/net/officefloor/hq/app/history/SheetHistories.java
+index 1a63663..2b16229 100644
+--- a/src/main/java/net/officefloor/hq/app/history/SheetHistories.java
++++ b/src/main/java/net/officefloor/hq/app/history/SheetHistories.java
+@@ -72,14 +72,17 @@ public class SheetHistories {
+     /** The sheet as it stood at the end of {@code date}: every change made while the sheet's today was on
+      *  or before it, none made later (its state now when the date is on or after its today; an empty sheet
+      *  when nothing was held by then), with the date standing in for the sheet's today. Detached: never
+-     *  saved. */
++     *  saved. The empty sheet inherits no rates; a held one inherits its ancestors' rates as each held
++     *  them by then, an ancestor that held nothing by then standing in with the rates it holds now. */
+     public SheetState asOf(Sheet sheet, LocalDate date) {
+         SheetState state;
+-        if (!date.isBefore(sheet.getToday())) {
++        boolean now = !date.isBefore(sheet.getToday());
++        java.util.Optional<SheetHistory> held = now ? java.util.Optional.empty()
++                : history.findFirstBySheetIdAndHeldOnLessThanEqualOrderByIdDesc(sheet.getId(), date);
++        if (now) {
+             state = SheetState.restore(capture(sheet));
+         } else {
+-            state = history.findFirstBySheetIdAndHeldOnLessThanEqualOrderByIdDesc(sheet.getId(), date)
+-                    .map(h -> SheetState.restore(h.getState()))
++            state = held.map(h -> SheetState.restore(h.getState()))
+                     .orElseGet(() -> {
+                         SheetState empty = new SheetState();
+                         empty.sheet = new Sheet(sheet.getId(), date);
+@@ -88,15 +91,26 @@ public class SheetHistories {
+         }
+         state.sheet.setToday(date);
+         state.sheet.setParent(sheet.getParent()); // not dated: the parent now, whatever the date
+-        // on or after its today the sheet stands as it is now, inheriting the rates its ancestors hold now
+-        state.rates.addAll(!date.isBefore(sheet.getToday()) ? rates.findAncestorRates(sheet.getId())
+-                : ancestorRatesAsOf(sheet.getId(), date));
++        // on or after its today the sheet stands as it is now, inheriting the rates its ancestors hold now;
++        // before it, a held state inherits its ancestors' rates as they stood then; the empty sheet none
++        if (now) {
++            state.rates.addAll(rates.findAncestorRates(sheet.getId()));
++        } else if (held.isPresent()) {
++            state.rates.addAll(ancestorRatesAsOf(sheet.getId(), date, true));
++        }
+         return state;
+     }
+ 
+     /** The rates the sheet inherits (see {@link RateRepository#findAncestorRates}) as each sheet up the
+      *  chain held them at the end of {@code date}. The chain is the one named now: a parent is not dated. */
+     public java.util.List<net.officefloor.hq.app.rate.Rate> ancestorRatesAsOf(String sheetId, LocalDate date) {
++        return ancestorRatesAsOf(sheetId, date, false);
++    }
++
++    /** As {@link #ancestorRatesAsOf(String, LocalDate)}; with {@code unheldAsNow} an ancestor that held
++     *  nothing by the end of {@code date} stands in with the rates it holds now. */
++    public java.util.List<net.officefloor.hq.app.rate.Rate> ancestorRatesAsOf(String sheetId, LocalDate date,
++            boolean unheldAsNow) {
+         java.util.List<net.officefloor.hq.app.rate.Rate> found = new ArrayList<>();
+         java.util.Set<String> seen = new java.util.HashSet<>();
+         seen.add(sheetId);
+@@ -114,9 +128,10 @@ public class SheetHistories {
+             if (!date.isBefore(ancestor.getToday())) {
+                 held = rates.findBySheetId(id);
+             } else {
++                String ancestorId = id;
+                 held = history.findFirstBySheetIdAndHeldOnLessThanEqualOrderByIdDesc(id, date)
+                         .map(h -> SheetState.restore(h.getState()).rates)
+-                        .orElse(java.util.List.of());
++                        .orElseGet(() -> unheldAsNow ? rates.findBySheetId(ancestorId) : java.util.List.of());
+             }
+             for (net.officefloor.hq.app.rate.Rate r : held) {
+                 found.add(r.inherited(level));
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index c39e8ee..cbceca8 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -39,8 +39,9 @@ import net.officefloor.hq.app.statement.Statement;
+  *  the person's past retirements, one "from to to" line each, in the order they were unretired. tags are the
+  *  person's tags sorted, comma and space separated ("" when none). snapshots are the person's snapshot
+  *  lines, "<the day being left> <due-total>", one per SNAPSHOT written for them, oldest first. statementLines
+- *  are the person's standing statements, "<statement date> <due-total>", oldest first (by date, then in
+- *  the order kept; those a merge or transfer brought over fall in among them by date). */
++ *  are the person's standing statements, "<statement date> <due-total>", oldest made first (by the day
++ *  each was made, then in the order kept; those a merge or transfer brought over fall in among them by
++ *  that day). */
+ public record PersonResponse(long id, String name, String grade, long version, String claimed, List<ClaimResponse> claims,
+         String dueTotal, int statementCount, String statedTotal, String statementDate,
+         String retired, String retiredFrom, String hold, int overdueCount, String overdueTotal,
+@@ -238,11 +239,12 @@ public record PersonResponse(long id, String name, String grade, long version, S
+                 statementLines(statements));
+     }
+ 
+-    /** The person's statements as "<statement date> <due-total>" lines, oldest first by date (a stable
+-     *  sort of the kept order, so those on one date stay in the order kept). */
++    /** The person's statements as "<statement date> <due-total>" lines, oldest made first: by the day
++     *  each was made (the sheet's today then; a statement taken as of an earlier date is made on the day
++     *  it was taken), a stable sort of the kept order, so those made on one day stay in the order kept. */
+     static List<String> statementLines(List<Statement> statements) {
+         return statements.stream()
+-                .sorted(java.util.Comparator.comparing(Statement::getTakenOn))
++                .sorted(java.util.Comparator.comparing(Statement::getMadeOn))
+                 .map(s -> s.getTakenOn() + " " + s.getDueTotal()).toList();
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Statement.java b/src/main/java/net/officefloor/hq/app/statement/Statement.java
+index 8055c7e..9619e13 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Statement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Statement.java
+@@ -34,6 +34,10 @@ public class Statement {
+     @Column(nullable = false)
+     private int claims;
+ 
++    /** The sheet's today when the statement was made (null for one made before this was kept). */
++    @Column(name = "made_on")
++    private LocalDate madeOn;
++
+     protected Statement() {
+     }
+ 
+@@ -45,9 +49,15 @@ public class Statement {
+         this.claims = claims;
+     }
+ 
++    /** A statement dated {@code takenOn}, made while the sheet's today was {@code madeOn}. */
++    public Statement(String sheetId, Long personId, LocalDate takenOn, String dueTotal, int claims, LocalDate madeOn) {
++        this(sheetId, personId, takenOn, dueTotal, claims);
++        this.madeOn = madeOn;
++    }
++
+     /** A copy of this statement, for the person on the sheet (a new statement, taken after any existing). */
+     public Statement copyFor(String sheetId, Long personId) {
+-        return new Statement(sheetId, personId, takenOn, dueTotal, claims);
++        return new Statement(sheetId, personId, takenOn, dueTotal, claims, madeOn);
+     }
+ 
+     public Long getId() {
+@@ -69,4 +79,9 @@ public class Statement {
+     public int getClaims() {
+         return claims;
+     }
++
++    /** The day the statement was made (the sheet's today then); its date when that was not kept. */
++    public LocalDate getMadeOn() {
++        return madeOn != null ? madeOn : takenOn;
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index 203d1f8..5d6c83e 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -81,6 +81,6 @@ public class TakeStatement {
+         }
+         claims.saveAll(theirs);
+         statementOut.set(statements.save(new Statement(sheet.getId(), person.getId(), date, dueTotal,
+-                figures.size())));
++                figures.size(), today)));
+     }
+ }
+diff --git a/src/main/resources/db/migration/V91__statement_made_on.sql b/src/main/resources/db/migration/V91__statement_made_on.sql
+new file mode 100644
+index 0000000..8f22de6
+--- /dev/null
++++ b/src/main/resources/db/migration/V91__statement_made_on.sql
+@@ -0,0 +1,4 @@
++-- The sheet's today on the day a statement was made (null for those made before this was kept: their
++-- statement date stands in). A statement taken as of an earlier date is dated that date but made on
++-- the sheet's today; a person's statement lines are listed in the order made.
++ALTER TABLE statement ADD COLUMN made_on DATE;

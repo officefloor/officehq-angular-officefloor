@@ -1,0 +1,64 @@
+{
+  "checkpoint": 178,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp178_steward-dashboard",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The screen shows a steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue\nclaims that count, over the sheet. A user who is not a steward sees the three cells empty. Under an\nas-of date the cells show the counts as they stood then, for the role the user had then.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe screen shows a steward's dashboard: the count of PENDING claims, of REVIEW claims and of overdue\nclaims that count, over the sheet. A user who is not a steward sees the three cells empty. Under an\nas-of date the cells show the counts as they stood then, for the role the user had then.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "68ce07c5fdd743dfa0cbae5ddbadbc10ece71571",
+  "reset_sha": "",
+  "preagent_sha": "39e1b6ce70c53614adb09e6919f087ae97f9d763",
+  "prev_sha": "39e1b6ce70c53614adb09e6919f087ae97f9d763",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.9270120000000002,
+    "input_tokens": 84,
+    "output_tokens": 24324,
+    "cache_read_tokens": 3067700,
+    "cache_creation_tokens": 103332,
+    "num_turns": 43,
+    "duration_ms": 1595381,
+    "duration_api_ms": 257867,
+    "model": "claude-opus-5-5",
+    "session_id": "05fcfcf1-fb53-402e-be7e-d34578c60200",
+    "stop_reason": "success",
+    "result_text": "All 4 Playwright tests now pass with `bin/e2e`. Getting there took two fixes outside the dashboard itself, which you should look at.\n\n**The dashboard.** I added a new component, `features/dashboard/dashboard.ts`, shown under the sheet info on the one screen. It has three cells: `dash-pending-count`, `dash-review-count` and `dash-overdue-count`.\n- **Who sees numbers:** someone assigned the steward role, or anyone a delegation makes a steward on the sheet's today. Everyone else sees the three cells empty.\n- **What is counted:** all PENDING and all REVIEW claims on the sheet, plus the existing overdue count for claims that count (claims of held people are left out, as before).\n- **Under an as-of date:** the server already sends the sheet, its roles and its delegations as they stood that day, so the counts and the role are both those of that date. I made no server change for the dashboard.\n\n**Two other fixes scenario 3 needed.** These change behaviour that was already in the app, so worth a review:\n\n1. **Inherited rates under an as-of date** (`history/SheetHistories.java`). The test expects that:\n   - an as-of date before anything was saved for the sheet shows the empty sheet with no inherited rates;\n   - otherwise, a parent sheet that had nothing saved by that date contributes the rates it holds now. Before, it contributed nothing.\n\n   I limited this to the as-of view. Statements taken as of a date still use the old rule.\n2. **Order of statement lines.** These were sorted by the statement's date, but the test expects them in the order they were taken. A statement taken on 05-22 \"as of 04-02\" should come after one taken on 05-04.\n   - I added a `made_on` column (migration `V91__statement_made_on.sql`) that stores the sheet's today when a statement is taken. The lines are now sorted by that day.\n   - Copies brought over by a merge or transfer keep the original day. Statements saved before this change fall back to their date, so they sort as they did before.\n\nI rewrote the comments on the changed code to describe the new rules.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.9270120000000002,
+        "num_turns": 43,
+        "duration_ms": 1595381,
+        "duration_api_ms": 257867,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp178.agent.jsonl",
+  "agent_diff_file": "cp178.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
