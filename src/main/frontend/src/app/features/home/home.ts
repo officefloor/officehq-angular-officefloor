@@ -30,11 +30,12 @@ import { ImportRates } from '../rates/import-rates';
 import { ImportOpenings } from '../periods/import-openings';
 import { Settings } from '../settings/settings';
 import { Summary } from '../summary/summary';
+import { SnapshotCompare } from '../snapshots/snapshot-compare';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [Dashboard, DuplicateClaims, AuditViewer, ActivityViewer, ImportRates, ImportOpenings, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkVoid, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Notes, Templates, Pools, Crews, Header, People, Periods, Rates, Settings, Summary],
+  imports: [Dashboard, DuplicateClaims, AuditViewer, ActivityViewer, ImportRates, ImportOpenings, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkVoid, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Notes, Templates, Pools, Crews, Header, People, Periods, Rates, Settings, Summary, SnapshotCompare],
   template: `
     @if (session.user(); as user) {
       <app-header />
@@ -117,6 +118,7 @@ import { Summary } from '../summary/summary';
             <p role="alert" data-testid="asof-error">{{ asOfError() }}</p>
           }
           <app-summary />
+          <app-snapshot-compare />
           <app-settings />
           <app-delegations />
           <app-holidays />
