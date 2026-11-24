@@ -19,14 +19,42 @@ public class PersonStore {
     }
 
     public List<Person> list(String sheetId) {
-        return jdbc.query("SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? ORDER BY id",
+        List<Person> people = jdbc.query(
+                "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? ORDER BY id",
                 PersonStore::row, sheetId);
+        java.util.Map<Long, List<Long>> patrons = new java.util.HashMap<>();
+        jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY created_at, patron_id",
+                (java.sql.ResultSet rs) -> {
+                    patrons.computeIfAbsent(rs.getLong("person_id"), k -> new java.util.ArrayList<>())
+                            .add(rs.getLong("patron_id"));
+                }, sheetId);
+        return people.stream().map(p -> withPatrons(p, patrons.getOrDefault(p.id(), List.of()))).toList();
+    }
+
+    private static Person withPatrons(Person p, List<Long> patrons) {
+        return new Person(p.id(), p.name(), p.grade(), p.version(), p.retiredFrom(), p.held(), List.copyOf(patrons));
+    }
+
+    private List<Long> patronsOf(String sheetId, long id) {
+        return jdbc.queryForList("SELECT patron_id FROM person_patron WHERE sheet_id = ? AND person_id = ?"
+                + " ORDER BY created_at, patron_id", Long.class, sheetId, id);
+    }
+
+    /** Name {@code patronId} as a patron of the person; returns the person as now stored. */
+    public Person addPatron(String sheetId, long id, long patronId, String user) throws InvalidPersonException {
+        try {
+            jdbc.update("INSERT INTO person_patron (sheet_id, person_id, patron_id, created_by) VALUES (?, ?, ?, ?)",
+                    sheetId, id, patronId, user);
+        } catch (DuplicateKeyException e) {
+            throw new InvalidPersonException("That person is already a patron.");
+        }
+        return find(sheetId, id);
     }
 
     private static Person row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         java.sql.Date retired = rs.getDate("retired_from");
         return new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
-                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean("held"));
+                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean("held"), List.of());
     }
 
     /** The person as stored on the sheet; null when no such person is on it. */
@@ -34,7 +62,7 @@ public class PersonStore {
         List<Person> found = jdbc.query(
                 "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? AND id = ?",
                 PersonStore::row, sheetId, id);
-        return found.isEmpty() ? null : found.get(0);
+        return found.isEmpty() ? null : withPatrons(found.get(0), patronsOf(sheetId, id));
     }
 
     /** The person on the sheet with this name, ignoring case; null when there is none. */
@@ -42,7 +70,7 @@ public class PersonStore {
         List<Person> found = jdbc.query(
                 "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
                 PersonStore::row, sheetId, name);
-        return found.isEmpty() ? null : found.get(0);
+        return found.isEmpty() ? null : withPatrons(found.get(0), patronsOf(sheetId, found.get(0).id()));
     }
 
     static final String NAME_IN_USE = "That name is already in use on this sheet.";
@@ -73,7 +101,7 @@ public class PersonStore {
             throw new InvalidPersonException(NAME_IN_USE);
         }
         long id = Objects.requireNonNull(keys.getKey()).longValue();
-        return new Person(id, in.name(), in.grade(), 0, null, false);
+        return new Person(id, in.name(), in.grade(), 0, null, false, List.of());
     }
 
     /** Update a person on the sheet if it is still at {@code version}, raising its version by one;
@@ -97,7 +125,7 @@ public class PersonStore {
             if (now == null) return null;
             throw new PersonConflictException(now);
         }
-        return new Person(id, in.name(), in.grade(), version + 1, current.retiredFrom(), current.held());
+        return new Person(id, in.name(), in.grade(), version + 1, current.retiredFrom(), current.held(), current.patrons());
     }
 
     /** Retire the person on the sheet from {@code from}; null when no such person is on it. */

@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/people/{personId}/patrons: name another person on the sheet as a patron.
+add:
+  class: net.officefloor.hq.app.person.AddPatron
+  govern: [ transaction ]

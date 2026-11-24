@@ -5,7 +5,7 @@ import { PersonForm } from './person-form';
 import { QuickAdd } from './quick-add';
 import { Rates, claimDueCents } from '../rates/rates';
 import { Settings } from '../settings/settings';
-import { People } from './people';
+import { People, Person } from './people';
 import { Statements } from './statements';
 import { Session, errorMessage } from '../../core/session';
 
@@ -43,6 +43,8 @@ import { Session, errorMessage } from '../../core/session';
             <th scope="col">On hold</th>
             <th scope="col">Overdue</th>
             <th scope="col">Overdue total</th>
+            <th scope="col">Patrons</th>
+            <th scope="col">Backing</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -62,13 +64,15 @@ import { Session, errorMessage } from '../../core/session';
               <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
               <td data-testid="person-overdue-count">{{ overdueOf(p.id).count }}</td>
               <td data-testid="person-overdue-total">{{ money(overdueOf(p.id).cents) }}</td>
+              <td data-testid="person-patrons">{{ patronNames(p) }}</td>
+              <td data-testid="person-backing">{{ backing(p) }}</td>
               <td><app-person-claims [personId]="p.id" [personName]="p.name" [grade]="p.grade" /></td>
               <td>
                 <button
                   type="button"
                   [attr.data-testid]="'person-edit-' + p.id"
                   [attr.aria-label]="'Edit ' + p.name"
-                  (click)="rowError.set(null); form.open(p)"
+                  (click)="rowError.set(null); clearPatronError(p.id); form.open(p)"
                 >
                   Edit
                 </button>
@@ -108,6 +112,27 @@ import { Session, errorMessage } from '../../core/session';
                 >
                   {{ p.held ? 'Release' : 'Hold' }}
                 </button>
+                <label>
+                  <span class="visually-hidden">Patron for {{ p.name }}</span>
+                  <select data-testid="person-patron-select" #patronSelect (change)="clearPatronError(p.id)">
+                    <option value="">Choose a patron</option>
+                    @for (o of patronOptions(p); track o.id) {
+                      <option [value]="o.id">{{ o.name }}</option>
+                    }
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  data-testid="person-patron-add"
+                  [attr.aria-label]="'Add patron for ' + p.name"
+                  [disabled]="patroning() === p.id"
+                  (click)="addPatron(p.id, patronSelect)"
+                >
+                  Add patron
+                </button>
+                @if (patronError()?.id === p.id) {
+                  <p role="alert" data-testid="person-patron-error">{{ patronError()?.message }}</p>
+                }
                 @if (rowError()?.id === p.id) {
                   <p role="alert" data-testid="person-error">{{ rowError()?.message }}</p>
                 }
@@ -131,6 +156,62 @@ export class PeopleList {
   protected readonly stating = signal<number | null>(null);
   protected readonly retiring = signal<number | null>(null);
   protected readonly holding = signal<number | null>(null);
+  /** The refusal of the last patron added on a person's row, shown on that row. */
+  protected readonly patronError = signal<{ id: number; message: string } | null>(null);
+  protected readonly patroning = signal<number | null>(null);
+
+  private readonly byId = computed(() => new Map(this.people.list().map((p) => [p.id, p])));
+
+  /** The other people on the sheet the person could still name as a patron. */
+  protected patronOptions(p: Person): Person[] {
+    return this.people.list().filter((o) => o.id !== p.id && !p.patrons.includes(o.id));
+  }
+
+  /** The person's patrons' names, sorted, comma and space separated. */
+  protected patronNames(p: Person): string {
+    const byId = this.byId();
+    return p.patrons
+      .map((id) => byId.get(id)?.name)
+      .filter((n): n is string => !!n)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .join(', ');
+  }
+
+  /** The person's patrons' due-totals added up, skipping n/a; 0.00 with no patrons. */
+  protected backing(p: Person): string {
+    const totals = this.dueTotals();
+    let sum = 0;
+    for (const id of p.patrons) {
+      const v = totals.get(id);
+      if (v !== null && v !== undefined) sum += v;
+    }
+    return money(sum);
+  }
+
+  protected clearPatronError(personId: number): void {
+    if (this.patronError()?.id === personId) this.patronError.set(null);
+  }
+
+  /** Name the chosen person as a patron; a refusal is shown on the row. */
+  protected async addPatron(personId: number, select: HTMLSelectElement): Promise<void> {
+    if (this.patroning() !== null) return;
+    this.patronError.set(null);
+    this.rowError.set(null);
+    const patronId = Number(select.value);
+    if (!select.value || !Number.isFinite(patronId)) {
+      this.patronError.set({ id: personId, message: 'Choose a patron.' });
+      return;
+    }
+    this.patroning.set(personId);
+    try {
+      await this.people.addPatron(personId, patronId);
+      select.value = '';
+    } catch (err) {
+      this.patronError.set({ id: personId, message: errorMessage(err, 'Could not add the patron.') });
+    } finally {
+      this.patroning.set(null);
+    }
+  }
 
   /** The people listed: retired people only when "show retired" is on. Totals count everyone. */
   protected readonly shown = computed(() =>
@@ -149,6 +230,7 @@ export class PeopleList {
   protected async retire(personId: number, date: string): Promise<void> {
     if (this.retiring() !== null) return;
     this.rowError.set(null);
+    this.clearPatronError(personId);
     this.retiring.set(personId);
     try {
       await this.people.retire(personId, date.trim());
@@ -163,6 +245,7 @@ export class PeopleList {
   protected async toggleHold(personId: number): Promise<void> {
     if (this.holding() !== null) return;
     this.rowError.set(null);
+    this.clearPatronError(personId);
     this.holding.set(personId);
     try {
       await this.people.toggleHold(personId);
@@ -177,6 +260,7 @@ export class PeopleList {
   protected async statement(personId: number): Promise<void> {
     if (this.stating() !== null) return;
     this.rowError.set(null);
+    this.clearPatronError(personId);
     this.stating.set(personId);
     try {
       await this.statements.take(personId);

@@ -17,6 +17,8 @@ export interface Person {
   retiredFrom: string | null;
   /** Whether the person is on hold: their OPEN claims then count in no live total. */
   held: boolean;
+  /** The ids of the other people on the sheet this person has named as patrons. */
+  patrons: number[];
 }
 
 /** An edit refused because someone else saved the person since the editor loaded it. */
@@ -118,6 +120,15 @@ export class People {
     const sheet = this.requireSheet();
     const p = await firstValueFrom(
       this.http.put<Person>(`${this.url(sheet)}/${id}/hold`, { user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) this.replace(p);
+  }
+
+  /** Name another person on the sheet as the person's patron. */
+  async addPatron(id: number, patronId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    const p = await firstValueFrom(
+      this.http.post<Person>(`${this.url(sheet)}/${id}/patrons`, { patronId, user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) this.replace(p);
   }
