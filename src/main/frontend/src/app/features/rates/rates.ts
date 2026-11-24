@@ -86,7 +86,8 @@ export function addDays(date: string, days: number): string {
 
 /** The late charge in cents on an OPEN or PENDING claim past its due-by whose figure is {@code figure}:
  *  for each full 30 days it is overdue, the late percent in force on that boundary date (the due-by
- *  plus 30, 60, 90 ... days, the due-by here being the one with the grade's grace — see lateFrom) of the figure, rounded as the policy date says, the charges added up; else 0.
+ *  plus 30, 60, 90 ... days, the due-by here being the one with the grade's grace — see lateFrom) of the figure plus the charges of the boundaries before it (compounding), each
+ *  rounded as the policy date says, the charges added up; else 0.
  *  It is never bound by a statement: it follows the sheet's today. A correction carries none. */
 export function lateCents(c: Claim, grade: string, figure: number, late: LateTerms): number {
   const from = lateFrom(c, grade, late);
@@ -96,7 +97,7 @@ export function lateCents(c: Claim, grade: string, figure: number, late: LateTer
   let sum = 0;
   for (let k = 1; k <= periods; k++) {
     const bp = late.bpOn(addDays(from, 30 * k));
-    if (bp !== 0) sum += dueCents(figure, bp, halfUp);
+    if (bp !== 0) sum += dueCents(figure + sum, bp, halfUp);
   }
   return sum;
 }

@@ -26,7 +26,7 @@ export interface SheetSettings {
   /** The terms in days: a claim's due-by is its date plus these. */
   terms: number;
   /** The late percent with two decimals: an overdue claim's due gains this share of its figure
-   *  for every full 30 days it is overdue. */
+   *  plus the charges already added, for every full 30 days it is overdue (compounding). */
   latePct: string;
   /** The policy date (yyyy-mm-dd), blank when unset (the sheet's today then serves): a claim
    *  dated before it rounds half up, one on or after it half to even. */

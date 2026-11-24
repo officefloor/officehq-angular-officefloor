@@ -43,7 +43,8 @@ final class Dues {
     /** The late charge in cents on a claim whose figure is {@code figure}: when it is OPEN or PENDING and past its
      *  due-by (fixed when it was created) on {@code today}, for each full 30 days it is overdue, the late
      *  percent in force on that boundary date (the due-by plus 30, 60, 90 ... days; hundredths of a
-     *  percent) of the figure, rounded as the policy date says, the charges added up; else 0. The due-by
+     *  percent) of the figure plus the charges of the boundaries before it (compounding), each rounded
+     *  as the policy date says, the charges added up; else 0. The due-by
      *  here is the one the late rules go by (see {@link #lateFrom}). */
     static long late(Claim c, String grade, Long figure, LocalDate today, DatedSettings dated, LocalDate policy) {
         if (correction(c)) return 0;
@@ -55,7 +56,7 @@ final class Dues {
         long sum = 0;
         for (long k = 1; k <= periods; k++) {
             long bp = dated.latePctOn(dueBy.plusDays(30 * k).toString());
-            if (bp != 0) sum += round(c, policy, figure * bp);
+            if (bp != 0) sum += round(c, policy, (figure + sum) * bp);
         }
         return sum;
     }
