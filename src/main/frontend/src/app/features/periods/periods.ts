@@ -9,6 +9,9 @@ export interface Period {
   from: string;
   /** yyyy-mm-dd, inclusive. */
   to: string;
+  closed: boolean;
+  /** The due-total fixed when the period was closed; null while open. */
+  closedTotal: string | null;
 }
 
 /** The period whose dates contain the date; undefined when none does. */
@@ -55,6 +58,23 @@ export class Periods {
     const p = await firstValueFrom(
       this.http.post<Period>(this.url(sheet), { name, from, to, user: this.session.user() ?? '' }),
     );
+    this.put(sheet, p);
+  }
+
+  /** Close a period, fixing its due-total; refused when it is already closed. */
+  async close(name: string): Promise<void> {
+    const sheet = this.session.sheetId();
+    if (!sheet) throw new Error('No sheet loaded.');
+    const p = await firstValueFrom(
+      this.http.put<Period>(`${this.url(sheet)}/${encodeURIComponent(name)}`, {
+        action: 'close',
+        user: this.session.user() ?? '',
+      }),
+    );
+    this.put(sheet, p);
+  }
+
+  private put(sheet: string, p: Period): void {
     if (this.session.sheetId() === sheet) {
       this.list.update((l) =>
         [...l.filter((x) => x.name !== p.name), p].sort((a, b) => a.from.localeCompare(b.from)),

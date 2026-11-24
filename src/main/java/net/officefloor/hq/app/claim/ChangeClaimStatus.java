@@ -1,6 +1,8 @@
 package net.officefloor.hq.app.claim;
 
+import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.period.PeriodStore;
 import net.officefloor.hq.app.statement.Rollup;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -12,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public class ChangeClaimStatus {
     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
-            @RequestBody ClaimStatusRequest request, ClaimStore store, Audit audit, Rollup rollup,
+            @RequestBody ClaimStatusRequest request, ClaimStore store, PeriodStore periods, Audit audit, Rollup rollup,
             ObjectResponse<Claim> response) throws InvalidClaimException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String user = request == null || request.user() == null ? "" : request.user().trim();
@@ -26,6 +28,7 @@ public class ChangeClaimStatus {
         }
         Claim claim = store.find(sheet, id);
         if (claim == null) throw new InvalidClaimException("No such claim on this sheet.");
+        ClaimGuard.notClosed(periods, sheet, LocalDate.parse(claim.date()));
         String from = claim.status();
         String to;
         String event;

@@ -1,0 +1,4 @@
+# PUT /api/sheets/{sheetId}/periods/{name}: close a period, fixing its due-total at that moment.
+close:
+  class: net.officefloor.hq.app.period.ClosePeriod
+  govern: [ transaction ]

@@ -82,6 +82,24 @@ public class Rollup {
         return new Snapshot(out, TakeStatement.money(claimedTotal), TakeStatement.money(dueTotal));
     }
 
+    /** The due-total of the claims that count (OPEN and SETTLED) dated from {@code from} to {@code to}
+     *  (yyyy-mm-dd, inclusive), in cents; a claim with no figure adds nothing. */
+    public long dueCentsBetween(String sheetId, String from, String to) {
+        List<Rate> rateList = rates.list(sheetId);
+        Map<Long, String> grades = new HashMap<>();
+        for (Person p : people.list(sheetId)) grades.put(p.id(), p.grade());
+        long total = 0;
+        for (Claim c : claims.list(sheetId)) {
+            if (!"OPEN".equals(c.status()) && !"SETTLED".equals(c.status())) continue;
+            if (c.date().compareTo(from) < 0 || c.date().compareTo(to) > 0) continue;
+            String grade = grades.get(c.personId());
+            if (grade == null) continue;
+            Long cents = Dues.figure(c, grade, rateList);
+            if (cents != null) total += cents;
+        }
+        return total;
+    }
+
     /** Record the figures that moved since {@code before}; nothing when none did. */
     public void audit(String sheetId, String user, Snapshot before) {
         Snapshot after = snapshot(sheetId);

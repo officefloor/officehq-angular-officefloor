@@ -31,6 +31,8 @@ import { Periods, periodOf } from './periods';
             <th scope="col">From</th>
             <th scope="col">To</th>
             <th scope="col">Due total</th>
+            <th scope="col">Closed</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -39,7 +41,24 @@ import { Periods, periodOf } from './periods';
               <th scope="row" data-testid="period-name">{{ p.name }}</th>
               <td data-testid="period-from">{{ p.from }}</td>
               <td data-testid="period-to">{{ p.to }}</td>
-              <td data-testid="period-due-total">{{ dueTotal(p.name) }}</td>
+              <td data-testid="period-due-total">{{ p.closed && p.closedTotal !== null ? p.closedTotal : dueTotal(p.name) }}</td>
+              <td data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</td>
+              <td>
+                @if (!p.closed) {
+                  <button
+                    type="button"
+                    data-testid="period-close"
+                    [attr.aria-label]="'Close period ' + p.name"
+                    [disabled]="closing() === p.name"
+                    (click)="close(p.name)"
+                  >
+                    Close
+                  </button>
+                }
+                @if (rowError()?.name === p.name) {
+                  <p role="alert" data-testid="period-error">{{ rowError()?.message }}</p>
+                }
+              </td>
             </tr>
           }
         </tbody>
@@ -57,6 +76,8 @@ export class PeriodPanel {
   protected readonly to = signal('');
   protected readonly error = signal('');
   protected readonly busy = signal(false);
+  protected readonly closing = signal<string | null>(null);
+  protected readonly rowError = signal<{ name: string; message: string } | null>(null);
 
   /** Each period's due-total in cents: the due figures of the claims that count (OPEN and SETTLED)
    *  whose date falls in it; a claim with no figure adds nothing. */
@@ -78,6 +99,19 @@ export class PeriodPanel {
 
   protected dueTotal(name: string): string {
     return money(this.dueTotals().get(name) ?? 0);
+  }
+
+  protected async close(name: string): Promise<void> {
+    if (this.closing()) return;
+    this.rowError.set(null);
+    this.closing.set(name);
+    try {
+      await this.periods.close(name);
+    } catch (err) {
+      this.rowError.set({ name, message: errorMessage(err, 'Could not close the period.') });
+    } finally {
+      this.closing.set(null);
+    }
   }
 
   protected value(e: Event): string {
