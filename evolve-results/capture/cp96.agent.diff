@@ -1,0 +1,213 @@
+diff --git a/src/main/frontend/src/app/features/settings/holiday-panel.ts b/src/main/frontend/src/app/features/settings/holiday-panel.ts
+index 1f8dbe2a..f171d158 100644
+--- a/src/main/frontend/src/app/features/settings/holiday-panel.ts
++++ b/src/main/frontend/src/app/features/settings/holiday-panel.ts
+@@ -6,7 +6,8 @@ import { Session, errorMessage } from '../../core/session';
+ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+ 
+ /** The sheet's holidays: a claim's due-by, fixed when it is created, counts its terms in business
+- *  days, skipping Saturdays, Sundays and these holidays. Re-read on every sheet load. */
++ *  days, skipping Saturdays, Sundays and these holidays; adding one re-fixes the due-by of every claim
++ *  not SETTLED or VOID due on or after it. Re-read on every sheet load. */
+ @Component({
+   selector: 'app-holiday-panel',
+   template: `
+@@ -88,7 +89,11 @@ export class HolidayPanel {
+       const list = await firstValueFrom(
+         this.http.post<string[]>(this.url(sheet), { date, user: this.session.user() ?? '' }),
+       );
+-      if (seq === this.seq && this.session.sheetId() === sheet) this.holidays.set(list);
++      if (seq === this.seq && this.session.sheetId() === sheet) {
++        this.holidays.set(list);
++        // a new holiday can re-fix claims' due-bys: re-read the sheet's lists and figures
++        this.session.loads.update((n) => n + 1);
++      }
+     } catch (err) {
+       this.error.set(errorMessage(err, 'Could not add the holiday.'));
+     } finally {
+diff --git a/src/main/java/db/migration/V58__claim_terms.java b/src/main/java/db/migration/V58__claim_terms.java
+new file mode 100644
+index 00000000..8e99868f
+--- /dev/null
++++ b/src/main/java/db/migration/V58__claim_terms.java
+@@ -0,0 +1,55 @@
++package db.migration;
++
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.Statement;
++import java.time.LocalDate;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.Map;
++import java.util.Set;
++
++import org.flywaydb.core.api.migration.BaseJavaMigration;
++import org.flywaydb.core.api.migration.Context;
++
++import net.officefloor.hq.app.claim.BusinessDays;
++
++/**
++ * Each claim keeps the terms (in business days) its due-by was fixed with, so the due-by can be
++ * worked out again when a holiday is added. Existing claims take the business days from their date
++ * to their due-by over the sheet's holidays as they stand.
++ */
++public class V58__claim_terms extends BaseJavaMigration {
++
++    @Override
++    public void migrate(Context context) throws Exception {
++        Connection c = context.getConnection();
++        try (Statement s = c.createStatement()) {
++            s.execute("ALTER TABLE claim ADD COLUMN terms_days INT NOT NULL DEFAULT 0");
++        }
++        Map<String, Set<LocalDate>> holidays = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT sheet_id, holiday_date FROM sheet_holiday");
++                ResultSet rs = ps.executeQuery()) {
++            while (rs.next())
++                holidays.computeIfAbsent(rs.getString(1), k -> new HashSet<>()).add(rs.getDate(2).toLocalDate());
++        }
++        try (PreparedStatement ps = c.prepareStatement("SELECT id, sheet_id, claim_date, due_by FROM claim");
++                ResultSet rs = ps.executeQuery();
++                PreparedStatement up = c.prepareStatement("UPDATE claim SET terms_days = ? WHERE id = ?")) {
++            while (rs.next()) {
++                Set<LocalDate> hs = holidays.getOrDefault(rs.getString(2), Set.of());
++                LocalDate date = rs.getDate(3).toLocalDate();
++                LocalDate due = rs.getDate(4).toLocalDate();
++                int n = 0;
++                for (LocalDate d = date.plusDays(1); !d.isAfter(due); d = d.plusDays(1))
++                    if (BusinessDays.isBusinessDay(d, hs)) n++;
++                if (n == 0) continue;
++                up.setInt(1, n);
++                up.setLong(2, rs.getLong(1));
++                up.addBatch();
++            }
++            up.executeBatch();
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index b2df5dbc..668ef1e6 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -291,6 +291,27 @@ public class ClaimStore {
+         return sheet.isEmpty() || sheet.get(0) == null ? 14 : sheet.get(0).intValue();
+     }
+ 
++    /**
++     * A holiday was added on {@code holiday}: every claim on the sheet that is not SETTLED or VOID and
++     * whose due-by is on or after it has its due-by worked out again from its date, with the terms it
++     * was fixed with, over the sheet's holidays as they now stand. Returns how many due-bys moved.
++     */
++    public int refixDueBys(String sheetId, java.time.LocalDate holiday) {
++        record Row(long id, java.time.LocalDate date, int terms, java.time.LocalDate dueBy) {
++        }
++        List<Row> rows = jdbc.query("SELECT id, claim_date, terms_days, due_by FROM claim WHERE sheet_id = ?"
++                + " AND status NOT IN ('SETTLED', 'VOID') AND due_by >= ?",
++                (rs, i) -> new Row(rs.getLong(1), rs.getDate(2).toLocalDate(), rs.getInt(3), rs.getDate(4).toLocalDate()),
++                sheetId, Date.valueOf(holiday));
++        int moved = 0;
++        for (Row r : rows) {
++            java.time.LocalDate due = businessDaysAfter(sheetId, r.date(), r.terms());
++            if (due.equals(r.dueBy())) continue;
++            moved += jdbc.update("UPDATE claim SET due_by = ? WHERE id = ? AND sheet_id = ?", Date.valueOf(due), r.id(), sheetId);
++        }
++        return moved;
++    }
++
+     /** Mark a claim as a late entry: added while its period was soft-closed. */
+     public void markLateEntry(String sheetId, long id) {
+         jdbc.update("UPDATE claim SET late_entry = TRUE WHERE sheet_id = ? AND id = ?", sheetId, id);
+@@ -298,12 +319,13 @@ public class ClaimStore {
+ 
+     /** Add a claim, fixing its due-by: its date plus the terms for its person in force on that date. */
+     public synchronized Claim add(String sheetId, long personId, ClaimInput in) {
+-        java.time.LocalDate dueBy = dueByFor(sheetId, personId, in.date());
++        int terms = termsFor(sheetId, personId, in.date());
++        java.time.LocalDate dueBy = businessDaysAfter(sheetId, in.date(), terms);
+         GeneratedKeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+             PreparedStatement ps = con.prepareStatement(
+-                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, corrects_number, due_by, ref, tags, list_seq)"
+-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
++                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, corrects_number, due_by, ref, tags, terms_days, list_seq)"
++                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
+                     new String[] {"ID"});
+             ps.setString(1, sheetId);
+             ps.setLong(2, personId);
+@@ -315,7 +337,8 @@ public class ClaimStore {
+             ps.setDate(8, Date.valueOf(dueBy));
+             ps.setString(9, in.ref());
+             ps.setString(10, in.tags());
+-            ps.setString(11, sheetId);
++            ps.setInt(11, terms);
++            ps.setString(12, sheetId);
+             return ps;
+         }, keys);
+         long id = Objects.requireNonNull(keys.getKey()).longValue();
+@@ -361,12 +384,13 @@ public class ClaimStore {
+      */
+     public synchronized Claim addSplit(String sheetId, Claim original, long cents, String user) {
+         java.time.LocalDate date = java.time.LocalDate.parse(original.date());
+-        java.time.LocalDate dueBy = dueByFor(sheetId, original.personId(), date);
++        int terms = termsFor(sheetId, original.personId(), date);
++        java.time.LocalDate dueBy = businessDaysAfter(sheetId, date, terms);
+         GeneratedKeyHolder keys = new GeneratedKeyHolder();
+         jdbc.update(con -> {
+             PreparedStatement ps = con.prepareStatement(
+-                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, status, opened_by, due_by, split_from, late_entry, tags, list_seq)"
+-                            + " VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
++                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, status, opened_by, due_by, split_from, late_entry, tags, terms_days, list_seq)"
++                            + " VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
+                     new String[] {"ID"});
+             ps.setString(1, sheetId);
+             ps.setLong(2, original.personId());
+@@ -379,7 +403,8 @@ public class ClaimStore {
+             ps.setString(9, original.number());
+             ps.setBoolean(10, original.lateEntry());
+             ps.setString(11, original.tags().isEmpty() ? null : String.join(",", original.tags()));
+-            ps.setString(12, sheetId);
++            ps.setInt(12, terms);
++            ps.setString(13, sheetId);
+             return ps;
+         }, keys);
+         long id = Objects.requireNonNull(keys.getKey()).longValue();
+diff --git a/src/main/java/net/officefloor/hq/app/settings/AddHoliday.java b/src/main/java/net/officefloor/hq/app/settings/AddHoliday.java
+index b76e40cb..ec01272d 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/AddHoliday.java
++++ b/src/main/java/net/officefloor/hq/app/settings/AddHoliday.java
+@@ -4,16 +4,20 @@ import java.time.LocalDate;
+ import java.time.format.DateTimeParseException;
+ import java.util.List;
+ import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.ClaimStore;
++import net.officefloor.hq.app.statement.Rollup;
+ import net.officefloor.hq.app.sheet.SheetStore;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** POST /api/sheets/{sheetId}/holidays: add a date to the sheet's holidays (a date already on the
+- *  list is refused); returns the sheet's holidays. Existing claims' due-by dates are left as they are. */
++ *  list is refused); returns the sheet's holidays. Every claim not SETTLED or VOID whose due-by is on or
++ *  after the new holiday has its due-by re-fixed from its date with the terms it was fixed with, over
++ *  the holidays now on the sheet; HOLIDAY_ADDED is followed by the figures that moved. */
+ public class AddHoliday {
+     public void add(@PathVariable("sheetId") String sheetId, @RequestBody HolidayRequest request,
+-            SheetStore sheets, SettingsStore settings, HolidayStore store, Audit audit,
++            SheetStore sheets, SettingsStore settings, HolidayStore store, ClaimStore claims, Rollup rollup, Audit audit,
+             ObjectResponse<List<String>> response) throws InvalidSettingException {
+         String sheet = sheetId == null ? "" : sheetId.trim();
+         String text = request == null || request.date() == null ? "" : request.date().trim();
+@@ -29,8 +33,11 @@ public class AddHoliday {
+         } catch (DateTimeParseException e) {
+             throw new InvalidSettingException("Enter a holiday as yyyy-mm-dd.");
+         }
++        Rollup.Snapshot before = rollup.snapshot(sheet);
+         if (!store.add(sheet, date, user)) throw new InvalidSettingException(date + " is already a holiday.");
+         audit.change("HOLIDAY_ADDED", sheet, user, "date=" + date);
++        claims.refixDueBys(sheet, date);
++        rollup.audit(sheet, user, before);
+         response.send(store.list(sheet));
+     }
+ }
