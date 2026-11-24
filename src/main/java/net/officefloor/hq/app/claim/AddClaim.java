@@ -18,6 +18,13 @@ public class AddClaim {
             @RequestBody ClaimRequest request, SheetStore sheets, ClaimStore store, Audit audit, Rollup rollup, PeriodStore periods,
             PersonStore people, SettingsStore roles, ObjectResponse<Claim> response) throws InvalidClaimException {
         String sheet = sheetId == null ? "" : sheetId.trim();
+        response.send(add(sheet, personId, request, sheets, store, audit, rollup, periods, people, roles));
+    }
+
+    /** Add a claim to a person by every rule of the claim form; the claim as stored. */
+    static Claim add(String sheet, String personId, ClaimRequest request, SheetStore sheets, ClaimStore store,
+            Audit audit, Rollup rollup, PeriodStore periods, PersonStore people, SettingsStore roles)
+            throws InvalidClaimException {
         LocalDate today = sheets.today(sheet);
         if (today == null) throw new InvalidClaimException("Load the sheet first.");
         ClaimInput in = ClaimInput.of(request, roles.claimDefaultDate(sheet, today));
@@ -42,6 +49,6 @@ public class AddClaim {
         audit.change("CLAIM_ADDED", sheet, in.user(), saved.addedFields(name));
         saved = LateEntry.record(periods, store, audit, sheet, in.user(), name, saved);
         rollup.audit(sheet, in.user(), before);
-        response.send(saved);
+        return saved;
     }
 }

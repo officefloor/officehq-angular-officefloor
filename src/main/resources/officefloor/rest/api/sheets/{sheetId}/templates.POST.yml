@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/templates: save a claim template (a name saved again is replaced).
+save:
+  class: net.officefloor.hq.app.claim.SaveTemplate
+  govern: [ transaction ]

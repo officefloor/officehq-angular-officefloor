@@ -6,6 +6,7 @@ import { People, Person, gradeOn } from '../people/people';
 import { Periods, periodOf } from '../periods/periods';
 import { Claim, ClaimAction, Claims, deferred, money, overdue } from './claims';
 import { VoidReasons } from '../settings/void-reasons';
+import { Templates } from './templates';
 
 const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
 
@@ -71,6 +72,18 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
       </label>
       <button type="submit" data-testid="claim-form-submit" [disabled]="busy()">
         {{ editing() ? 'Save claim' : 'Add claim' }}
+      </button>
+      <label>
+        Template
+        <select data-testid="claim-template-select" [value]="template()" (change)="template.set(selected($event)); error.set('')">
+          <option value="">Choose a template</option>
+          @for (t of templates.list(); track t.name) {
+            <option [value]="t.name" [selected]="t.name === template()">{{ t.name }}</option>
+          }
+        </select>
+      </label>
+      <button type="button" data-testid="claim-template-add" [disabled]="busy()" (click)="addFromTemplate()">
+        Add from template
       </button>
       @if (error()) {
         <p role="alert" data-testid="claim-form-error">{{ error() }}</p>
@@ -397,6 +410,9 @@ export class PersonClaims {
   protected readonly corrects = signal('');
   protected readonly ref = signal('');
   protected readonly tags = signal('');
+  protected readonly templates = inject(Templates);
+  /** The template chosen to add a claim from. */
+  protected readonly template = signal('');
 
   /** A claim's tags as shown: sorted, comma and space separated. */
   protected tagText(c: Claim): string {
@@ -851,6 +867,26 @@ export class PersonClaims {
       this.reset();
     } catch (err) {
       this.error.set(errorMessage(err, 'Could not save the claim.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** Add a DRAFT claim from the chosen template, with its amount and note as they are now and the
+   *  claim form's default date; a refusal is shown on the claim form. */
+  protected async addFromTemplate(): Promise<void> {
+    if (this.busy()) return;
+    this.error.set('');
+    const name = this.template();
+    if (!name) {
+      this.error.set('Choose a template.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      await this.templates.addClaim(this.personId(), name);
+    } catch (err) {
+      this.error.set(errorMessage(err, 'Could not add the claim from the template.'));
     } finally {
       this.busy.set(false);
     }

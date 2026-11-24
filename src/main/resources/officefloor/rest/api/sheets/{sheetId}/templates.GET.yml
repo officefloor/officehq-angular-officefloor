@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/templates: the sheet's claim templates, by name.
+list:
+  class: net.officefloor.hq.app.claim.ListTemplates
+  govern: [ readonly-transaction ]

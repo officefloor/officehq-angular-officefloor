@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/people/{personId}/template-claims: add a DRAFT claim from a template.
+create:
+  class: net.officefloor.hq.app.claim.AddTemplateClaim
+  govern: [ transaction ]
