@@ -66,8 +66,9 @@ public class TakeStatement {
                 counted++;
                 Long cents = Dues.figure(c, person.gradeOn(c.date()), rateList, dated, policy);
                 if (cents != null) {
-                    // The statement binds the figure; its late charge keeps following the sheet's today.
-                    sum += cents + Dues.late(c, cents, today, dated, policy);
+                    // The statement binds the rate figure; its late charge keeps following the sheet's today,
+                    // and the floor is applied last.
+                    sum += Dues.total(c, person.gradeOn(c.date()), rateList, dated, today, policy);
                     figured = true;
                 }
                 claims.bind(sheet, c.id(), true, cents);

@@ -91,24 +91,26 @@ export function lateCents(c: Claim, figure: number, late: LateTerms): number {
   return sum;
 }
 
-/** A claim's due figure in cents: a settled claim's frozen figure; else the figure its person's
- *  latest statement bound it to; otherwise its amount times its person's grade rate in force on the
- *  claim's date, rounded as the policy date says (see roundsHalfUp) and at least the sheet's floor in force on the claim's date (in cents); undefined when no
- *  figure applies. A settled or bound figure is never moved by the floor; a correction has no floor. */
-export function claimFigureCents(c: Claim, grade: string, rates: Rate[], floorOn: (date: string) => number, policy: string | null): number | undefined {
+/** A claim's figure in cents before its late charge and floor: a settled claim's frozen due; else
+ *  the rate figure its person's latest statement bound it to; otherwise its amount times its person's
+ *  grade rate in force on the claim's date, rounded as the policy date says (see roundsHalfUp);
+ *  undefined when no figure applies. */
+export function claimFigureCents(c: Claim, grade: string, rates: Rate[], policy: string | null): number | undefined {
   if (c.status === 'SETTLED' && c.due !== null) return toCents(c.due);
   if (bound(c)) return c.statedDue === null ? undefined : toCents(c.statedDue);
   const bp = rateOn(rates, grade, c.date);
   if (bp === undefined) return undefined;
-  const due = dueCents(toCents(c.amount), bp, roundsHalfUp(c, policy));
-  return isCorrection(c) ? due : Math.max(due, floorOn(c.date));
+  return dueCents(toCents(c.amount), bp, roundsHalfUp(c, policy));
 }
 
-/** A claim's due in cents: its figure (see claimFigureCents) with its late charge on top (an
- *  overdue claim's; a settled claim's charge is frozen into its figure); undefined when no figure applies. */
+/** A claim's due in cents: a settled claim's frozen due; a correction's figure (no floor, no charge);
+ *  otherwise the greater of the floor in force on its date and its figure (see claimFigureCents) plus
+ *  its late charge; undefined when no figure applies. */
 export function claimDueCents(c: Claim, grade: string, rates: Rate[], floorOn: (date: string) => number, late: LateTerms): number | undefined {
-  const figure = claimFigureCents(c, grade, rates, floorOn, late.policy);
-  return figure === undefined ? undefined : figure + lateCents(c, figure, late);
+  const figure = claimFigureCents(c, grade, rates, late.policy);
+  if (figure === undefined) return undefined;
+  if ((c.status === 'SETTLED' && c.due !== null) || isCorrection(c)) return figure;
+  return Math.max(floorOn(c.date), figure + lateCents(c, figure, late));
 }
 
 /** The active sheet's rates (per grade, one per from-date); re-read on every sheet load. */

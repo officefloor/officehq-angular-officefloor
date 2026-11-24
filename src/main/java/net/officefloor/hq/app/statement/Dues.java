@@ -15,7 +15,7 @@ final class Dues {
 
     /** True when the claim's figure is fixed rather than live: a settled figure or a bound one. */
     static boolean fixed(Claim c) {
-        return ("SETTLED".equals(c.status()) && c.due() != null) || (bound(c) && c.statedDue() != null);
+        return settled(c) || (bound(c) && c.statedDue() != null);
     }
 
     /** True when the claim is bound by its statement: stated, and not PENDING (a pending claim shows its live figure). */
@@ -23,17 +23,20 @@ final class Dues {
         return c.stated() && !"PENDING".equals(c.status());
     }
 
-    /** The claim's due in cents: a settled claim's frozen figure, else the figure a statement bound it
-     *  to, else its amount times its grade's rate in force on its date, rounded as the policy date
-     *  says (see {@link #round}); null when no figure applies. A live figure is at least the sheet's
-     *  floor in force on the claim's date (in cents); a correction's (a negative amount) has no floor. */
+    /** The claim's figure in cents before its late charge and floor: a settled claim's frozen figure,
+     *  else the rate figure a statement bound it to, else its amount times its grade's rate in force on
+     *  its date, rounded as the policy date says (see {@link #round}); null when no figure applies. */
     static Long figure(Claim c, String grade, List<Rate> rates, DatedSettings dated, LocalDate policy) {
-        if ("SETTLED".equals(c.status()) && c.due() != null) return cents(c.due());
+        if (settled(c)) return cents(c.due());
         if (bound(c)) return c.statedDue() == null ? null : cents(c.statedDue());
         Long bp = rateOn(rates, grade, c.date());
         if (bp == null) return null;
-        long due = round(c, policy, cents(c.amount()) * bp);
-        return correction(c) ? due : Math.max(due, dated.floorOn(c.date()));
+        return round(c, policy, cents(c.amount()) * bp);
+    }
+
+    /** True when the claim is settled with a frozen figure. */
+    static boolean settled(Claim c) {
+        return "SETTLED".equals(c.status()) && c.due() != null;
     }
 
     /** The late charge in cents on a claim whose figure is {@code figure}: when it is OPEN or PENDING and past its
@@ -55,11 +58,15 @@ final class Dues {
         return sum;
     }
 
-    /** The claim's due in cents with its late charge on top; null when no figure applies. */
+    /** The claim's due in cents: a settled claim's frozen figure; a correction's figure (no floor, no
+     *  charge); otherwise the greater of the floor in force on its date and its figure plus its late
+     *  charge on {@code today}; null when no figure applies. */
     static Long total(Claim c, String grade, List<Rate> rates, DatedSettings dated, LocalDate today,
             LocalDate policy) {
         Long f = figure(c, grade, rates, dated, policy);
-        return f == null ? null : f + late(c, f, today, dated, policy);
+        if (f == null) return null;
+        if (settled(c) || correction(c)) return f;
+        return Math.max(dated.floorOn(c.date()), f + late(c, f, today, dated, policy));
     }
 
     /** True when the claim is a correction: its amount is negative. A correction carries no late charge. */

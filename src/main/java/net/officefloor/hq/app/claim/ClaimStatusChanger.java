@@ -52,8 +52,7 @@ final class ClaimStatusChanger {
                 boolean pending = false;
                 if (!Role.STEWARD.equals(settings.role(sheet, user))) {
                     Long limit = settings.clerkLimit(sheet);
-                    Long figure = limit == null ? null : rollup.settleFigure(sheet, claim);
-                    Long due = figure == null ? null : figure + rollup.lateCents(sheet, claim, figure);
+                    Long due = limit == null ? null : rollup.settleCents(sheet, claim);
                     pending = due != null && due > limit;
                 }
                 to = pending ? "PENDING" : "SETTLED";
@@ -93,8 +92,7 @@ final class ClaimStatusChanger {
         // The late charge on the figure, as it stands on the sheet's today, is frozen in with it.
         Long fixed = null;
         if ("SETTLED".equals(to)) {
-            Long figure = rollup.settleFigure(sheet, claim);
-            fixed = figure == null ? null : figure + rollup.lateCents(sheet, claim, figure);
+            fixed = rollup.settleCents(sheet, claim);
         }
         boolean changed = "SETTLED".equals(to) ? store.settle(sheet, id, from, user, fixed)
                 : "open".equals(action) ? store.open(sheet, id, user)
@@ -147,8 +145,7 @@ final class ClaimStatusChanger {
         if (claim.proofs() > 0) return;
         Long threshold = settings.proofThresholdOn(sheet, LocalDate.parse(claim.date()));
         if (threshold == null) return;
-        Long figure = rollup.settleFigure(sheet, claim);
-        Long due = figure == null ? null : figure + rollup.lateCents(sheet, claim, figure);
+        Long due = rollup.settleCents(sheet, claim);
         if (due != null && due > threshold)
             throw new InvalidClaimException("The claim's due is above the proof threshold; add a proof first.");
     }
@@ -168,8 +165,7 @@ final class ClaimStatusChanger {
         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
                 claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.roundOn(), claim.dueBy(),
                 claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom());
-        Long figure = rollup.settleFigure(sheet, asOpen);
-        Long fixed = figure == null ? null : figure + rollup.lateCents(sheet, asOpen, figure);
+        Long fixed = rollup.settleCents(sheet, asOpen);
         Rollup.Snapshot before = rollup.snapshot(sheet);
         if (!store.resettle(sheet, id, fixed))
             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");

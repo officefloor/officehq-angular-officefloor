@@ -158,20 +158,14 @@ public class Rollup {
         return out;
     }
 
-    /** The late charge in cents a claim whose figure is {@code figure} carries on the sheet's today
-     *  (0 when it is not overdue or there is no figure). */
-    public long lateCents(String sheetId, Claim c, Long figure) {
-        return Dues.late(c, figure, sheets.today(sheetId), settings.dated(sheetId),
-                settings.policyDate(sheetId));
-    }
-
-    /** The figure in cents settling the claim now would fix before its late charge: the figure a
-     *  statement bound it to, else its live figure; null when no figure applies. */
-    public Long settleFigure(String sheetId, Claim c) {
+    /** The due in cents settling the claim now would freeze: the greater of the floor in force on its
+     *  date and its figure (the rate figure a statement bound it to, else its live rate figure) plus its
+     *  late charge on the sheet's today; a correction's figure alone; null when no figure applies. */
+    public Long settleCents(String sheetId, Claim c) {
         Person p = people.find(sheetId, c.personId());
         if (p == null) return null;
-        return Dues.figure(c, p.gradeOn(c.date()), rates.list(sheetId), settings.dated(sheetId),
-                settings.policyDate(sheetId));
+        return Dues.total(c, p.gradeOn(c.date()), rates.list(sheetId), settings.dated(sheetId),
+                sheets.today(sheetId), settings.policyDate(sheetId));
     }
 
     /** The claim's due as the screen shows it now, with any late charge (two decimals), or n/a. */
