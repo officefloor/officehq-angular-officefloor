@@ -1,0 +1,202 @@
+diff --git a/src/main/frontend/src/app/features/periods/period-panel.ts b/src/main/frontend/src/app/features/periods/period-panel.ts
+index a3bc1a3..4e37b1d 100644
+--- a/src/main/frontend/src/app/features/periods/period-panel.ts
++++ b/src/main/frontend/src/app/features/periods/period-panel.ts
+@@ -56,6 +56,15 @@ import { Periods, periodOf } from './periods';
+                     Close
+                   </button>
+                 }
++                <button
++                  type="button"
++                  data-testid="period-reopen"
++                  [attr.aria-label]="'Reopen period ' + p.name"
++                  [disabled]="closing() === p.name"
++                  (click)="reopen(p.name)"
++                >
++                  Reopen
++                </button>
+                 @if (rowError()?.name === p.name) {
+                   <p role="alert" data-testid="period-error">{{ rowError()?.message }}</p>
+                 }
+@@ -119,6 +128,19 @@ export class PeriodPanel {
+     }
+   }
+ 
++  protected async reopen(name: string): Promise<void> {
++    if (this.closing()) return;
++    this.rowError.set(null);
++    this.closing.set(name);
++    try {
++      await this.periods.reopen(name);
++    } catch (err) {
++      this.rowError.set({ name, message: errorMessage(err, 'Could not reopen the period.') });
++    } finally {
++      this.closing.set(null);
++    }
++  }
++
+   protected value(e: Event): string {
+     return (e.target as HTMLInputElement).value;
+   }
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index 611a440..bc91a2e 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -62,12 +62,21 @@ export class Periods {
+   }
+ 
+   /** Close a period, fixing its due-total; refused when it is already closed. */
+-  async close(name: string): Promise<void> {
++  close(name: string): Promise<void> {
++    return this.act(name, 'close');
++  }
++
++  /** Reopen a closed period, making its due-total live again; a steward only. */
++  reopen(name: string): Promise<void> {
++    return this.act(name, 'reopen');
++  }
++
++  private async act(name: string, action: 'close' | 'reopen'): Promise<void> {
+     const sheet = this.session.sheetId();
+     if (!sheet) throw new Error('No sheet loaded.');
+     const p = await firstValueFrom(
+       this.http.put<Period>(`${this.url(sheet)}/${encodeURIComponent(name)}`, {
+-        action: 'close',
++        action,
+         user: this.session.user() ?? '',
+       }),
+     );
+diff --git a/src/main/java/net/officefloor/hq/app/period/ChangePeriod.java b/src/main/java/net/officefloor/hq/app/period/ChangePeriod.java
+new file mode 100644
+index 0000000..9f7ebec
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/ChangePeriod.java
+@@ -0,0 +1,49 @@
++package net.officefloor.hq.app.period;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.settings.Role;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.SheetStore;
++import net.officefloor.hq.app.statement.Rollup;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * PUT /api/sheets/{sheetId}/periods/{name}: act on a period and return it. "close" fixes its
++ * due-total; "reopen" (a steward only) makes a closed period's due-total live again.
++ */
++public class ChangePeriod {
++    public void change(@PathVariable("sheetId") String sheetId, @PathVariable("name") String name,
++            @RequestBody PeriodActionRequest request, SheetStore sheets, PeriodStore store, SettingsStore settings,
++            Rollup rollup, Audit audit, ObjectResponse<Period> response) throws InvalidPeriodException {
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        String period = name == null ? "" : name.trim();
++        String user = request == null || request.user() == null ? "" : request.user().trim();
++        String action = request == null || request.action() == null ? "" : request.action().trim();
++        if (user.isEmpty()) throw new InvalidPeriodException("Sign in first.");
++        if (!"close".equals(action) && !"reopen".equals(action))
++            throw new InvalidPeriodException("Unknown period action.");
++        if (sheets.today(sheet) == null) throw new InvalidPeriodException("Load the sheet first.");
++        Period p = store.find(sheet, period);
++        if (p == null) throw new InvalidPeriodException("No such period on this sheet.");
++        if ("close".equals(action)) {
++            if (p.closed()) throw new InvalidPeriodException("The period is already closed.");
++            long cents = rollup.dueCentsBetween(sheet, p.from(), p.to());
++            if (!store.close(sheet, period, cents, user))
++                throw new InvalidPeriodException("The period was changed by someone else; reload the sheet.");
++            Period saved = store.find(sheet, period);
++            audit.change("PERIOD_CLOSED", sheet, user, "period=" + saved.name(), "total=" + saved.closedTotal());
++            response.send(saved);
++        } else {
++            if (!Role.STEWARD.equals(settings.role(sheet, user)))
++                throw new InvalidPeriodException("Only a steward can reopen a period.");
++            if (!p.closed()) throw new InvalidPeriodException("The period is not closed.");
++            if (!store.reopen(sheet, period))
++                throw new InvalidPeriodException("The period was changed by someone else; reload the sheet.");
++            Period saved = store.find(sheet, period);
++            audit.change("PERIOD_REOPENED", sheet, user, "period=" + saved.name());
++            response.send(saved);
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java b/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
+deleted file mode 100644
+index 124e93d..0000000
+--- a/src/main/java/net/officefloor/hq/app/period/ClosePeriod.java
++++ /dev/null
+@@ -1,32 +0,0 @@
+-package net.officefloor.hq.app.period;
+-
+-import net.officefloor.hq.app.Audit;
+-import net.officefloor.hq.app.sheet.SheetStore;
+-import net.officefloor.hq.app.statement.Rollup;
+-import net.officefloor.web.ObjectResponse;
+-import org.springframework.web.bind.annotation.PathVariable;
+-import org.springframework.web.bind.annotation.RequestBody;
+-
+-/** PUT /api/sheets/{sheetId}/periods/{name}: close a period, fixing its due-total, and return it. */
+-public class ClosePeriod {
+-    public void close(@PathVariable("sheetId") String sheetId, @PathVariable("name") String name,
+-            @RequestBody PeriodActionRequest request, SheetStore sheets, PeriodStore store, Rollup rollup,
+-            Audit audit, ObjectResponse<Period> response) throws InvalidPeriodException {
+-        String sheet = sheetId == null ? "" : sheetId.trim();
+-        String period = name == null ? "" : name.trim();
+-        String user = request == null || request.user() == null ? "" : request.user().trim();
+-        String action = request == null || request.action() == null ? "" : request.action().trim();
+-        if (user.isEmpty()) throw new InvalidPeriodException("Sign in first.");
+-        if (!"close".equals(action)) throw new InvalidPeriodException("Unknown period action.");
+-        if (sheets.today(sheet) == null) throw new InvalidPeriodException("Load the sheet first.");
+-        Period p = store.find(sheet, period);
+-        if (p == null) throw new InvalidPeriodException("No such period on this sheet.");
+-        if (p.closed()) throw new InvalidPeriodException("The period is already closed.");
+-        long cents = rollup.dueCentsBetween(sheet, p.from(), p.to());
+-        if (!store.close(sheet, period, cents, user))
+-            throw new InvalidPeriodException("The period was changed by someone else; reload the sheet.");
+-        Period saved = store.find(sheet, period);
+-        audit.change("PERIOD_CLOSED", sheet, user, "period=" + saved.name(), "total=" + saved.closedTotal());
+-        response.send(saved);
+-    }
+-}
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodActionRequest.java b/src/main/java/net/officefloor/hq/app/period/PeriodActionRequest.java
+index 008a3d7..6dcd659 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodActionRequest.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodActionRequest.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.period;
+ 
+-/** The body of an action on a period: the action (close) and who takes it. */
++/** The body of an action on a period: the action (close or reopen) and who takes it. */
+ public record PeriodActionRequest(String action, String user) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/period/PeriodStore.java b/src/main/java/net/officefloor/hq/app/period/PeriodStore.java
+index bd292f9..75684f3 100644
+--- a/src/main/java/net/officefloor/hq/app/period/PeriodStore.java
++++ b/src/main/java/net/officefloor/hq/app/period/PeriodStore.java
+@@ -44,6 +44,12 @@ public class PeriodStore {
+                 + " WHERE sheet_id = ? AND name = ? AND closed = FALSE", cents, user, sheetId, name) == 1;
+     }
+ 
++    /** Reopen a closed period, dropping its fixed due-total; false when it is not closed. */
++    public boolean reopen(String sheetId, String name) {
++        return jdbc.update("UPDATE period SET closed = FALSE, closed_cents = NULL, closed_by = NULL"
++                + " WHERE sheet_id = ? AND name = ? AND closed = TRUE", sheetId, name) == 1;
++    }
++
+     /** The name of the closed period whose dates contain the date; null when none does. */
+     public String closedOn(String sheetId, LocalDate date) {
+         List<String> found = jdbc.queryForList("SELECT name FROM period WHERE sheet_id = ? AND closed = TRUE"
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{name}.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{name}.PUT.yml
+index e47a01d..37934d9 100644
+--- a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{name}.PUT.yml
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{name}.PUT.yml
+@@ -1,4 +1,5 @@
+-# PUT /api/sheets/{sheetId}/periods/{name}: close a period, fixing its due-total at that moment.
+-close:
+-  class: net.officefloor.hq.app.period.ClosePeriod
++# PUT /api/sheets/{sheetId}/periods/{name}: close a period, fixing its due-total at that moment, or
++# (a steward only) reopen a closed one, making its due-total live again.
++change:
++  class: net.officefloor.hq.app.period.ChangePeriod
+   govern: [ transaction ]
