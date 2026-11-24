@@ -1,0 +1,73 @@
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 0dd4c17d..7b83f3ce 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -282,6 +282,25 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
+           >
+             Move
+           </button>
++          <label>
++            <span class="visually-hidden">New amount for claim of {{ c.amount }} on {{ c.date }}</span>
++            <input
++              data-testid="claim-inline-amount"
++              inputmode="decimal"
++              placeholder="Amount"
++              [value]="inlineAmounts().get(c.id) ?? ''"
++              (input)="setInlineAmount(c.id, value($event))"
++            />
++          </label>
++          <button
++            type="button"
++            data-testid="claim-inline-save"
++            [attr.aria-label]="'Save amount of claim of ' + c.amount + ' on ' + c.date"
++            [disabled]="acting() === c.id"
++            (click)="saveInline(c)"
++          >
++            Save amount
++          </button>
+           <button
+             type="button"
+             data-testid="claim-edit"
+@@ -433,6 +452,42 @@ export class PersonClaims {
+   }
+ 
+   /** The amount typed to split off each claim, by claim id. */
++  protected readonly inlineAmounts = signal<ReadonlyMap<number, string>>(new Map());
++
++  protected setInlineAmount(id: number, amount: string): void {
++    if (this.rowError()?.id === id) this.rowError.set(null);
++    this.inlineAmounts.update((m) => new Map(m).set(id, amount));
++  }
++
++  /** Change a DRAFT claim's amount in its row, by the claim form's rules (keeping its date, note and
++   *  correction); a refusal is shown on the row. */
++  protected async saveInline(c: Claim): Promise<void> {
++    if (this.acting() !== null) return;
++    this.rowError.set(null);
++    const amount = (this.inlineAmounts().get(c.id) ?? '').trim();
++    if (!amount) {
++      this.rowError.set({ id: c.id, message: 'Enter an amount.' });
++      return;
++    }
++    if (!AMOUNT.test(amount)) {
++      this.rowError.set({ id: c.id, message: 'Enter an amount with up to two decimals.' });
++      return;
++    }
++    this.acting.set(c.id);
++    try {
++      await this.claims.edit(c.id, { amount, date: c.date, note: c.note, corrects: c.corrects ?? '' });
++      this.inlineAmounts.update((m) => {
++        const next = new Map(m);
++        next.delete(c.id);
++        return next;
++      });
++    } catch (err) {
++      this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not save the claim.') });
++    } finally {
++      this.acting.set(null);
++    }
++  }
++
+   protected readonly splitAmounts = signal<ReadonlyMap<number, string>>(new Map());
+ 
+   protected setSplitAmount(id: number, amount: string): void {
