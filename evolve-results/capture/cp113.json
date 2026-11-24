@@ -1,0 +1,64 @@
+{
+  "checkpoint": 113,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp113_import-people",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "People can be pasted in as lines of name,grade,terms,contact into an import box (the last two may\nbe absent or blank). Every line is checked first with exactly the person form's rules (names, aliases,\ncontacts, grades, terms; a name or contact repeated within the paste is an error): if any line\nfails, an error shows on the box and nothing is imported; otherwise every person is added in order,\neach as the form would add them (PERSON_ADDED with the same fields). Show how many were added.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nPeople can be pasted in as lines of name,grade,terms,contact into an import box (the last two may\nbe absent or blank). Every line is checked first with exactly the person form's rules (names, aliases,\ncontacts, grades, terms; a name or contact repeated within the paste is an error): if any line\nfails, an error shows on the box and nothing is imported; otherwise every person is added in order,\neach as the form would add them (PERSON_ADDED with the same fields). Show how many were added.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "049f578235e51351b4be85bf68430af2e7897ff8",
+  "reset_sha": "",
+  "preagent_sha": "96da69193b32d91eda8957c674b118cd9e8143fc",
+  "prev_sha": "96da69193b32d91eda8957c674b118cd9e8143fc",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6579252000000001,
+    "input_tokens": 32,
+    "output_tokens": 7689,
+    "cache_read_tokens": 620966,
+    "cache_creation_tokens": 47478,
+    "num_turns": 16,
+    "duration_ms": 264635,
+    "duration_api_ms": 68728,
+    "model": "claude-opus-5-5",
+    "session_id": "ba7dc125-83a5-4c19-9859-2438462e552a",
+    "stop_reason": "success",
+    "result_text": "I've added the people import box, and `bin/e2e` now passes all 4 tests in the spec.\n\n**How it behaves:**\n- You paste lines of `name,grade,terms,contact`; the last two can be left out or blank. Blank lines are skipped.\n- Every line is checked before anything is written, using the same rules as the person form. A line is refused if:\n  - the name is empty or too long\n  - the grade isn't A, B or C\n  - the terms aren't a whole number of days\n  - the name is already used as a name or alias on this sheet, or anywhere in the sheet's tree\n  - the contact is already in use (contacts are compared ignoring case)\n  - the line has more than four fields\n  - the name or contact appears twice in the paste (names compared ignoring case)\n- If any line fails, the box shows an error starting with the line number (e.g. \"Line 2: \u2026\") and nothing is added. An empty paste, a viewer, or an archived sheet is refused the same way.\n- Otherwise each person is added in order, with the same `PERSON_ADDED` audit record and running-total (`ROLLUP`) record as the form writes. The box then shows how many were added.\n\n**What changed:**\n- **Server:**\n  - New endpoint `POST /api/sheets/{sheetId}/people/import`, in `person/ImportPeople.java` and `ImportRequest.java` with the route file `rest/api/sheets/{sheetId}/people/import.POST.yml`.\n  - In `PersonStore`, I moved the \"name or contact already in use\" checks out of `add` into a new `checkAdd` method. The import uses it to check every line up front, and `add` still calls it, so the person form behaves exactly as before.\n- **Front end:** a new `people/import-people.ts` component, placed in the people list below quick-add. It adds the new people to the list straight away.\n\nNo database change was needed.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6579252000000001,
+        "num_turns": 16,
+        "duration_ms": 264635,
+        "duration_api_ms": 68728,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp113.agent.jsonl",
+  "agent_diff_file": "cp113.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
