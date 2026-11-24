@@ -1,0 +1,74 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 2bedfcf..964a58f 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -643,6 +643,8 @@ export interface PeriodDto {
+   classicDueTotal: string;
+   /** 'yes' while a steward has locked the period (it then cannot be reopened); else 'no'. */
+   locked: 'yes' | 'no';
++  /** How many claims belong to the period, VOID and DELETED ones left out. */
++  claimsCount: number;
+ }
+ 
+ export interface PeriodInput {
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index 39f3bd4..21d4cca 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -23,6 +23,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+             <th scope="col">Fiscal year</th>
+             <th scope="col">Open-claim cap</th>
+             <th scope="col">Locked</th>
++            <th scope="col">Claims</th>
+             <th scope="col">Actions</th>
+           </tr>
+         </thead>
+@@ -37,6 +38,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
+               <td data-testid="period-fy">{{ p.fy }}</td>
+               <td data-testid="period-cap">{{ p.cap }}</td>
+               <td data-testid="period-locked">{{ p.locked }}</td>
++              <td data-testid="period-claims-count">{{ p.claimsCount }}</td>
+               <td>
+                 @if (p.closed !== 'yes') {
+                   <button
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+index 72a5272..959679e 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetResponse.java
+@@ -162,9 +162,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+     }
+ 
+     /** One of the sheet's periods: its name, from and to dates, due-total with two decimals (the sum of
+-     *  its people's figures for it, fixed when it was closed, once closed) and closed (yes/no, or soft while soft-closed) and fy (FY<yyyy>, the fiscal year its from-date falls in) and cap (its cap on open claims per person, "" when none). */
++     *  its people's figures for it, fixed when it was closed, once closed) and closed (yes/no, or soft while soft-closed) and fy (FY<yyyy>, the fiscal year its from-date falls in) and cap (its cap on open claims per person, "" when none) and claimsCount (how many claims belong to it, VOID and DELETED left out). */
+     public record PeriodRow(String name, String from, String to, String dueTotal, String closed, String fy, String cap,
+-            String classicDueTotal, String locked) {
++            String classicDueTotal, String locked, int claimsCount) {
+     }
+ 
+     /** One of the sheet's rates: its grade, from-date ("" when none) and percent with two decimals and to-date ("" when none), and how many
+@@ -231,7 +231,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+                                         .reduce(BigDecimal.ZERO, BigDecimal::add)).setScale(2).toPlainString(),
+                         pd.isSoftClosed() ? "soft" : pd.isClosed() ? "yes" : "no", sheet.fiscalYearOf(pd.getFrom()),
+                         pd.getCap() == null ? "" : pd.getCap().toString(),
+-                        classicPeriodDue(withPeriods, pd, today).toPlainString(), pd.isLocked() ? "yes" : "no"))
++                        classicPeriodDue(withPeriods, pd, today).toPlainString(), pd.isLocked() ? "yes" : "no",
++                        periodClaimsCount(withPeriods, pd)))
+                 .toList();
+         return new SheetResponse(sheet.getId(), sheet.getToday().toString(), shown,
+                 shown.stream().map(p -> new BigDecimal(p.claimed())).reduce(BigDecimal.ZERO, BigDecimal::add)
+@@ -626,6 +627,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
+         return livePeriodDue(person, period, today);
+     }
+ 
++    /** How many claims belong to the period (their period is it), leaving out VOID and DELETED ones. */
++    private static int periodClaimsCount(List<PersonResponse> people, Period period) {
++        return (int) people.stream().flatMap(p -> p.claims().stream())
++                .filter(c -> period.getName().equals(c.period()) && !"VOID".equals(c.status())
++                        && !"DELETED".equals(c.status()))
++                .count();
++    }
++
+     /** The classic due-total of the period: fixed when it was closed (each person's figure added up),
+      *  else the due of every person's claims in it that count by the status they have now (OPEN,
+      *  SETTLED and PENDING), each at the due shown now, skipping n/a. */
