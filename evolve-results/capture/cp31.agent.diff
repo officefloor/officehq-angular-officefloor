@@ -1,0 +1,331 @@
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 694663b..b1c138f 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -7,11 +7,12 @@ import { PeopleList } from '../people/people-list';
+ import { RatePanel } from '../rates/rate-panel';
+ import { PeriodPanel } from '../periods/period-panel';
+ import { SettingsPanel } from '../settings/settings-panel';
++import { SummaryPanel } from '../summary/summary-panel';
+ 
+ // The one screen: sign in by name, then choose a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [SignIn, SheetPicker, SheetToday, RatePanel, PeriodPanel, SettingsPanel, PeopleList],
++  imports: [SignIn, SheetPicker, SheetToday, RatePanel, PeriodPanel, SettingsPanel, PeopleList, SummaryPanel],
+   template: `
+     @if (session.user(); as user) {
+       <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
+@@ -22,6 +23,7 @@ import { SettingsPanel } from '../settings/settings-panel';
+         <app-period-panel />
+         <app-settings-panel />
+         <app-people-list />
++        <app-summary-panel />
+       }
+     } @else {
+       <app-sign-in />
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index a4fc011..55f12b5 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -7,6 +7,7 @@ import { Rates, claimDueCents } from '../rates/rates';
+ import { Settings } from '../settings/settings';
+ import { People, Person, gradeOn } from './people';
+ import { Statements } from './statements';
++import { DueTotals } from '../summary/due-totals';
+ import { Session, errorMessage } from '../../core/session';
+ 
+ /** The sheet's people in the order they were added, each with an edit button, their claims and
+@@ -275,32 +276,8 @@ export class PeopleList {
+   private readonly settings = inject(Settings);
+   protected readonly total = computed(() => money(this.claims.totalCents()));
+ 
+-  /** Each person's due-total in cents: the sum of the due figures of their claims that count
+-   *  (OPEN and SETTLED), 0 with none; null (n/a) when their grade in force today has no rate
+-   *  and none of those claims has a figure. */
+-  private readonly dueTotals = computed(() => {
+-    const rates = this.rates.list();
+-    const floor = this.settings.floorCents();
+-    const late = this.settings.late();
+-    const current = this.rates.current();
+-    const byPerson = this.claims.byPerson();
+-    const out = new Map<number, number | null>();
+-    const held = this.people.heldIds();
+-    for (const p of this.people.list()) {
+-      let sum = 0;
+-      let figured = false;
+-      for (const c of byPerson.get(p.id) ?? []) {
+-        if (!counts(c, held)) continue;
+-        const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late);
+-        if (cents === undefined) continue;
+-        sum += cents;
+-        // a claim with a figure (its grade on its date had a rate, or the figure is fixed) shows the total
+-        figured = true;
+-      }
+-      out.set(p.id, current.has(gradeOn(p, this.session.today())) || figured ? sum : null);
+-    }
+-    return out;
+-  });
++  /** Each person's due-total in cents; null (n/a) as the shared due-totals say. */
++  private readonly dueTotals = inject(DueTotals).byPerson;
+ 
+   private readonly session = inject(Session);
+   protected readonly money = money;
+diff --git a/src/main/frontend/src/app/features/periods/period-panel.ts b/src/main/frontend/src/app/features/periods/period-panel.ts
+index 4e37b1d..86cb898 100644
+--- a/src/main/frontend/src/app/features/periods/period-panel.ts
++++ b/src/main/frontend/src/app/features/periods/period-panel.ts
+@@ -1,10 +1,7 @@
+-import { Component, computed, inject, signal } from '@angular/core';
++import { Component, inject, signal } from '@angular/core';
+ import { errorMessage } from '../../core/session';
+-import { Claims, counts, money } from '../claims/claims';
+-import { People, gradeOn } from '../people/people';
+-import { Rates, claimDueCents } from '../rates/rates';
+-import { Settings } from '../settings/settings';
+-import { Periods, periodOf } from './periods';
++import { DueTotals } from '../summary/due-totals';
++import { Periods } from './periods';
+ 
+ /** The sheet's periods with each one's due-total, and the form that adds a period. */
+ @Component({
+@@ -42,7 +39,7 @@ import { Periods, periodOf } from './periods';
+               <th scope="row" data-testid="period-name">{{ p.name }}</th>
+               <td data-testid="period-from">{{ p.from }}</td>
+               <td data-testid="period-to">{{ p.to }}</td>
+-              <td data-testid="period-due-total">{{ p.closed && p.closedTotal !== null ? p.closedTotal : dueTotal(p.name) }}</td>
++              <td data-testid="period-due-total">{{ dueTotals.periodShown(p) }}</td>
+               <td data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</td>
+               <td>
+                 @if (!p.closed) {
+@@ -78,10 +75,7 @@ import { Periods, periodOf } from './periods';
+ })
+ export class PeriodPanel {
+   protected readonly periods = inject(Periods);
+-  private readonly claims = inject(Claims);
+-  private readonly people = inject(People);
+-  private readonly rates = inject(Rates);
+-  private readonly settings = inject(Settings);
++  protected readonly dueTotals = inject(DueTotals);
+   protected readonly name = signal('');
+   protected readonly from = signal('');
+   protected readonly to = signal('');
+@@ -90,31 +84,6 @@ export class PeriodPanel {
+   protected readonly closing = signal<string | null>(null);
+   protected readonly rowError = signal<{ name: string; message: string } | null>(null);
+ 
+-  /** Each period's due-total in cents: the due figures of the claims that count (OPEN and SETTLED)
+-   *  whose date falls in it; a claim with no figure adds nothing. */
+-  private readonly dueTotals = computed(() => {
+-    const periods = this.periods.list();
+-    const rates = this.rates.list();
+-    const floor = this.settings.floorCents();
+-    const late = this.settings.late();
+-    const people = new Map(this.people.list().map((p) => [p.id, p]));
+-    const out = new Map<string, number>(periods.map((p) => [p.name, 0]));
+-    const held = this.people.heldIds();
+-    for (const c of this.claims.list()) {
+-      if (!counts(c, held)) continue;
+-      const period = periodOf(periods, c.date);
+-      const person = people.get(c.personId);
+-      if (!period || person === undefined) continue;
+-      const cents = claimDueCents(c, gradeOn(person, c.date), rates, floor, late);
+-      if (cents !== undefined) out.set(period.name, (out.get(period.name) ?? 0) + cents);
+-    }
+-    return out;
+-  });
+-
+-  protected dueTotal(name: string): string {
+-    return money(this.dueTotals().get(name) ?? 0);
+-  }
+-
+   protected async close(name: string): Promise<void> {
+     if (this.closing()) return;
+     this.rowError.set(null);
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+new file mode 100644
+index 0000000..a42c7a5
+--- /dev/null
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -0,0 +1,73 @@
++import { Injectable, computed, inject } from '@angular/core';
++import { Session } from '../../core/session';
++import { Claims, counts, money } from '../claims/claims';
++import { People, gradeOn } from '../people/people';
++import { Period, Periods, periodOf } from '../periods/periods';
++import { Rates, claimDueCents } from '../rates/rates';
++import { Settings } from '../settings/settings';
++
++/** The due-totals the screen shows, computed once so the people list, the periods and the summary
++ *  always agree. */
++@Injectable({ providedIn: 'root' })
++export class DueTotals {
++  private readonly session = inject(Session);
++  private readonly people = inject(People);
++  private readonly claims = inject(Claims);
++  private readonly periods = inject(Periods);
++  private readonly rates = inject(Rates);
++  private readonly settings = inject(Settings);
++
++  /** Each person's due-total in cents: the sum of the due figures of their claims that count
++   *  (OPEN and SETTLED), 0 with none; null (n/a) when their grade in force today has no rate
++   *  and none of those claims has a figure. */
++  readonly byPerson = computed(() => {
++    const rates = this.rates.list();
++    const floor = this.settings.floorCents();
++    const late = this.settings.late();
++    const current = this.rates.current();
++    const byPerson = this.claims.byPerson();
++    const today = this.session.today();
++    const out = new Map<number, number | null>();
++    const held = this.people.heldIds();
++    for (const p of this.people.list()) {
++      let sum = 0;
++      let figured = false;
++      for (const c of byPerson.get(p.id) ?? []) {
++        if (!counts(c, held)) continue;
++        const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late);
++        if (cents === undefined) continue;
++        sum += cents;
++        // a claim with a figure (its grade on its date had a rate, or the figure is fixed) shows the total
++        figured = true;
++      }
++      out.set(p.id, current.has(gradeOn(p, today)) || figured ? sum : null);
++    }
++    return out;
++  });
++
++  /** Each period's live due-total in cents: the due figures of the claims that count (OPEN and
++   *  SETTLED) whose date falls in it; a claim with no figure adds nothing. */
++  readonly byPeriodLive = computed(() => {
++    const periods = this.periods.list();
++    const rates = this.rates.list();
++    const floor = this.settings.floorCents();
++    const late = this.settings.late();
++    const people = new Map(this.people.list().map((p) => [p.id, p]));
++    const out = new Map<string, number>(periods.map((p) => [p.name, 0]));
++    const held = this.people.heldIds();
++    for (const c of this.claims.list()) {
++      if (!counts(c, held)) continue;
++      const period = periodOf(periods, c.date);
++      const person = people.get(c.personId);
++      if (!period || person === undefined) continue;
++      const cents = claimDueCents(c, gradeOn(person, c.date), rates, floor, late);
++      if (cents !== undefined) out.set(period.name, (out.get(period.name) ?? 0) + cents);
++    }
++    return out;
++  });
++
++  /** The due-total a period shows: the total fixed when it was closed, else its live total. */
++  periodShown(p: Period): string {
++    return p.closed && p.closedTotal !== null ? p.closedTotal : money(this.byPeriodLive().get(p.name) ?? 0);
++  }
++}
+diff --git a/src/main/frontend/src/app/features/summary/summary-panel.ts b/src/main/frontend/src/app/features/summary/summary-panel.ts
+new file mode 100644
+index 0000000..c45514e
+--- /dev/null
++++ b/src/main/frontend/src/app/features/summary/summary-panel.ts
+@@ -0,0 +1,102 @@
++import { Component, computed, inject } from '@angular/core';
++import { Session } from '../../core/session';
++import { Claims, money } from '../claims/claims';
++import { GRADES, People, gradeOn } from '../people/people';
++import { Periods } from '../periods/periods';
++import { DueTotals } from './due-totals';
++
++/** Every status a claim's count is summarised under. */
++const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
++
++/** The sheet at a glance, from the same figures the lists show: per grade, the people on it today
++ *  (retired people excluded) and their due-totals added up; per period, its due-total; per
++ *  status, how many claims have it. */
++@Component({
++  selector: 'app-summary-panel',
++  template: `
++    <section aria-labelledby="summary-heading" data-testid="summary">
++      <h2 id="summary-heading">Summary</h2>
++      <table>
++        <caption>By grade (people not retired, on their grade today)</caption>
++        <thead>
++          <tr>
++            <th scope="col">Grade</th>
++            <th scope="col">People</th>
++            <th scope="col">Due total</th>
++          </tr>
++        </thead>
++        <tbody>
++          @for (g of byGrade(); track g.grade) {
++            <tr>
++              <th scope="row">{{ g.grade }}</th>
++              <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
++              <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ money(g.cents) }}</td>
++            </tr>
++          }
++        </tbody>
++      </table>
++      <table>
++        <caption>By period</caption>
++        <thead>
++          <tr>
++            <th scope="col">Period</th>
++            <th scope="col">Due total</th>
++          </tr>
++        </thead>
++        <tbody>
++          @for (p of periods.list(); track p.name) {
++            <tr>
++              <th scope="row">{{ p.name }}</th>
++              <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ dueTotals.periodShown(p) }}</td>
++            </tr>
++          }
++        </tbody>
++      </table>
++      <table>
++        <caption>By claim status</caption>
++        <thead>
++          <tr>
++            <th scope="col">Status</th>
++            <th scope="col">Claims</th>
++          </tr>
++        </thead>
++        <tbody>
++          @for (s of byStatus(); track s.status) {
++            <tr>
++              <th scope="row">{{ s.status }}</th>
++              <td [attr.data-testid]="'summary-status-' + s.status + '-count'">{{ s.count }}</td>
++            </tr>
++          }
++        </tbody>
++      </table>
++    </section>
++  `,
++})
++export class SummaryPanel {
++  protected readonly periods = inject(Periods);
++  protected readonly dueTotals = inject(DueTotals);
++  private readonly people = inject(People);
++  private readonly claims = inject(Claims);
++  private readonly session = inject(Session);
++  protected readonly money = money;
++
++  protected readonly byGrade = computed(() => {
++    const today = this.session.today();
++    const totals = this.dueTotals.byPerson();
++    const out = GRADES.map((grade) => ({ grade, count: 0, cents: 0 }));
++    for (const p of this.people.list()) {
++      if (p.retiredFrom) continue;
++      const row = out.find((r) => r.grade === gradeOn(p, today));
++      if (!row) continue;
++      row.count++;
++      row.cents += totals.get(p.id) ?? 0;
++    }
++    return out;
++  });
++
++  protected readonly byStatus = computed(() => {
++    const n = new Map<string, number>();
++    for (const c of this.claims.list()) n.set(c.status, (n.get(c.status) ?? 0) + 1);
++    return STATUSES.map((status) => ({ status, count: n.get(status) ?? 0 }));
++  });
++}
