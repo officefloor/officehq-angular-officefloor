@@ -6,7 +6,7 @@ import { Periods } from '../periods/periods';
 import { DueTotals } from './due-totals';
 
 /** The sheet at a glance, from the same figures the lists show: per grade, the people on it today
- *  (retired people excluded) and their due-totals added up; per period, its due-total; per
+ *  (retired people excluded), their due-totals added up and how many are active; per period, its due-total; per
  *  status, how many claims have it. */
 @Component({
   selector: 'app-summary-panel',
@@ -20,6 +20,7 @@ import { DueTotals } from './due-totals';
             <th scope="col">Grade</th>
             <th scope="col">People</th>
             <th scope="col">Due total</th>
+            <th scope="col">Active</th>
           </tr>
         </thead>
         <tbody>
@@ -28,6 +29,7 @@ import { DueTotals } from './due-totals';
               <th scope="row">{{ g.grade }}</th>
               <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
               <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ money(g.cents) }}</td>
+              <td [attr.data-testid]="'summary-grade-' + g.grade + '-active'">{{ g.active }}</td>
             </tr>
           }
         </tbody>
@@ -79,13 +81,15 @@ export class SummaryPanel {
   protected readonly byGrade = computed(() => {
     const today = this.session.today();
     const totals = this.dueTotals.byPerson();
-    const out = GRADES.map((grade) => ({ grade, count: 0, cents: 0 }));
+    const active = this.dueTotals.activeIds();
+    const out = GRADES.map((grade) => ({ grade, count: 0, cents: 0, active: 0 }));
     for (const p of this.people.list()) {
       if (p.retiredFrom) continue;
       const row = out.find((r) => r.grade === gradeOn(p, today));
       if (!row) continue;
       row.count++;
       row.cents += totals.get(p.id) ?? 0;
+      if (active.has(p.id)) row.active++;
     }
     return out;
   });

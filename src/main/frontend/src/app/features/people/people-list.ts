@@ -47,6 +47,7 @@ import { Session, errorMessage } from '../../core/session';
             <th scope="col">Last stated</th>
             <th scope="col">Stated on</th>
             <th scope="col">Watched</th>
+            <th scope="col">Active</th>
             <th scope="col">Retired</th>
             <th scope="col">Retired from</th>
             <th scope="col">On hold</th>
@@ -86,6 +87,7 @@ import { Session, errorMessage } from '../../core/session';
                   {{ people.watched().has(p.id) ? 'Unwatch' : 'Watch' }}
                 </button>
               </td>
+              <td data-testid="person-active">{{ activeIds().has(p.id) ? 'yes' : 'no' }}</td>
               <td data-testid="person-retired">{{ p.retiredFrom ? 'yes' : 'no' }}</td>
               <td data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</td>
               <td>
@@ -410,6 +412,9 @@ export class PeopleList {
   /** The sheet's periods, each shown as a column of per-person due-totals. */
   protected readonly periods = inject(Periods);
   protected readonly periodTotals = inject(DueTotals);
+
+  /** The people who are active (an OPEN or PENDING claim that counts, dated in the last 30 days). */
+  protected readonly activeIds = inject(DueTotals).activeIds;
   /** Each person's excess over the sheet's cap in cents. */
   private readonly excess = inject(DueTotals).excessByPerson;
 

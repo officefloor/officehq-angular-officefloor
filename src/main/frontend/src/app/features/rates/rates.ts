@@ -70,7 +70,7 @@ function daysBetween(from: string, to: string): number {
 }
 
 /** The yyyy-mm-dd date some days after another. */
-function addDays(date: string, days: number): string {
+export function addDays(date: string, days: number): string {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
