@@ -1,0 +1,152 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 32e3aee..4b751c2 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -14,6 +14,9 @@ export interface Claim {
+   status: ClaimStatus;
+   /** The claim's number on the sheet, given when opened; null while a draft or once voided. */
+   number: number | null;
++  /** The due fixed when the claim was settled (two decimals); null when not settled, or settled
++   *  while its grade had no rate (its due then stays live). */
++  due: string | null;
+ }
+ 
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 18bfd6a..b2d6382 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -136,8 +136,10 @@ export class PersonClaims {
+     }
+   }
+ 
+-  /** The claim's amount times its person's grade rate / 100, rounded half up; n/a with no rate. */
++  /** A settled claim's due as fixed when it was settled; otherwise the claim's amount times its
++   *  person's grade rate / 100, rounded half up; n/a with no rate. */
+   protected due(c: Claim): string {
++    if (c.status === 'SETTLED' && c.due !== null) return c.due;
+     const bp = this.rates.byGrade().get(this.grade());
+     return bp === undefined ? 'n/a' : money(dueCents(toCents(c.amount), bp));
+   }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index f2061d8..9be3445 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -48,17 +48,26 @@ public class ChangeClaimStatus {
+             default -> throw new InvalidClaimException("Unknown claim action.");
+         }
+         // Only move from the status read, so a concurrent change by another user is refused.
+-        if (!store.changeStatus(sheet, id, from, to))
++        // Settling fixes the claim's due as it stands now; later rate changes do not alter it.
++        boolean changed = "SETTLED".equals(to) ? store.settle(sheet, id)
++                : store.changeStatus(sheet, id, from, to);
++        if (!changed)
+             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
+         // Opening numbers the claim; voiding clears its number, but its audit line carries the one it had.
++        String due = "SETTLED".equals(to) ? store.find(sheet, id).due() : claim.due();
+         Long number = claim.number();
+         if ("OPEN".equals(to)) number = store.number(sheet, id);
+         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
+-                number);
++                number, due);
+         if ("VOID".equals(to) && number != null) store.clearNumber(sheet, id);
+         Claim saved = "VOID".equals(to) ? new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(),
+-                claim.note(), to, null) : audited;
+-        audit.change(event, sheet, user, audited.auditFields(store.personName(sheet, saved.personId())));
++                claim.note(), to, null, null) : audited;
++        String[] fields = audited.auditFields(store.personName(sheet, saved.personId()));
++        if ("SETTLED".equals(to)) {
++            fields = java.util.Arrays.copyOf(fields, fields.length + 1);
++            fields[fields.length - 1] = "due=" + (due == null ? "n/a" : due);
++        }
++        audit.change(event, sheet, user, fields);
+         response.send(saved);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 0f0d8e3..e24ac08 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -2,10 +2,11 @@ package net.officefloor.hq.app.claim;
+ 
+ /**
+  * A claim as the screen shows it: its id, its person, amount (two decimals), date (ISO), note and
+- * status (DRAFT, OPEN, SETTLED or VOID), and its number on the sheet (null while a draft or once voided).
++ * status (DRAFT, OPEN, SETTLED or VOID), its number on the sheet (null while a draft or once voided),
++ * and the due fixed when it was settled (two decimals; null when not settled or settled with no rate).
+  */
+ public record Claim(long id, long personId, String amount, String date, String note, String status,
+-        Long number) {
++        Long number, String due) {
+ 
+     static String money(long cents) {
+         return String.format("%d.%02d", cents / 100, cents % 100);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index f007c92..6e1699c 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -19,11 +19,15 @@ public class ClaimStore {
+         this.jdbc = jdbc;
+     }
+ 
+-    private static final String COLUMNS = "id, person_id, amount_cents, claim_date, note, status, number";
++    private static final String COLUMNS = "id, person_id, amount_cents, claim_date, note, status, number, due_cents";
+ 
+     private static final RowMapper<Claim> ROW = (rs, i) -> new Claim(rs.getLong("id"), rs.getLong("person_id"),
+             Claim.money(rs.getLong("amount_cents")), rs.getDate("claim_date").toLocalDate().toString(),
+-            rs.getString("note"), rs.getString("status"), rs.getObject("number", Long.class));
++            rs.getString("note"), rs.getString("status"), rs.getObject("number", Long.class), due(rs.getObject("due_cents", Long.class)));
++
++    private static String due(Long cents) {
++        return cents == null ? null : Claim.money(cents);
++    }
+ 
+     public List<Claim> list(String sheetId) {
+         return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC", ROW, sheetId);
+@@ -42,6 +46,19 @@ public class ClaimStore {
+                 to, id, sheetId, from) == 1;
+     }
+ 
++    /**
++     * Settle an OPEN claim, fixing its due in the same update: its amount times its person's grade
++     * rate / 100, in cents rounded half up (NULL when the grade has no rate). False when it is no
++     * longer OPEN.
++     */
++    public boolean settle(String sheetId, long id) {
++        return jdbc.update("UPDATE claim c SET status = 'SETTLED', due_cents = ("
++                + "SELECT (c.amount_cents * r.rate_bp + 5000) / 10000 FROM person p"
++                + " JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
++                + " WHERE p.id = c.person_id AND p.sheet_id = c.sheet_id)"
++                + " WHERE c.id = ? AND c.sheet_id = ? AND c.status = 'OPEN'", id, sheetId) == 1;
++    }
++
+     /**
+      * Give an opened claim the sheet's next number and return it. The sheet's counter row is
+      * updated first, so concurrent openings on one sheet queue on its lock and each gets its own.
+@@ -88,7 +105,7 @@ public class ClaimStore {
+             return ps;
+         }, keys);
+         long id = Objects.requireNonNull(keys.getKey()).longValue();
+-        return new Claim(id, personId, Claim.money(in.cents()), in.date().toString(), in.note(), "DRAFT", null);
++        return new Claim(id, personId, Claim.money(in.cents()), in.date().toString(), in.note(), "DRAFT", null, null);
+     }
+ 
+     /** Update a claim on the sheet; null when no such claim is on it. */
+@@ -97,6 +114,6 @@ public class ClaimStore {
+         if (was == null) return null;
+         jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
+                 in.cents(), Date.valueOf(in.date()), in.note(), id, sheetId);
+-        return new Claim(id, was.personId(), Claim.money(in.cents()), in.date().toString(), in.note(), was.status(), was.number());
++        return new Claim(id, was.personId(), Claim.money(in.cents()), in.date().toString(), in.note(), was.status(), was.number(), was.due());
+     }
+ }
+diff --git a/src/main/resources/db/migration/V9__claim_due.sql b/src/main/resources/db/migration/V9__claim_due.sql
+new file mode 100644
+index 0000000..f2609d8
+--- /dev/null
++++ b/src/main/resources/db/migration/V9__claim_due.sql
+@@ -0,0 +1,4 @@
++-- A settled claim's due, fixed when it was settled: its amount times its person's grade rate / 100
++-- at that moment, in cents rounded half up. NULL while not settled, or when the grade had no rate
++-- then (such a claim's due stays live).
++ALTER TABLE claim ADD COLUMN due_cents BIGINT;
