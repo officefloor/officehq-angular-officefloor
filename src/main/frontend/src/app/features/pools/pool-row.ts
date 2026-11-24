@@ -19,7 +19,7 @@ import { Pool, PoolMember, Pools } from './pools';
         <li [attr.data-testid]="'pool-member-' + pool().name + '-' + memberKey(m)">
           @if (m.pool !== null) { Pool }
           {{ m.name }} <span data-testid="pool-share">{{ m.share }}</span>%
-          @if (m.retired) { (retired, counts 0.00) }
+          @if (m.retired) { (retired, share spread over the others) }
           @if (m.from || m.to) { · {{ m.from ?? '…' }} to {{ m.to ?? '…' }} }
           @if (!m.current) { (not current, left out) }
           · Cut <span data-testid="pool-cut">{{ m.cut }}</span>

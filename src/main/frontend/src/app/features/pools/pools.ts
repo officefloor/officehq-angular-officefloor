@@ -4,7 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 
 /** A member of a pool: a person or another pool, their share percent (two decimals), and whether they are retired
- *  (a retired member's share counts as 0.00 toward the pool's total). */
+ *  (a retired member's share counts toward the pool's total, but is spread over the others' cuts). */
 export interface PoolMember {
   personId: number;
   name: string;

@@ -26,7 +26,8 @@ public class PoolStore {
 
     /** The sheet's pools in the order added, each with its members in the order added and its totals.
      *  A pool that is a member of none splits the sheet's pot; a member pool splits its cut in the
-     *  pool above (none when that pool is unbalanced or has no pot itself). */
+     *  pool above (none when that pool is unbalanced or has no pot itself). A pool whose every current
+     *  member is retired shows no cuts. */
     public List<Pool> list(String sheetId) {
         Map<Long, String> names = new LinkedHashMap<>();
         jdbc.query("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id",
@@ -69,7 +70,7 @@ public class PoolStore {
         for (Long id : names.keySet()) {
             BigDecimal total = BigDecimal.ZERO.setScale(2);
             for (PoolMember m : members.getOrDefault(id, List.of())) {
-                if (!m.retired() && m.current()) total = total.add(new BigDecimal(m.share()));
+                if (m.current()) total = total.add(new BigDecimal(m.share()));
             }
             totals.put(id, total.toPlainString());
         }
@@ -100,7 +101,9 @@ public class PoolStore {
             }
         }
         boolean balanced = new BigDecimal(totals.get(id)).compareTo(HUNDRED) == 0;
-        List<PoolMember> result = balanced && pot != null ? cuts(list, pot, held) : list;
+        boolean anyActive = false;
+        for (PoolMember m : list) if (m.current() && !m.retired()) anyActive = true;
+        List<PoolMember> result = balanced && pot != null && anyActive ? cuts(list, pot, held) : list;
         split.put(id, result);
         return result;
     }
@@ -130,7 +133,7 @@ public class PoolStore {
 
     /** The members of a balanced pool, each with their cut of the pot: the pot times their share over
      *  the shares of the members with a cut added up, rounded half to even to two decimals (a retired
-     *  or held member's 0.00; a member that is not current has no cut at all); the remainder (the pot less the cuts) goes to the member with a cut with
+     *  or held member's 0.00, their share spread over the others with a cut in proportion; a member that is not current has no cut at all); the remainder (the pot less the cuts) goes to the member with a cut with
      *  the largest share, the earliest added on a tie. With no member left with a cut, each has 0.00. */
     private static List<PoolMember> cuts(List<PoolMember> list, BigDecimal pot, Set<Long> held) {
         BigDecimal shares = BigDecimal.ZERO;
