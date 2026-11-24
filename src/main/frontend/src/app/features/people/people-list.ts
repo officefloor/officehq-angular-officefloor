@@ -60,6 +60,7 @@ import { Session, errorMessage } from '../../core/session';
             <th scope="col">On hold</th>
             <th scope="col">Overdue</th>
             <th scope="col">Overdue total</th>
+            <th scope="col">Aliases</th>
             <th scope="col">Patrons</th>
             <th scope="col">Backing</th>
             <th scope="col">Claims</th>
@@ -124,6 +125,7 @@ import { Session, errorMessage } from '../../core/session';
               </td>
               <td data-testid="person-overdue-count">{{ overdueOf(p.id).count }}</td>
               <td data-testid="person-overdue-total">{{ money(overdueOf(p.id).cents) }}</td>
+              <td data-testid="person-aliases">{{ aliasNames(p) }}</td>
               <td data-testid="person-patrons">{{ patronNames(p) }}</td>
               <td data-testid="person-backing">{{ backing(p) }}</td>
               <td><app-person-claims [personId]="p.id" [personName]="p.name" [person]="p" /></td>
@@ -215,6 +217,19 @@ import { Session, errorMessage } from '../../core/session';
                   (click)="addPatron(p.id, patronSelect)"
                 >
                   Add patron
+                </button>
+                <label>
+                  <span class="visually-hidden">Alias for {{ p.name }}</span>
+                  <input type="text" data-testid="person-alias-input" #aliasInput (input)="clearRowError(p.id)" />
+                </label>
+                <button
+                  type="button"
+                  data-testid="person-alias-add"
+                  [attr.aria-label]="'Add alias for ' + p.name"
+                  [disabled]="aliasing() === p.id"
+                  (click)="addAlias(p.id, aliasInput)"
+                >
+                  Add alias
                 </button>
                 @if (patronError()?.id === p.id) {
                   <p role="alert" data-testid="person-patron-error">{{ patronError()?.message }}</p>
@@ -333,6 +348,40 @@ export class PeopleList {
   /** The refusal of the last patron added on a person's row, shown on that row. */
   protected readonly patronError = signal<{ id: number; message: string } | null>(null);
   protected readonly patroning = signal<number | null>(null);
+
+  protected readonly aliasing = signal<number | null>(null);
+
+  /** The person's aliases, sorted as names are compared, comma and space separated. */
+  protected aliasNames(p: Person): string {
+    return [...(p.aliases ?? [])]
+      .sort((a, b) => {
+        const x = a.trim().toLowerCase();
+        const y = b.trim().toLowerCase();
+        return x < y ? -1 : x > y ? 1 : 0;
+      })
+      .join(', ');
+  }
+
+  /** Add the alias entered to the person; a refusal is shown on the row. */
+  protected async addAlias(personId: number, input: HTMLInputElement): Promise<void> {
+    if (this.aliasing() !== null) return;
+    this.rowError.set(null);
+    this.clearPatronError(personId);
+    const alias = input.value.trim();
+    if (!alias) {
+      this.rowError.set({ id: personId, message: 'Enter an alias.' });
+      return;
+    }
+    this.aliasing.set(personId);
+    try {
+      await this.people.addAlias(personId, alias);
+      input.value = '';
+    } catch (err) {
+      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not add the alias.') });
+    } finally {
+      this.aliasing.set(null);
+    }
+  }
 
   private readonly byId = computed(() => new Map(this.people.list().map((p) => [p.id, p])));
 

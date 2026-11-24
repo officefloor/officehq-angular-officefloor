@@ -6,10 +6,11 @@ package net.officefloor.hq.app.person;
  *  people they have named as patrons, in the order named, every grade recorded for them with its
  *  from-date (the first one null), and their holds in the order placed (their OPEN claims dated
  *  within a hold, unless bound by a statement, count in no live total), and their own terms in days
- *  (null for none), and their contact (trimmed, lower-cased; null for none). */
+ *  (null for none), and their contact (trimmed, lower-cased; null for none), and their aliases
+ *  (trimmed, sorted as names are compared). */
 public record Person(long id, String name, String grade, long version, String retiredFrom, boolean held,
         java.util.List<Long> patrons, java.util.List<GradeFrom> grades, java.util.List<Hold> holds, Integer terms,
-        String contact) implements java.io.Serializable {
+        String contact, java.util.List<String> aliases) implements java.io.Serializable {
 
     /** The grade in force on {@code date} (yyyy-mm-dd). */
     public String gradeOn(String date) {

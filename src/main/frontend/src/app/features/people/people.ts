@@ -49,6 +49,8 @@ export interface Person {
   terms: number | null;
   /** The person's contact (trimmed, lower-cased); null when they have none. */
   contact: string | null;
+  /** The person's aliases (trimmed), sorted as names are compared. */
+  aliases: string[];
 }
 
 /** The person's grade in force on a date (yyyy-mm-dd): the recorded one with the latest from-date
@@ -202,6 +204,15 @@ export class People {
     const sheet = this.requireSheet();
     const p = await firstValueFrom(
       this.http.post<Person>(`${this.url(sheet)}/${id}/patrons`, { patronId, user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) this.replace(p);
+  }
+
+  /** Add an alias to the person. */
+  async addAlias(id: number, alias: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const p = await firstValueFrom(
+      this.http.post<Person>(`${this.url(sheet)}/${id}/aliases`, { alias, user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) this.replace(p);
   }

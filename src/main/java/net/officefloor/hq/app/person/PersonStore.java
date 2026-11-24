@@ -41,18 +41,26 @@ public class PersonStore {
                     holds.computeIfAbsent(rs.getLong("person_id"), k -> new java.util.ArrayList<>())
                             .add(holdRow(rs));
                 }, sheetId);
+        java.util.Map<Long, List<String>> aliases = new java.util.HashMap<>();
+        jdbc.query("SELECT person_id, alias FROM person_alias WHERE sheet_id = ? ORDER BY alias_key, id",
+                (java.sql.ResultSet rs) -> {
+                    aliases.computeIfAbsent(rs.getLong("person_id"), k -> new java.util.ArrayList<>())
+                            .add(rs.getString("alias"));
+                }, sheetId);
         String today = today(sheetId);
         return people.stream().map(p -> complete(p, patrons.getOrDefault(p.id(), List.of()),
-                grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()), today)).toList();
+                grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()),
+                aliases.getOrDefault(p.id(), List.of()), today)).toList();
     }
 
     /** The person with their patrons and grades, showing the grade in force on {@code today}. */
     private static Person complete(Person p, List<Long> patrons, List<GradeFrom> grades, List<Hold> holds,
-            String today) {
+            List<String> aliases, String today) {
         List<GradeFrom> all = grades.isEmpty() ? List.of(new GradeFrom(p.grade(), null)) : List.copyOf(grades);
         String shown = GradeFrom.on(all, today);
         return new Person(p.id(), p.name(), shown == null ? p.grade() : shown, p.version(), p.retiredFrom(),
-                !holds.isEmpty(), List.copyOf(patrons), all, List.copyOf(holds), p.terms(), p.contact());
+                !holds.isEmpty(), List.copyOf(patrons), all, List.copyOf(holds), p.terms(), p.contact(),
+                List.copyOf(aliases));
     }
 
     private static Hold holdRow(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -85,7 +93,7 @@ public class PersonStore {
 
     private Person complete(String sheetId, Person p) {
         return complete(p, patronsOf(sheetId, p.id()), gradesOf(sheetId, p.id()), holdsOf(sheetId, p.id()),
-                today(sheetId));
+                aliasesOf(sheetId, p.id()), today(sheetId));
     }
 
     /** Record the person's grade from {@code from} (null: from the beginning of time), replacing the
@@ -98,6 +106,34 @@ public class PersonStore {
         if (n == 0)
             jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date, set_by) VALUES (?, ?, ?, ?, ?)",
                     sheetId, id, grade, d, user);
+    }
+
+    /** The person's aliases, sorted as names are compared. */
+    private List<String> aliasesOf(String sheetId, long id) {
+        return jdbc.queryForList("SELECT alias FROM person_alias WHERE sheet_id = ? AND person_id = ?"
+                + " ORDER BY alias_key, id", String.class, sheetId, id);
+    }
+
+    /** Add an alias (trimmed, not blank) to the person; returns the person as now stored. Refused
+     *  when it equals, as names are compared, any name or alias on the sheet. */
+    public Person addAlias(String sheetId, long id, String alias, String user) throws InvalidPersonException {
+        if (nameInUse(sheetId, alias, -1) || aliasInUse(sheetId, alias))
+            throw new InvalidPersonException(NAME_IN_USE);
+        try {
+            jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias, created_by) VALUES (?, ?, ?, ?)",
+                    sheetId, id, alias, user);
+        } catch (DuplicateKeyException e) {
+            throw new InvalidPersonException(NAME_IN_USE);
+        }
+        return find(sheetId, id);
+    }
+
+    /** True when any person on the sheet has this alias, ignoring case. */
+    private boolean aliasInUse(String sheetId, String name) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)",
+                Integer.class, sheetId, name);
+        return n != null && n > 0;
     }
 
     private List<Long> patronsOf(String sheetId, long id) {
@@ -120,7 +156,7 @@ public class PersonStore {
         java.sql.Date retired = rs.getDate("retired_from");
         return new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
                 retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
-                rs.getObject("terms_days") == null ? null : rs.getInt("terms_days"), rs.getString("contact"));
+                rs.getObject("terms_days") == null ? null : rs.getInt("terms_days"), rs.getString("contact"), List.of());
     }
 
     /** The person as stored on the sheet; null when no such person is on it. */
@@ -131,11 +167,16 @@ public class PersonStore {
         return found.isEmpty() ? null : complete(sheetId, found.get(0));
     }
 
-    /** The person on the sheet with this name, ignoring case; null when there is none. */
+    /** The person on the sheet with this name or alias, ignoring case; null when there is none. */
     public Person findByName(String sheetId, String name) {
         List<Person> found = jdbc.query(
                 "SELECT id, name, grade, version, retired_from, terms_days, contact FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
                 PersonStore::row, sheetId, name);
+        if (found.isEmpty())
+            found = jdbc.query(
+                    "SELECT p.id, p.name, p.grade, p.version, p.retired_from, p.terms_days, p.contact FROM person p"
+                    + " JOIN person_alias a ON a.person_id = p.id WHERE a.sheet_id = ? AND a.alias_key = LOWER(?)",
+                    PersonStore::row, sheetId, name);
         return found.isEmpty() ? null : complete(sheetId, found.get(0));
     }
 
@@ -161,7 +202,8 @@ public class PersonStore {
     }
 
     public Person add(String sheetId, PersonInput in) throws InvalidPersonException {
-        if (nameInUse(sheetId, in.name(), -1)) throw new InvalidPersonException(NAME_IN_USE);
+        if (nameInUse(sheetId, in.name(), -1) || aliasInUse(sheetId, in.name()))
+            throw new InvalidPersonException(NAME_IN_USE);
         if (contactInUse(sheetId, in.contact(), -1)) throw new InvalidPersonException(CONTACT_IN_USE);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         try {
@@ -195,7 +237,8 @@ public class PersonStore {
         Person current = find(sheetId, id);
         if (current == null) return null;
         if (current.version() != version) throw new PersonConflictException(current);
-        if (nameInUse(sheetId, in.name(), id)) throw new InvalidPersonException(NAME_IN_USE);
+        if (nameInUse(sheetId, in.name(), id) || aliasInUse(sheetId, in.name()))
+            throw new InvalidPersonException(NAME_IN_USE);
         if (contactInUse(sheetId, in.contact(), id)) throw new InvalidPersonException(CONTACT_IN_USE);
         int n;
         try {

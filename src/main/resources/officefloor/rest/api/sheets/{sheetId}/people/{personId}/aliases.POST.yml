@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/people/{personId}/aliases: add an alias to a person.
+add:
+  class: net.officefloor.hq.app.person.AddAlias
+  govern: [ transaction ]
