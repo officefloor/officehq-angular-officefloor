@@ -118,7 +118,17 @@ public class Person {
     @org.hibernate.annotations.OptimisticLock(excluded = true)
     private String origin;
 
+    /** The sheet's today on which the person arrived on this sheet by transfer; null when they did not. */
+    @Column(name = "arrived_on")
+    @org.hibernate.annotations.OptimisticLock(excluded = true)
+    private java.time.LocalDate arrivedOn;
+
     protected Person() {
+    }
+
+    /** The sheet's today on which the person arrived on this sheet by transfer; null when they did not. */
+    public java.time.LocalDate getArrivedOn() {
+        return arrivedOn;
     }
 
     /** The id of the sheet the person was last transferred from; null when never transferred. */
@@ -329,8 +339,9 @@ public class Person {
     }
 
     /** Move the person to another sheet: their aliases go with them, their holds are dropped. */
-    public void transferTo(String toSheetId) {
+    public void transferTo(String toSheetId, java.time.LocalDate arrivedOn) {
         this.origin = this.sheetId;
+        this.arrivedOn = arrivedOn;
         this.sheetId = toSheetId;
         List<String> names = aliases.stream().map(PersonAlias::getAlias).toList();
         aliases.clear();

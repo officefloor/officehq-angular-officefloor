@@ -828,6 +828,19 @@ export class SheetStore {
     );
   }
 
+  /** Undo the transfer that brought a person to this sheet, sending them back by the transfer's rules.
+   *  Rejects (HTTP 400) unless the user is a steward, on the sheet's today the person arrived, for a
+   *  person who arrived by transfer. */
+  async transferUndo(personId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.apply(
+      this.http.post<SheetDto>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/people/${encodeURIComponent(personId)}/transfer-undo`,
+        {},
+      ),
+    );
+  }
+
   /** Give a person an alias. Rejects (HTTP 400) for a blank alias or one equal (as names are
    *  compared) to any name or alias on the sheet. */
   async addAlias(personId: number, alias: string): Promise<void> {

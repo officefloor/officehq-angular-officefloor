@@ -166,7 +166,7 @@ public class TransferPerson {
             transferOut.set(new Transfer(name, to, toBefore, into.getName()));
             return;
         }
-        person.transferTo(toId);
+        person.transferTo(toId, to.getToday());
         person.setPosition(people.nextPosition(toId));
         people.save(person);
         sheets.save(to);
