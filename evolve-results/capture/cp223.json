@@ -1,0 +1,64 @@
+{
+  "checkpoint": 223,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp223_grade-retire",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A grade can be retired (a select and a button; GRADE_RETIRED grade=<grade>; a retired grade is\nrefused). People on a retired grade keep it (an edit leaving it as it was, with no from-date, is\nnot a choice of it), but it cannot be chosen for a new person or in an edit, by the form, the quick-add bar (the default grade falling back to A) or an import.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA grade can be retired (a select and a button; GRADE_RETIRED grade=<grade>; a retired grade is\nrefused). People on a retired grade keep it (an edit leaving it as it was, with no from-date, is\nnot a choice of it), but it cannot be chosen for a new person or in an edit, by the form, the quick-add bar (the default grade falling back to A) or an import.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "5bbb800418fca508641e1ce47782fb96d3d4a8d0",
+  "reset_sha": "",
+  "preagent_sha": "3bb59d2bd055b42ce681b37222ac370caabe2681",
+  "prev_sha": "3bb59d2bd055b42ce681b37222ac370caabe2681",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.3990205999999998,
+    "input_tokens": 70,
+    "output_tokens": 16298,
+    "cache_read_tokens": 2119183,
+    "cache_creation_tokens": 81118,
+    "num_turns": 36,
+    "duration_ms": 531695,
+    "duration_api_ms": 152295,
+    "model": "claude-opus-5-5",
+    "session_id": "e9325e9d-552a-44b0-8a7a-4771d4f5abaa",
+    "stop_reason": "success",
+    "result_text": "Grades can now be retired, and all 4 tests in the grade-retire spec pass with `bin/e2e`.\n\n**How it works**\n- **Retiring:** a new Grades section on the screen lists A, B and C, each marked retired or not, with a select and a button to retire one. A successful retire writes `GRADE_RETIRED sheet=<id> by=<user> grade=<grade>` to the audit file. Retiring a grade that is already retired, or one that isn't A, B or C, is refused with an error and writes nothing.\n- **Where a retired grade is refused:**\n  - **Adding a person:** refused.\n  - **Editing a person**, through the form or the grade select on their row: refused if it would record the retired grade. Leaving a person's grade as it was, with no from-date, is allowed. So Ben can be saved on B, but Ada can't be moved to B.\n  - **Import:** the whole import is refused if any line adds someone on a retired grade or changes someone to one. A line with a blank grade takes the default grade, so the same rule applies to it.\n  - **Quick-add:** if the default grade is retired, the new person gets A. In the spec, Eve ends up on A.\n- **Retired grades are stored per sheet**, in a new table, and are copied when a sheet is cloned.\n\n**Two things I added that the request didn't spell out**\n- **Bulk grade** follows the same rule: it is refused if it would put anyone selected onto a retired grade.\n- **If A is also retired,** a quick-add that would create a new person is refused rather than putting them on a retired A.\n\nYou can still set the default grade to a retired grade in Settings, because the test expects that to work. It just falls back to A wherever it's used.\n\nThe first `bin/e2e` run failed three tests with \"connection refused\". The app took 82 seconds to start, and the script only waits 60 before running the tests. The rerun started in 59 seconds and everything passed. If the machine is under load, this can happen again.\n\nMost of the server change is in `PersonChecks`, `BuildPerson`, `ApplyPerson`, `ImportPeople`, `FindOrAddPerson`, `BulkGradePeople` and `Sheet`. The new endpoint is `POST /api/sheets/{sheetId}/grades/retire`, the migration is `V110__grade_retired.sql`, and the screen is `features/grades/grades.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.3990205999999998,
+        "num_turns": 36,
+        "duration_ms": 531695,
+        "duration_api_ms": 152295,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp223.agent.jsonl",
+  "agent_diff_file": "cp223.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
