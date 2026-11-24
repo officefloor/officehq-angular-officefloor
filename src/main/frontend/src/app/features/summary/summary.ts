@@ -1,7 +1,7 @@
 import { Component, computed, inject } from '@angular/core';
 import { ClaimStatus, Grade, PersonDto, SheetStore } from '../../core/sheet-store';
 
-const GRADES: Grade[] = ['A', 'B', 'C'];
+export const GRADES: Grade[] = ['A', 'B', 'C'];
 /** The statuses the summary counts. */
 export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
 
@@ -15,7 +15,7 @@ export function statusCounts(people: readonly PersonDto[]): { status: ClaimStatu
 }
 
 /** Two-decimal text to whole cents. */
-function cents(text: string): number {
+export function cents(text: string): number {
   const negative = text.trim().startsWith('-');
   const [whole, frac = ''] = text.trim().replace('-', '').split('.');
   const value = Number(whole) * 100 + Number((frac + '00').slice(0, 2));
@@ -23,7 +23,7 @@ function cents(text: string): number {
 }
 
 /** Whole cents to two-decimal text. */
-function text(c: number): string {
+export function text(c: number): string {
   const sign = c < 0 ? '-' : '';
   const abs = Math.abs(c);
   return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;

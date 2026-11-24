@@ -1356,6 +1356,16 @@ export class SheetStore {
 
   /** Every person of the sheet's tree whose name or an alias contains the text (case ignored), one
    *  line each as "sheet-id name due-total": this sheet's people first, then the other sheets' by id. */
+  /** A sheet's summary due-total per grade, read by id without loading or creating it: exists is
+   *  false for a sheet never used. Saves nothing. */
+  async gradeTotals(id: string): Promise<{ exists: boolean; totals: Record<string, string> }> {
+    return firstValueFrom(
+      this.http.get<{ exists: boolean; totals: Record<string, string> }>(
+        `/api/sheets/${encodeURIComponent(id)}/grade-totals`,
+      ),
+    );
+  }
+
   async treeSearch(id: string, text: string): Promise<string[]> {
     const res = await firstValueFrom(
       this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(id)}/search`, { params: { text } }),

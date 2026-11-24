@@ -1,0 +1,5 @@
+# The sheet's summary due-total per grade (retired people excluded, n/a skipped). A sheet never used is
+# not created: it answers exists=false. A read: nothing is saved and nothing is audited.
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithGradeTotals
+  govern: [ readonly-transaction ]
