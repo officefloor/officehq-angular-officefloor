@@ -1,0 +1,201 @@
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 4f7459f4..96894bdf 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -12,6 +12,7 @@ import { HolidayPanel } from '../settings/holiday-panel';
+ import { VoidReasonPanel } from '../settings/void-reason-panel';
+ import { SummaryPanel } from '../summary/summary-panel';
+ import { SheetHeader } from '../summary/sheet-header';
++import { ConsolidatedFigures } from '../summary/consolidated-figures';
+ import { AuditPanel } from '../audit/audit-panel';
+ import { TemplatePanel } from '../claims/template-panel';
+ import { PoolPanel } from '../pools/pool-panel';
+@@ -19,7 +20,7 @@ import { PoolPanel } from '../pools/pool-panel';
+ // The one screen: sign in by name, then choose a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [SheetHeader, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, PeopleList, SummaryPanel, AuditPanel],
++  imports: [SheetHeader, ConsolidatedFigures, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, PeopleList, SummaryPanel, AuditPanel],
+   template: `
+     <app-sheet-header />
+     @if (session.user(); as user) {
+@@ -27,6 +28,7 @@ import { PoolPanel } from '../pools/pool-panel';
+       <app-sheet-picker />
+       @if (session.sheetId()) {
+         <app-sheet-today />
++        <app-consolidated-figures />
+         <app-as-of />
+         <app-rate-panel />
+         <app-period-panel />
+diff --git a/src/main/frontend/src/app/features/summary/consolidated-figures.ts b/src/main/frontend/src/app/features/summary/consolidated-figures.ts
+new file mode 100644
+index 00000000..a860aa5f
+--- /dev/null
++++ b/src/main/frontend/src/app/features/summary/consolidated-figures.ts
+@@ -0,0 +1,91 @@
++import { HttpClient } from '@angular/common/http';
++import { Component, computed, effect, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session } from '../../core/session';
++import { money } from '../claims/claims';
++import { People } from '../people/people';
++import { DueTotals } from './due-totals';
++
++/** The figures of the sheet's descendants added up, as the server reports them. */
++interface DescendantFigures {
++  sheets: number;
++  people: number;
++  dueTotal: string;
++  overdueTotal: string;
++}
++
++/** Cents from a two-decimal amount. */
++function cents(v: string): number {
++  const neg = v.startsWith('-');
++  const [w, f = '0'] = (neg ? v.slice(1) : v).split('.');
++  const c = Number(w) * 100 + Number((f + '00').slice(0, 2));
++  return neg ? -c : c;
++}
++
++/** Consolidated figures over the sheet and all its descendants (the sheets naming it as their
++ *  parent, theirs, and so on): people, due-total and overdue-total, each sheet's figures as that
++ *  sheet shows them, added up. A sheet with no children shows its own figures. */
++@Component({
++  selector: 'app-consolidated-figures',
++  template: `
++    <section aria-label="Consolidated figures" data-testid="consolidated">
++      <dl class="counters">
++        <div>
++          <dt>Consolidated people</dt>
++          <dd data-testid="consolidated-people-count">{{ peopleCount() }}</dd>
++        </div>
++        <div>
++          <dt>Consolidated due total</dt>
++          <dd data-testid="consolidated-due-total">{{ money(dueCents()) }}</dd>
++        </div>
++        <div>
++          <dt>Consolidated overdue total</dt>
++          <dd data-testid="consolidated-overdue-total">{{ money(overdueCents()) }}</dd>
++        </div>
++      </dl>
++    </section>
++  `,
++  styles: `
++    .counters { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin: 0; }
++    .counters div { display: flex; gap: 0.4rem; }
++    dt { font-weight: normal; }
++    dd { margin: 0; font-weight: bold; }
++  `,
++})
++export class ConsolidatedFigures {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++  private readonly people = inject(People);
++  private readonly dueTotals = inject(DueTotals);
++  protected readonly money = money;
++  private seq = 0;
++
++  private readonly descendants = signal<{ people: number; due: number; overdue: number }>({ people: 0, due: 0, overdue: 0 });
++
++  protected readonly peopleCount = computed(() => this.people.list().length + this.descendants().people);
++  protected readonly dueCents = computed(() => this.dueTotals.sheetDueCents() + this.descendants().due);
++  protected readonly overdueCents = computed(() => this.dueTotals.sheetOverdue().cents + this.descendants().overdue);
++
++  constructor() {
++    effect(() => {
++      const id = this.session.sheetId();
++      this.session.loads();
++      this.session.sheetToday();
++      void this.reload(id);
++    });
++  }
++
++  private async reload(sheet: string | null): Promise<void> {
++    const seq = ++this.seq;
++    this.descendants.set({ people: 0, due: 0, overdue: 0 });
++    if (!sheet) return;
++    try {
++      const d = await firstValueFrom(
++        this.http.get<DescendantFigures>(`/api/sheets/${encodeURIComponent(sheet)}/descendants`),
++      );
++      if (seq === this.seq) this.descendants.set({ people: d.people, due: cents(d.dueTotal), overdue: cents(d.overdueTotal) });
++    } catch {
++      /* only the sheet's own figures show; the next load tries again */
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/DescendantFigures.java b/src/main/java/net/officefloor/hq/app/sheet/DescendantFigures.java
+new file mode 100644
+index 00000000..b2c4c404
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/DescendantFigures.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** The figures of a sheet's descendants added up: their people, due-totals and overdue-totals (two decimals). */
++public record DescendantFigures(int sheets, int people, String dueTotal, String overdueTotal) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ListDescendantFigures.java b/src/main/java/net/officefloor/hq/app/sheet/ListDescendantFigures.java
+new file mode 100644
+index 00000000..ba39d6e5
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ListDescendantFigures.java
+@@ -0,0 +1,48 @@
++package net.officefloor.hq.app.sheet;
++
++import java.math.BigDecimal;
++import java.util.ArrayDeque;
++import java.util.Deque;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Set;
++import net.officefloor.hq.app.statement.Rollup;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * GET /api/sheets/{sheetId}/descendants: a sheet's children are the sheets naming it as their parent;
++ * this adds up, over its children, their children and so on (each once, the sheet itself never), the
++ * number of people, the due-total and the overdue-total each of those sheets shows.
++ */
++public class ListDescendantFigures {
++    public void list(@PathVariable("sheetId") String sheetId, JdbcTemplate jdbc, Rollup rollup,
++            ObjectResponse<DescendantFigures> response) {
++        String root = sheetId == null ? "" : sheetId.trim();
++        Set<String> seen = new HashSet<>();
++        seen.add(root);
++        Deque<String> queue = new ArrayDeque<>();
++        queue.add(root);
++        int sheets = 0;
++        int people = 0;
++        BigDecimal due = BigDecimal.ZERO;
++        BigDecimal overdue = BigDecimal.ZERO;
++        while (!queue.isEmpty()) {
++            String parent = queue.poll();
++            List<String> children = jdbc.queryForList("SELECT id FROM sheet WHERE parent_id = ? ORDER BY id",
++                    String.class, parent);
++            for (String child : children) {
++                if (!seen.add(child)) continue;
++                queue.add(child);
++                Rollup.Snapshot s = rollup.snapshot(child);
++                sheets++;
++                people += s.people().size();
++                due = due.add(new BigDecimal(s.dueTotal()));
++                overdue = overdue.add(new BigDecimal(s.overdueTotal()));
++            }
++        }
++        response.send(new DescendantFigures(sheets, people, due.setScale(2).toPlainString(),
++                overdue.setScale(2).toPlainString()));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/descendants.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/descendants.GET.yml
+new file mode 100644
+index 00000000..2789ef20
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/descendants.GET.yml
+@@ -0,0 +1,4 @@
++# GET /api/sheets/{sheetId}/descendants: the figures of the sheet's descendants (its children, their children, ...) added up.
++list:
++  class: net.officefloor.hq.app.sheet.ListDescendantFigures
++  govern: [ readonly-transaction ]
