@@ -1,0 +1,64 @@
+{
+  "checkpoint": 202,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp202_snapshot-comparison",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Two snapshot dates can be compared: a from-date, a to-date and a button list, per person in list\norder, <name> <then> <now>: `then` is the due-total of the SNAPSHOT written when the sheet's today\nwas changed away from the from-date (empty when there is none), `now` is likewise the snapshot for\nthe to-date, or the person's due-total now when the to-date is blank. Each line is shown trimmed: an\nempty figure leaves no trailing space.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nTwo snapshot dates can be compared: a from-date, a to-date and a button list, per person in list\norder, <name> <then> <now>: `then` is the due-total of the SNAPSHOT written when the sheet's today\nwas changed away from the from-date (empty when there is none), `now` is likewise the snapshot for\nthe to-date, or the person's due-total now when the to-date is blank. Each line is shown trimmed: an\nempty figure leaves no trailing space.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ec6fa7cff1530ef7c0857e1a6914435363733205",
+  "reset_sha": "",
+  "preagent_sha": "daf14c4ce5ede5cde5d9db8569a0ede363ab0933",
+  "prev_sha": "daf14c4ce5ede5cde5d9db8569a0ede363ab0933",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5053736,
+    "input_tokens": 24,
+    "output_tokens": 4818,
+    "cache_read_tokens": 392268,
+    "cache_creation_tokens": 41308,
+    "num_turns": 12,
+    "duration_ms": 272387,
+    "duration_api_ms": 48974,
+    "model": "claude-opus-5-5",
+    "session_id": "5cc1cd94-58cc-4a21-9f33-532afe688521",
+    "stop_reason": "success",
+    "result_text": "The snapshot comparison is in place, and all 4 tests in the spec pass with `bin/e2e`.\n\n**What it does:** there's a new \"Compare snapshots\" section on the home screen, just below the summary. It has a from-date (`snapshot-from`), a to-date (`snapshot-to`) and a Compare button (`snapshot-compare`). Pressing Compare lists one `snapshot-line` per person, in list order, as `<name> <then> <now>`:\n- **then** is the due-total from the SNAPSHOT written when the sheet's today was changed away from the from-date, or empty if there isn't one.\n- **now** is the same for the to-date, or the person's current due-total when the to-date is blank.\n- Each line is trimmed, so a missing figure at the end leaves no trailing space.\n\n**How it's built:** it's front-end only. The server already saves each person's snapshots and sends them to the browser with the sheet, so I didn't change the stored data, the server or the audit records. The work is in a new file, `src/main/frontend/src/app/features/snapshots/snapshot-compare.ts`, plus three lines in `features/home/home.ts` to add it to the screen.\n\n**Choices I made where the request was silent:**\n- **Same day snapshotted twice:** if today was left on the same date more than once, the most recent snapshot is used.\n- **Missing \"then\" with a \"now\":** I followed the request literally and only trim the ends, so the line shows two spaces between the name and \"now\" (`Ada  2.00`). The tests never hit this case.\n- **Results stay put:** the list is worked out when Compare is pressed and doesn't change if the sheet changes afterwards. Press it again to refresh.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5053736,
+        "num_turns": 12,
+        "duration_ms": 272387,
+        "duration_api_ms": 48974,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp202.agent.jsonl",
+  "agent_diff_file": "cp202.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
