@@ -1,0 +1,155 @@
+diff --git a/src/main/java/net/officefloor/hq/app/history/SheetHistories.java b/src/main/java/net/officefloor/hq/app/history/SheetHistories.java
+index 2b16229..c603f92 100644
+--- a/src/main/java/net/officefloor/hq/app/history/SheetHistories.java
++++ b/src/main/java/net/officefloor/hq/app/history/SheetHistories.java
+@@ -91,6 +91,7 @@ public class SheetHistories {
+         }
+         state.sheet.setToday(date);
+         state.sheet.setParent(sheet.getParent()); // not dated: the parent now, whatever the date
++        state.sheet.setClonedFrom(sheet.getClonedFrom()); // not dated either
+         // on or after its today the sheet stands as it is now, inheriting the rates its ancestors hold now;
+         // before it, a held state inherits its ancestors' rates as they stood then; the empty sheet none
+         if (now) {
+@@ -112,17 +113,12 @@ public class SheetHistories {
+     public java.util.List<net.officefloor.hq.app.rate.Rate> ancestorRatesAsOf(String sheetId, LocalDate date,
+             boolean unheldAsNow) {
+         java.util.List<net.officefloor.hq.app.rate.Rate> found = new ArrayList<>();
+-        java.util.Set<String> seen = new java.util.HashSet<>();
+-        seen.add(sheetId);
+-        String id = sheetId;
+-        for (int level = 1; level <= RateRepository.ANCESTOR_LEVELS; level++) {
+-            id = rates.findParentOf(id);
+-            if (id == null || !seen.add(id)) {
+-                break;
+-            }
++        int level = 0;
++        for (String id : rates.findRateChain(sheetId)) {
++            level++;
+             Sheet ancestor = sheets.findById(id).orElse(null);
+             if (ancestor == null) {
+-                break;
++                continue;
+             }
+             java.util.List<net.officefloor.hq.app.rate.Rate> held;
+             if (!date.isBefore(ancestor.getToday())) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+index 97fa287..4a2f9ca 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonResponse.java
+@@ -88,7 +88,8 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         if ("yes".equals(claim.deferred())) {
+             return false;
+         }
+-        return status.countsFor(!bound && (retiredOn(today) || holds.stream().anyMatch(h -> h.covers(date))));
++        return status.countsFor(!bound && ("yes".equals(claim.held()) || retiredOn(today)
++                || holds.stream().anyMatch(h -> h.covers(date))));
+     }
+ 
+     private static final java.util.regex.Pattern LOG_LINE =
+@@ -123,7 +124,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
+         net.officefloor.hq.app.claim.ClaimStatus now = net.officefloor.hq.app.claim.ClaimStatus.valueOf(claim.status());
+         boolean bound = "yes".equals(claim.stated());
+         LocalDate date = LocalDate.parse(claim.date());
+-        if (now.isOpen() && !bound && (retiredOn(today) || holds.stream().anyMatch(h -> h.covers(date)))) {
++        if (now.isOpen() && !bound && ("yes".equals(claim.held()) || retiredOn(today) || holds.stream().anyMatch(h -> h.covers(date)))) {
+             return false; // a hold, or a retirement reached, takes a claim still open out of totals
+         }
+         return status.counts();
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+index e124cb8..6199d0f 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateRepository.java
+@@ -16,18 +16,43 @@ public interface RateRepository extends JpaRepository<Rate, Long> {
+     @org.springframework.data.jpa.repository.Query(value = "SELECT parent FROM sheet WHERE id = :id", nativeQuery = true)
+     String findParentOf(@org.springframework.data.repository.query.Param("id") String sheetId);
+ 
+-    /** The rates of the sheet's parent, its parent's parent, ... up to {@link #ANCESTOR_LEVELS} levels up,
+-     *  as detached copies marked with their level (see {@link Rate#pctOn}). */
+-    default List<Rate> findAncestorRates(String sheetId) {
+-        List<Rate> found = new java.util.ArrayList<>();
++    @org.springframework.data.jpa.repository.Query(value = "SELECT cloned_from FROM sheet WHERE id = :id", nativeQuery = true)
++    String findClonedFromOf(@org.springframework.data.repository.query.Param("id") String sheetId);
++
++    /** The sheets whose rates stand in for {@code sheetId}'s, nearest first: its parent, its parent's
++     *  parent, ... up to {@link #ANCESTOR_LEVELS} levels up; then, when it was cloned, the sheet it was
++     *  cloned from followed by that sheet's own chain (its parents, then its source, and so on). */
++    default List<String> findRateChain(String sheetId) {
++        List<String> chain = new java.util.ArrayList<>();
+         java.util.Set<String> seen = new java.util.HashSet<>();
+         seen.add(sheetId);
+-        String id = sheetId;
+-        for (int level = 1; level <= ANCESTOR_LEVELS; level++) {
+-            id = findParentOf(id);
+-            if (id == null || !seen.add(id)) {
++        String from = sheetId;
++        while (from != null) {
++            String id = from;
++            for (int level = 1; level <= ANCESTOR_LEVELS; level++) {
++                id = findParentOf(id);
++                if (id == null || !seen.add(id)) {
++                    break;
++                }
++                chain.add(id);
++            }
++            String source = findClonedFromOf(from);
++            if (source == null || !seen.add(source)) {
+                 break;
+             }
++            chain.add(source);
++            from = source;
++        }
++        return chain;
++    }
++
++    /** The rates of the sheets of {@link #findRateChain}, as detached copies marked with their level
++     *  (nearest 1; see {@link Rate#pctOn}). */
++    default List<Rate> findAncestorRates(String sheetId) {
++        List<Rate> found = new java.util.ArrayList<>();
++        int level = 0;
++        for (String id : findRateChain(sheetId)) {
++            level++;
+             for (Rate r : findBySheetId(id)) {
+                 found.add(r.inherited(level));
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 3ae2734..4102cd6 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -672,6 +672,19 @@ public class Sheet {
+         this.parent = parent;
+     }
+ 
++    /** The sheet this one was cloned from (null: not a clone): where a grade has no rate in force here
++     *  nor on the parents, that sheet's rate stands in. */
++    @Column(name = "cloned_from")
++    private String clonedFrom;
++
++    public String getClonedFrom() {
++        return clonedFrom;
++    }
++
++    public void setClonedFrom(String clonedFrom) {
++        this.clonedFrom = clonedFrom;
++    }
++
+     /** The late percent a sheet starts with. */
+     public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
+ 
+@@ -942,6 +955,7 @@ public class Sheet {
+         copy.proofKinds = proofKinds;
+         copy.fiscalStartMonth = fiscalStartMonth;
+         copy.parent = parent;
++        copy.clonedFrom = this.id;
+         copy.lastBatch = lastBatch;
+         return copy;
+     }
+diff --git a/src/main/resources/db/migration/V96__sheet_cloned_from.sql b/src/main/resources/db/migration/V96__sheet_cloned_from.sql
+new file mode 100644
+index 0000000..a57ab16
+--- /dev/null
++++ b/src/main/resources/db/migration/V96__sheet_cloned_from.sql
+@@ -0,0 +1,4 @@
++-- The sheet a sheet was cloned from (null: not a clone). A grade with no rate in force on a date on the
++-- sheet nor on its parents takes the rate of the sheet it was cloned from (and on up that sheet's
++-- parents and source).
++ALTER TABLE sheet ADD COLUMN cloned_from VARCHAR(255);
