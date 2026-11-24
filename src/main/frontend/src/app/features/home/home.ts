@@ -22,6 +22,7 @@ import { Header } from '../header/header';
 import { Dashboard } from '../dashboard/dashboard';
 import { Consolidated } from '../consolidated/consolidated';
 import { TreeSearch } from '../consolidated/tree-search';
+import { DuplicateClaims } from '../dups/duplicate-claims';
 import { People } from '../people/people';
 import { Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
@@ -33,7 +34,7 @@ import { Summary } from '../summary/summary';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [Dashboard, AuditViewer, ActivityViewer, ImportRates, ImportOpenings, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkVoid, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Notes, Templates, Pools, Crews, Header, People, Periods, Rates, Settings, Summary],
+  imports: [Dashboard, DuplicateClaims, AuditViewer, ActivityViewer, ImportRates, ImportOpenings, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkVoid, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Notes, Templates, Pools, Crews, Header, People, Periods, Rates, Settings, Summary],
   template: `
     @if (session.user(); as user) {
       <app-header />
@@ -75,6 +76,7 @@ import { Summary } from '../summary/summary';
           <app-dashboard />
           <app-consolidated />
           <app-tree-search />
+          <app-duplicate-claims />
           <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
           <form (submit)="cloneSheet($event)" aria-label="Clone sheet">
             <label for="sheet-clone-to">Clone to sheet id</label>
