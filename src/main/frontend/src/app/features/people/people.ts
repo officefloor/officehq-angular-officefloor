@@ -5,6 +5,7 @@ import { downloadCsv } from '../../core/csv';
 import { Claims } from '../claims/claims';
 import { QuickAdd } from './quick-add';
 import { BulkGrade } from './bulk-grade';
+import { BulkHold } from './bulk-hold';
 import { BulkRetire } from './bulk-retire';
 import { ImportPeople } from './import-people';
 import { PersonPlans } from '../plans/person-plans';
@@ -15,7 +16,7 @@ import { Session } from '../../core/session';
 // of everyone in list order (each row moves up or down).
 @Component({
   selector: 'app-people',
-  imports: [Claims, QuickAdd, BulkGrade, BulkRetire, ImportPeople, PersonPlans],
+  imports: [Claims, QuickAdd, BulkGrade, BulkHold, BulkRetire, ImportPeople, PersonPlans],
   template: `
     <section aria-label="People">
       <h2>People</h2>
@@ -163,6 +164,7 @@ import { Session } from '../../core/session';
       </fieldset>
       <app-bulk-grade />
       <app-bulk-retire />
+      <app-bulk-hold />
       @if (people().length === 0) {
         <p data-testid="people-empty">No people yet.</p>
       } @else {

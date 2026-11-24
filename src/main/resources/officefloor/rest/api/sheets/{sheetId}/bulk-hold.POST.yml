@@ -1,0 +1,17 @@
+# Hold the selected people together (body: personIds, from, to). Each selected person, in list order
+# (the order they were added), gets the hold exactly as the row's hold would, each with its PERSON_HELD
+# line and the ROLLUP and TOTALS lines it moved. Answers with the sheet and how many people were held.
+validate:
+  class: net.officefloor.hq.app.person.ValidateBulkHold
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: hold
+hold:
+  class: net.officefloor.hq.app.person.BulkHoldPeople
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.person.RespondWithBulkHold
+  govern: [ transaction ]

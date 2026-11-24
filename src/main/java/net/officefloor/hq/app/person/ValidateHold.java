@@ -14,12 +14,17 @@ public class ValidateHold {
             .withResolverStyle(ResolverStyle.STRICT);
 
     public void validate(@RequestBody HoldRequest request, Out<HoldInput> inputOut) throws InvalidPersonException {
-        LocalDate from = parse(request == null ? null : request.from(), "from");
-        LocalDate to = parse(request == null ? null : request.to(), "to");
+        inputOut.set(check(request == null ? null : request.from(), request == null ? null : request.to()));
+    }
+
+    /** Check a hold's dates (each real or blank, and in order); shared with the bulk hold. */
+    static HoldInput check(String fromText, String toText) throws InvalidPersonException {
+        LocalDate from = parse(fromText, "from");
+        LocalDate to = parse(toText, "to");
         if (from != null && to != null && to.isBefore(from)) {
             throw new InvalidPersonException("The hold's to-date must not be before its from-date.");
         }
-        inputOut.set(new HoldInput(from, to));
+        return new HoldInput(from, to);
     }
 
     private static LocalDate parse(String value, String which) throws InvalidPersonException {

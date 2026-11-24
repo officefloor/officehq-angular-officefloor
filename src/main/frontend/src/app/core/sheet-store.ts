@@ -213,6 +213,11 @@ export interface BulkGradeResult {
   graded: number;
 }
 
+/** The answer to a bulk hold: how many of the selected people were held. */
+export interface BulkHoldResult {
+  held: number;
+}
+
 /** The answer to a bulk retire: how many of the selected people were retired. */
 export interface BulkRetireResult {
   retired: number;
@@ -1279,6 +1284,23 @@ export class SheetStore {
     if (mine === this.seq) this.current.set(answer.sheet);
     this.selectedPeople.set(new Set());
     return { graded: answer.graded };
+  }
+
+  /** Hold the selected people together from a from-date ('' for the sheet's today) to an optional
+   *  to-date, each in list order as the row's hold would. Clears the selection once answered. Rejects
+   *  (HTTP 400) when nothing is selected or a date is not acceptable. */
+  async bulkHold(personIds: number[], from: string, to: string): Promise<BulkHoldResult> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const answer = await firstValueFrom(
+      this.http.post<{ sheet: SheetDto } & BulkHoldResult>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/bulk-hold`,
+        { personIds, from, to },
+      ),
+    );
+    if (mine === this.seq) this.current.set(answer.sheet);
+    this.selectedPeople.set(new Set());
+    return { held: answer.held };
   }
 
   /** Retire the selected people together from a date ('' for the sheet's today), each in list order
