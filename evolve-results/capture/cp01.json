@@ -1,0 +1,64 @@
+{
+  "checkpoint": 1,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp01_signin-and-sheet",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Anyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAnyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ba32d79ff0aa28a69344a4fd6dcd8618fc2db090",
+  "reset_sha": "",
+  "preagent_sha": "ba4e851cb8a078145a2d70b11edd9356b4a935f8",
+  "prev_sha": "ba4e851cb8a078145a2d70b11edd9356b4a935f8",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5061728,
+    "input_tokens": 28,
+    "output_tokens": 7894,
+    "cache_read_tokens": 435904,
+    "cache_creation_tokens": 32625,
+    "num_turns": 14,
+    "duration_ms": 240549,
+    "duration_api_ms": 71576,
+    "model": "claude-opus-5-5",
+    "session_id": "aa947a77-15a2-4404-8c80-27f2e656478b",
+    "stop_reason": "success",
+    "result_text": "Sign-in and sheet loading are working, and `bin/e2e` now passes.\n\n**How it works:**\n- **Sign in:** you type a name and press sign in; there's no password. The server rejects a blank name and the form shows an error. Once you're in, the screen shows your name in `current-user` and the sign-in form is replaced by the sheet picker.\n- **Choose a sheet:** you type an id and press load, and the active id shows in `sheet-current-id`. The first time an id is loaded, the server records the sheet (the id and who first loaded it) and it starts empty. Loading it again just reopens it. A blank id shows an error.\n- **One screen:** the app now lives directly at `/` instead of redirecting to `/home`.\n\n**What I added:**\n- A database table for sheets: `src/main/resources/db/migration/V1__sheet.sql`.\n- Two endpoints, set up the OfficeFloor way that `DESIGN.md` describes, with the Java in `src/main/java/net/officefloor/hq/app/{sheet,signin}/`:\n  - `POST /api/signin` signs you in.\n  - `PUT /api/sheets/{sheetId}` opens a sheet, creating it if it's new.\n- On the front end: a shared `Session` service holding the signed-in name and active sheet, plus `SignIn` and `SheetPicker` components shown on the home screen.\n\n**Things to know:**\n- **No server-side session:** the server doesn't remember who is signed in. The browser keeps the name and sends it as a `user` query parameter when loading a sheet, so a refresh signs you out. That's enough for this request; later changes that save things per user can build on it.\n- **Not `@RequestHeader`:** I first sent the name in an `X-User` header, but OfficeFloor didn't pick it up, so I switched to the query parameter.\n- **New error test IDs:** the error messages use `signin-error` and `sheet-load-error`. The current test doesn't use them, so I chose those names.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5061728,
+        "num_turns": 14,
+        "duration_ms": 240549,
+        "duration_api_ms": 71576,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp01.agent.jsonl",
+  "agent_diff_file": "cp01.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
