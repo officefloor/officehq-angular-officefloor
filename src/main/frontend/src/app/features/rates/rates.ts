@@ -232,12 +232,28 @@ export class Rates {
     const r = await firstValueFrom(
       this.http.put<Rate>(this.url(sheet), { grade, rate, from, to, user: this.session.user() ?? '' }),
     );
-    if (this.session.sheetId() === sheet) {
-      this.list.update((l) =>
-        [...l.filter((x) => x.grade !== r.grade || x.from !== r.from), r].sort(
-          (a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? ''),
-        ),
-      );
-    }
+    this.applied(sheet, [r]);
+  }
+
+  /** Import lines of grade,rate,from,to: every line is checked first, then each is set in order.
+   *  Resolves to how many were set. */
+  async import(text: string): Promise<number> {
+    const sheet = this.session.sheetId();
+    if (!sheet) throw new Error('Load the sheet first.');
+    const set = await firstValueFrom(
+      this.http.post<Rate[]>(this.url(sheet) + '/import', { text, user: this.session.user() ?? '' }),
+    );
+    this.applied(sheet, set);
+    return set.length;
+  }
+
+  /** Put rates just set on the sheet into the list, each replacing one with its grade and from-date. */
+  private applied(sheet: string, set: readonly Rate[]): void {
+    if (this.session.sheetId() !== sheet) return;
+    this.list.update((l) => {
+      let out = l;
+      for (const r of set) out = [...out.filter((x) => x.grade !== r.grade || x.from !== r.from), r];
+      return out.sort((a, b) => a.grade.localeCompare(b.grade) || (a.from ?? '').localeCompare(b.from ?? ''));
+    });
   }
 }

@@ -1,0 +1,5 @@
+# POST /api/sheets/{sheetId}/rates/import: set a rate per pasted line of grade,rate,from,to;
+# every line is checked first and one bad line refuses the whole import.
+import:
+  class: net.officefloor.hq.app.rate.ImportRates
+  govern: [ transaction ]

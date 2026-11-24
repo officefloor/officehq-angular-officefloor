@@ -4,6 +4,7 @@ import { GRADES } from '../people/people';
 import { money } from '../claims/claims';
 import { Rates } from './rates';
 import { RatePreview } from './rate-preview';
+import { ImportRates } from './import-rates';
 
 const RATE = /^\d+(\.\d{1,2})?$/;
 
@@ -11,7 +12,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
  *  that sets one. */
 @Component({
   selector: 'app-rate-panel',
-  imports: [RatePreview],
+  imports: [RatePreview, ImportRates],
   template: `
     <section aria-labelledby="rates-heading">
       <h2 id="rates-heading">Rates</h2>
@@ -51,6 +52,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
           <p role="alert" data-testid="rate-form-error">{{ error() }}</p>
         }
       </form>
+      <app-import-rates />
       <table data-testid="rate-current-list">
         <caption>In force on {{ today() ?? 'today' }}</caption>
         <thead>
