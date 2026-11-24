@@ -16,6 +16,7 @@ public record DatedSettings(Map<String, List<DatedValue>> values) {
     public static final String TERMS = "terms";
     public static final String CLERK_LIMIT = "clerk-limit";
     public static final String CAP = "cap";
+    public static final String PROOF_THRESHOLD = "proof-threshold";
 
     public static final long START_FLOOR = 100;
     public static final long START_LATE_BP = 0;
@@ -71,6 +72,11 @@ public record DatedSettings(Map<String, List<DatedValue>> values) {
     /** The clerk limit in cents in force on the date; null for none. */
     public Long clerkLimitOn(LocalDate date) {
         return amountOn(CLERK_LIMIT, date == null ? null : date.toString());
+    }
+
+    /** The proof threshold in cents in force on the date; null for none. */
+    public Long proofThresholdOn(LocalDate date) {
+        return amountOn(PROOF_THRESHOLD, date == null ? null : date.toString());
     }
 
     /** The cap in cents in force on the date; null for none. */

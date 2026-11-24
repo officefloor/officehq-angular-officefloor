@@ -85,8 +85,8 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
           }}</span>
           <span
             data-testid="claim-deferred-until"
-            [attr.aria-label]="isDeferred(c) ? 'Deferred until ' + c.deferredUntil : 'Not deferred'"
-            >{{ isDeferred(c) ? c.deferredUntil : '' }}</span
+            [attr.aria-label]="c.deferredUntil === null ? 'Never deferred' : 'Last deferred until ' + c.deferredUntil"
+            >{{ c.deferredUntil ?? '' }}</span
           >
           <span data-testid="claim-period">{{ period(c) }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
@@ -94,6 +94,7 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
             c.stated ? 'yes' : 'no'
           }}</span>
           <span data-testid="claim-status">{{ c.status }}</span>
+          <span data-testid="claim-proofs" [attr.aria-label]="'Proofs ' + c.proofs">{{ c.proofs }}</span>
           <span data-testid="claim-number" [attr.aria-label]="c.number === null ? 'No number' : 'Number ' + c.number">{{
             c.number ?? ''
           }}</span>
@@ -181,6 +182,15 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
             (click)="defer(c)"
           >
             Defer
+          </button>
+          <button
+            type="button"
+            data-testid="claim-proof"
+            [attr.aria-label]="'Add a proof to claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="addProof(c)"
+          >
+            Add proof
           </button>
           <button
             type="button"
@@ -317,6 +327,20 @@ export class PersonClaims {
       await this.claims.defer(c.id, until);
     } catch (err) {
       this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not defer the claim.') });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** Add one proof to the claim; a refusal is shown on the row. */
+  protected async addProof(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    this.acting.set(c.id);
+    try {
+      await this.claims.addProof(c.id);
+    } catch (err) {
+      this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not add a proof.') });
     } finally {
       this.acting.set(null);
     }

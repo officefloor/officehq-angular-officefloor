@@ -35,6 +35,9 @@ export interface Claim {
   log: ClaimLogEntry[];
   /** The date (yyyy-mm-dd) the claim was last deferred until; null when never deferred. */
   deferredUntil: string | null;
+  /** How many proofs the claim carries: one with none cannot be settled or approved while its due
+   *  is above the proof threshold in force on its date. */
+  proofs: number;
 }
 
 /** One line of a claim's status log. */
@@ -210,6 +213,17 @@ export class Claims {
         reason,
         user: this.session.user() ?? '',
       }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
+    }
+  }
+
+  /** Add one proof to a claim (not a SETTLED or VOID one). */
+  async addProof(id: number): Promise<void> {
+    const sheet = this.requireSheet();
+    const c = await firstValueFrom(
+      this.http.post<Claim>(`${this.url(sheet)}/claims/${id}/proofs`, { user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));

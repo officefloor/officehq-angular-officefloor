@@ -31,7 +31,7 @@ export interface SheetSettings {
   /** The cap with two decimals: the most a person's due-total can be; null when there is no cap. */
   cap: string | null;
   /** Every value recorded for each dated key (floor, late-pct, terms, terms-<grade>, clerk-limit,
-   *  cap), in from-date order: two decimals, or days for terms; null for none. */
+   *  cap, proof-threshold), in from-date order: two decimals, or days for terms; null for none. */
   dated: Record<string, DatedValue[]>;
 }
 
@@ -118,6 +118,8 @@ export class Settings {
   });
   /** The cap in force on the sheet's today (two decimals); null when there is none (or until read). */
   readonly cap = computed(() => this.current('cap'));
+  /** The proof threshold in force on the sheet's today (two decimals); null when there is none (or until read). */
+  readonly proofThreshold = computed(() => this.current('proof-threshold'));
   /** The cap in cents; null when there is none. */
   readonly capCents = computed(() => {
     const c = this.cap();

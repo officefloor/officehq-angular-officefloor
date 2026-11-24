@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/proofs: add one proof to a claim.
+add:
+  class: net.officefloor.hq.app.claim.AddProof
+  govern: [ transaction ]

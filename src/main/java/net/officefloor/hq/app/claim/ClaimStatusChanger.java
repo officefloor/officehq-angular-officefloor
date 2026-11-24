@@ -41,6 +41,7 @@ final class ClaimStatusChanger {
                     throw new InvalidClaimException("The claim is deferred until " + claim.deferredUntil() + "; it cannot be settled yet.");
                 if (user.equals(claim.openedBy()))
                     throw new InvalidClaimException("You opened this claim; someone else must settle it.");
+                needsProof(sheet, claim, settings, rollup);
                 // A clerk settles only within the sheet's clerk limit; a due of n/a is within any limit.
                 // Above it the claim goes PENDING, for a steward to approve or reject.
                 boolean pending = false;
@@ -59,6 +60,7 @@ final class ClaimStatusChanger {
                     throw new InvalidClaimException("Only a steward can approve a pending claim.");
                 if (user.equals(claim.openedBy()))
                     throw new InvalidClaimException("You opened this claim; someone else must approve it.");
+                needsProof(sheet, claim, settings, rollup);
                 to = "SETTLED";
                 event = "CLAIM_APPROVED";
             }
@@ -99,7 +101,7 @@ final class ClaimStatusChanger {
         if ("open".equals(action)) number = store.number(sheet, id, numberingSequence(sheet, claim, periods, settings));
         String openedBy = "open".equals(action) ? user : claim.openedBy();
         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
-                number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn(), claim.dueBy(), claim.log(), claim.deferredUntil());
+                number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.proofs());
         Claim moved = store.find(sheet, id);
         store.log(sheet, id, to, user, store.today(sheet), rollup.dueText(sheet, moved));
         Claim saved = store.find(sheet, id);
@@ -116,6 +118,19 @@ final class ClaimStatusChanger {
         return saved;
     }
 
+    /** Refuse settling or approving a claim with no proof while its due is above the proof threshold
+     *  in force on its date; a due of n/a is above no threshold. */
+    private static void needsProof(String sheet, Claim claim, SettingsStore settings, Rollup rollup)
+            throws InvalidClaimException {
+        if (claim.proofs() > 0) return;
+        Long threshold = settings.proofThresholdOn(sheet, LocalDate.parse(claim.date()));
+        if (threshold == null) return;
+        Long figure = rollup.settleFigure(sheet, claim);
+        Long due = figure == null ? null : figure + rollup.lateCents(sheet, claim, figure);
+        if (due != null && due > threshold)
+            throw new InvalidClaimException("The claim's due is above the proof threshold; add a proof first.");
+    }
+
     /**
      * Re-settle a SETTLED claim, by a steward: freeze it again at the figure it would have today as an
      * open claim bound by no statement (today's rates, grades, floor and late charge), log a SETTLED line
@@ -130,7 +145,7 @@ final class ClaimStatusChanger {
         long id = claim.id();
         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
                 claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.roundOn(), claim.dueBy(),
-                claim.log(), claim.deferredUntil());
+                claim.log(), claim.deferredUntil(), claim.proofs());
         Long figure = rollup.settleFigure(sheet, asOpen);
         Long fixed = figure == null ? null : figure + rollup.lateCents(sheet, asOpen, figure);
         Rollup.Snapshot before = rollup.snapshot(sheet);

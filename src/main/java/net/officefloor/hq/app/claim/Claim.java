@@ -11,16 +11,16 @@ package net.officefloor.hq.app.claim;
  * it corrects, and its due-by (ISO): fixed when it was created as its date plus the terms of its
  * person's grade in force on that date, its status log (oldest first), and the date it was last
  * deferred until (ISO; null when never deferred): an OPEN claim is deferred while the sheet's today
- * is before that date (see {@link #deferredOn}).
+ * is before that date (see {@link #deferredOn}), and its proofs count.
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
-        String roundOn, String dueBy, java.util.List<ClaimLogEntry> log, String deferredUntil) {
+        String roundOn, String dueBy, java.util.List<ClaimLogEntry> log, String deferredUntil, int proofs) {
 
     /** This claim with its status log, oldest first. */
     Claim withLog(java.util.List<ClaimLogEntry> entries) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
-                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil);
+                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs);
     }
 
     /** True when the claim is OPEN and deferred until a date after {@code today}: it then counts in no
