@@ -6,6 +6,7 @@ import { QuickAdd } from './quick-add';
 import { People, Person, gradeOn } from './people';
 import { Statements } from './statements';
 import { DueTotals } from '../summary/due-totals';
+import { Periods } from '../periods/periods';
 import { Session, errorMessage } from '../../core/session';
 
 /** The sheet's people in the order they were added, each with an edit button, their claims and
@@ -35,6 +36,9 @@ import { Session, errorMessage } from '../../core/session';
             <th scope="col">Grade</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due</th>
+            @for (pd of periods.list(); track pd.name) {
+              <th scope="col">Due in {{ pd.name }}</th>
+            }
             <th scope="col">Excess</th>
             <th scope="col">Statements</th>
             <th scope="col">Last stated</th>
@@ -57,6 +61,9 @@ import { Session, errorMessage } from '../../core/session';
               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
               <td data-testid="person-claimed">{{ claimed(p.id) }}</td>
               <td data-testid="person-due-total">{{ dueTotal(p.id) }}</td>
+              @for (pd of periods.list(); track pd.name) {
+                <td [attr.data-testid]="'person-period-' + pd.name + '-due-total'">{{ periodTotals.personPeriodShown(pd, p.id) }}</td>
+              }
               <td data-testid="person-excess">{{ money(excessOf(p.id)) }}</td>
               <td data-testid="person-statement-count">{{ statements.byPerson().get(p.id)?.count ?? 0 }}</td>
               <td data-testid="person-stated-total">{{ statements.byPerson().get(p.id)?.dueTotal ?? '' }}</td>
@@ -366,6 +373,9 @@ export class PeopleList {
 
   /** Each person's due-total in cents; null (n/a) as the shared due-totals say. */
   private readonly dueTotals = inject(DueTotals).byPerson;
+  /** The sheet's periods, each shown as a column of per-person due-totals. */
+  protected readonly periods = inject(Periods);
+  protected readonly periodTotals = inject(DueTotals);
   /** Each person's excess over the sheet's cap in cents. */
   private readonly excess = inject(DueTotals).excessByPerson;
 

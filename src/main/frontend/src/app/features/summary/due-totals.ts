@@ -65,15 +65,19 @@ export class DueTotals {
     return out;
   });
 
-  /** Each period's live due-total in cents: the due figures of the claims that count (OPEN and
-   *  SETTLED) whose date falls in it; a claim with no figure adds nothing. */
-  readonly byPeriodLive = computed(() => {
+  /** Each period's live due-total per person in cents: the due figures of the person's claims that
+   *  count (OPEN and SETTLED) whose date falls in it; a claim with no figure adds nothing. Every
+   *  person has an entry (0 with none) for every period. */
+  readonly byPeriodPersonLive = computed(() => {
     const periods = this.periods.list();
     const rates = this.rates.list();
     const floor = this.settings.floorCents();
     const late = this.settings.late();
-    const people = new Map(this.people.list().map((p) => [p.id, p]));
-    const out = new Map<string, number>(periods.map((p) => [p.name, 0]));
+    const peopleList = this.people.list();
+    const people = new Map(peopleList.map((p) => [p.id, p]));
+    const out = new Map<string, Map<number, number>>(
+      periods.map((p) => [p.name, new Map(peopleList.map((x) => [x.id, 0]))]),
+    );
     const held = this.people.holdsById();
     for (const c of this.claims.list()) {
       if (!counts(c, held)) continue;
@@ -81,7 +85,19 @@ export class DueTotals {
       const person = people.get(c.personId);
       if (!period || person === undefined) continue;
       const cents = claimDueCents(c, gradeOn(person, c.date), rates, floor, late);
-      if (cents !== undefined) out.set(period.name, (out.get(period.name) ?? 0) + cents);
+      const byPerson = out.get(period.name);
+      if (cents !== undefined && byPerson) byPerson.set(person.id, (byPerson.get(person.id) ?? 0) + cents);
+    }
+    return out;
+  });
+
+  /** Each period's live due-total in cents: the sum of the people's live figures for it. */
+  readonly byPeriodLive = computed(() => {
+    const out = new Map<string, number>();
+    for (const [name, byPerson] of this.byPeriodPersonLive()) {
+      let sum = 0;
+      for (const v of byPerson.values()) sum += v;
+      out.set(name, sum);
     }
     return out;
   });
@@ -89,6 +105,13 @@ export class DueTotals {
   /** The due-total a period shows: the total fixed when it was closed, else its live total. */
   periodShown(p: Period): string {
     return p.closed && p.closedTotal !== null ? p.closedTotal : money(this.byPeriodLive().get(p.name) ?? 0);
+  }
+
+  /** A person's due-total for a period: fixed at closing while it is closed (0.00 for a person
+   *  added after), else live. */
+  personPeriodShown(p: Period, personId: number): string {
+    if (p.closed) return p.closedPeople?.[String(personId)] ?? '0.00';
+    return money(this.byPeriodPersonLive().get(p.name)?.get(personId) ?? 0);
   }
 
   /** The sheet's due-total in cents: everyone's due-total added up, skipping those shown as n/a. */

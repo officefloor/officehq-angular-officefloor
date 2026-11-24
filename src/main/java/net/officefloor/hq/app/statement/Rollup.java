@@ -115,6 +115,14 @@ public class Rollup {
     /** The due-total of the claims that count (OPEN and SETTLED, but not OPEN ones held on their date) dated from {@code from} to {@code to}
      *  (yyyy-mm-dd, inclusive), in cents; a claim with no figure adds nothing. */
     public long dueCentsBetween(String sheetId, String from, String to) {
+        long total = 0;
+        for (long cents : dueCentsByPersonBetween(sheetId, from, to).values()) total += cents;
+        return total;
+    }
+
+    /** Each person's due-total (as {@link #dueCentsBetween}) for claims dated from {@code from} to
+     *  {@code to}, in cents, for every person on the sheet (0 with none), in the order added. */
+    public Map<Long, Long> dueCentsByPersonBetween(String sheetId, String from, String to) {
         List<Rate> rateList = rates.list(sheetId);
         long floor = settings.floor(sheetId);
         LocalDate today = sheets.today(sheetId);
@@ -122,17 +130,20 @@ public class Rollup {
         long lateBp = settings.latePct(sheetId);
         LocalDate policy = settings.policyDate(sheetId);
         Map<Long, Person> grades = new HashMap<>();
-        for (Person p : people.list(sheetId)) grades.put(p.id(), p);
-        long total = 0;
+        Map<Long, Long> out = new LinkedHashMap<>();
+        for (Person p : people.list(sheetId)) {
+            grades.put(p.id(), p);
+            out.put(p.id(), 0L);
+        }
         for (Claim c : claims.list(sheetId)) {
             Person p = grades.get(c.personId());
             if (p == null) continue;
             if (!counts(c, p)) continue;
             if (c.date().compareTo(from) < 0 || c.date().compareTo(to) > 0) continue;
             Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, floor, today, terms, lateBp, policy);
-            if (cents != null) total += cents;
+            if (cents != null) out.merge(p.id(), cents, Long::sum);
         }
-        return total;
+        return out;
     }
 
     /** The late charge in cents a claim whose figure is {@code figure} carries on the sheet's today

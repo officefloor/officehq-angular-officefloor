@@ -2,7 +2,10 @@ package net.officefloor.hq.app.period;
 
 import java.sql.Date;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -17,9 +20,30 @@ public class PeriodStore {
         this.jdbc = jdbc;
     }
 
-    private static final RowMapper<Period> ROW = (rs, i) -> new Period(rs.getString("name"),
+    private record Row(long id, Period period) {
+    }
+
+    private static final RowMapper<Row> ROW = (rs, i) -> new Row(rs.getLong("id"), new Period(rs.getString("name"),
             rs.getDate("from_date").toLocalDate().toString(), rs.getDate("to_date").toLocalDate().toString(),
-            rs.getBoolean("closed"), money(rs.getObject("closed_cents", Long.class)));
+            rs.getBoolean("closed"), money(rs.getObject("closed_cents", Long.class)), Map.of()));
+
+    /** The periods with each closed one's per-person due-totals filled in. */
+    private List<Period> withPeople(List<Row> rows) {
+        List<Period> out = new ArrayList<>();
+        for (Row r : rows) {
+            Period p = r.period();
+            if (p.closed()) {
+                Map<Long, String> people = new LinkedHashMap<>();
+                jdbc.query("SELECT person_id, cents FROM period_person_total WHERE period_id = ? ORDER BY person_id",
+                        rs -> {
+                            people.put(rs.getLong("person_id"), money(rs.getLong("cents")));
+                        }, r.id());
+                p = new Period(p.name(), p.from(), p.to(), true, p.closedTotal(), people);
+            }
+            out.add(p);
+        }
+        return out;
+    }
 
     private static String money(Long cents) {
         if (cents == null) return null;
@@ -29,25 +53,37 @@ public class PeriodStore {
 
     /** The sheet's periods, by from-date. */
     public List<Period> list(String sheetId) {
-        return jdbc.query("SELECT name, from_date, to_date, closed, closed_cents FROM period WHERE sheet_id = ?"
-                + " ORDER BY from_date, id", ROW, sheetId);
+        return withPeople(jdbc.query("SELECT id, name, from_date, to_date, closed, closed_cents FROM period"
+                + " WHERE sheet_id = ? ORDER BY from_date, id", ROW, sheetId));
     }
 
     /** The named period of the sheet; null when none. */
     public Period find(String sheetId, String name) {
-        List<Period> found = jdbc.query("SELECT name, from_date, to_date, closed, closed_cents FROM period"
-                + " WHERE sheet_id = ? AND name = ?", ROW, sheetId, name);
+        List<Period> found = withPeople(jdbc.query("SELECT id, name, from_date, to_date, closed, closed_cents"
+                + " FROM period WHERE sheet_id = ? AND name = ?", ROW, sheetId, name));
         return found.isEmpty() ? null : found.get(0);
     }
 
-    /** Close an open period, fixing its due-total; false when it is already closed. */
-    public boolean close(String sheetId, String name, long cents, String user) {
-        return jdbc.update("UPDATE period SET closed = TRUE, closed_cents = ?, closed_by = ?"
-                + " WHERE sheet_id = ? AND name = ? AND closed = FALSE", cents, user, sheetId, name) == 1;
+    /** Close an open period, fixing each person's due-total for it (cents by person id) and its
+     *  due-total, their sum; false when it is already closed. */
+    public boolean close(String sheetId, String name, Map<Long, Long> byPerson, String user) {
+        long cents = 0;
+        for (long c : byPerson.values()) cents += c;
+        if (jdbc.update("UPDATE period SET closed = TRUE, closed_cents = ?, closed_by = ?"
+                + " WHERE sheet_id = ? AND name = ? AND closed = FALSE", cents, user, sheetId, name) != 1)
+            return false;
+        Long periodId = jdbc.queryForObject("SELECT id FROM period WHERE sheet_id = ? AND name = ?", Long.class,
+                sheetId, name);
+        for (Map.Entry<Long, Long> e : byPerson.entrySet())
+            jdbc.update("INSERT INTO period_person_total (period_id, person_id, cents) VALUES (?, ?, ?)", periodId,
+                    e.getKey(), e.getValue());
+        return true;
     }
 
     /** Reopen a closed period, dropping its fixed due-total; false when it is not closed. */
     public boolean reopen(String sheetId, String name) {
+        jdbc.update("DELETE FROM period_person_total WHERE period_id IN"
+                + " (SELECT id FROM period WHERE sheet_id = ? AND name = ? AND closed = TRUE)", sheetId, name);
         return jdbc.update("UPDATE period SET closed = FALSE, closed_cents = NULL, closed_by = NULL"
                 + " WHERE sheet_id = ? AND name = ? AND closed = TRUE", sheetId, name) == 1;
     }
@@ -79,6 +115,6 @@ public class PeriodStore {
             throw new InvalidPeriodException("The dates overlap period " + overlapping.get(0) + ".");
         jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, added_by) VALUES (?, ?, ?, ?, ?)",
                 sheetId, in.name(), Date.valueOf(in.from()), Date.valueOf(in.to()), in.user());
-        return new Period(in.name(), in.from().toString(), in.to().toString(), false, null);
+        return new Period(in.name(), in.from().toString(), in.to().toString(), false, null, Map.of());
     }
 }

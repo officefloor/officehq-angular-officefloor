@@ -12,6 +12,8 @@ export interface Period {
   closed: boolean;
   /** The due-total fixed when the period was closed; null while open. */
   closedTotal: string | null;
+  /** Each person's due-total for the period fixed when it was closed, by person id; empty while open. */
+  closedPeople: Record<string, string>;
 }
 
 /** The period whose dates contain the date; undefined when none does. */

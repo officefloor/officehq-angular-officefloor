@@ -29,8 +29,8 @@ public class ChangePeriod {
         if (p == null) throw new InvalidPeriodException("No such period on this sheet.");
         if ("close".equals(action)) {
             if (p.closed()) throw new InvalidPeriodException("The period is already closed.");
-            long cents = rollup.dueCentsBetween(sheet, p.from(), p.to());
-            if (!store.close(sheet, period, cents, user))
+            java.util.Map<Long, Long> byPerson = rollup.dueCentsByPersonBetween(sheet, p.from(), p.to());
+            if (!store.close(sheet, period, byPerson, user))
                 throw new InvalidPeriodException("The period was changed by someone else; reload the sheet.");
             Period saved = store.find(sheet, period);
             audit.change("PERIOD_CLOSED", sheet, user, "period=" + saved.name(), "total=" + saved.closedTotal());
