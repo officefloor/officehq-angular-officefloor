@@ -35,7 +35,8 @@ import org.springframework.web.bind.annotation.RequestParam;
  *  as it stood at the end of that day, the date standing in for its today (see
  *  {@link SheetHistories#asOf}); the tree is the one named now. A sheet never loaded has nothing on it.
  *  The due-total and overdue-total: every person's figure over the tree (n/a skipped for due), added
- *  up once, leaving out the single highest and lowest when three or more. The people count counts each
+ *  up once, leaving out the single highest and lowest when three or more; the settled-total, open-total and
+ *  cut total likewise (each person's figure, a person in no pool cutting 0.00). The people count counts each
  *  person once across the tree: people whose names or aliases match (as names are compared) are one.
  *  Per grade, the due-totals of the people on it (retired people left out, n/a adding nothing) added
  *  up over the tree; per status, the count of claims in it over the tree; the overdue count, each
@@ -61,6 +62,9 @@ public class RespondWithConsolidated {
         }
         List<BigDecimal> dueFigures = new ArrayList<>();
         List<BigDecimal> overdueFigures = new ArrayList<>();
+        List<BigDecimal> settledFigures = new ArrayList<>();
+        List<BigDecimal> openFigures = new ArrayList<>();
+        List<BigDecimal> cutFigures = new ArrayList<>();
         List<Set<String>> persons = new ArrayList<>();
         Map<String, BigDecimal> gradeDue = new LinkedHashMap<>();
         for (String grade : GRADES) {
@@ -90,11 +94,15 @@ public class RespondWithConsolidated {
                     statements.findBySheetIdOrderByIdAsc(id), periods.findBySheetIdOrderByFromAsc(id), List.of(),
                     patrons.findBySheetIdOrderByIdAsc(id));
             overdueCount += shown.overdueCount();
+            Map<Long, BigDecimal> cutsOf = SheetResponse.cutTotals(shown.pools());
             for (PersonResponse person : shown.people()) {
                 if (person.dueTotal() != null && !"n/a".equals(person.dueTotal())) {
                     dueFigures.add(amount(person.dueTotal()));
                 }
                 overdueFigures.add(amount(person.overdueTotal()));
+                settledFigures.add(amount(person.settledTotal()));
+                openFigures.add(amount(person.openTotal()));
+                cutFigures.add(cutsOf.getOrDefault(person.id(), BigDecimal.ZERO));
                 persons.add(keysOf(person));
                 if (!"yes".equals(person.retired()) && gradeDue.containsKey(person.grade())) {
                     gradeDue.merge(person.grade(), amount(person.dueTotal()), BigDecimal::add);
@@ -110,7 +118,13 @@ public class RespondWithConsolidated {
         BigDecimal due = SheetResponse.trimmedSum(dueFigures);
         BigDecimal overdue = SheetResponse.trimmedSum(overdueFigures);
         response.send(new ConsolidatedResponse(distinctPeople(persons), due.setScale(2, RoundingMode.HALF_UP).toPlainString(),
-                overdue.setScale(2, RoundingMode.HALF_UP).toPlainString(), gradeDueTotals, statusCounts, overdueCount));
+                overdue.setScale(2, RoundingMode.HALF_UP).toPlainString(), gradeDueTotals, statusCounts, overdueCount,
+                total(settledFigures), total(openFigures), total(cutFigures)));
+    }
+
+    /** The figures trimmed once (see {@link SheetResponse#trimmedSum}), two decimals. */
+    private static String total(List<BigDecimal> figures) {
+        return SheetResponse.trimmedSum(figures).setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 
     /** The keys a person is known by: their name and each alias, compared as names are. */

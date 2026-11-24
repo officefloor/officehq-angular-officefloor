@@ -623,10 +623,17 @@ export class People {
     }
     return cents;
   });
-  /** The sheet's cut total: everyone's cut totals added up, two decimals. */
-  protected readonly cutTotal = computed(() =>
-    (Array.from(this.cutCents().values()).reduce((a, b) => a + b, 0) / 100).toFixed(2),
-  );
+  /** The sheet's cut total: everyone's cut totals (0.00 for a person in no pool) added up, leaving out
+   *  the single highest and lowest when there are three or more, two decimals. */
+  protected readonly cutTotal = computed(() => {
+    const cents = this.cutCents();
+    const figures = (this.sheets.current()?.people ?? []).map((p) => cents.get(p.id) ?? 0);
+    let sum = figures.reduce((a, b) => a + b, 0);
+    if (figures.length >= 3) {
+      sum -= Math.max(...figures) + Math.min(...figures);
+    }
+    return (sum / 100).toFixed(2);
+  });
   /** A person's cut total, two decimals. */
   /** The person's score: settled figures of claims that correct nothing / 100, minus 5 per overdue counting claim, rounded half to
    *  even to a whole number. Worked in exact integer hundredths of a cent-hundred (1/10000). */

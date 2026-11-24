@@ -687,6 +687,12 @@ export interface ConsolidatedDto {
   dueTotal: string;
   /** Two decimals. */
   overdueTotal: string;
+  /** Everyone's settled-total over the tree added up once, single highest and lowest left out when three or more. */
+  settledTotal: string;
+  /** Everyone's open-total over the tree, trimmed the same way. */
+  openTotal: string;
+  /** Everyone's cut total over the tree, trimmed the same way. */
+  cutTotal: string;
   /** Per grade (A, B, C): the due-totals of the people on it, retired people left out, two decimals. */
   gradeDueTotals: Record<string, string>;
   /** Per claim status: how many claims over the tree have it. */

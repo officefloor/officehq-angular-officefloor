@@ -14,6 +14,9 @@ import { STATUSES } from '../summary/summary';
         <li>People: <strong data-testid="consolidated-people-count">{{ figures()?.peopleCount ?? '' }}</strong></li>
         <li>Due total: <strong data-testid="consolidated-due-total">{{ figures()?.dueTotal ?? '' }}</strong></li>
         <li>Overdue total: <strong data-testid="consolidated-overdue-total">{{ figures()?.overdueTotal ?? '' }}</strong></li>
+        <li>Settled total: <strong data-testid="consolidated-settled-total">{{ figures()?.settledTotal ?? '' }}</strong></li>
+        <li>Open total: <strong data-testid="consolidated-open-total">{{ figures()?.openTotal ?? '' }}</strong></li>
+        <li>Cut total: <strong data-testid="consolidated-cut-total">{{ figures()?.cutTotal ?? '' }}</strong></li>
       </ul>
       <table>
         <caption>By grade (retired people excluded)</caption>
