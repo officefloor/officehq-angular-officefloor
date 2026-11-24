@@ -15,7 +15,7 @@ import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 
 /** Re-settle a SETTLED claim: fix it again at the figure it would show today as an open claim bound
- *  by no statement (today's rates and grades, the floor in force on its date, and its late charge as of the sheet's
+ *  by no statement (today's rates and grades, the floor in force on its date, then its late charge on that floored figure as of the sheet's
  *  today, per 30-day boundary), and log a SETTLED line for it. Only a steward re-settles; any other status, or a claim whose
  *  due-by falls in a closed period, is refused and nothing is written. */
 public class ApplyResettle {
@@ -54,12 +54,12 @@ public class ApplyResettle {
         if (figure == null || claim.isCorrection()) {
             return figure;
         }
-        BigDecimal floor = sheet.floorOn(claim.getDate());
+        BigDecimal base = ClaimResponse.floored(figure, sheet.floorOn(claim.getDate()));
         java.time.LocalDate dueBy = ClaimResponse.graceDueBy(claim, sheet, grade);
         if (claim.isWaived() || sheet.getToday() == null || !dueBy.isBefore(sheet.getToday())) {
-            return ClaimResponse.floored(figure, floor);
+            return base;
         }
-        return ClaimResponse.floored(figure.add(ClaimResponse.chargeByBoundary(figure, dueBy, sheet, mode)), floor);
+        return base.add(ClaimResponse.chargeByBoundary(base, dueBy, sheet, mode));
     }
 
     private static String shown(BigDecimal due) {

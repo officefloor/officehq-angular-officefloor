@@ -7,7 +7,7 @@ import net.officefloor.hq.app.sheet.Sheet;
 
 /** A claim as the screen shows it: the amount with two decimals, the date as yyyy-MM-dd, and due:
  *  the amount times its person's grade's rate in force on the claim's date, divided by 100 (two
- *  decimals), plus its late charge, then raised to the sheet's floor in force on the claim's date, or "n/a" when no rate of that grade is in force then (a claim settled with a rate shows the due fixed when it was settled); status is DRAFT, OPEN, PENDING, SETTLED or VOID; number is the claim's number on the
+ *  decimals), raised to the sheet's floor in force on the claim's date, plus its late charge worked out on that floored figure, or "n/a" when no rate of that grade is in force then (a claim settled with a rate shows the due fixed when it was settled); status is DRAFT, OPEN, PENDING, SETTLED or VOID; number is the claim's number on the
  *  sheet, or "" when it has none; openedBy is the user who opened it, or "" when none; stated is
  *  "yes" while the person's last statement binds the claim to the figure it showed then (shown and
  *  totalled instead of the live figure), else "no"; period is the name of the sheet's period whose
@@ -94,9 +94,9 @@ public record ClaimResponse(long id, String amount, String date, String note, St
     }
 
     /** The due the claim shows: a settled claim's fixed due; a claim a statement bound to its due as
-     *  shown, that bound due; otherwise the greater of the floor in
-     *  force on its date (none for a correction) and its {@link #figure} plus, while it is overdue,
-     *  its late charge (worked out on that figure); null when it has no figure. */
+     *  shown, that bound due; otherwise its {@link #figure} raised to the floor in force on its date
+     *  (none for a correction) plus, while it is overdue, its late charge worked out on that floored
+     *  figure; null when it has no figure. */
     public static BigDecimal shownDue(Claim claim, BigDecimal pct, Sheet sheet, String grade) {
         if (claim.getSettledDue() == null && claim.isStatedShown()) {
             // bound by a statement to its due as shown then, late charge included
@@ -106,8 +106,9 @@ public record ClaimResponse(long id, String amount, String date, String note, St
         if (figure == null || claim.getSettledDue() != null) {
             return figure;
         }
-        return floored(figure.add(lateCharge(claim, figure, sheet, grade)),
-                claim.isCorrection() ? null : sheet.floorOn(claim.getDate()));
+        // the floor first, then the late charge worked out on the floored figure
+        BigDecimal base = floored(figure, claim.isCorrection() ? null : sheet.floorOn(claim.getDate()));
+        return base.add(lateCharge(claim, base, sheet, grade));
     }
 
     /** {@code due} raised to {@code floor} when below it (unchanged when there is no floor). */
@@ -154,7 +155,7 @@ public record ClaimResponse(long id, String amount, String date, String note, St
 
     /** The claim's due figure: the due fixed when it was settled, else the rate figure a statement
      *  bound it to, else its rate figure (its amount at the rate, rounded by the claim's rounding
-     *  mode under the policy date in force; no floor, which is applied last); null when it has none. */
+     *  mode under the policy date in force; no floor, which is applied before the late charge); null when it has none. */
     public static BigDecimal figure(Claim claim, BigDecimal pct, Sheet sheet) {
         if (claim.getSettledDue() != null) {
             return claim.getSettledDue().setScale(2);
