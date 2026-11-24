@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/clone: a steward clones the sheet to a sheet id never used.
+clone:
+  class: net.officefloor.hq.app.sheet.CloneSheet
+  govern: [ transaction ]
