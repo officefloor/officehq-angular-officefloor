@@ -1,0 +1,64 @@
+{
+  "checkpoint": 22,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp22_hold",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person can be put on hold, and taken off hold again. While held, their OPEN claims count in no\nlive total: not their own claimed or due-total, not the sheet's totals, not a period's total. Their\nSETTLED claims still count. Show hold yes/no. Holding writes PERSON_HELD name=<name>; releasing\nwrites PERSON_RELEASED name=<name>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person can be put on hold, and taken off hold again. While held, their OPEN claims count in no\nlive total: not their own claimed or due-total, not the sheet's totals, not a period's total. Their\nSETTLED claims still count. Show hold yes/no. Holding writes PERSON_HELD name=<name>; releasing\nwrites PERSON_RELEASED name=<name>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6e153eeaf281a4e9580b71e098d0158fd882ca20",
+  "reset_sha": "",
+  "preagent_sha": "1222d0deec5c1a5ef28df19867dc89e8bbe7cb28",
+  "prev_sha": "1222d0deec5c1a5ef28df19867dc89e8bbe7cb28",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9242684,
+    "input_tokens": 30,
+    "output_tokens": 8461,
+    "cache_read_tokens": 753122,
+    "cache_creation_tokens": 75538,
+    "num_turns": 16,
+    "duration_ms": 215011,
+    "duration_api_ms": 75632,
+    "model": "claude-opus-5-5",
+    "session_id": "cb6afd9c-e0db-4746-b10e-9b47a87f0afd",
+    "stop_reason": "success",
+    "result_text": "A person can now be put on hold and released again, and all 4 tests in the acceptance spec pass under `bin/e2e`.\n\n**How it behaves**\n- Each person's row has a new \"On hold\" column showing yes/no (`person-hold`) and a Hold/Release button (`person-hold-toggle`). The button switches the person between held and released. If the action is refused, the message shows in the row's existing `person-error`.\n- While someone is held, their OPEN claims are left out of every live total: their own claimed and due-total, the sheet's claimed-total and due-total, and each period's due-total. Their SETTLED claims still count.\n- Holding writes `PERSON_HELD \u2026 name=<name>` to the audit file and releasing writes `PERSON_RELEASED \u2026 name=<name>`. Each is followed by the usual `ROLLUP`/`TOTALS` lines, but only when the figures actually change. For example, holding someone who has no open claims writes no `ROLLUP` line, which is what the tests expect.\n\n**What changed**\n- **Stored data:** a new migration, `V17__person_held.sql`, adds a `held` column to people (off by default).\n- **Server:** a new endpoint, `PUT /api/sheets/{sheetId}/people/{personId}/hold`, flips the hold and writes the audit lines (`HoldPerson`, `HoldRequest`, `PersonStore.setHeld`). People now carry a `held` field. The rule for which claims count is in one place in `Rollup.java` and is used for the per-person figures, the sheet totals and period totals.\n- **Front end:** `People` tracks who is held and has a `toggleHold` call. The rule for which claims count now takes the held people into account. The screen totals are worked out in the browser, separately from the server, so the rule is applied in both places.\n\nStatements still include a held person's open claims, because I read \"live total\" as not covering statements. None of the tests reached that case, since every statement they take is on someone with no open claims.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9242684,
+        "num_turns": 16,
+        "duration_ms": 215011,
+        "duration_api_ms": 75632,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp22.agent.jsonl",
+  "agent_diff_file": "cp22.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

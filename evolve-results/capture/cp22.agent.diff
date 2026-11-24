@@ -1,0 +1,390 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index cc6e6f0..1907f42 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
+ import { Injectable, computed, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
++import { People } from '../people/people';
+ 
+ export interface Claim {
+   id: number;
+@@ -30,9 +31,10 @@ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+ /** A status change a claim's buttons ask for. */
+ export type ClaimAction = 'open' | 'settle' | 'void';
+ 
+-/** Only OPEN and SETTLED claims count toward claimed, due-total and every total. */
+-export function counts(c: Claim): boolean {
+-  return c.status === 'OPEN' || c.status === 'SETTLED';
++/** Only OPEN and SETTLED claims count toward claimed, due-total and every total; a held person's
++ *  OPEN claims count in none. */
++export function counts(c: Claim, held: ReadonlySet<number>): boolean {
++  return c.status === 'SETTLED' || (c.status === 'OPEN' && !held.has(c.personId));
+ }
+ 
+ export interface ClaimValues {
+@@ -57,6 +59,7 @@ export function money(cents: number): string {
+ export class Claims {
+   private readonly http = inject(HttpClient);
+   private readonly session = inject(Session);
++  private readonly people = inject(People);
+   private seq = 0;
+ 
+   readonly list = signal<Claim[]>([]);
+@@ -75,12 +78,13 @@ export class Claims {
+   /** Each person's claimed, in cents (OPEN and SETTLED claims only). */
+   readonly claimedCents = computed(() => {
+     const out = new Map<number, number>();
+-    for (const c of this.list()) if (counts(c)) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
++    const held = this.people.heldIds();
++    for (const c of this.list()) if (counts(c, held)) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
+     return out;
+   });
+ 
+   readonly totalCents = computed(() =>
+-    this.list().reduce((n, c) => (counts(c) ? n + toCents(c.amount) : n), 0),
++    this.list().reduce((n, c) => (counts(c, this.people.heldIds()) ? n + toCents(c.amount) : n), 0),
+   );
+ 
+   constructor() {
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 3358c10..cd30c14 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -39,6 +39,7 @@ import { errorMessage } from '../../core/session';
+             <th scope="col">Stated on</th>
+             <th scope="col">Retired</th>
+             <th scope="col">Retired from</th>
++            <th scope="col">On hold</th>
+             <th scope="col">Claims</th>
+             <th scope="col"><span class="visually-hidden">Actions</span></th>
+           </tr>
+@@ -55,6 +56,7 @@ import { errorMessage } from '../../core/session';
+               <td data-testid="person-statement-date">{{ statements.byPerson().get(p.id)?.date ?? '' }}</td>
+               <td data-testid="person-retired">{{ p.retiredFrom ? 'yes' : 'no' }}</td>
+               <td data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</td>
++              <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
+               <td><app-person-claims [personId]="p.id" [personName]="p.name" [grade]="p.grade" /></td>
+               <td>
+                 <button
+@@ -92,6 +94,15 @@ import { errorMessage } from '../../core/session';
+                 >
+                   Retire
+                 </button>
++                <button
++                  type="button"
++                  data-testid="person-hold-toggle"
++                  [attr.aria-label]="(p.held ? 'Release ' : 'Hold ') + p.name"
++                  [disabled]="holding() === p.id"
++                  (click)="toggleHold(p.id)"
++                >
++                  {{ p.held ? 'Release' : 'Hold' }}
++                </button>
+                 @if (rowError()?.id === p.id) {
+                   <p role="alert" data-testid="person-error">{{ rowError()?.message }}</p>
+                 }
+@@ -112,6 +123,7 @@ export class PeopleList {
+   protected readonly rowError = signal<{ id: number; message: string } | null>(null);
+   protected readonly stating = signal<number | null>(null);
+   protected readonly retiring = signal<number | null>(null);
++  protected readonly holding = signal<number | null>(null);
+ 
+   /** The people listed: retired people only when "show retired" is on. Totals count everyone. */
+   protected readonly shown = computed(() =>
+@@ -140,6 +152,20 @@ export class PeopleList {
+     }
+   }
+ 
++  /** Put the person on hold or take them off it; a refusal is shown on their row. */
++  protected async toggleHold(personId: number): Promise<void> {
++    if (this.holding() !== null) return;
++    this.rowError.set(null);
++    this.holding.set(personId);
++    try {
++      await this.people.toggleHold(personId);
++    } catch (err) {
++      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not change the hold.') });
++    } finally {
++      this.holding.set(null);
++    }
++  }
++
+   /** Take the person's statement; a refusal is shown on their row. */
+   protected async statement(personId: number): Promise<void> {
+     if (this.stating() !== null) return;
+@@ -165,11 +191,12 @@ export class PeopleList {
+     const current = this.rates.current();
+     const byPerson = this.claims.byPerson();
+     const out = new Map<number, number | null>();
++    const held = this.people.heldIds();
+     for (const p of this.people.list()) {
+       let sum = 0;
+       let frozen = false;
+       for (const c of byPerson.get(p.id) ?? []) {
+-        if (!counts(c)) continue;
++        if (!counts(c, held)) continue;
+         const cents = claimDueCents(c, p.grade, rates);
+         if (cents === undefined) continue;
+         sum += cents;
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index f2b89b3..2bab6fd 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -1,5 +1,5 @@
+ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+-import { Injectable, effect, inject, signal } from '@angular/core';
++import { Injectable, computed, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+ 
+@@ -15,6 +15,8 @@ export interface Person {
+   /** The date the person is retired from (yyyy-mm-dd); null when not retired. A person with a
+    *  date set counts as retired at once, whatever the date. */
+   retiredFrom: string | null;
++  /** Whether the person is on hold: their OPEN claims then count in no live total. */
++  held: boolean;
+ }
+ 
+ /** An edit refused because someone else saved the person since the editor loaded it. */
+@@ -35,6 +37,8 @@ export class People {
+   private seq = 0;
+ 
+   readonly list = signal<Person[]>([]);
++  /** The ids of the people on hold. */
++  readonly heldIds = computed(() => new Set(this.list().filter((p) => p.held).map((p) => p.id)));
+   /** Whether retired people are listed; off when the screen opens, kept across sheet loads. */
+   readonly showRetired = signal(false);
+ 
+@@ -109,6 +113,15 @@ export class People {
+     if (this.session.sheetId() === sheet) this.replace(p);
+   }
+ 
++  /** Put the person on hold, or take them off it when held. */
++  async toggleHold(id: number): Promise<void> {
++    const sheet = this.requireSheet();
++    const p = await firstValueFrom(
++      this.http.put<Person>(`${this.url(sheet)}/${id}/hold`, { user: this.session.user() ?? '' }),
++    );
++    if (this.session.sheetId() === sheet) this.replace(p);
++  }
++
+   /** Show a person the server has just stored (e.g. by a quick-add) on the sheet it was stored on. */
+   stored(sheet: string, p: Person): void {
+     if (this.session.sheetId() !== sheet) return;
+diff --git a/src/main/frontend/src/app/features/periods/period-panel.ts b/src/main/frontend/src/app/features/periods/period-panel.ts
+index 3c9abc4..c01cc3e 100644
+--- a/src/main/frontend/src/app/features/periods/period-panel.ts
++++ b/src/main/frontend/src/app/features/periods/period-panel.ts
+@@ -86,8 +86,9 @@ export class PeriodPanel {
+     const rates = this.rates.list();
+     const grades = new Map(this.people.list().map((p) => [p.id, p.grade]));
+     const out = new Map<string, number>(periods.map((p) => [p.name, 0]));
++    const held = this.people.heldIds();
+     for (const c of this.claims.list()) {
+-      if (!counts(c)) continue;
++      if (!counts(c, held)) continue;
+       const period = periodOf(periods, c.date);
+       const grade = grades.get(c.personId);
+       if (!period || grade === undefined) continue;
+diff --git a/src/main/java/net/officefloor/hq/app/person/HoldPerson.java b/src/main/java/net/officefloor/hq/app/person/HoldPerson.java
+new file mode 100644
+index 0000000..1241a6b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/HoldPerson.java
+@@ -0,0 +1,35 @@
++package net.officefloor.hq.app.person;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.SheetStore;
++import net.officefloor.hq.app.statement.Rollup;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** PUT /api/sheets/{sheetId}/people/{personId}/hold: toggle the person's hold (held when not, released
++ *  when held) and return them. */
++public class HoldPerson {
++    public void hold(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @RequestBody HoldRequest request, SheetStore sheets, PersonStore store, Audit audit, Rollup rollup,
++            ObjectResponse<Person> response) throws InvalidPersonException {
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        String user = request == null || request.user() == null ? "" : request.user().trim();
++        if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
++        if (sheets.today(sheet) == null) throw new InvalidPersonException("Load the sheet first.");
++        long id;
++        try {
++            id = Long.parseLong(personId == null ? "" : personId.trim());
++        } catch (NumberFormatException e) {
++            throw new InvalidPersonException("No such person on this sheet.");
++        }
++        Person current = store.find(sheet, id);
++        if (current == null) throw new InvalidPersonException("No such person on this sheet.");
++        Rollup.Snapshot before = rollup.snapshot(sheet);
++        Person saved = store.setHeld(sheet, id, !current.held());
++        if (saved == null) throw new InvalidPersonException("No such person on this sheet.");
++        audit.change(saved.held() ? "PERSON_HELD" : "PERSON_RELEASED", sheet, user, "name=" + saved.name());
++        rollup.audit(sheet, user, before);
++        response.send(saved);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/HoldRequest.java b/src/main/java/net/officefloor/hq/app/person/HoldRequest.java
+new file mode 100644
+index 0000000..ce7bac3
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/HoldRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** The body of holding or releasing a person: who makes the change. */
++public record HoldRequest(String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index fa825eb..c6efb49 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -2,6 +2,7 @@ package net.officefloor.hq.app.person;
+ 
+ /** A person on a sheet, as the screen shows it: its id, name, grade (A, B or C), the version
+  *  of it that is stored (raised by one on every edit) and the date they are retired from
+- *  (yyyy-mm-dd; null when not retired). */
+-public record Person(long id, String name, String grade, long version, String retiredFrom) {
++ *  (yyyy-mm-dd; null when not retired), and whether they are on hold (their OPEN claims then count
++ *  in no live total). */
++public record Person(long id, String name, String grade, long version, String retiredFrom, boolean held) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index 103d8ca..97daa33 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -19,20 +19,20 @@ public class PersonStore {
+     }
+ 
+     public List<Person> list(String sheetId) {
+-        return jdbc.query("SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? ORDER BY id",
++        return jdbc.query("SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? ORDER BY id",
+                 PersonStore::row, sheetId);
+     }
+ 
+     private static Person row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
+         java.sql.Date retired = rs.getDate("retired_from");
+         return new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
+-                retired == null ? null : retired.toLocalDate().toString());
++                retired == null ? null : retired.toLocalDate().toString(), rs.getBoolean("held"));
+     }
+ 
+     /** The person as stored on the sheet; null when no such person is on it. */
+     public Person find(String sheetId, long id) {
+         List<Person> found = jdbc.query(
+-                "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? AND id = ?",
++                "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? AND id = ?",
+                 PersonStore::row, sheetId, id);
+         return found.isEmpty() ? null : found.get(0);
+     }
+@@ -40,7 +40,7 @@ public class PersonStore {
+     /** The person on the sheet with this name, ignoring case; null when there is none. */
+     public Person findByName(String sheetId, String name) {
+         List<Person> found = jdbc.query(
+-                "SELECT id, name, grade, version, retired_from FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
++                "SELECT id, name, grade, version, retired_from, held FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
+                 PersonStore::row, sheetId, name);
+         return found.isEmpty() ? null : found.get(0);
+     }
+@@ -73,7 +73,7 @@ public class PersonStore {
+             throw new InvalidPersonException(NAME_IN_USE);
+         }
+         long id = Objects.requireNonNull(keys.getKey()).longValue();
+-        return new Person(id, in.name(), in.grade(), 0, null);
++        return new Person(id, in.name(), in.grade(), 0, null, false);
+     }
+ 
+     /** Update a person on the sheet if it is still at {@code version}, raising its version by one;
+@@ -97,7 +97,7 @@ public class PersonStore {
+             if (now == null) return null;
+             throw new PersonConflictException(now);
+         }
+-        return new Person(id, in.name(), in.grade(), version + 1, current.retiredFrom());
++        return new Person(id, in.name(), in.grade(), version + 1, current.retiredFrom(), current.held());
+     }
+ 
+     /** Retire the person on the sheet from {@code from}; null when no such person is on it. */
+@@ -107,6 +107,12 @@ public class PersonStore {
+         return n == 0 ? null : find(sheetId, id);
+     }
+ 
++    /** Put the person on hold or take them off it; null when no such person is on the sheet. */
++    public Person setHeld(String sheetId, long id, boolean held) {
++        int n = jdbc.update("UPDATE person SET held = ? WHERE id = ? AND sheet_id = ?", held, id, sheetId);
++        return n == 0 ? null : find(sheetId, id);
++    }
++
+     /** The date the person is retired from; null when not retired or not on the sheet. */
+     public java.time.LocalDate retiredFrom(String sheetId, long id) {
+         Person p = find(sheetId, id);
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index 90a15cf..6d16f3a 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -63,7 +63,7 @@ public class Rollup {
+             long due = 0;
+             boolean fixed = false;
+             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
+-                if (!"OPEN".equals(c.status()) && !"SETTLED".equals(c.status())) continue;
++                if (!counts(c, p.held())) continue;
+                 claimed += Dues.cents(c.amount());
+                 Long cents = Dues.figure(c, p.grade(), rateList);
+                 if (cents == null) continue;
+@@ -82,15 +82,19 @@ public class Rollup {
+         return new Snapshot(out, TakeStatement.money(claimedTotal), TakeStatement.money(dueTotal));
+     }
+ 
+-    /** The due-total of the claims that count (OPEN and SETTLED) dated from {@code from} to {@code to}
++    /** The due-total of the claims that count (OPEN and SETTLED, but not a held person's OPEN ones) dated from {@code from} to {@code to}
+      *  (yyyy-mm-dd, inclusive), in cents; a claim with no figure adds nothing. */
+     public long dueCentsBetween(String sheetId, String from, String to) {
+         List<Rate> rateList = rates.list(sheetId);
+         Map<Long, String> grades = new HashMap<>();
+-        for (Person p : people.list(sheetId)) grades.put(p.id(), p.grade());
++        Map<Long, Boolean> held = new HashMap<>();
++        for (Person p : people.list(sheetId)) {
++            grades.put(p.id(), p.grade());
++            held.put(p.id(), p.held());
++        }
+         long total = 0;
+         for (Claim c : claims.list(sheetId)) {
+-            if (!"OPEN".equals(c.status()) && !"SETTLED".equals(c.status())) continue;
++            if (!counts(c, Boolean.TRUE.equals(held.get(c.personId())))) continue;
+             if (c.date().compareTo(from) < 0 || c.date().compareTo(to) > 0) continue;
+             String grade = grades.get(c.personId());
+             if (grade == null) continue;
+@@ -100,6 +104,11 @@ public class Rollup {
+         return total;
+     }
+ 
++    /** True when the claim counts in live totals: OPEN or SETTLED, but not OPEN while its person is held. */
++    static boolean counts(Claim c, boolean held) {
++        return "SETTLED".equals(c.status()) || ("OPEN".equals(c.status()) && !held);
++    }
++
+     /** Record the figures that moved since {@code before}; nothing when none did. */
+     public void audit(String sheetId, String user, Snapshot before) {
+         Snapshot after = snapshot(sheetId);
+diff --git a/src/main/resources/db/migration/V17__person_held.sql b/src/main/resources/db/migration/V17__person_held.sql
+new file mode 100644
+index 0000000..8380029
+--- /dev/null
++++ b/src/main/resources/db/migration/V17__person_held.sql
+@@ -0,0 +1,3 @@
++-- A person can be put on hold and taken off it again. While held, their OPEN claims count in no
++-- live total (their own, the sheet's, a period's); their SETTLED claims still count.
++ALTER TABLE person ADD COLUMN held BOOLEAN NOT NULL DEFAULT FALSE;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/hold.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/hold.PUT.yml
+new file mode 100644
+index 0000000..9e74120
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/hold.PUT.yml
+@@ -0,0 +1,4 @@
++# PUT /api/sheets/{sheetId}/people/{personId}/hold: put the person on hold, or take them off it.
++hold:
++  class: net.officefloor.hq.app.person.HoldPerson
++  govern: [ transaction ]
