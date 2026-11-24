@@ -43,6 +43,17 @@ export interface ClaimValues {
   note: string;
 }
 
+/** The claim's due-by (yyyy-mm-dd): its date plus the terms in days. */
+export function dueBy(date: string, terms: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + terms)).toISOString().slice(0, 10);
+}
+
+/** True when the claim is OPEN and its due-by is before the sheet's today. */
+export function overdue(c: Claim, terms: number, today: string | null): boolean {
+  return c.status === 'OPEN' && today !== null && dueBy(c.date, terms) < today;
+}
+
 /** A shown amount ("12.34") in whole cents. */
 export function toCents(amount: string): number {
   const [whole, frac = ''] = amount.split('.');

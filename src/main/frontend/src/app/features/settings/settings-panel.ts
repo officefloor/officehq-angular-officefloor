@@ -3,9 +3,10 @@ import { errorMessage } from '../../core/session';
 import { Settings } from './settings';
 
 const MONEY = /^\d+(\.\d{1,2})?$/;
+const DAYS = /^\d{1,4}$/;
 const ROLES = ['clerk', 'steward'];
 
-/** The sheet's settings (the clerk limit and the floor) and the roles of user names, with a form for each. */
+/** The sheet's settings (the clerk limit, the floor and the terms) and the roles of user names, with a form for each. */
 @Component({
   selector: 'app-settings-panel',
   template: `
@@ -28,6 +29,14 @@ const ROLES = ['clerk', 'steward'];
           [value]="floor()"
           (input)="onFloor($event)"
         />
+        <label for="setting-terms">Terms (days from a claim's date to its due-by)</label>
+        <input
+          id="setting-terms"
+          data-testid="setting-terms"
+          inputmode="numeric"
+          [value]="terms()"
+          (input)="onTerms($event)"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
         @if (settingsError()) {
           <p role="alert" data-testid="settings-error">{{ settingsError() }}</p>
@@ -42,6 +51,11 @@ const ROLES = ['clerk', 'steward'];
       <p>
         Floor in force:
         <span data-testid="setting-floor-current">{{ settings.pending() ? '' : (settings.floor() ?? '') }}</span>
+      </p>
+
+      <p>
+        Terms in force (days):
+        <span data-testid="setting-terms-current">{{ settings.pending() ? '' : (settings.terms() ?? '') }}</span>
       </p>
 
       <h3 id="roles-heading">Roles</h3>
@@ -91,6 +105,7 @@ export class SettingsPanel {
   protected readonly roleOptions = ROLES;
   protected readonly limit = signal('');
   protected readonly floor = signal('');
+  protected readonly terms = signal('');
   /** The settings typed into since the last save; only those are saved. */
   private readonly edited = new Set<string>();
   protected readonly roleUser = signal('');
@@ -111,6 +126,12 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected onTerms(e: Event): void {
+    this.terms.set((e.target as HTMLInputElement).value);
+    this.edited.add('terms');
+    this.settingsError.set('');
+  }
+
   protected onRoleUser(e: Event): void {
     this.roleUser.set((e.target as HTMLInputElement).value);
     this.roleError.set('');
@@ -126,9 +147,10 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the clerk limit is saved as it stands.
-    const keys = this.edited.size === 0 ? ['clerk-limit'] : ['clerk-limit', 'floor'].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? ['clerk-limit'] : ['clerk-limit', 'floor', 'terms'].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
+    const terms = this.terms().trim();
     if (keys.includes('clerk-limit') && value && !MONEY.test(value)) {
       this.settingsError.set('Enter a clerk limit of 0.00 or more, with up to two decimals, or leave it blank.');
       return;
@@ -137,10 +159,14 @@ export class SettingsPanel {
       this.settingsError.set('Enter a floor of 0.00 or more, with up to two decimals.');
       return;
     }
+    if (keys.includes('terms') && !DAYS.test(terms)) {
+      this.settingsError.set('Enter terms as a whole number of days, 0 or more.');
+      return;
+    }
     this.busy.set(true);
     try {
       for (const key of keys) {
-        await this.settings.setSetting(key, key === 'floor' ? floor : value);
+        await this.settings.setSetting(key, key === 'floor' ? floor : key === 'terms' ? terms : value);
         this.edited.delete(key);
       }
     } catch (err) {

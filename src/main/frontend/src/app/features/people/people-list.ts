@@ -1,5 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { Claims, counts, money } from '../claims/claims';
+import { Claims, counts, money, overdue } from '../claims/claims';
 import { PersonClaims } from '../claims/person-claims';
 import { PersonForm } from './person-form';
 import { QuickAdd } from './quick-add';
@@ -7,7 +7,7 @@ import { Rates, claimDueCents } from '../rates/rates';
 import { Settings } from '../settings/settings';
 import { People } from './people';
 import { Statements } from './statements';
-import { errorMessage } from '../../core/session';
+import { Session, errorMessage } from '../../core/session';
 
 /** The sheet's people in the order they were added, each with an edit button, their claims and
  *  claimed and due-total; and the sheet's claimed-total and due-total. */
@@ -41,6 +41,8 @@ import { errorMessage } from '../../core/session';
             <th scope="col">Retired</th>
             <th scope="col">Retired from</th>
             <th scope="col">On hold</th>
+            <th scope="col">Overdue</th>
+            <th scope="col">Overdue total</th>
             <th scope="col">Claims</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
@@ -58,6 +60,8 @@ import { errorMessage } from '../../core/session';
               <td data-testid="person-retired">{{ p.retiredFrom ? 'yes' : 'no' }}</td>
               <td data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</td>
               <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
+              <td data-testid="person-overdue-count">{{ overdueOf(p.id).count }}</td>
+              <td data-testid="person-overdue-total">{{ money(overdueOf(p.id).cents) }}</td>
               <td><app-person-claims [personId]="p.id" [personName]="p.name" [grade]="p.grade" /></td>
               <td>
                 <button
@@ -114,6 +118,8 @@ import { errorMessage } from '../../core/session';
       </table>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ total() }}</strong></p>
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueRollup() }}</strong></p>
+      <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueRollup().count }}</strong></p>
+      <p>Overdue total: <strong data-testid="rollup-overdue-total">{{ money(overdueRollup().cents) }}</strong></p>
     </section>
   `,
 })
@@ -209,6 +215,47 @@ export class PeopleList {
     }
     return out;
   });
+
+  private readonly session = inject(Session);
+  protected readonly money = money;
+
+  /** Each person's overdue claims that count (OPEN, not held, past their due-by): how many, and
+   *  their due figures added up in cents (a claim with no figure adds nothing). */
+  private readonly overdues = computed(() => {
+    const rates = this.rates.list();
+    const floor = this.settings.floorCents();
+    const terms = this.settings.termsDays();
+    const today = this.session.today();
+    const byPerson = this.claims.byPerson();
+    const held = this.people.heldIds();
+    const out = new Map<number, { count: number; cents: number }>();
+    for (const p of this.people.list()) {
+      let count = 0;
+      let sum = 0;
+      for (const c of byPerson.get(p.id) ?? []) {
+        if (!counts(c, held) || !overdue(c, terms, today)) continue;
+        count++;
+        sum += claimDueCents(c, p.grade, rates, floor) ?? 0;
+      }
+      out.set(p.id, { count, cents: sum });
+    }
+    return out;
+  });
+
+  /** The sheet's overdue count and overdue-total: everyone's added up. */
+  protected readonly overdueRollup = computed(() => {
+    let count = 0;
+    let cents = 0;
+    for (const v of this.overdues().values()) {
+      count += v.count;
+      cents += v.cents;
+    }
+    return { count, cents };
+  });
+
+  protected overdueOf(personId: number): { count: number; cents: number } {
+    return this.overdues().get(personId) ?? { count: 0, cents: 0 };
+  }
 
   /** Everyone's due-total added up, skipping those shown as n/a. */
   protected readonly dueRollup = computed(() => {

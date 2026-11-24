@@ -10,9 +10,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /** PUT /api/sheets/{sheetId}/settings: change a setting (clerk-limit: an amount with up to two
  *  decimals, blank for no limit; floor: an amount with up to two decimals, the least a claim's live
- *  due can be) and return the sheet's settings. A floor change records the figures it moved. */
+ *  due can be; terms: a whole number of days, a claim's due-by being its date plus them) and return the sheet's settings. A floor change records the figures it moved. */
 public class SetSetting {
 
+    private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
     private static final Pattern MONEY = Pattern.compile("\\d{1,9}(\\.\\d{1,2})?");
 
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SettingRequest request,
@@ -42,6 +43,12 @@ public class SetSetting {
             store.setClerkLimit(sheet, cents);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key,
                     "value=" + (cents == null ? "" : SettingsStore.money(cents)));
+        } else if ("terms".equals(key)) {
+            if (!DAYS.matcher(value).matches())
+                throw new InvalidSettingException("Enter terms as a whole number of days, 0 or more.");
+            int days = Integer.parseInt(value);
+            store.setTerms(sheet, days);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + days);
         } else {
             throw new InvalidSettingException("Unknown setting.");
         }

@@ -15,7 +15,12 @@ export interface SheetSettings {
   roles: Role[];
   /** The floor with two decimals: the least a claim's live due can be. */
   floor: string;
+  /** The terms in days: a claim's due-by is its date plus these. */
+  terms: number;
 }
+
+/** The terms a sheet starts with, in days. */
+export const DEFAULT_TERMS = 14;
 
 /** The floor a sheet starts with, in cents. */
 export const DEFAULT_FLOOR_CENTS = 100;
@@ -26,7 +31,7 @@ function cents(two: string): number {
   return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
 }
 
-/** The active sheet's settings (the clerk limit and the floor) and roles; re-read on every sheet load. */
+/** The active sheet's settings (the clerk limit, the floor and the terms) and roles; re-read on every sheet load. */
 @Injectable({ providedIn: 'root' })
 export class Settings {
   private readonly http = inject(HttpClient);
@@ -42,6 +47,10 @@ export class Settings {
     const f = this.floor();
     return f === null ? DEFAULT_FLOOR_CENTS : cents(f);
   });
+  /** The terms in days; null until read. */
+  readonly terms = signal<number | null>(null);
+  /** The terms in days, the starting terms until read. */
+  readonly termsDays = computed(() => this.terms() ?? DEFAULT_TERMS);
   /** True while the settings are being read or saved. */
   readonly pending = signal(false);
 
@@ -61,6 +70,7 @@ export class Settings {
     this.clerkLimit.set(s.clerkLimit);
     this.roles.set(s.roles);
     this.floor.set(s.floor);
+    this.terms.set(s.terms);
   }
 
   private async reload(sheet: string | null): Promise<void> {
@@ -68,6 +78,7 @@ export class Settings {
     this.clerkLimit.set(null);
     this.roles.set([]);
     this.floor.set(null);
+    this.terms.set(null);
     if (!sheet) return;
     this.pending.set(true);
     try {
