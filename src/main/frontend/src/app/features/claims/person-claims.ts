@@ -147,6 +147,29 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
               <li data-testid="claim-log-line">{{ l.status }} by {{ l.by }} on {{ l.on }} due={{ l.due }}</li>
             }
           </ol>
+          <ol class="claim-comments" [attr.aria-label]="'Comments on claim of ' + c.amount + ' on ' + c.date">
+            @for (m of c.comments ?? []; track $index) {
+              <li data-testid="claim-comments-line">{{ m.by }} on {{ m.on }}: {{ m.text }}</li>
+            }
+          </ol>
+          <label>
+            <span class="visually-hidden">Comment on claim of {{ c.amount }} on {{ c.date }}</span>
+            <input
+              type="text"
+              data-testid="claim-comment-text"
+              [value]="commentOf(c.id)"
+              (input)="setComment(c.id, value($event))"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="claim-comment-add"
+            [attr.aria-label]="'Add comment to claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="addComment(c)"
+          >
+            Comment
+          </button>
           <button
             type="button"
             data-testid="claim-open"
@@ -559,6 +582,38 @@ export class PersonClaims {
       });
     } catch (err) {
       this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not split the claim.') });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** The comment typed for each claim, by claim id. */
+  protected readonly commentTexts = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected commentOf(id: number): string {
+    return this.commentTexts().get(id) ?? '';
+  }
+
+  protected setComment(id: number, text: string): void {
+    this.rowError.update((e) => (e?.id === id ? null : e));
+    this.commentTexts.update((m) => new Map(m).set(id, text));
+  }
+
+  /** Comment the claim with the text typed for it; a blank comment or a refusal is shown on the row. */
+  protected async addComment(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const text = this.commentOf(c.id).trim();
+    if (!text) {
+      this.rowError.set({ id: c.id, message: 'Enter a comment.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      await this.claims.addComment(c.id, text);
+      this.commentTexts.update((m) => new Map(m).set(c.id, ''));
+    } catch (err) {
+      this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not add the comment.') });
     } finally {
       this.acting.set(null);
     }

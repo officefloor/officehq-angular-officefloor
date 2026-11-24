@@ -50,6 +50,15 @@ export interface Claim {
   ref: string | null;
   /** The claim's tags: trimmed, lower-cased, without repeats, sorted; empty when it has none. */
   tags: string[];
+  /** The claim's comments, oldest first. */
+  comments: ClaimComment[];
+}
+
+/** A comment on a claim: who wrote it, the sheet's today when it was written (yyyy-mm-dd), and its text. */
+export interface ClaimComment {
+  by: string;
+  on: string;
+  text: string;
 }
 
 /** One line of a claim's status log. */
@@ -314,6 +323,17 @@ export class Claims {
     const sheet = this.requireSheet();
     const c = await firstValueFrom(
       this.http.post<Claim>(`${this.url(sheet)}/claims/${id}/proofs`, { user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
+    }
+  }
+
+  /** Comment a claim: the comment is kept with the user and the sheet's today. */
+  async addComment(id: number, text: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const c = await firstValueFrom(
+      this.http.post<Claim>(`${this.url(sheet)}/claims/${id}/comments`, { user: this.session.user() ?? '', text }),
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));

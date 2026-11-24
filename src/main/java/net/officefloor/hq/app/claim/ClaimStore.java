@@ -33,7 +33,7 @@ public class ClaimStore {
             rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate().toString(), rs.getInt("proofs"),
             rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry"),
             rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate().toString(),
-            rs.getString("ref"), Claim.tagList(rs.getString("tags")));
+            rs.getString("ref"), Claim.tagList(rs.getString("tags")), List.of());
 
     private static String due(Long cents) {
         return cents == null ? null : Claim.money(cents);
@@ -57,8 +57,23 @@ public class ClaimStore {
                                     rs.getDate("on_date").toLocalDate().toString(), rs.getString("due")));
                 }, args);
         List<Claim> out = new java.util.ArrayList<>(claims.size());
-        for (Claim c : claims) out.add(c.withLog(logs.getOrDefault(c.id(), List.of())));
+        java.util.Map<Long, List<ClaimComment>> comments = new java.util.HashMap<>();
+        String csql = "SELECT claim_id, by_user, on_date, body FROM claim_comment WHERE sheet_id = ?"
+                + (one ? " AND claim_id = ?" : "") + " ORDER BY id";
+        jdbc.query(csql, rs -> {
+                    comments.computeIfAbsent(rs.getLong("claim_id"), k -> new java.util.ArrayList<>())
+                            .add(new ClaimComment(rs.getString("by_user"),
+                                    rs.getDate("on_date").toLocalDate().toString(), rs.getString("body")));
+                }, args);
+        for (Claim c : claims)
+            out.add(c.withLog(logs.getOrDefault(c.id(), List.of())).withComments(comments.getOrDefault(c.id(), List.of())));
         return out;
+    }
+
+    /** Add a comment to a claim, kept with who wrote it and the sheet's today. */
+    public void comment(String sheetId, long id, String user, java.time.LocalDate on, String text) {
+        jdbc.update("INSERT INTO claim_comment (sheet_id, claim_id, by_user, on_date, body) VALUES (?, ?, ?, ?, ?)",
+                sheetId, id, user, Date.valueOf(on), text);
     }
 
     /** Append a line to a claim's status log. */

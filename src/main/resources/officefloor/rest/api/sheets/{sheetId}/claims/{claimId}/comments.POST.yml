@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/claims/{claimId}/comments: add a comment to a claim.
+add:
+  class: net.officefloor.hq.app.claim.AddComment
+  govern: [ transaction ]

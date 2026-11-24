@@ -15,18 +15,25 @@ package net.officefloor.hq.app.claim;
  * was split from (null unless it was split off another claim), and who holds its editor open
  * (its lock; null when no one does), and whether it is a late entry (added while its period was
  * soft-closed), and the last day (the sheet's today, ISO) a reminder was written for it (null when
- * never reminded), and its external reference (null when it has none), and its tags (sorted; empty when none).
+ * never reminded), and its external reference (null when it has none), and its tags (sorted; empty when none), and its comments (oldest first).
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
         String roundOn, String dueBy, java.util.List<ClaimLogEntry> log, String deferredUntil, int proofs,
         String splitFrom, String lockedBy, boolean lateEntry, String remindedOn, String ref,
-        java.util.List<String> tags) implements java.io.Serializable {
+        java.util.List<String> tags, java.util.List<ClaimComment> comments) implements java.io.Serializable {
 
     /** This claim with its status log, oldest first. */
     Claim withLog(java.util.List<ClaimLogEntry> entries) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
-                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags);
+                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, comments);
+    }
+
+    /** This claim with its comments, oldest first. */
+    Claim withComments(java.util.List<ClaimComment> entries) {
+        return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
+                corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags,
+                java.util.List.copyOf(entries));
     }
 
     /** The claim's status at the end of the day {@code end} (ISO), as its status log records it: the
@@ -42,7 +49,7 @@ public record Claim(long id, long personId, String amount, String date, String n
     /** This claim as it stood with another status (everything else as now). */
     public Claim withStatus(String other) {
         return new Claim(id, personId, amount, date, note, other, number, due, openedBy, stated, statedDue,
-                corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags);
+                corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, comments);
     }
 
     /** True when the claim is OPEN and deferred until a date after {@code today}: it then counts in no
