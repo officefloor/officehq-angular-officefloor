@@ -25,6 +25,7 @@ public class WatchPerson {
         }
         Person person = people.find(sheet, id);
         if (person == null) throw new InvalidPersonException("No such person on this sheet.");
+        if (roles.viewer(sheet, user)) throw new InvalidPersonException(net.officefloor.hq.app.settings.Role.VIEWER_REFUSED);
         if (roles.archived(sheet)) throw new InvalidPersonException(net.officefloor.hq.app.settings.Role.ARCHIVED_REFUSED);
         if (request.on()) {
             if (store.watch(sheet, id, user)) audit.change("PERSON_WATCHED", sheet, user, "name=" + person.name());

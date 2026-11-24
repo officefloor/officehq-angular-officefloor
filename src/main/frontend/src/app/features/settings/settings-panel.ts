@@ -195,6 +195,16 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor
           [value]="periodNumberingFrom()"
           (input)="onPeriodNumberingFrom($event)"
         />
+        <label for="setting-entry-date">Entry date (blank: off; a new claim's date defaults to it instead of the sheet's today)</label>
+        <input
+          id="setting-entry-date"
+          data-testid="setting-entry-date"
+          (focus)="focused = 'entry-date'"
+          type="text"
+          placeholder="yyyy-mm-dd"
+          [value]="entryDate()"
+          (input)="onEntryDate($event)"
+        />
         <label for="setting-grace-days">Grace days (blank: off; a today change closes each open period this many days past its to-date)</label>
         <input
           id="setting-grace-days"
@@ -281,6 +291,13 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor
         Period numbering from (blank: off):
         <span data-testid="setting-period-numbering-from-current">{{
           settings.pending() ? '' : (settings.periodNumberingFrom() ?? '')
+        }}</span>
+      </p>
+
+      <p>
+        Entry date (blank: off):
+        <span data-testid="setting-entry-date-current">{{
+          settings.pending() ? '' : (settings.entryDate() ?? '')
         }}</span>
       </p>
 
@@ -389,6 +406,8 @@ export class SettingsPanel {
   protected readonly periodNumberingFrom = linkedSignal(() => this.settings.periodNumberingFrom() ?? '');
   /** The grace days typed; shows the ones set until typed into. */
   protected readonly graceDays = linkedSignal(() => this.settings.graceDays() ?? '');
+  /** The entry date typed; shows the one set until typed into. */
+  protected readonly entryDate = linkedSignal(() => this.settings.entryDate() ?? '');
   /** The settings typed into since the last save; only those are saved. */
   private readonly edited = new Set<string>();
   /** The setting field last focused: saved as it stands when nothing was typed into. */
@@ -471,6 +490,12 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected onEntryDate(e: Event): void {
+    this.entryDate.set((e.target as HTMLInputElement).value);
+    this.edited.add('entry-date');
+    this.settingsError.set('');
+  }
+
   protected onGraceDays(e: Event): void {
     this.graceDays.set((e.target as HTMLInputElement).value);
     this.edited.add('grace-days');
@@ -503,7 +528,7 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const cap = this.cap().trim();
@@ -514,6 +539,7 @@ export class SettingsPanel {
     const policyDate = this.policyDate().trim();
     const periodNumberingFrom = this.periodNumberingFrom().trim();
     const graceDays = this.graceDays().trim();
+    const entryDate = this.entryDate().trim();
     if (keys.includes('clerk-limit') && value && !MONEY.test(value)) {
       this.settingsError.set('Enter a clerk limit of 0.00 or more, with up to two decimals, or leave it blank.');
       return;
@@ -557,6 +583,10 @@ export class SettingsPanel {
       this.settingsError.set('Enter a period numbering date as yyyy-mm-dd, or leave it blank.');
       return;
     }
+    if (keys.includes('entry-date') && entryDate && !ISO_DATE.test(entryDate)) {
+      this.settingsError.set('Enter an entry date as yyyy-mm-dd, or leave it blank.');
+      return;
+    }
     if (keys.includes('grace-days') && graceDays && !DAYS.test(graceDays)) {
       this.settingsError.set('Enter grace days as a whole number of days, 0 or more, or leave them blank.');
       return;
@@ -585,6 +615,7 @@ export class SettingsPanel {
       'late-pct': latePct,
       'policy-date': policyDate,
       'period-numbering-from': periodNumberingFrom,
+      'entry-date': entryDate,
       'grace-days': graceDays,
     };
     for (const g of GRADES) values['terms-' + g] = (this.gradeTerms()[g] ?? '').trim();

@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  proof-threshold: an amount with up to two decimals, blank for none, above which a claim's due needs a proof to be settled or approved;
  *  note-threshold: an amount with up to two decimals, blank for none, above which a claim's due needs a note to be opened;
  *  period-numbering-from: yyyy-mm-dd, blank for off, from which opened claims are numbered within their period;
+ *  entry-date: yyyy-mm-dd, blank for off, the default date of a new claim in place of the sheet's today (not dated);
  *  grace-days: a whole number of days, blank for off, after a period's to-date before a today change closes it (not dated);
  *  perm-<action> for open, settle, void, reassign, close and reopen: a comma separated list of roles that may take it,
  *  blank for the standing rule, not dated) and return the sheet's settings.
@@ -86,6 +87,19 @@ public class SetSetting {
                 }
             }
             store.setPeriodNumberingFrom(sheet, date);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (date == null ? "" : date.toString()));
+        } else if ("entry-date".equals(key)) {
+            java.time.LocalDate date = null;
+            if (!value.isEmpty()) {
+                String invalid = "Enter an entry date as yyyy-mm-dd, or leave it blank.";
+                if (!ISO_DATE.matcher(value).matches()) throw new InvalidSettingException(invalid);
+                try {
+                    date = java.time.LocalDate.parse(value);
+                } catch (java.time.format.DateTimeParseException e) {
+                    throw new InvalidSettingException(invalid);
+                }
+            }
+            store.setEntryDate(sheet, date);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (date == null ? "" : date.toString()));
         } else if ("grace-days".equals(key)) {
             Integer days = null;

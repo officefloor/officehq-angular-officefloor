@@ -22,7 +22,8 @@ public class SettingsStore {
         DatedSettings dated = dated(sheetId);
         LocalDate today = today(sheetId);
         Settings base = new Settings(null, roles, null, 0, null, policyDateSet(sheetId), periodNumberingFromSet(sheetId),
-                null, null, null, permissions(sheetId), graceDaysSet(sheetId), delegations(sheetId));
+                null, null, null, permissions(sheetId), graceDaysSet(sheetId), delegations(sheetId),
+                entryDateSet(sheetId));
         return on(base, dated, today);
     }
 
@@ -45,7 +46,7 @@ public class SettingsStore {
         return new Settings(limit == null ? null : money(limit), base.roles(), money(dated.floorOn(on)), dated.termsOn(on),
                 money(dated.latePctOn(on)), base.policyDate(), base.periodNumberingFrom(), gradeTerms,
                 cap == null ? null : money(cap), history, base.permissions(), base.graceDays(),
-                base.delegations());
+                base.delegations(), base.entryDate() == null ? "" : base.entryDate());
     }
 
     /** The actions the permission matrix covers, and the roles allowed each when its entry is blank. */
@@ -168,6 +169,31 @@ public class SettingsStore {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ? AND period_numbering_from IS NOT NULL"
                 + " AND today IS NOT NULL AND today >= period_numbering_from", Integer.class, sheetId);
         return n != null && n > 0;
+    }
+
+    /** The entry date as set, blank when off. */
+    private String entryDateSet(String sheetId) {
+        LocalDate date = entryDate(sheetId);
+        return date == null ? "" : date.toString();
+    }
+
+    /** The entry date: the default date of a new claim while set; null when off. */
+    public LocalDate entryDate(String sheetId) {
+        List<java.sql.Date> found = jdbc.query("SELECT entry_date FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getDate("entry_date"), sheetId);
+        return found.isEmpty() || found.get(0) == null ? null : found.get(0).toLocalDate();
+    }
+
+    /** The date a new claim with a blank date takes: the entry date while set, else {@code today}. */
+    public LocalDate claimDefaultDate(String sheetId, LocalDate today) {
+        LocalDate entry = entryDate(sheetId);
+        return entry == null ? today : entry;
+    }
+
+    /** Set the entry date; null turns it off. */
+    public void setEntryDate(String sheetId, LocalDate date) {
+        jdbc.update("UPDATE sheet SET entry_date = ? WHERE id = ?",
+                date == null ? null : java.sql.Date.valueOf(date), sheetId);
     }
 
     /** The grace days as set, blank when off. */

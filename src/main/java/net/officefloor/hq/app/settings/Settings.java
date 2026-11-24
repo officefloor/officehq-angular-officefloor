@@ -17,11 +17,12 @@ import java.util.List;
  *  permission matrix: per action (open, settle, void, reassign, close, reopen) the comma separated
  *  roles that may take it, an action not listed keeping the standing rule; {@code graceDays} is the
  *  whole number of grace days (blank when off) after a period's to-date before a today change closes it;
- *  {@code delegations} lists the steward role's delegations in the order made. */
+ *  {@code delegations} lists the steward role's delegations in the order made; {@code entryDate}
+ *  (yyyy-mm-dd; blank when off) is the default date of a new claim, in place of the sheet's today. */
 public record Settings(String clerkLimit, List<Role> roles, String floor, int terms, String latePct,
         String policyDate, String periodNumberingFrom, java.util.Map<String, Integer> gradeTerms,
         String cap, java.util.Map<String, List<Dated>> dated, java.util.Map<String, String> permissions,
-        String graceDays, List<Delegation> delegations) implements java.io.Serializable {
+        String graceDays, List<Delegation> delegations, String entryDate) implements java.io.Serializable {
 
     /** A delegation of the steward role to a user for an inclusive range (yyyy-mm-dd), by a steward. */
     public record Delegation(String user, String from, String to, String by) implements java.io.Serializable {

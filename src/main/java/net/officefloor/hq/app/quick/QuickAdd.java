@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * POST /api/sheets/{sheetId}/quick-add: add a DRAFT claim of the amount, dated the sheet's today
+ * POST /api/sheets/{sheetId}/quick-add: add a DRAFT claim of the amount, dated the entry date while set, else the sheet's today,
  * with an empty note, to the named person, first adding them with grade A when the name is not on
  * the sheet. One change: every rule of the person and claim forms is checked before anything is
  * written, and a refusal (rolled back with the transaction) leaves no person behind.
@@ -40,7 +40,7 @@ public class QuickAdd {
         if (roles.viewer(sheet, (user == null ? "" : user.trim()))) throw new InvalidPersonException(Role.VIEWER_REFUSED);
         if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
         PersonInput person = PersonInput.of(new PersonRequest(name, "A", user, null, null, null));
-        ClaimInput claim = ClaimInput.of(new ClaimRequest(amount, "", "", user, null), today);
+        ClaimInput claim = ClaimInput.of(new ClaimRequest(amount, "", "", user, null), roles.claimDefaultDate(sheet, today));
         String closed = periods.closedOn(sheet, claim.date());
         if (closed != null)
             throw new InvalidClaimException("Period " + closed + " is closed; its claims cannot change.");

@@ -20,7 +20,7 @@ public class AddClaim {
         String sheet = sheetId == null ? "" : sheetId.trim();
         LocalDate today = sheets.today(sheet);
         if (today == null) throw new InvalidClaimException("Load the sheet first.");
-        ClaimInput in = ClaimInput.of(request, today);
+        ClaimInput in = ClaimInput.of(request, roles.claimDefaultDate(sheet, today));
         if (roles.viewer(sheet, in.user())) throw new InvalidClaimException(Role.VIEWER_REFUSED);
         if (roles.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
         long person;

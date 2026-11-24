@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * POST /api/sheets/{sheetId}/claims/paste: lines of name,amount,date,note (the note may hold
- * commas, the date may be blank for the sheet's today, the note may be absent) each add a DRAFT
+ * commas, the date may be blank for the entry date while set, else the sheet's today, the note may be absent) each add a DRAFT
  * claim, in order, to the named person on the sheet. Every line is checked first with the claim
  * form's rules; one failing line refuses the whole paste and nothing is written. Responds with the
  * added claims, in the order added.
@@ -42,7 +42,7 @@ public class PasteClaims {
         String[] raw = text.split("\\r?\\n|\\r");
         for (int i = 0; i < raw.length; i++) {
             if (raw[i].isBlank()) continue;
-            lines.add(check(sheet, raw[i], i + 1, today, user, store, people, periods));
+            lines.add(check(sheet, raw[i], i + 1, roles.claimDefaultDate(sheet, today), user, store, people, periods));
         }
         if (lines.isEmpty()) throw new InvalidClaimException("Paste at least one line of name,amount,date,note.");
 

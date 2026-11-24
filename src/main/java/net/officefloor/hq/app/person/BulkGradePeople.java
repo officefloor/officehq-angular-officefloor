@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * POST /api/sheets/{sheetId}/people/bulk-grade: give the selected people a grade from a date together, by the signed-in
  * user. They are taken in list order (the order they were added), each exactly as the person form would edit them —
- * keeping their name and terms — with the same PERSON_EDITED and rollup audit lines.
+ * keeping their name and terms — with the same PERSON_EDITED and rollup audit lines. A viewer changes no one (0).
  */
 public class BulkGradePeople {
     public void grade(@PathVariable("sheetId") String sheetId, @RequestBody BulkGradeRequest request, SheetStore sheets,
@@ -28,7 +28,11 @@ public class BulkGradePeople {
         Set<Long> selected = new HashSet<>();
         if (request.personIds() != null) for (Long id : request.personIds()) if (id != null) selected.add(id);
         if (selected.isEmpty()) throw new InvalidPersonException("Select the people to grade.");
-        if (roles.viewer(sheet, user)) throw new InvalidPersonException(Role.VIEWER_REFUSED);
+        // A viewer may change no one: every selected person is skipped and nothing is written.
+        if (roles.viewer(sheet, user)) {
+            response.send(new BulkGraded(0, List.of()));
+            return;
+        }
         if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
         java.time.LocalDate today = sheets.today(sheet);
         if (today == null) throw new InvalidPersonException("Load the sheet first.");

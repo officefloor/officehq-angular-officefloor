@@ -47,6 +47,9 @@ export interface SheetSettings {
   /** The grace days (a whole number), blank when off: a today change closes every open period
    *  whose to-date plus these is before the new today. */
   graceDays: string;
+  /** The entry date (yyyy-mm-dd), blank when off: while set, the default date of a new claim in
+   *  place of the sheet's today. */
+  entryDate: string;
   /** The steward role's delegations, in the order made. */
   delegations: Delegation[];
 }
@@ -158,6 +161,8 @@ export class Settings {
   readonly periodNumberingFrom = signal<string | null>(null);
   /** The grace days as set; '' when off, null until read. */
   readonly graceDays = signal<string | null>(null);
+  /** The entry date as set; '' when off, null until read. */
+  readonly entryDate = signal<string | null>(null);
   /** What a late charge and rounding need: the sheet's today, the late percent in force on a
    *  claim's date (0.00 before any, or until read) and the policy date in force (the one set, else
    *  the sheet's today). */
@@ -195,6 +200,7 @@ export class Settings {
     this.policyDate.set(s.policyDate ?? '');
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
     this.graceDays.set(s.graceDays ?? '');
+    this.entryDate.set(s.entryDate ?? '');
   }
 
   private async reload(sheet: string | null): Promise<void> {
@@ -206,6 +212,7 @@ export class Settings {
     this.policyDate.set(null);
     this.periodNumberingFrom.set(null);
     this.graceDays.set(null);
+    this.entryDate.set(null);
     if (!sheet) return;
     this.pending.set(true);
     try {
