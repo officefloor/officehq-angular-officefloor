@@ -68,8 +68,8 @@ final class ClaimStatusChanger {
             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
         // Opening numbers the claim; voiding keeps its number (never reused), carried on its audit line.
         String due = "SETTLED".equals(to) ? store.find(sheet, id).due() : claim.due();
-        Long number = claim.number();
-        if ("OPEN".equals(to)) number = store.number(sheet, id);
+        String number = claim.number();
+        if ("OPEN".equals(to)) number = store.number(sheet, id, numberingSequence(sheet, claim, periods, settings));
         String openedBy = "OPEN".equals(to) ? user : claim.openedBy();
         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
                 number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn());
@@ -82,5 +82,14 @@ final class ClaimStatusChanger {
         audit.change(event, sheet, user, fields);
         rollup.audit(sheet, user, before);
         return saved;
+    }
+
+    /** The sequence an opening claim is numbered in: null for the sheet-wide one; while period
+     *  numbering is on (its from-date set and on or before the sheet's today) the name of the period
+     *  holding the claim's date, or "" when none does. */
+    private static String numberingSequence(String sheet, Claim claim, PeriodStore periods, SettingsStore settings) {
+        if (!settings.periodNumberingOn(sheet)) return null;
+        String period = periods.nameOn(sheet, LocalDate.parse(claim.date()));
+        return period == null ? "" : period;
     }
 }

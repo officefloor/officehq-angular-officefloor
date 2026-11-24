@@ -23,6 +23,9 @@ export interface SheetSettings {
   /** The policy date (yyyy-mm-dd), blank when unset (the sheet's today then serves): a claim
    *  dated before it rounds half up, one on or after it half to even. */
   policyDate: string;
+  /** The period numbering from-date (yyyy-mm-dd), blank when off: while the sheet's today is on or
+   *  after it, an opened claim is numbered within its period. */
+  periodNumberingFrom: string;
 }
 
 /** The terms a sheet starts with, in days. */
@@ -61,6 +64,8 @@ export class Settings {
   readonly latePct = signal<string | null>(null);
   /** The policy date as set; '' when unset, null until read. */
   readonly policyDate = signal<string | null>(null);
+  /** The period numbering from-date as set; '' when off, null until read. */
+  readonly periodNumberingFrom = signal<string | null>(null);
   /** What a late charge and rounding need: the sheet's today, the terms, the late percent (0.00
    *  until read) and the policy date in force (the one set, else the sheet's today). */
   readonly late = computed(() => ({
@@ -91,6 +96,7 @@ export class Settings {
     this.terms.set(s.terms);
     this.latePct.set(s.latePct);
     this.policyDate.set(s.policyDate ?? '');
+    this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
   }
 
   private async reload(sheet: string | null): Promise<void> {
@@ -101,6 +107,7 @@ export class Settings {
     this.terms.set(null);
     this.latePct.set(null);
     this.policyDate.set(null);
+    this.periodNumberingFrom.set(null);
     if (!sheet) return;
     this.pending.set(true);
     try {

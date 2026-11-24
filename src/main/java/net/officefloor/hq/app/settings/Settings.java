@@ -8,7 +8,8 @@ import java.util.List;
  *  date plus the terms, and the late percent (two decimals): an overdue claim's due gains this
  *  share of its figure for every full 30 days it is overdue, and the policy date (yyyy-mm-dd; blank
  *  when unset, the sheet's today then serving): a claim dated before it rounds half up, one on or
- *  after it half to even. */
+ *  after it half to even, and the period numbering from-date (yyyy-mm-dd; blank when off): while the
+ *  sheet's today is on or after it, an opened claim is numbered within its period. */
 public record Settings(String clerkLimit, List<Role> roles, String floor, int terms, String latePct,
-        String policyDate) {
+        String policyDate, String periodNumberingFrom) {
 }

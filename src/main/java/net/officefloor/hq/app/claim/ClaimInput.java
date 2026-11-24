@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 
 /** A validated claim body: amount in cents (negative for a correction), date, trimmed note, user,
  *  and the number of the claim a correction corrects (null when not a correction). */
-public record ClaimInput(long cents, LocalDate date, String note, String user, Long corrects) {
+public record ClaimInput(long cents, LocalDate date, String note, String user, String corrects) {
 
     private static final Pattern AMOUNT = Pattern.compile("-?\\d{1,10}(\\.\\d{1,2})?");
 
@@ -26,13 +26,13 @@ public record ClaimInput(long cents, LocalDate date, String note, String user, L
         long cents = Long.parseLong(parts[0]) * 100;
         if (parts.length > 1) cents += Long.parseLong(parts[1].length() == 1 ? parts[1] + "0" : parts[1]);
         if (negative) cents = -cents;
-        Long corrected = null;
+        String corrected = null;
         if (cents < 0) {
             if (corrects.isEmpty())
                 throw new InvalidClaimException("A negative amount is a correction; name the settled claim it corrects.");
-            if (!corrects.matches("\\d{1,18}"))
+            if (corrects.length() > 250 || !corrects.matches("\\d{1,18}|\\S(.*\\S)?-\\d{1,18}"))
                 throw new InvalidClaimException("Name the claim corrected by its number.");
-            corrected = Long.parseLong(corrects);
+            corrected = corrects;
         } else if (!corrects.isEmpty()) {
             throw new InvalidClaimException("Only a negative amount can correct a claim.");
         }

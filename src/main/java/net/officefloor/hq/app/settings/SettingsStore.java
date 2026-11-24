@@ -20,7 +20,7 @@ public class SettingsStore {
         List<Role> roles = jdbc.query("SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
                 (rs, i) -> new Role(rs.getString("user_name"), rs.getString("role")), sheetId);
         return new Settings(limit == null ? null : money(limit), roles, money(floor(sheetId)), terms(sheetId),
-                money(latePct(sheetId)), policyDateSet(sheetId));
+                money(latePct(sheetId)), policyDateSet(sheetId), periodNumberingFromSet(sheetId));
     }
 
     /** The sheet's floor in cents: the least a claim's live due can be (1.00 unless set). */
@@ -73,6 +73,26 @@ public class SettingsStore {
     /** Set the policy date; null clears it (the sheet's today then serves). */
     public void setPolicyDate(String sheetId, LocalDate date) {
         jdbc.update("UPDATE sheet SET policy_date = ? WHERE id = ?", date == null ? null : java.sql.Date.valueOf(date), sheetId);
+    }
+
+    /** The period numbering from-date as set (yyyy-mm-dd), blank when unset (off). */
+    private String periodNumberingFromSet(String sheetId) {
+        List<java.sql.Date> found = jdbc.query("SELECT period_numbering_from FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getDate("period_numbering_from"), sheetId);
+        return found.isEmpty() || found.get(0) == null ? "" : found.get(0).toLocalDate().toString();
+    }
+
+    /** True when period numbering is on: its from-date is set and the sheet's today is on or after it. */
+    public boolean periodNumberingOn(String sheetId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ? AND period_numbering_from IS NOT NULL"
+                + " AND today IS NOT NULL AND today >= period_numbering_from", Integer.class, sheetId);
+        return n != null && n > 0;
+    }
+
+    /** Set the period numbering from-date; null turns period numbering off. */
+    public void setPeriodNumberingFrom(String sheetId, LocalDate date) {
+        jdbc.update("UPDATE sheet SET period_numbering_from = ? WHERE id = ?",
+                date == null ? null : java.sql.Date.valueOf(date), sheetId);
     }
 
     /** The sheet's clerk limit in cents; null when there is no limit. */

@@ -26,9 +26,9 @@ public class ClaimStore {
 
     private static final RowMapper<Claim> ROW = (rs, i) -> new Claim(rs.getLong("id"), rs.getLong("person_id"),
             Claim.money(rs.getLong("amount_cents")), rs.getDate("claim_date").toLocalDate().toString(),
-            rs.getString("note"), rs.getString("status"), rs.getObject("number", Long.class), due(rs.getObject("due_cents", Long.class)),
+            rs.getString("note"), rs.getString("status"), rs.getString("number"), due(rs.getObject("due_cents", Long.class)),
             rs.getString("opened_by"), rs.getBoolean("stated"), due(rs.getObject("stated_cents", Long.class)),
-            rs.getObject("corrects_number", Long.class), rs.getDate("round_on").toLocalDate().toString());
+            rs.getString("corrects_number"), rs.getDate("round_on").toLocalDate().toString());
 
     private static String due(Long cents) {
         return cents == null ? null : Claim.money(cents);
@@ -68,13 +68,28 @@ public class ClaimStore {
     }
 
     /**
-     * Give an opened claim the sheet's next number and return it. The sheet's counter row is
-     * updated first, so concurrent openings on one sheet queue on its lock and each gets its own.
+     * Give an opened claim its number and return it. With {@code period} null it is the sheet's next
+     * sheet-wide number; otherwise the next in that period's own sequence, "<period>-<n>" (pass "" for
+     * a claim in no period: "X-<n>", in a sequence of its own). The counter row is updated first, so concurrent openings on one
+     * sheet queue on its lock and each gets its own.
      */
-    public synchronized long number(String sheetId, long id) {
-        jdbc.update("UPDATE sheet SET claims_numbered = claims_numbered + 1 WHERE id = ?", sheetId);
-        Long n = jdbc.queryForObject("SELECT claims_numbered FROM sheet WHERE id = ?", Long.class, sheetId);
-        long number = Objects.requireNonNull(n);
+    public synchronized String number(String sheetId, long id, String period) {
+        String number;
+        if (period == null) {
+            jdbc.update("UPDATE sheet SET claims_numbered = claims_numbered + 1 WHERE id = ?", sheetId);
+            Long n = jdbc.queryForObject("SELECT claims_numbered FROM sheet WHERE id = ?", Long.class, sheetId);
+            number = String.valueOf(Objects.requireNonNull(n));
+        } else {
+            String key = period.isEmpty() ? "" : "P:" + period;
+            String prefix = period.isEmpty() ? "X" : period;
+            int updated = jdbc.update("UPDATE claim_number_seq SET last_n = last_n + 1 WHERE sheet_id = ? AND seq_key = ?",
+                    sheetId, key);
+            if (updated == 0)
+                jdbc.update("INSERT INTO claim_number_seq (sheet_id, seq_key, last_n) VALUES (?, ?, 1)", sheetId, key);
+            Long n = jdbc.queryForObject("SELECT last_n FROM claim_number_seq WHERE sheet_id = ? AND seq_key = ?",
+                    Long.class, sheetId, key);
+            number = prefix + "-" + Objects.requireNonNull(n);
+        }
         jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, id, sheetId);
         return number;
     }
@@ -92,7 +107,7 @@ public class ClaimStore {
     }
 
     /** True when the person has a SETTLED claim numbered {@code number} on the sheet. */
-    public boolean settledOf(String sheetId, long personId, long number) {
+    public boolean settledOf(String sheetId, long personId, String number) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ?"
                 + " AND number = ? AND status = 'SETTLED'", Integer.class, sheetId, personId, number);
         return n != null && n > 0;

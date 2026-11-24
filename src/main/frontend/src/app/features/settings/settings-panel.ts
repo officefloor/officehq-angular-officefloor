@@ -7,7 +7,7 @@ const DAYS = /^\d{1,4}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ROLES = ['clerk', 'steward'];
 
-/** The sheet's settings (the clerk limit, the floor, the terms, the late percent and the policy date) and the roles of user names, with a form for each. */
+/** The sheet's settings (the clerk limit, the floor, the terms, the late percent, the policy date and the period numbering from-date) and the roles of user names, with a form for each. */
 @Component({
   selector: 'app-settings-panel',
   template: `
@@ -55,6 +55,15 @@ const ROLES = ['clerk', 'steward'];
           [value]="policyDate()"
           (input)="onPolicyDate($event)"
         />
+        <label for="setting-period-numbering-from">Period numbering from (blank: off; claims opened from then are numbered within their period)</label>
+        <input
+          id="setting-period-numbering-from"
+          data-testid="setting-period-numbering-from"
+          type="text"
+          placeholder="yyyy-mm-dd"
+          [value]="periodNumberingFrom()"
+          (input)="onPeriodNumberingFrom($event)"
+        />
         <button type="submit" data-testid="settings-save" [disabled]="busy()">Save settings</button>
         @if (settingsError()) {
           <p role="alert" data-testid="settings-error">{{ settingsError() }}</p>
@@ -85,6 +94,13 @@ const ROLES = ['clerk', 'steward'];
         Policy date in force (blank: the sheet's today):
         <span data-testid="setting-policy-date-current">{{
           settings.pending() ? '' : (settings.policyDate() ?? '')
+        }}</span>
+      </p>
+
+      <p>
+        Period numbering from (blank: off):
+        <span data-testid="setting-period-numbering-from-current">{{
+          settings.pending() ? '' : (settings.periodNumberingFrom() ?? '')
         }}</span>
       </p>
 
@@ -139,6 +155,8 @@ export class SettingsPanel {
   protected readonly latePct = signal('');
   /** The policy date typed; shows the one in force until typed into. */
   protected readonly policyDate = linkedSignal(() => this.settings.policyDate() ?? '');
+  /** The period numbering from-date typed; shows the one set until typed into. */
+  protected readonly periodNumberingFrom = linkedSignal(() => this.settings.periodNumberingFrom() ?? '');
   /** The settings typed into since the last save; only those are saved. */
   private readonly edited = new Set<string>();
   protected readonly roleUser = signal('');
@@ -177,6 +195,12 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected onPeriodNumberingFrom(e: Event): void {
+    this.periodNumberingFrom.set((e.target as HTMLInputElement).value);
+    this.edited.add('period-numbering-from');
+    this.settingsError.set('');
+  }
+
   protected onRoleUser(e: Event): void {
     this.roleUser.set((e.target as HTMLInputElement).value);
     this.roleError.set('');
@@ -192,12 +216,13 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the clerk limit is saved as it stands.
-    const keys = this.edited.size === 0 ? ['clerk-limit'] : ['clerk-limit', 'floor', 'terms', 'late-pct', 'policy-date'].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? ['clerk-limit'] : ['clerk-limit', 'floor', 'terms', 'late-pct', 'policy-date', 'period-numbering-from'].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const terms = this.terms().trim();
     const latePct = this.latePct().trim();
     const policyDate = this.policyDate().trim();
+    const periodNumberingFrom = this.periodNumberingFrom().trim();
     if (keys.includes('clerk-limit') && value && !MONEY.test(value)) {
       this.settingsError.set('Enter a clerk limit of 0.00 or more, with up to two decimals, or leave it blank.');
       return;
@@ -218,7 +243,18 @@ export class SettingsPanel {
       this.settingsError.set('Enter a policy date as yyyy-mm-dd, or leave it blank.');
       return;
     }
-    const values: Record<string, string> = { 'clerk-limit': value, floor, terms, 'late-pct': latePct, 'policy-date': policyDate };
+    if (keys.includes('period-numbering-from') && periodNumberingFrom && !ISO_DATE.test(periodNumberingFrom)) {
+      this.settingsError.set('Enter a period numbering date as yyyy-mm-dd, or leave it blank.');
+      return;
+    }
+    const values: Record<string, string> = {
+      'clerk-limit': value,
+      floor,
+      terms,
+      'late-pct': latePct,
+      'policy-date': policyDate,
+      'period-numbering-from': periodNumberingFrom,
+    };
     this.busy.set(true);
     try {
       for (const key of keys) {

@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  decimals, blank for no limit; floor: an amount with up to two decimals, the least a claim's live
  *  due can be; terms: a whole number of days, a claim's due-by being its date plus them; late-pct: a percent
  *  with up to two decimals, the share of an overdue claim's figure added per full 30 days overdue;
- *  policy-date: yyyy-mm-dd, blank for the sheet's today, before which a claim's date rounds half up) and return the sheet's settings. A floor, late-pct or policy-date change records the figures it moved. */
+ *  policy-date: yyyy-mm-dd, blank for the sheet's today, before which a claim's date rounds half up; period-numbering-from: yyyy-mm-dd, blank for off, from which opened claims are numbered within their period) and return the sheet's settings. A floor, late-pct or policy-date change records the figures it moved. */
 public class SetSetting {
 
     private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
@@ -59,6 +59,19 @@ public class SetSetting {
             store.setPolicyDate(sheet, date);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (date == null ? "" : date.toString()));
             rollup.audit(sheet, user, before);
+        } else if ("period-numbering-from".equals(key)) {
+            java.time.LocalDate date = null;
+            if (!value.isEmpty()) {
+                String invalid = "Enter a period numbering date as yyyy-mm-dd, or leave it blank.";
+                if (!ISO_DATE.matcher(value).matches()) throw new InvalidSettingException(invalid);
+                try {
+                    date = java.time.LocalDate.parse(value);
+                } catch (java.time.format.DateTimeParseException e) {
+                    throw new InvalidSettingException(invalid);
+                }
+            }
+            store.setPeriodNumberingFrom(sheet, date);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (date == null ? "" : date.toString()));
         } else if ("clerk-limit".equals(key)) {
             Long cents = null;
             if (!value.isEmpty()) {

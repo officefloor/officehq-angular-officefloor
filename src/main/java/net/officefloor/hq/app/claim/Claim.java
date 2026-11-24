@@ -11,7 +11,7 @@ package net.officefloor.hq.app.claim;
  * it corrects.
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
-        Long number, String due, String openedBy, boolean stated, String statedDue, Long corrects,
+        String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
         String roundOn) {
 
     static String money(long cents) {

@@ -13,8 +13,8 @@ export interface Claim {
   date: string;
   note: string;
   status: ClaimStatus;
-  /** The claim's number on the sheet, given when opened; null while a draft; a voided claim keeps it. */
-  number: number | null;
+  /** The claim's number on the sheet, given when opened ("3", or "P1-2" / "X-1" under period numbering); null while a draft; a voided claim keeps it. */
+  number: string | null;
   /** The due fixed when the claim was settled (two decimals); null when not settled, or settled
    *  while its grade had no rate (its due then stays live). */
   due: string | null;
@@ -25,7 +25,7 @@ export interface Claim {
   /** The figure the statement bound it to (two decimals); null when unbound or bound with no rate. */
   statedDue: string | null;
   /** The number of the settled claim this correction (a negative amount) corrects; null when it is not a correction. */
-  corrects: number | null;
+  corrects: string | null;
   /** The date its rounding goes by (yyyy-mm-dd): its own date, or a correction's corrected claim's date. */
   roundOn: string;
 }

@@ -59,6 +59,13 @@ public class PeriodStore {
         return found.isEmpty() ? null : found.get(0);
     }
 
+    /** The name of the period whose dates contain the date; null when none does. */
+    public String nameOn(String sheetId, LocalDate date) {
+        List<String> found = jdbc.queryForList("SELECT name FROM period WHERE sheet_id = ?"
+                + " AND from_date <= ? AND to_date >= ?", String.class, sheetId, Date.valueOf(date), Date.valueOf(date));
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     /** Add a period, refusing a name already on the sheet or dates overlapping another period. */
     public synchronized Period add(String sheetId, PeriodInput in) throws InvalidPeriodException {
         Integer named = jdbc.queryForObject("SELECT COUNT(*) FROM period WHERE sheet_id = ? AND name = ?",
