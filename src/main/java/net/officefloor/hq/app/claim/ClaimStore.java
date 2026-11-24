@@ -19,11 +19,12 @@ public class ClaimStore {
         this.jdbc = jdbc;
     }
 
-    private static final String COLUMNS = "id, person_id, amount_cents, claim_date, note, status, number, due_cents";
+    private static final String COLUMNS = "id, person_id, amount_cents, claim_date, note, status, number, due_cents, opened_by";
 
     private static final RowMapper<Claim> ROW = (rs, i) -> new Claim(rs.getLong("id"), rs.getLong("person_id"),
             Claim.money(rs.getLong("amount_cents")), rs.getDate("claim_date").toLocalDate().toString(),
-            rs.getString("note"), rs.getString("status"), rs.getObject("number", Long.class), due(rs.getObject("due_cents", Long.class)));
+            rs.getString("note"), rs.getString("status"), rs.getObject("number", Long.class), due(rs.getObject("due_cents", Long.class)),
+            rs.getString("opened_by"));
 
     private static String due(Long cents) {
         return cents == null ? null : Claim.money(cents);
@@ -46,13 +47,19 @@ public class ClaimStore {
                 to, id, sheetId, from) == 1;
     }
 
+    /** Open a DRAFT claim, recording who opened it; false when it is no longer a draft. */
+    public boolean open(String sheetId, long id, String user) {
+        return jdbc.update("UPDATE claim SET status = 'OPEN', opened_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'",
+                user, id, sheetId) == 1;
+    }
+
     /**
      * Settle an OPEN claim, fixing its due in the same update: its amount times its person's grade
      * rate in force on the claim's date (the latest from-date on or before it) / 100, in cents rounded
      * half to even (NULL when no rate applies). False when it is no
-     * longer OPEN.
+     * longer OPEN, or when {@code user} is the one who opened it.
      */
-    public boolean settle(String sheetId, long id) {
+    public boolean settle(String sheetId, long id, String user) {
         return jdbc.update("UPDATE claim c SET status = 'SETTLED', due_cents = ("
                 + "SELECT CASE WHEN MOD(c.amount_cents * r.rate_bp, 10000) > 5000"
                 + " OR (MOD(c.amount_cents * r.rate_bp, 10000) = 5000 AND MOD(c.amount_cents * r.rate_bp / 10000, 2) = 1)"
@@ -61,7 +68,8 @@ public class ClaimStore {
                 + " WHERE p.id = c.person_id AND p.sheet_id = c.sheet_id"
                 + " AND (r.from_date IS NULL OR r.from_date <= c.claim_date)"
                 + " ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY)"
-                + " WHERE c.id = ? AND c.sheet_id = ? AND c.status = 'OPEN'", id, sheetId) == 1;
+                + " WHERE c.id = ? AND c.sheet_id = ? AND c.status = 'OPEN'"
+                + " AND (c.opened_by IS NULL OR c.opened_by <> ?)", id, sheetId, user) == 1;
     }
 
     /**
@@ -110,7 +118,7 @@ public class ClaimStore {
             return ps;
         }, keys);
         long id = Objects.requireNonNull(keys.getKey()).longValue();
-        return new Claim(id, personId, Claim.money(in.cents()), in.date().toString(), in.note(), "DRAFT", null, null);
+        return new Claim(id, personId, Claim.money(in.cents()), in.date().toString(), in.note(), "DRAFT", null, null, null);
     }
 
     /** Update a claim on the sheet; null when no such claim is on it. */
@@ -119,6 +127,7 @@ public class ClaimStore {
         if (was == null) return null;
         jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
                 in.cents(), Date.valueOf(in.date()), in.note(), id, sheetId);
-        return new Claim(id, was.personId(), Claim.money(in.cents()), in.date().toString(), in.note(), was.status(), was.number(), was.due());
+        return new Claim(id, was.personId(), Claim.money(in.cents()), in.date().toString(), in.note(), was.status(), was.number(), was.due(),
+                was.openedBy());
     }
 }

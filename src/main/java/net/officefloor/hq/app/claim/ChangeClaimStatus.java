@@ -36,6 +36,8 @@ public class ChangeClaimStatus {
             }
             case "settle" -> {
                 if (!"OPEN".equals(from)) throw new InvalidClaimException("Only an open claim can be settled.");
+                if (user.equals(claim.openedBy()))
+                    throw new InvalidClaimException("You opened this claim; someone else must settle it.");
                 to = "SETTLED";
                 event = "CLAIM_SETTLED";
             }
@@ -49,7 +51,8 @@ public class ChangeClaimStatus {
         }
         // Only move from the status read, so a concurrent change by another user is refused.
         // Settling fixes the claim's due as it stands now; later rate changes do not alter it.
-        boolean changed = "SETTLED".equals(to) ? store.settle(sheet, id)
+        boolean changed = "SETTLED".equals(to) ? store.settle(sheet, id, user)
+                : "OPEN".equals(to) ? store.open(sheet, id, user)
                 : store.changeStatus(sheet, id, from, to);
         if (!changed)
             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
@@ -57,11 +60,12 @@ public class ChangeClaimStatus {
         String due = "SETTLED".equals(to) ? store.find(sheet, id).due() : claim.due();
         Long number = claim.number();
         if ("OPEN".equals(to)) number = store.number(sheet, id);
+        String openedBy = "OPEN".equals(to) ? user : claim.openedBy();
         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
-                number, due);
+                number, due, openedBy);
         if ("VOID".equals(to) && number != null) store.clearNumber(sheet, id);
         Claim saved = "VOID".equals(to) ? new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(),
-                claim.note(), to, null, null) : audited;
+                claim.note(), to, null, null, openedBy) : audited;
         String[] fields = audited.auditFields(store.personName(sheet, saved.personId()));
         if ("SETTLED".equals(to)) {
             fields = java.util.Arrays.copyOf(fields, fields.length + 1);
