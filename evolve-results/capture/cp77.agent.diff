@@ -1,0 +1,235 @@
+diff --git a/src/main/frontend/src/app/features/settings/settings-panel.ts b/src/main/frontend/src/app/features/settings/settings-panel.ts
+index a5691494..820cac9b 100644
+--- a/src/main/frontend/src/app/features/settings/settings-panel.ts
++++ b/src/main/frontend/src/app/features/settings/settings-panel.ts
+@@ -10,7 +10,7 @@ const ROLES = ['clerk', 'steward', 'viewer'];
+ /** The roles a permission matrix entry may name: a viewer is never permitted a change. */
+ const PERM_ROLES = ['clerk', 'steward'];
+ /** The settings saved from a from-date. */
+-const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct'];
++const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct'];
+ 
+ /** The sheet's settings (the clerk limit, the cap, the proof threshold, the floor, the terms, the late percent, each saved
+  *  from a from-date, the policy date and the period numbering from-date) with the value of each in
+@@ -78,6 +78,25 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRA
+           [value]="fromOf('proof-threshold')"
+           (input)="onFrom('proof-threshold', $event)"
+         />
++        <label for="setting-note-threshold">Note threshold (a claim due above it needs a note to open; blank: none)</label>
++        <input
++          id="setting-note-threshold"
++          data-testid="setting-note-threshold"
++          (focus)="focused = 'note-threshold'"
++          inputmode="decimal"
++          [value]="noteThreshold()"
++          (input)="onNoteThreshold($event)"
++        />
++        <label for="setting-note-threshold-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
++        <input
++          id="setting-note-threshold-from"
++          data-testid="setting-note-threshold-from"
++          (focus)="focused = 'note-threshold'"
++          type="text"
++          placeholder="yyyy-mm-dd"
++          [value]="fromOf('note-threshold')"
++          (input)="onFrom('note-threshold', $event)"
++        />
+         <label for="setting-floor">Floor (the least a claim's due can be)</label>
+         <input
+           id="setting-floor"
+@@ -221,6 +240,12 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRA
+           settings.pending() ? '' : (settings.proofThreshold() ?? '')
+         }}</span>
+       </p>
++      <p>
++        Note threshold in force (blank: none):
++        <span data-testid="setting-note-threshold-current">{{
++          settings.pending() ? '' : (settings.noteThreshold() ?? '')
++        }}</span>
++      </p>
+       <p>
+         Floor in force:
+         <span data-testid="setting-floor-current">{{ settings.pending() ? '' : (settings.floor() ?? '') }}</span>
+@@ -343,6 +368,7 @@ export class SettingsPanel {
+   protected readonly floor = signal('');
+   protected readonly cap = signal('');
+   protected readonly proofThreshold = signal('');
++  protected readonly noteThreshold = signal('');
+   protected readonly terms = signal('');
+   protected readonly grades = GRADES;
+   /** The terms typed per grade. */
+@@ -395,6 +421,12 @@ export class SettingsPanel {
+     this.settingsError.set('');
+   }
+ 
++  protected onNoteThreshold(e: Event): void {
++    this.noteThreshold.set((e.target as HTMLInputElement).value);
++    this.edited.add('note-threshold');
++    this.settingsError.set('');
++  }
++
+   protected onFloor(e: Event): void {
+     this.floor.set((e.target as HTMLInputElement).value);
+     this.edited.add('floor');
+@@ -471,11 +503,12 @@ export class SettingsPanel {
+     if (this.busy()) return;
+     this.settingsError.set('');
+     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
+-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
++    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
+     const value = this.limit().trim();
+     const floor = this.floor().trim();
+     const cap = this.cap().trim();
+     const proofThreshold = this.proofThreshold().trim();
++    const noteThreshold = this.noteThreshold().trim();
+     const terms = this.terms().trim();
+     const latePct = this.latePct().trim();
+     const policyDate = this.policyDate().trim();
+@@ -493,6 +526,10 @@ export class SettingsPanel {
+       this.settingsError.set('Enter a proof threshold of 0.00 or more, with up to two decimals, or leave it blank.');
+       return;
+     }
++    if (keys.includes('note-threshold') && noteThreshold && !MONEY.test(noteThreshold)) {
++      this.settingsError.set('Enter a note threshold of 0.00 or more, with up to two decimals, or leave it blank.');
++      return;
++    }
+     if (keys.includes('floor') && !MONEY.test(floor)) {
+       this.settingsError.set('Enter a floor of 0.00 or more, with up to two decimals.');
+       return;
+@@ -543,6 +580,7 @@ export class SettingsPanel {
+       floor,
+       cap,
+       'proof-threshold': proofThreshold,
++      'note-threshold': noteThreshold,
+       terms,
+       'late-pct': latePct,
+       'policy-date': policyDate,
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index 6b39ccc2..cc891ec8 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -39,7 +39,7 @@ export interface SheetSettings {
+   /** The cap with two decimals: the most a person's due-total can be; null when there is no cap. */
+   cap: string | null;
+   /** Every value recorded for each dated key (floor, late-pct, terms, terms-<grade>, clerk-limit,
+-   *  cap, proof-threshold), in from-date order: two decimals, or days for terms; null for none. */
++   *  cap, proof-threshold, note-threshold), in from-date order: two decimals, or days for terms; null for none. */
+   dated: Record<string, DatedValue[]>;
+   /** The permission matrix: per action, the comma separated roles that may take it; an action not
+    *  listed keeps the standing rule. */
+@@ -143,6 +143,8 @@ export class Settings {
+   readonly cap = computed(() => this.current('cap'));
+   /** The proof threshold in force on the sheet's today (two decimals); null when there is none (or until read). */
+   readonly proofThreshold = computed(() => this.current('proof-threshold'));
++  /** The note threshold in force on the sheet's today (two decimals); null when there is none (or until read). */
++  readonly noteThreshold = computed(() => this.current('note-threshold'));
+   /** The cap in cents; null when there is none. */
+   readonly capCents = computed(() => {
+     const c = this.cap();
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+index fe2d549d..3a5b3441 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+@@ -36,6 +36,7 @@ final class ClaimStatusChanger {
+             case "open" -> {
+                 permitted(sheet, user, "open", "open a claim", settings);
+                 if (!"DRAFT".equals(from)) throw new InvalidClaimException("Only a draft claim can be opened.");
++                needsNote(sheet, claim, settings, rollup);
+                 to = "OPEN";
+                 event = "CLAIM_OPENED";
+             }
+@@ -178,6 +179,18 @@ final class ClaimStatusChanger {
+             throw new InvalidClaimException("The claim's due is above the proof threshold; add a proof first.");
+     }
+ 
++    /** Refuse opening a claim with an empty note while its due is above the note threshold in force
++     *  on its date; a due of n/a is above no threshold. */
++    private static void needsNote(String sheet, Claim claim, SettingsStore settings, Rollup rollup)
++            throws InvalidClaimException {
++        if (claim.note() != null && !claim.note().isBlank()) return;
++        Long threshold = settings.noteThresholdOn(sheet, LocalDate.parse(claim.date()));
++        if (threshold == null) return;
++        Long due = rollup.settleCents(sheet, claim);
++        if (due != null && due > threshold)
++            throw new InvalidClaimException("The claim's due is above the note threshold; add a note first.");
++    }
++
+     /**
+      * Re-settle a SETTLED claim, by a steward: freeze it again at the figure it would have today as an
+      * open claim bound by no statement (today's rates, grades, floor and late charge), log a SETTLED line
+diff --git a/src/main/java/net/officefloor/hq/app/settings/DatedSettings.java b/src/main/java/net/officefloor/hq/app/settings/DatedSettings.java
+index c4588719..8d9f489f 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/DatedSettings.java
++++ b/src/main/java/net/officefloor/hq/app/settings/DatedSettings.java
+@@ -17,6 +17,7 @@ public record DatedSettings(Map<String, List<DatedValue>> values) implements jav
+     public static final String CLERK_LIMIT = "clerk-limit";
+     public static final String CAP = "cap";
+     public static final String PROOF_THRESHOLD = "proof-threshold";
++    public static final String NOTE_THRESHOLD = "note-threshold";
+ 
+     public static final long START_FLOOR = 100;
+     public static final long START_LATE_BP = 0;
+@@ -79,6 +80,11 @@ public record DatedSettings(Map<String, List<DatedValue>> values) implements jav
+         return amountOn(PROOF_THRESHOLD, date == null ? null : date.toString());
+     }
+ 
++    /** The note threshold in cents in force on the date; null for none. */
++    public Long noteThresholdOn(LocalDate date) {
++        return amountOn(NOTE_THRESHOLD, date == null ? null : date.toString());
++    }
++
+     /** The cap in cents in force on the date; null for none. */
+     public Long capOn(LocalDate date) {
+         return amountOn(CAP, date == null ? null : date.toString());
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SetSetting.java b/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
+index 4ab5cbf6..f7cb60ab 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
+@@ -15,11 +15,12 @@ import org.springframework.web.bind.annotation.RequestBody;
+  *  with up to two decimals, the share of an overdue claim's figure added per full 30 days overdue;
+  *  policy-date: yyyy-mm-dd, blank for the sheet's today, before which a claim's date rounds half up; cap: an amount with up to two decimals, blank for no cap, the most a person's due-total can be;
+  *  proof-threshold: an amount with up to two decimals, blank for none, above which a claim's due needs a proof to be settled or approved;
++ *  note-threshold: an amount with up to two decimals, blank for none, above which a claim's due needs a note to be opened;
+  *  period-numbering-from: yyyy-mm-dd, blank for off, from which opened claims are numbered within their period;
+  *  grace-days: a whole number of days, blank for off, after a period's to-date before a today change closes it (not dated);
+  *  perm-<action> for open, settle, void, reassign, close and reopen: a comma separated list of roles that may take it,
+  *  blank for the standing rule, not dated) and return the sheet's settings.
+- *  The floor, late-pct, terms, terms-<grade>, clerk-limit, cap and proof-threshold are dated: the value is recorded from
++ *  The floor, late-pct, terms, terms-<grade>, clerk-limit, cap, proof-threshold and note-threshold are dated: the value is recorded from
+  *  the request's from-date (blank: the sheet's today), replacing one already recorded from that date. A floor, late-pct, policy-date or cap change records the figures it moved. */
+ public class SetSetting {
+ 
+@@ -119,6 +120,17 @@ public class SetSetting {
+             store.setDated(sheet, key, from, cents);
+             audit.change("SETTING_CHANGED", sheet, user,
+                     fields(key, cents == null ? "" : SettingsStore.money(cents), fromText));
++        } else if ("note-threshold".equals(key)) {
++            Long cents = null;
++            if (!value.isEmpty()) {
++                if (!MONEY.matcher(value).matches())
++                    throw new InvalidSettingException("Enter a note threshold of 0.00 or more, with up to two decimals, or leave it blank.");
++                cents = cents(value);
++            }
++            java.time.LocalDate from = from(fromText, sheets.today(sheet));
++            store.setDated(sheet, key, from, cents);
++            audit.change("SETTING_CHANGED", sheet, user,
++                    fields(key, cents == null ? "" : SettingsStore.money(cents), fromText));
+         } else if ("clerk-limit".equals(key)) {
+             Long cents = null;
+             if (!value.isEmpty()) {
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index e1fbd1a3..15687e91 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -127,6 +127,11 @@ public class SettingsStore {
+         return dated(sheetId).proofThresholdOn(date);
+     }
+ 
++    /** The note threshold in cents in force on the date; null when there is none. */
++    public Long noteThresholdOn(String sheetId, LocalDate date) {
++        return dated(sheetId).noteThresholdOn(date);
++    }
++
+     /** The cap in cents in force on the sheet's today: the most a person's due-total can be; null when there is none. */
+     public Long cap(String sheetId) {
+         return dated(sheetId).capOn(today(sheetId));
