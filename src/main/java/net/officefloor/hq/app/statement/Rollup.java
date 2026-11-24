@@ -61,6 +61,7 @@ public class Rollup {
         int terms = settings.terms(sheetId);
         long lateBp = settings.latePct(sheetId);
         LocalDate policy = settings.policyDate(sheetId);
+        Long cap = settings.cap(sheetId);
         Map<Long, List<Claim>> byPerson = new HashMap<>();
         for (Claim c : claims.list(sheetId)) byPerson.computeIfAbsent(c.personId(), k -> new ArrayList<>()).add(c);
         Map<Long, Figures> out = new LinkedHashMap<>();
@@ -83,12 +84,18 @@ public class Rollup {
             claimedTotal += claimed;
             String shownDue = "n/a";
             if (rated || figured) {
+                due = capped(due, cap);
                 dueTotal += due;
                 shownDue = TakeStatement.money(due);
             }
             out.put(p.id(), new Figures(p.name(), TakeStatement.money(claimed), shownDue));
         }
         return new Snapshot(out, TakeStatement.money(claimedTotal), TakeStatement.money(dueTotal));
+    }
+
+    /** A due-total held to the cap (in cents; null for no cap). */
+    static long capped(long due, Long cap) {
+        return cap != null && due > cap ? cap : due;
     }
 
     /** The due-total of the claims that count (OPEN and SETTLED, but not OPEN ones held on their date) dated from {@code from} to {@code to}

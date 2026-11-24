@@ -13,7 +13,8 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  due can be; terms: a whole number of days, a new claim's due-by being its date plus them;
  *  terms-<grade>: a whole number of days for that grade (blank: the sheet's terms); late-pct: a percent
  *  with up to two decimals, the share of an overdue claim's figure added per full 30 days overdue;
- *  policy-date: yyyy-mm-dd, blank for the sheet's today, before which a claim's date rounds half up; period-numbering-from: yyyy-mm-dd, blank for off, from which opened claims are numbered within their period) and return the sheet's settings. A floor, late-pct or policy-date change records the figures it moved. */
+ *  policy-date: yyyy-mm-dd, blank for the sheet's today, before which a claim's date rounds half up; cap: an amount with up to two decimals, blank for no cap, the most a person's due-total can be;
+ *  period-numbering-from: yyyy-mm-dd, blank for off, from which opened claims are numbered within their period) and return the sheet's settings. A floor, late-pct, policy-date or cap change records the figures it moved. */
 public class SetSetting {
 
     private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
@@ -74,6 +75,18 @@ public class SetSetting {
             }
             store.setPeriodNumberingFrom(sheet, date);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (date == null ? "" : date.toString()));
+        } else if ("cap".equals(key)) {
+            Long cents = null;
+            if (!value.isEmpty()) {
+                if (!MONEY.matcher(value).matches())
+                    throw new InvalidSettingException("Enter a cap of 0.00 or more, with up to two decimals, or leave it blank.");
+                cents = cents(value);
+            }
+            Rollup.Snapshot before = rollup.snapshot(sheet);
+            store.setCap(sheet, cents);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key,
+                    "value=" + (cents == null ? "" : SettingsStore.money(cents)));
+            rollup.audit(sheet, user, before);
         } else if ("clerk-limit".equals(key)) {
             Long cents = null;
             if (!value.isEmpty()) {

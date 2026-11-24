@@ -35,6 +35,7 @@ import { Session, errorMessage } from '../../core/session';
             <th scope="col">Grade</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due</th>
+            <th scope="col">Excess</th>
             <th scope="col">Statements</th>
             <th scope="col">Last stated</th>
             <th scope="col">Stated on</th>
@@ -56,6 +57,7 @@ import { Session, errorMessage } from '../../core/session';
               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
               <td data-testid="person-claimed">{{ claimed(p.id) }}</td>
               <td data-testid="person-due-total">{{ dueTotal(p.id) }}</td>
+              <td data-testid="person-excess">{{ money(excessOf(p.id)) }}</td>
               <td data-testid="person-statement-count">{{ statements.byPerson().get(p.id)?.count ?? 0 }}</td>
               <td data-testid="person-stated-total">{{ statements.byPerson().get(p.id)?.dueTotal ?? '' }}</td>
               <td data-testid="person-statement-date">{{ statements.byPerson().get(p.id)?.date ?? '' }}</td>
@@ -208,6 +210,11 @@ export class PeopleList {
       .join(', ');
   }
 
+  /** How far the person's figures add up above the sheet's cap, in cents; 0 when not above it. */
+  protected excessOf(personId: number): number {
+    return this.excess().get(personId) ?? 0;
+  }
+
   /** The person's patrons' due-totals added up, skipping n/a; 0.00 with no patrons. */
   protected backing(p: Person): string {
     const totals = this.dueTotals();
@@ -326,6 +333,8 @@ export class PeopleList {
 
   /** Each person's due-total in cents; null (n/a) as the shared due-totals say. */
   private readonly dueTotals = inject(DueTotals).byPerson;
+  /** Each person's excess over the sheet's cap in cents. */
+  private readonly excess = inject(DueTotals).excessByPerson;
 
   private readonly session = inject(Session);
   protected readonly money = money;

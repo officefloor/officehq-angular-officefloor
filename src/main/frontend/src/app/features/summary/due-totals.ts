@@ -20,10 +20,27 @@ export class DueTotals {
   private readonly rates = inject(Rates);
   private readonly settings = inject(Settings);
 
-  /** Each person's due-total in cents: the sum of the due figures of their claims that count
+  /** Each person's due-total in cents held to the sheet's cap: the sum, at most the cap; null (n/a)
+   *  as in the sum, which is not capped. Everything that adds up due-totals uses this. */
+  readonly byPerson = computed(() => {
+    const cap = this.settings.capCents();
+    const out = new Map<number, number | null>();
+    for (const [id, v] of this.sumByPerson()) out.set(id, v !== null && cap !== null && v > cap ? cap : v);
+    return out;
+  });
+
+  /** Each person's excess in cents: how far the sum of their figures is above the cap; 0 otherwise. */
+  readonly excessByPerson = computed(() => {
+    const cap = this.settings.capCents();
+    const out = new Map<number, number>();
+    for (const [id, v] of this.sumByPerson()) out.set(id, v !== null && cap !== null && v > cap ? v - cap : 0);
+    return out;
+  });
+
+  /** Each person's sum of figures in cents: the sum of the due figures of their claims that count
    *  (OPEN and SETTLED), 0 with none; null (n/a) when their grade in force today has no rate
    *  and none of those claims has a figure. */
-  readonly byPerson = computed(() => {
+  private readonly sumByPerson = computed(() => {
     const rates = this.rates.list();
     const floor = this.settings.floorCents();
     const late = this.settings.late();

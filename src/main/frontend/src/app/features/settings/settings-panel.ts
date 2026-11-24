@@ -8,7 +8,7 @@ const DAYS = /^\d{1,4}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ROLES = ['clerk', 'steward'];
 
-/** The sheet's settings (the clerk limit, the floor, the terms, the late percent, the policy date and the period numbering from-date) and the roles of user names, with a form for each. */
+/** The sheet's settings (the clerk limit, the cap, the floor, the terms, the late percent, the policy date and the period numbering from-date) and the roles of user names, with a form for each. */
 @Component({
   selector: 'app-settings-panel',
   template: `
@@ -23,6 +23,15 @@ const ROLES = ['clerk', 'steward'];
           inputmode="decimal"
           [value]="limit()"
           (input)="onLimit($event)"
+        />
+        <label for="setting-cap">Cap (the most a person's due-total can be; blank: no cap)</label>
+        <input
+          id="setting-cap"
+          data-testid="setting-cap"
+          (focus)="focused = 'cap'"
+          inputmode="decimal"
+          [value]="cap()"
+          (input)="onCap($event)"
         />
         <label for="setting-floor">Floor (the least a claim's due can be)</label>
         <input
@@ -92,6 +101,10 @@ const ROLES = ['clerk', 'steward'];
         <span data-testid="setting-clerk-limit-current">{{
           settings.pending() ? '' : (settings.clerkLimit() ?? '')
         }}</span>
+      </p>
+      <p>
+        Cap in force (blank: no cap):
+        <span data-testid="setting-cap-current">{{ settings.pending() ? '' : (settings.cap() ?? '') }}</span>
       </p>
       <p>
         Floor in force:
@@ -178,6 +191,7 @@ export class SettingsPanel {
   protected readonly roleOptions = ROLES;
   protected readonly limit = signal('');
   protected readonly floor = signal('');
+  protected readonly cap = signal('');
   protected readonly terms = signal('');
   protected readonly grades = GRADES;
   /** The terms typed per grade. */
@@ -200,6 +214,12 @@ export class SettingsPanel {
   protected onLimit(e: Event): void {
     this.limit.set((e.target as HTMLInputElement).value);
     this.edited.add('clerk-limit');
+    this.settingsError.set('');
+  }
+
+  protected onCap(e: Event): void {
+    this.cap.set((e.target as HTMLInputElement).value);
+    this.edited.add('cap');
     this.settingsError.set('');
   }
 
@@ -255,15 +275,20 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct', 'policy-date', 'period-numbering-from'].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct', 'policy-date', 'period-numbering-from'].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
+    const cap = this.cap().trim();
     const terms = this.terms().trim();
     const latePct = this.latePct().trim();
     const policyDate = this.policyDate().trim();
     const periodNumberingFrom = this.periodNumberingFrom().trim();
     if (keys.includes('clerk-limit') && value && !MONEY.test(value)) {
       this.settingsError.set('Enter a clerk limit of 0.00 or more, with up to two decimals, or leave it blank.');
+      return;
+    }
+    if (keys.includes('cap') && cap && !MONEY.test(cap)) {
+      this.settingsError.set('Enter a cap of 0.00 or more, with up to two decimals, or leave it blank.');
       return;
     }
     if (keys.includes('floor') && !MONEY.test(floor)) {
@@ -296,6 +321,7 @@ export class SettingsPanel {
     const values: Record<string, string> = {
       'clerk-limit': value,
       floor,
+      cap,
       terms,
       'late-pct': latePct,
       'policy-date': policyDate,

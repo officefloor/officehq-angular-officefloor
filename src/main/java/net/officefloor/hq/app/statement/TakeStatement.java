@@ -71,7 +71,7 @@ public class TakeStatement {
                 claims.bind(sheet, c.id(), true, cents);
             }
             boolean rated = Dues.rateOn(rateList, person.grade(), today.toString()) != null;
-            String dueTotal = rated || figured ? money(sum) : "n/a";
+            String dueTotal = rated || figured ? money(Rollup.capped(sum, settings.cap(sheet))) : "n/a";
             statements.add(sheet, id, dueTotal, counted, today, user);
             audit.change("STATEMENT", sheet, user, "name=" + person.name(), "due-total=" + dueTotal,
                     "claims=" + counted);

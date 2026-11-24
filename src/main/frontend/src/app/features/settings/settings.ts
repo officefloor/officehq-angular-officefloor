@@ -28,6 +28,8 @@ export interface SheetSettings {
   periodNumberingFrom: string;
   /** The terms in days set for grades, by grade; a grade not listed uses the sheet's terms. */
   gradeTerms: Record<string, number>;
+  /** The cap with two decimals: the most a person's due-total can be; null when there is no cap. */
+  cap: string | null;
 }
 
 /** The terms a sheet starts with, in days. */
@@ -64,6 +66,13 @@ export class Settings {
   readonly termsDays = computed(() => this.terms() ?? DEFAULT_TERMS);
   /** The terms in days set per grade; a grade not listed uses the sheet's terms. Null until read. */
   readonly gradeTerms = signal<Record<string, number> | null>(null);
+  /** The cap with two decimals; null when there is none (or until read). */
+  readonly cap = signal<string | null>(null);
+  /** The cap in cents; null when there is none. */
+  readonly capCents = computed(() => {
+    const c = this.cap();
+    return c === null ? null : cents(c);
+  });
   /** The late percent with two decimals; null until read. */
   readonly latePct = signal<string | null>(null);
   /** The policy date as set; '' when unset, null until read. */
@@ -102,6 +111,7 @@ export class Settings {
     this.latePct.set(s.latePct);
     this.policyDate.set(s.policyDate ?? '');
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
+    this.cap.set(s.cap ?? null);
   }
 
   private async reload(sheet: string | null): Promise<void> {
@@ -114,6 +124,7 @@ export class Settings {
     this.latePct.set(null);
     this.policyDate.set(null);
     this.periodNumberingFrom.set(null);
+    this.cap.set(null);
     if (!sheet) return;
     this.pending.set(true);
     try {

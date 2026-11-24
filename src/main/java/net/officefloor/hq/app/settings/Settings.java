@@ -10,7 +10,9 @@ import java.util.List;
  *  when unset, the sheet's today then serving): a claim dated before it rounds half up, one on or
  *  after it half to even, and the period numbering from-date (yyyy-mm-dd; blank when off): while the
  *  sheet's today is on or after it, an opened claim is numbered within its period, and the terms in
- *  days set for each grade (a grade not listed uses the sheet's terms). */
+ *  days set for each grade (a grade not listed uses the sheet's terms), and the cap (two decimals;
+ *  null when there is none): the most a person's due-total can be. */
 public record Settings(String clerkLimit, List<Role> roles, String floor, int terms, String latePct,
-        String policyDate, String periodNumberingFrom, java.util.Map<String, Integer> gradeTerms) {
+        String policyDate, String periodNumberingFrom, java.util.Map<String, Integer> gradeTerms,
+        String cap) {
 }
