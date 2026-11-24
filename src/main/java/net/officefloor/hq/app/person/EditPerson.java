@@ -33,11 +33,14 @@ public class EditPerson {
         Person saved = store.update(sheet, id, request.version(), in, today);
         if (saved == null) throw new InvalidPersonException("No such person on this sheet.");
         Integer had = was == null ? null : was.terms();
+        java.util.List<String> fields = new java.util.ArrayList<>(
+                java.util.List.of("name=" + saved.name(), "grade=" + saved.grade()));
         if (!java.util.Objects.equals(had, saved.terms()))
-            audit.change("PERSON_EDITED", sheet, in.user(), "name=" + saved.name(), "grade=" + saved.grade(),
-                    "terms=" + (saved.terms() == null ? "" : saved.terms()));
-        else
-            audit.change("PERSON_EDITED", sheet, in.user(), "name=" + saved.name(), "grade=" + saved.grade());
+            fields.add("terms=" + (saved.terms() == null ? "" : saved.terms()));
+        String hadContact = was == null ? null : was.contact();
+        if (!java.util.Objects.equals(hadContact, in.contact()))
+            fields.add("contact=" + (in.contact() == null ? "" : in.contact()));
+        audit.change("PERSON_EDITED", sheet, in.user(), fields.toArray(String[]::new));
         rollup.audit(sheet, in.user(), before);
         response.send(saved);
     }

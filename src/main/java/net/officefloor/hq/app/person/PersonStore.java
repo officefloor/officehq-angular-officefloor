@@ -20,7 +20,7 @@ public class PersonStore {
 
     public List<Person> list(String sheetId) {
         List<Person> people = jdbc.query(
-                "SELECT id, name, grade, version, retired_from, terms_days FROM person WHERE sheet_id = ? ORDER BY id",
+                "SELECT id, name, grade, version, retired_from, terms_days, contact FROM person WHERE sheet_id = ? ORDER BY id",
                 PersonStore::row, sheetId);
         java.util.Map<Long, List<Long>> patrons = new java.util.HashMap<>();
         jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY created_at, patron_id",
@@ -52,7 +52,7 @@ public class PersonStore {
         List<GradeFrom> all = grades.isEmpty() ? List.of(new GradeFrom(p.grade(), null)) : List.copyOf(grades);
         String shown = GradeFrom.on(all, today);
         return new Person(p.id(), p.name(), shown == null ? p.grade() : shown, p.version(), p.retiredFrom(),
-                !holds.isEmpty(), List.copyOf(patrons), all, List.copyOf(holds), p.terms());
+                !holds.isEmpty(), List.copyOf(patrons), all, List.copyOf(holds), p.terms(), p.contact());
     }
 
     private static Hold holdRow(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -120,13 +120,13 @@ public class PersonStore {
         java.sql.Date retired = rs.getDate("retired_from");
         return new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
                 retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
-                rs.getObject("terms_days") == null ? null : rs.getInt("terms_days"));
+                rs.getObject("terms_days") == null ? null : rs.getInt("terms_days"), rs.getString("contact"));
     }
 
     /** The person as stored on the sheet; null when no such person is on it. */
     public Person find(String sheetId, long id) {
         List<Person> found = jdbc.query(
-                "SELECT id, name, grade, version, retired_from, terms_days FROM person WHERE sheet_id = ? AND id = ?",
+                "SELECT id, name, grade, version, retired_from, terms_days, contact FROM person WHERE sheet_id = ? AND id = ?",
                 PersonStore::row, sheetId, id);
         return found.isEmpty() ? null : complete(sheetId, found.get(0));
     }
@@ -134,7 +134,7 @@ public class PersonStore {
     /** The person on the sheet with this name, ignoring case; null when there is none. */
     public Person findByName(String sheetId, String name) {
         List<Person> found = jdbc.query(
-                "SELECT id, name, grade, version, retired_from, terms_days FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
+                "SELECT id, name, grade, version, retired_from, terms_days, contact FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
                 PersonStore::row, sheetId, name);
         return found.isEmpty() ? null : complete(sheetId, found.get(0));
     }
@@ -149,13 +149,25 @@ public class PersonStore {
         return n != null && n > 0;
     }
 
+    static final String CONTACT_IN_USE = "That contact is already in use on this sheet.";
+
+    /** True when another person on the sheet (not {@code exceptId}) has this contact. */
+    private boolean contactInUse(String sheetId, String contact, long exceptId) {
+        if (contact == null) return false;
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND contact = ? AND id <> ?",
+                Integer.class, sheetId, contact, exceptId);
+        return n != null && n > 0;
+    }
+
     public Person add(String sheetId, PersonInput in) throws InvalidPersonException {
         if (nameInUse(sheetId, in.name(), -1)) throw new InvalidPersonException(NAME_IN_USE);
+        if (contactInUse(sheetId, in.contact(), -1)) throw new InvalidPersonException(CONTACT_IN_USE);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         try {
             jdbc.update(con -> {
                 PreparedStatement ps = con.prepareStatement(
-                        "INSERT INTO person (sheet_id, name, grade, created_by, terms_days) VALUES (?, ?, ?, ?, ?)",
+                        "INSERT INTO person (sheet_id, name, grade, created_by, terms_days, contact) VALUES (?, ?, ?, ?, ?, ?)",
                         new String[] {"ID"});
                 ps.setString(1, sheetId);
                 ps.setString(2, in.name());
@@ -163,10 +175,11 @@ public class PersonStore {
                 ps.setString(4, in.user());
                 if (in.terms() == null) ps.setNull(5, java.sql.Types.INTEGER);
                 else ps.setInt(5, in.terms());
+                ps.setString(6, in.contact());
                 return ps;
             }, keys);
         } catch (DuplicateKeyException e) {
-            throw new InvalidPersonException(NAME_IN_USE);
+            throw new InvalidPersonException(nameInUse(sheetId, in.name(), -1) ? NAME_IN_USE : CONTACT_IN_USE);
         }
         long id = Objects.requireNonNull(keys.getKey()).longValue();
         recordGrade(sheetId, id, in.grade(), null, in.user());
@@ -183,13 +196,14 @@ public class PersonStore {
         if (current == null) return null;
         if (current.version() != version) throw new PersonConflictException(current);
         if (nameInUse(sheetId, in.name(), id)) throw new InvalidPersonException(NAME_IN_USE);
+        if (contactInUse(sheetId, in.contact(), id)) throw new InvalidPersonException(CONTACT_IN_USE);
         int n;
         try {
-            n = jdbc.update("UPDATE person SET name = ?, terms_days = ?, version = version + 1"
+            n = jdbc.update("UPDATE person SET name = ?, terms_days = ?, contact = ?, version = version + 1"
                     + " WHERE id = ? AND sheet_id = ? AND version = ?",
-                    in.name(), in.terms(), id, sheetId, version);
+                    in.name(), in.terms(), in.contact(), id, sheetId, version);
         } catch (DuplicateKeyException e) {
-            throw new InvalidPersonException(NAME_IN_USE);
+            throw new InvalidPersonException(nameInUse(sheetId, in.name(), id) ? NAME_IN_USE : CONTACT_IN_USE);
         }
         if (n == 0) {
             Person now = find(sheetId, id);

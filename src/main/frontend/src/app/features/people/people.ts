@@ -47,6 +47,8 @@ export interface Person {
   patrons: number[];
   /** The person's own terms in days; null when they have none. */
   terms: number | null;
+  /** The person's contact (trimmed, lower-cased); null when they have none. */
+  contact: string | null;
 }
 
 /** The person's grade in force on a date (yyyy-mm-dd): the recorded one with the latest from-date
@@ -126,11 +128,11 @@ export class People {
     }
   }
 
-  /** Add a person; `terms` is their own terms in days, blank for none. */
-  async add(name: string, grade: string, terms: string): Promise<void> {
+  /** Add a person; `terms` is their own terms in days, blank for none; `contact` blank for none. */
+  async add(name: string, grade: string, terms: string, contact: string): Promise<void> {
     const sheet = this.requireSheet();
     const p = await firstValueFrom(
-      this.http.post<Person>(this.url(sheet), { name, grade, terms, user: this.session.user() ?? '' }),
+      this.http.post<Person>(this.url(sheet), { name, grade, terms, contact, user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => (l.some((x) => x.id === p.id) ? l : [...l, p]));
@@ -139,7 +141,7 @@ export class People {
 
   /** Save the edit of the person at the version its editor loaded; a stale version is refused
    *  with a PersonConflict carrying the person as now stored, which the list then shows. */
-  async edit(id: number, version: number, name: string, grade: string, gradeFrom: string, terms: string): Promise<void> {
+  async edit(id: number, version: number, name: string, grade: string, gradeFrom: string, terms: string, contact: string): Promise<void> {
     const sheet = this.requireSheet();
     let p: Person;
     try {
@@ -149,6 +151,7 @@ export class People {
           grade,
           gradeFrom,
           terms,
+          contact,
           version,
           user: this.session.user() ?? '',
         }),
