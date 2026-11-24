@@ -8,12 +8,14 @@ import { RatePanel } from '../rates/rate-panel';
 import { PeriodPanel } from '../periods/period-panel';
 import { SettingsPanel } from '../settings/settings-panel';
 import { SummaryPanel } from '../summary/summary-panel';
+import { SheetHeader } from '../summary/sheet-header';
 
 // The one screen: sign in by name, then choose a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [SignIn, SheetPicker, SheetToday, RatePanel, PeriodPanel, SettingsPanel, PeopleList, SummaryPanel],
+  imports: [SheetHeader, SignIn, SheetPicker, SheetToday, RatePanel, PeriodPanel, SettingsPanel, PeopleList, SummaryPanel],
   template: `
+    <app-sheet-header />
     @if (session.user(); as user) {
       <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
       <app-sheet-picker />

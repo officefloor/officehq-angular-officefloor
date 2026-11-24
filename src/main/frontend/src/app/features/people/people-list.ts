@@ -1,10 +1,8 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { Claims, counts, money, overdue } from '../claims/claims';
+import { Claims, money } from '../claims/claims';
 import { PersonClaims } from '../claims/person-claims';
 import { PersonForm } from './person-form';
 import { QuickAdd } from './quick-add';
-import { Rates, claimDueCents } from '../rates/rates';
-import { Settings } from '../settings/settings';
 import { People, Person, gradeOn } from './people';
 import { Statements } from './statements';
 import { DueTotals } from '../summary/due-totals';
@@ -324,8 +322,6 @@ export class PeopleList {
       this.bulkOpening.set(false);
     }
   }
-  private readonly rates = inject(Rates);
-  private readonly settings = inject(Settings);
   protected readonly total = computed(() => money(this.claims.totalCents()));
 
   /** Each person's due-total in cents; null (n/a) as the shared due-totals say. */
@@ -339,50 +335,19 @@ export class PeopleList {
     return gradeOn(p, this.session.today());
   }
 
-  /** Each person's overdue claims that count (OPEN, not held, past their due-by): how many, and
-   *  their due figures added up in cents (a claim with no figure adds nothing). */
-  private readonly overdues = computed(() => {
-    const rates = this.rates.list();
-    const floor = this.settings.floorCents();
-    const late = this.settings.late();
-    const today = this.session.today();
-    const byPerson = this.claims.byPerson();
-    const held = this.people.holdsById();
-    const out = new Map<number, { count: number; cents: number }>();
-    for (const p of this.people.list()) {
-      let count = 0;
-      let sum = 0;
-      for (const c of byPerson.get(p.id) ?? []) {
-        if (!counts(c, held) || !overdue(c, today)) continue;
-        count++;
-        sum += claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
-      }
-      out.set(p.id, { count, cents: sum });
-    }
-    return out;
-  });
+  /** Each person's overdue claims that count: how many, and their due figures in cents. */
+  private readonly overdues = inject(DueTotals).overdueByPerson;
 
   /** The sheet's overdue count and overdue-total: everyone's added up. */
-  protected readonly overdueRollup = computed(() => {
-    let count = 0;
-    let cents = 0;
-    for (const v of this.overdues().values()) {
-      count += v.count;
-      cents += v.cents;
-    }
-    return { count, cents };
-  });
+  protected readonly overdueRollup = inject(DueTotals).sheetOverdue;
 
   protected overdueOf(personId: number): { count: number; cents: number } {
     return this.overdues().get(personId) ?? { count: 0, cents: 0 };
   }
 
   /** Everyone's due-total added up, skipping those shown as n/a. */
-  protected readonly dueRollup = computed(() => {
-    let sum = 0;
-    for (const v of this.dueTotals().values()) if (v !== null) sum += v;
-    return money(sum);
-  });
+  private readonly sheetDueCents = inject(DueTotals).sheetDueCents;
+  protected readonly dueRollup = computed(() => money(this.sheetDueCents()));
 
   /** The sum of the person's already-rounded claim due figures; n/a as in dueTotals. */
   protected dueTotal(personId: number): string {

@@ -1,10 +1,13 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { Claims, counts, money } from '../claims/claims';
+import { Claims, counts, money, overdue } from '../claims/claims';
 import { People, gradeOn } from '../people/people';
 import { Period, Periods, periodOf } from '../periods/periods';
 import { Rates, claimDueCents } from '../rates/rates';
 import { Settings } from '../settings/settings';
+
+/** Every status a claim's count is summarised under. */
+export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 
 /** The due-totals the screen shows, computed once so the people list, the periods and the summary
  *  always agree. */
@@ -70,4 +73,52 @@ export class DueTotals {
   periodShown(p: Period): string {
     return p.closed && p.closedTotal !== null ? p.closedTotal : money(this.byPeriodLive().get(p.name) ?? 0);
   }
+
+  /** The sheet's due-total in cents: everyone's due-total added up, skipping those shown as n/a. */
+  readonly sheetDueCents = computed(() => {
+    let sum = 0;
+    for (const v of this.byPerson().values()) if (v !== null) sum += v;
+    return sum;
+  });
+
+  /** Each person's overdue claims that count (OPEN, not held, past their due-by): how many, and
+   *  their due figures added up in cents (a claim with no figure adds nothing). */
+  readonly overdueByPerson = computed(() => {
+    const rates = this.rates.list();
+    const floor = this.settings.floorCents();
+    const late = this.settings.late();
+    const today = this.session.today();
+    const byPerson = this.claims.byPerson();
+    const held = this.people.holdsById();
+    const out = new Map<number, { count: number; cents: number }>();
+    for (const p of this.people.list()) {
+      let count = 0;
+      let sum = 0;
+      for (const c of byPerson.get(p.id) ?? []) {
+        if (!counts(c, held) || !overdue(c, today)) continue;
+        count++;
+        sum += claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
+      }
+      out.set(p.id, { count, cents: sum });
+    }
+    return out;
+  });
+
+  /** The sheet's overdue count and overdue-total in cents: everyone's added up. */
+  readonly sheetOverdue = computed(() => {
+    let count = 0;
+    let cents = 0;
+    for (const v of this.overdueByPerson().values()) {
+      count += v.count;
+      cents += v.cents;
+    }
+    return { count, cents };
+  });
+
+  /** How many of the sheet's claims have each status. */
+  readonly byStatus = computed(() => {
+    const n = new Map<string, number>();
+    for (const c of this.claims.list()) n.set(c.status, (n.get(c.status) ?? 0) + 1);
+    return STATUSES.map((status) => ({ status, count: n.get(status) ?? 0 }));
+  });
 }

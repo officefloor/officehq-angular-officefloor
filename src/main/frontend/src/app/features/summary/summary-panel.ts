@@ -1,12 +1,9 @@
 import { Component, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { Claims, money } from '../claims/claims';
+import { money } from '../claims/claims';
 import { GRADES, People, gradeOn } from '../people/people';
 import { Periods } from '../periods/periods';
 import { DueTotals } from './due-totals';
-
-/** Every status a claim's count is summarised under. */
-const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
 
 /** The sheet at a glance, from the same figures the lists show: per grade, the people on it today
  *  (retired people excluded) and their due-totals added up; per period, its due-total; per
@@ -76,7 +73,6 @@ export class SummaryPanel {
   protected readonly periods = inject(Periods);
   protected readonly dueTotals = inject(DueTotals);
   private readonly people = inject(People);
-  private readonly claims = inject(Claims);
   private readonly session = inject(Session);
   protected readonly money = money;
 
@@ -94,9 +90,5 @@ export class SummaryPanel {
     return out;
   });
 
-  protected readonly byStatus = computed(() => {
-    const n = new Map<string, number>();
-    for (const c of this.claims.list()) n.set(c.status, (n.get(c.status) ?? 0) + 1);
-    return STATUSES.map((status) => ({ status, count: n.get(status) ?? 0 }));
-  });
+  protected readonly byStatus = this.dueTotals.byStatus;
 }
