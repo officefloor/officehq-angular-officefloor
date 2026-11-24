@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/people/bulk-grade: give the selected people a grade from a date together, in list order.
+grade:
+  class: net.officefloor.hq.app.person.BulkGradePeople
+  govern: [ transaction ]

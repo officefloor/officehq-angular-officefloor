@@ -87,6 +87,8 @@ export class People {
   readonly watched = signal<ReadonlySet<number>>(new Set());
   /** Whether retired people are listed; off when the screen opens, kept across sheet loads. */
   readonly showRetired = signal(false);
+  /** The ids of the people ticked for a bulk grade; cleared on every sheet load. */
+  readonly selected = signal<ReadonlySet<number>>(new Set());
 
   constructor() {
     effect(() => {
@@ -104,6 +106,7 @@ export class People {
     const seq = ++this.seq;
     this.list.set([]);
     this.watched.set(new Set());
+    this.selected.set(new Set());
     if (!sheet) return;
     try {
       const [people, watched] = await Promise.all([
@@ -198,6 +201,35 @@ export class People {
       this.http.post<Person>(`${this.url(sheet)}/${id}/patrons`, { patronId, user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) this.replace(p);
+  }
+
+  /** Tick or untick a person for a bulk grade. */
+  select(id: number, on: boolean): void {
+    this.selected.update((s) => {
+      const next = new Set(s);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  /** Give the ticked people a grade from a date (blank: the sheet's today) together, in list
+   *  order, as the person form would; how many were changed. */
+  async bulkGrade(grade: string, gradeFrom: string): Promise<number> {
+    const sheet = this.requireSheet();
+    const r = await firstValueFrom(
+      this.http.post<{ changed: number; people: Person[] }>(`${this.url(sheet)}/bulk-grade`, {
+        personIds: [...this.selected()],
+        grade,
+        gradeFrom,
+        user: this.session.user() ?? '',
+      }),
+    );
+    if (this.session.sheetId() === sheet) {
+      for (const p of r.people) this.replace(p);
+      this.selected.set(new Set());
+    }
+    return r.changed;
   }
 
   /** Show a person the server has just stored (e.g. by a quick-add) on the sheet it was stored on. */

@@ -4,7 +4,7 @@ import { PersonClaims } from '../claims/person-claims';
 import { PersonForm } from './person-form';
 import { QuickAdd } from './quick-add';
 import { PasteClaims } from '../claims/paste-claims';
-import { People, Person, gradeOn } from './people';
+import { GRADES, People, Person, gradeOn } from './people';
 import { Statements } from './statements';
 import { DueTotals } from '../summary/due-totals';
 import { Periods } from '../periods/periods';
@@ -34,6 +34,7 @@ import { Session, errorMessage } from '../../core/session';
       <table data-testid="people-list">
         <thead>
           <tr>
+            <th scope="col"><span class="visually-hidden">Select</span></th>
             <th scope="col">Name</th>
             <th scope="col">Grade</th>
             <th scope="col">Terms</th>
@@ -62,6 +63,15 @@ import { Session, errorMessage } from '../../core/session';
         <tbody>
           @for (p of shown(); track p.id) {
             <tr [attr.data-testid]="'person-row-' + p.id">
+              <td>
+                <input
+                  type="checkbox"
+                  data-testid="person-select"
+                  [attr.aria-label]="'Select ' + p.name"
+                  [checked]="people.selected().has(p.id)"
+                  (change)="people.select(p.id, checked($event)); bulkGradeError.set('')"
+                />
+              </td>
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
@@ -205,6 +215,36 @@ import { Session, errorMessage } from '../../core/session';
           }
         </tbody>
       </table>
+      <div class="bulk-grade">
+        <label for="bulk-grade">Grade</label>
+        <select id="bulk-grade" data-testid="bulk-grade" #bulkGradeSel (change)="bulkGradeError.set('')">
+          @for (g of grades; track g) {
+            <option [value]="g">{{ g }}</option>
+          }
+        </select>
+        <label for="bulk-grade-from">From</label>
+        <input
+          id="bulk-grade-from"
+          type="date"
+          data-testid="bulk-grade-from"
+          #bulkGradeFrom
+          (input)="bulkGradeError.set('')"
+        />
+        <button
+          type="button"
+          data-testid="bulk-grade-apply"
+          [disabled]="bulkGrading()"
+          (click)="bulkGrade(bulkGradeSel.value, bulkGradeFrom.value)"
+        >
+          Grade selected people
+        </button>
+        @if (bulkGraded() !== null) {
+          <p role="status">Changed: <strong data-testid="bulk-graded">{{ bulkGraded() }}</strong></p>
+        }
+        @if (bulkGradeError()) {
+          <p role="alert" data-testid="person-error">{{ bulkGradeError() }}</p>
+        }
+      </div>
       <div class="bulk-open">
         <button type="button" data-testid="bulk-open" [disabled]="bulkOpening()" (click)="bulkOpen()">
           Open selected claims
@@ -425,6 +465,28 @@ export class PeopleList {
   protected readonly bulkSettling = signal(false);
 
   /** Settle the selected claims together; a failure of the whole request is shown as an error. */
+  protected readonly grades = GRADES;
+  /** How many people the last bulk grade changed; null while it runs or before the first. */
+  protected readonly bulkGraded = signal<number | null>(null);
+  protected readonly bulkGradeError = signal('');
+  protected readonly bulkGrading = signal(false);
+
+  /** Give the ticked people a grade from a date together; shows how many were changed. */
+  protected async bulkGrade(grade: string, from: string): Promise<void> {
+    if (this.bulkGrading()) return;
+    this.bulkGraded.set(null);
+    this.bulkGradeError.set('');
+    this.rowError.set(null);
+    this.bulkGrading.set(true);
+    try {
+      this.bulkGraded.set(await this.people.bulkGrade(grade, from.trim()));
+    } catch (err) {
+      this.bulkGradeError.set(errorMessage(err, 'Could not grade the people.'));
+    } finally {
+      this.bulkGrading.set(false);
+    }
+  }
+
   protected async bulkSettle(): Promise<void> {
     if (this.bulkSettling()) return;
     this.bulkSettleResult.set(null);
