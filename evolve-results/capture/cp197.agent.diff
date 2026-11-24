@@ -1,0 +1,156 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 9bf991e..44ad33c 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -1330,6 +1330,16 @@ export class SheetStore {
+     return res.lines;
+   }
+ 
++  /** The active sheet's activity: "<user> <EVENT> <count>" per user and event in its audit lines,
++   *  sorted by user then event. A read. */
++  async activityLines(): Promise<string[]> {
++    const sheet = this.requireSheet();
++    const res = await firstValueFrom(
++      this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(sheet.id)}/activity`),
++    );
++    return res.lines;
++  }
++
+   async auditLines(name: string): Promise<string[]> {
+     const sheet = this.requireSheet();
+     const res = await firstValueFrom(
+diff --git a/src/main/frontend/src/app/features/activity/activity-viewer.ts b/src/main/frontend/src/app/features/activity/activity-viewer.ts
+new file mode 100644
+index 0000000..4b8ac8f
+--- /dev/null
++++ b/src/main/frontend/src/app/features/activity/activity-viewer.ts
+@@ -0,0 +1,53 @@
++import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
++import { SheetStore } from '../../core/sheet-store';
++
++// The sheet's activity: one line "<user> <EVENT> <count>" for every user and event in the sheet's
++// audit lines, sorted by user then event. It reads the audit file; it records nothing.
++@Component({
++  selector: 'app-activity-viewer',
++  template: `
++    <section aria-label="Activity">
++      <h2>Activity</h2>
++      <button type="button" data-testid="activity-show" (click)="show()">Show activity</button>
++      @if (error()) {
++        <p role="alert" data-testid="activity-error">{{ error() }}</p>
++      }
++      <ol>
++        @for (line of lines(); track $index) {
++          <li data-testid="activity-line">{{ line }}</li>
++        }
++      </ol>
++    </section>
++  `,
++})
++export class ActivityViewer {
++  private readonly sheets = inject(SheetStore);
++  protected readonly lines = signal<string[]>([]);
++  protected readonly error = signal('');
++  private readonly sheetId = computed(() => this.sheets.current()?.id ?? '');
++  private seq = 0;
++
++  constructor() {
++    // A different sheet empties the viewer.
++    effect(() => {
++      this.sheetId();
++      untracked(() => {
++        this.seq++;
++        this.lines.set([]);
++        this.error.set('');
++      });
++    });
++  }
++
++  protected async show(): Promise<void> {
++    const mine = ++this.seq;
++    this.lines.set([]);
++    this.error.set('');
++    try {
++      const lines = await this.sheets.activityLines();
++      if (mine === this.seq) this.lines.set(lines);
++    } catch {
++      if (mine === this.seq) this.error.set('The activity could not be read.');
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 1cab560..537ca56 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -17,6 +17,7 @@ import { Templates } from '../templates/templates';
+ import { Pools } from '../pools/pools';
+ import { Crews } from '../crews/crews';
+ import { AuditViewer } from '../audit/audit-viewer';
++import { ActivityViewer } from '../activity/activity-viewer';
+ import { Header } from '../header/header';
+ import { Dashboard } from '../dashboard/dashboard';
+ import { Consolidated } from '../consolidated/consolidated';
+@@ -32,7 +33,7 @@ import { Summary } from '../summary/summary';
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [Dashboard, AuditViewer, ImportRates, ImportOpenings, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkVoid, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Notes, Templates, Pools, Crews, Header, People, Periods, Rates, Settings, Summary],
++  imports: [Dashboard, AuditViewer, ActivityViewer, ImportRates, ImportOpenings, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkVoid, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Notes, Templates, Pools, Crews, Header, People, Periods, Rates, Settings, Summary],
+   template: `
+     @if (session.user(); as user) {
+       <app-header />
+@@ -135,6 +136,7 @@ import { Summary } from '../summary/summary';
+           <app-generate-plans />
+           <app-people />
+           <app-audit-viewer />
++          <app-activity-viewer />
+         } @else {
+           <p data-testid="home-empty">No sheet loaded.</p>
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/audit/ViewActivity.java b/src/main/java/net/officefloor/hq/app/audit/ViewActivity.java
+new file mode 100644
+index 0000000..a093002
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/audit/ViewActivity.java
+@@ -0,0 +1,31 @@
++package net.officefloor.hq.app.audit;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.util.TreeMap;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Read a sheet's activity: for every user (the {@code by=} field) and every event (the line's first
++ *  word) in the sheet's audit lines, one line {@code <user> <EVENT> <count>}, sorted by user then event.
++ *  Nothing is saved or audited. */
++public class ViewActivity {
++
++    public void view(@PathVariable("sheetId") String sheetId, Audit audit,
++            ObjectResponse<AuditViewResponse> response) {
++        Map<String, Map<String, Integer>> counts = new TreeMap<>();
++        for (String line : audit.linesOf(sheetId.trim())) {
++            String[] parts = line.split(" ");
++            if (parts.length < 3 || !parts[2].startsWith("by=")) {
++                continue;
++            }
++            String user = parts[2].substring("by=".length());
++            counts.computeIfAbsent(user, u -> new TreeMap<>()).merge(parts[0], 1, Integer::sum);
++        }
++        List<String> lines = new ArrayList<>();
++        counts.forEach((user, events) -> events.forEach((event, n) -> lines.add(user + " " + event + " " + n)));
++        response.send(new AuditViewResponse(lines));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml
+new file mode 100644
+index 0000000..edbaa40
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/activity.GET.yml
+@@ -0,0 +1,4 @@
++# The sheet's activity: for every user and every event in the sheet's audit lines, one line
++# "<user> <EVENT> <count>", sorted by user then event. A read: nothing is saved and nothing is audited.
++view:
++  class: net.officefloor.hq.app.audit.ViewActivity
