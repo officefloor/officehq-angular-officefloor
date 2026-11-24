@@ -59,6 +59,10 @@ public class QuickAdd {
         if (p.retiredFrom() != null && claim.date().isAfter(java.time.LocalDate.parse(p.retiredFrom())))
             throw new InvalidClaimException("This person is retired from " + p.retiredFrom()
                     + "; a claim cannot be dated after that.");
+        var past = people.pastRetirementOn(sheet, p.id(), claim.date());
+        if (past != null)
+            throw new InvalidClaimException("This person was retired from " + past.from() + " to " + past.to()
+                    + "; a claim cannot be dated within that.");
         Rollup.Snapshot before = rollup.snapshot(sheet);
         Claim created = claims.add(sheet, p.id(), claim);
         claims.log(sheet, created.id(), created.status(), claim.user(), today, rollup.dueText(sheet, created));

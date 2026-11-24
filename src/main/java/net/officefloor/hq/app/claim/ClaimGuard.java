@@ -39,6 +39,10 @@ final class ClaimGuard {
         LocalDate from = people.retiredFrom(sheetId, personId);
         if (from != null && date.isAfter(from))
             throw new InvalidClaimException("This person is retired from " + from + "; a claim cannot be dated after that.");
+        var past = people.pastRetirementOn(sheetId, personId, date);
+        if (past != null)
+            throw new InvalidClaimException("This person was retired from " + past.from() + " to " + past.to()
+                    + "; a claim cannot be dated within that.");
     }
 
     /** Refuse a reference another claim on the sheet (not {@code exceptId}) already carries, without regard to case. */

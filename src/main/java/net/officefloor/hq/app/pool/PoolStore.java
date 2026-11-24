@@ -29,6 +29,12 @@ public class PoolStore {
      *  pool above (none when that pool is unbalanced or has no pot itself). A pool whose every current
      *  member is retired shows no cuts. */
     public List<Pool> list(String sheetId) {
+        return list(sheetId, null);
+    }
+
+    /** The sheet's pools as {@link #list(String)}, with membership dates and holds judged on
+     *  {@code on} (the as-of date shown) instead of the sheet's today; null for the sheet's today. */
+    public List<Pool> list(String sheetId, java.time.LocalDate on) {
         Map<Long, String> names = new LinkedHashMap<>();
         jdbc.query("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id",
                 rs -> {
@@ -38,7 +44,7 @@ public class PoolStore {
         Map<Long, Long> parent = new HashMap<>();
         List<java.time.LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?",
                 (rs, i) -> rs.getObject(1, java.time.LocalDate.class), sheetId);
-        java.time.LocalDate today = todays.isEmpty() ? null : todays.get(0);
+        java.time.LocalDate today = on != null ? on : todays.isEmpty() ? null : todays.get(0);
         jdbc.query("SELECT m.pool_id, p.id, p.name, m.share, p.retired_from, m.member_pool_id, s.name,"
                 + " m.from_date, m.to_date"
                 + " FROM pool_member m JOIN pool o ON o.id = m.pool_id"
@@ -64,7 +70,7 @@ public class PoolStore {
                     members.computeIfAbsent(poolId, k -> new ArrayList<>()).add(m);
                 }, sheetId);
         BigDecimal sheetPot = pot(sheetId);
-        Set<Long> held = held(sheetId);
+        Set<Long> held = held(sheetId, today);
         Map<Long, String> totals = new HashMap<>();
         Map<Long, List<PoolMember>> split = new HashMap<>();
         for (Long id : names.keySet()) {
@@ -117,12 +123,14 @@ public class PoolStore {
         return found.isEmpty() ? null : found.get(0);
     }
 
-    /** The ids of the sheet's people with a hold in force on the sheet's today (a hold whose dates
-     *  include today; an open hold has no end). */
-    private Set<Long> held(String sheetId) {
+    /** The ids of the sheet's people with a hold in force on {@code day} (the sheet's today, or the
+     *  as-of date shown: a hold whose dates include it; an open hold has no end). */
+    private Set<Long> held(String sheetId, java.time.LocalDate day) {
+        if (day == null) return Set.of();
         return new HashSet<>(jdbc.queryForList("SELECT DISTINCT h.person_id FROM person_hold h"
-                + " JOIN sheet s ON s.id = h.sheet_id WHERE h.sheet_id = ? AND h.from_date <= s.today"
-                + " AND (h.to_date IS NULL OR h.to_date >= s.today)", Long.class, sheetId));
+                + " WHERE h.sheet_id = ? AND h.from_date <= ?"
+                + " AND (h.to_date IS NULL OR h.to_date >= ?)", Long.class, sheetId,
+                java.sql.Date.valueOf(day), java.sql.Date.valueOf(day)));
     }
 
     /** Whether the member gets a cut: a current member that is a pool, or a person neither retired nor

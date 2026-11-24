@@ -62,6 +62,7 @@ import { Session, errorMessage } from '../../core/session';
             <th scope="col">Active</th>
             <th scope="col">Retired</th>
             <th scope="col">Retired from</th>
+            <th scope="col">Past retirements</th>
             <th scope="col">On hold</th>
             <th scope="col">Overdue</th>
             <th scope="col">Overdue total</th>
@@ -121,6 +122,15 @@ import { Session, errorMessage } from '../../core/session';
               <td data-testid="person-active">{{ activeIds().has(p.id) ? 'yes' : 'no' }}</td>
               <td data-testid="person-retired">{{ p.retiredFrom ? 'yes' : 'no' }}</td>
               <td data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</td>
+              <td>
+                @if (p.retirements?.length) {
+                  <ul class="retirements">
+                    @for (r of p.retirements; track $index) {
+                      <li data-testid="person-retirement-line">{{ r.from }} to {{ r.to }}</li>
+                    }
+                  </ul>
+                }
+              </td>
               <td>
                 <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
                 @if (p.holds?.length) {
@@ -209,6 +219,15 @@ import { Session, errorMessage } from '../../core/session';
                   (click)="retire(p.id, retireDate.value)"
                 >
                   Retire
+                </button>
+                <button
+                  type="button"
+                  data-testid="person-unretire"
+                  [attr.aria-label]="'Unretire ' + p.name"
+                  [disabled]="retiring() === p.id"
+                  (click)="unretire(p.id)"
+                >
+                  Unretire
                 </button>
                 <label>
                   <span class="visually-hidden">Hold {{ p.name }} from</span>
@@ -582,6 +601,21 @@ export class PeopleList {
       this.rowError.set({ id: personId, message: errorMessage(err, 'Could not move the person.') });
     } finally {
       this.moving.set(null);
+    }
+  }
+
+  /** Unretire the person on the sheet's today; a refusal (they are not retired) is shown on their row. */
+  protected async unretire(personId: number): Promise<void> {
+    if (this.retiring() !== null) return;
+    this.rowError.set(null);
+    this.clearPatronError(personId);
+    this.retiring.set(personId);
+    try {
+      await this.people.unretire(personId);
+    } catch (err) {
+      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not unretire the person.') });
+    } finally {
+      this.retiring.set(null);
     }
   }
 

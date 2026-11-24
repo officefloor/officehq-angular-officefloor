@@ -1,0 +1,4 @@
+# PUT /api/sheets/{sheetId}/people/{personId}/unretire: unretire a retired person on the sheet's today.
+unretire:
+  class: net.officefloor.hq.app.person.UnretirePerson
+  govern: [ transaction ]

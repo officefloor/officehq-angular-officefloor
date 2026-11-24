@@ -55,6 +55,14 @@ export interface Person {
   clashing?: boolean;
   /** The id of the sheet the person was transferred from; null for anyone not transferred. */
   origin?: string | null;
+  /** The person's past retirements, each ended by unretiring them, oldest first. */
+  retirements?: Retirement[];
+}
+
+/** A past retirement: from the date retired from to the day unretired (yyyy-mm-dd). */
+export interface Retirement {
+  from: string;
+  to: string;
 }
 
 /** The person's grade in force on a date (yyyy-mm-dd): the recorded one with the latest from-date
@@ -181,6 +189,15 @@ export class People {
     const sheet = this.requireSheet();
     const p = await firstValueFrom(
       this.http.put<Person>(`${this.url(sheet)}/${id}/retire`, { date, user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) this.replace(p);
+  }
+
+  /** Unretire a retired person on the sheet's today; their retirement is kept as a past one. */
+  async unretire(id: number): Promise<void> {
+    const sheet = this.requireSheet();
+    const p = await firstValueFrom(
+      this.http.put<Person>(`${this.url(sheet)}/${id}/unretire`, { user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) this.replace(p);
   }

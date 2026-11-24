@@ -47,11 +47,17 @@ public class PersonStore {
                     aliases.computeIfAbsent(rs.getLong("person_id"), k -> new java.util.ArrayList<>())
                             .add(rs.getString("alias"));
                 }, sheetId);
+        java.util.Map<Long, List<Retirement>> retirements = new java.util.HashMap<>();
+        jdbc.query("SELECT person_id, from_date, to_date FROM person_retirement WHERE sheet_id = ? ORDER BY id",
+                (java.sql.ResultSet rs) -> {
+                    retirements.computeIfAbsent(rs.getLong("person_id"), k -> new java.util.ArrayList<>())
+                            .add(retirementRow(rs));
+                }, sheetId);
         String today = today(sheetId);
         java.util.Set<String> treeNames = treeNames(sheetId);
         return people.stream().map(p -> complete(p, patrons.getOrDefault(p.id(), List.of()),
                 grades.getOrDefault(p.id(), List.of()), holds.getOrDefault(p.id(), List.of()),
-                aliases.getOrDefault(p.id(), List.of()), today))
+                aliases.getOrDefault(p.id(), List.of()), retirements.getOrDefault(p.id(), List.of()), today))
                 .map(p -> withClashing(p, treeNames)).toList();
     }
 
@@ -60,7 +66,7 @@ public class PersonStore {
     private static Person withClashing(Person p, java.util.Set<String> treeNames) {
         boolean clash = clashes(p.name(), p.aliases(), treeNames);
         return new Person(p.id(), p.name(), p.grade(), p.version(), p.retiredFrom(), p.held(), p.patrons(),
-                p.grades(), p.holds(), p.terms(), p.contact(), p.aliases(), clash, p.origin());
+                p.grades(), p.holds(), p.terms(), p.contact(), p.aliases(), clash, p.origin(), p.retirements());
     }
 
     private static boolean clashes(String name, List<String> aliases, java.util.Set<String> treeNames) {
@@ -124,12 +130,12 @@ public class PersonStore {
 
     /** The person with their patrons and grades, showing the grade in force on {@code today}. */
     private static Person complete(Person p, List<Long> patrons, List<GradeFrom> grades, List<Hold> holds,
-            List<String> aliases, String today) {
+            List<String> aliases, List<Retirement> retirements, String today) {
         List<GradeFrom> all = grades.isEmpty() ? List.of(new GradeFrom(p.grade(), null)) : List.copyOf(grades);
         String shown = GradeFrom.on(all, today);
         return new Person(p.id(), p.name(), shown == null ? p.grade() : shown, p.version(), p.retiredFrom(),
                 !holds.isEmpty(), List.copyOf(patrons), all, List.copyOf(holds), p.terms(), p.contact(),
-                List.copyOf(aliases), false, p.origin());
+                List.copyOf(aliases), false, p.origin(), List.copyOf(retirements));
     }
 
     private static Hold holdRow(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -137,6 +143,33 @@ public class PersonStore {
         java.sql.Date to = rs.getDate("to_date");
         return new Hold(from == null ? null : from.toLocalDate().toString(),
                 to == null ? null : to.toLocalDate().toString());
+    }
+
+    private static Retirement retirementRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new Retirement(rs.getDate("from_date").toLocalDate().toString(),
+                rs.getDate("to_date").toLocalDate().toString());
+    }
+
+    private List<Retirement> retirementsOf(String sheetId, long id) {
+        return jdbc.query("SELECT from_date, to_date FROM person_retirement WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                (rs, i) -> retirementRow(rs), sheetId, id);
+    }
+
+    /** Unretire the person on the sheet on {@code on}: their retirement is kept as a past one, from
+     *  the date they were retired from to {@code on}. Null when no such person is on the sheet. */
+    public Person unretire(String sheetId, long id, java.time.LocalDate on, String user) {
+        Person p = find(sheetId, id);
+        if (p == null || p.retiredFrom() == null) return null;
+        jdbc.update("INSERT INTO person_retirement (sheet_id, person_id, from_date, to_date, created_by) VALUES (?, ?, ?, ?, ?)",
+                sheetId, id, java.sql.Date.valueOf(p.retiredFrom()), java.sql.Date.valueOf(on), user);
+        jdbc.update("UPDATE person SET retired_from = NULL WHERE id = ? AND sheet_id = ?", id, sheetId);
+        return find(sheetId, id);
+    }
+
+    /** The person's past retirement whose span (strictly) contains {@code date}; null when none. */
+    public Retirement pastRetirementOn(String sheetId, long id, java.time.LocalDate date) {
+        for (Retirement r : retirementsOf(sheetId, id)) if (r.within(date)) return r;
+        return null;
     }
 
     private List<Hold> holdsOf(String sheetId, long id) {
@@ -162,7 +195,7 @@ public class PersonStore {
 
     private Person complete(String sheetId, Person p) {
         return withClashing(complete(p, patronsOf(sheetId, p.id()), gradesOf(sheetId, p.id()), holdsOf(sheetId, p.id()),
-                aliasesOf(sheetId, p.id()), today(sheetId)), treeNames(sheetId));
+                aliasesOf(sheetId, p.id()), retirementsOf(sheetId, p.id()), today(sheetId)), treeNames(sheetId));
     }
 
     /** Record the person's grade from {@code from} (null: from the beginning of time), replacing the
@@ -227,7 +260,7 @@ public class PersonStore {
         return new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
                 retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
                 rs.getObject("terms_days") == null ? null : rs.getInt("terms_days"), rs.getString("contact"), List.of(), false,
-                rs.getString("origin_sheet"));
+                rs.getString("origin_sheet"), List.of());
     }
 
     /** The person as stored on the sheet; null when no such person is on it. */
@@ -470,6 +503,7 @@ public class PersonStore {
         // dropped with the merged person
         jdbc.update("DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
+        jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_grade WHERE person_id = ?", fromId);
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, fromId);
@@ -612,6 +646,7 @@ public class PersonStore {
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", personId);
         jdbc.update("DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", from, personId);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", from, personId);
+        jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", from, personId);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", from, personId);
         jdbc.update("DELETE FROM person_alias WHERE sheet_id = ? AND person_id = ?", from, personId);
         jdbc.update("DELETE FROM person_grade WHERE person_id = ?", personId);

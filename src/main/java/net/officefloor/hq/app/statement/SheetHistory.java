@@ -170,7 +170,7 @@ public class SheetHistory {
         if (s == null) s = State.empty();
         String on = date.toString();
         List<Person> shown = s.people().stream().map(p -> new Person(p.id(), p.name(), p.gradeOn(on), p.version(),
-                p.retiredFrom(), p.held(), p.patrons(), p.grades(), p.holds(), p.terms(), p.contact(), p.aliases(), p.clashing(), p.origin())).toList();
+                p.retiredFrom(), p.held(), p.patrons(), p.grades(), p.holds(), p.terms(), p.contact(), p.aliases(), p.clashing(), p.origin(), p.retirements())).toList();
         Settings base = s.settings() != null ? s.settings()
                 : new Settings(null, List.of(), null, 0, null, "", "", null, null, null, Map.of(), "", List.of(), "", "", "");
         DatedSettings dated = s.dated() == null ? new DatedSettings(Map.of()) : s.dated();
