@@ -56,7 +56,7 @@ public class ClaimStore {
     /**
      * Settle an OPEN claim, fixing its due in the same update: its amount times its person's grade
      * rate in force on the claim's date (the latest from-date on or before it) / 100, in cents rounded
-     * half to even (NULL when no rate applies); a claim bound by a statement freezes its bound figure. False when it is no
+     * half to even and at least the sheet's floor (NULL when no rate applies); a claim bound by a statement freezes its bound figure. False when it is no
      * longer OPEN, or when {@code user} is the one who opened it.
      */
     public boolean settle(String sheetId, long id, String user) {
@@ -74,10 +74,11 @@ public class ClaimStore {
 
     /** The due a settle fixes, over the claim aliased {@code c}. */
     private static final String SETTLE_DUE = "CASE WHEN c.stated THEN c.stated_cents ELSE ("
-                + "SELECT CASE WHEN MOD(c.amount_cents * r.rate_bp, 10000) > 5000"
+                + "SELECT GREATEST(s.floor_cents, CASE WHEN MOD(c.amount_cents * r.rate_bp, 10000) > 5000"
                 + " OR (MOD(c.amount_cents * r.rate_bp, 10000) = 5000 AND MOD(c.amount_cents * r.rate_bp / 10000, 2) = 1)"
-                + " THEN c.amount_cents * r.rate_bp / 10000 + 1 ELSE c.amount_cents * r.rate_bp / 10000 END FROM person p"
+                + " THEN c.amount_cents * r.rate_bp / 10000 + 1 ELSE c.amount_cents * r.rate_bp / 10000 END) FROM person p"
                 + " JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
+                + " JOIN sheet s ON s.id = p.sheet_id"
                 + " WHERE p.id = c.person_id AND p.sheet_id = c.sheet_id"
                 + " AND (r.from_date IS NULL OR r.from_date <= c.claim_date)"
                 + " ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY) END";

@@ -3,6 +3,7 @@ import { errorMessage } from '../../core/session';
 import { Claims, counts, money } from '../claims/claims';
 import { People } from '../people/people';
 import { Rates, claimDueCents } from '../rates/rates';
+import { Settings } from '../settings/settings';
 import { Periods, periodOf } from './periods';
 
 /** The sheet's periods with each one's due-total, and the form that adds a period. */
@@ -71,6 +72,7 @@ export class PeriodPanel {
   private readonly claims = inject(Claims);
   private readonly people = inject(People);
   private readonly rates = inject(Rates);
+  private readonly settings = inject(Settings);
   protected readonly name = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
@@ -84,6 +86,7 @@ export class PeriodPanel {
   private readonly dueTotals = computed(() => {
     const periods = this.periods.list();
     const rates = this.rates.list();
+    const floor = this.settings.floorCents();
     const grades = new Map(this.people.list().map((p) => [p.id, p.grade]));
     const out = new Map<string, number>(periods.map((p) => [p.name, 0]));
     const held = this.people.heldIds();
@@ -92,7 +95,7 @@ export class PeriodPanel {
       const period = periodOf(periods, c.date);
       const grade = grades.get(c.personId);
       if (!period || grade === undefined) continue;
-      const cents = claimDueCents(c, grade, rates);
+      const cents = claimDueCents(c, grade, rates, floor);
       if (cents !== undefined) out.set(period.name, (out.get(period.name) ?? 0) + cents);
     }
     return out;

@@ -41,12 +41,13 @@ export function dueCents(cents: number, bp: number): number {
 
 /** A claim's due figure in cents: a settled claim's frozen figure; else the figure its person's
  *  latest statement bound it to; otherwise its amount times its person's grade rate in force on the
- *  claim's date, rounded half to even; undefined when no figure applies. */
-export function claimDueCents(c: Claim, grade: string, rates: Rate[]): number | undefined {
+ *  claim's date, rounded half to even and at least the sheet's floor (in cents); undefined when no
+ *  figure applies. A settled or bound figure is never moved by the floor. */
+export function claimDueCents(c: Claim, grade: string, rates: Rate[], floor: number): number | undefined {
   if (c.status === 'SETTLED' && c.due !== null) return toCents(c.due);
   if (c.stated) return c.statedDue === null ? undefined : toCents(c.statedDue);
   const bp = rateOn(rates, grade, c.date);
-  return bp === undefined ? undefined : dueCents(toCents(c.amount), bp);
+  return bp === undefined ? undefined : Math.max(dueCents(toCents(c.amount), bp), floor);
 }
 
 /** The active sheet's rates (per grade, one per from-date); re-read on every sheet load. */

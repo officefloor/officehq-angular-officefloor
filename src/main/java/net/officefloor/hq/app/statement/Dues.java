@@ -17,8 +17,8 @@ final class Dues {
 
     /** The claim's due in cents: a settled claim's frozen figure, else the figure a statement bound it
      *  to, else its amount times its grade's rate in force on its date, rounded half to even; null
-     *  when no figure applies. */
-    static Long figure(Claim c, String grade, List<Rate> rates) {
+     *  when no figure applies. A live figure is at least the sheet's floor (in cents). */
+    static Long figure(Claim c, String grade, List<Rate> rates, long floor) {
         if ("SETTLED".equals(c.status()) && c.due() != null) return cents(c.due());
         if (c.stated()) return c.statedDue() == null ? null : cents(c.statedDue());
         Long bp = rateOn(rates, grade, c.date());
@@ -26,7 +26,8 @@ final class Dues {
         long n = cents(c.amount()) * bp;
         long q = n / 10000;
         long r = n % 10000;
-        return r > 5000 || (r == 5000 && q % 2 == 1) ? q + 1 : q;
+        long due = r > 5000 || (r == 5000 && q % 2 == 1) ? q + 1 : q;
+        return Math.max(due, floor);
     }
 
     /** The grade's rate on a date in hundredths of a percent: the latest from-date on or before it. */

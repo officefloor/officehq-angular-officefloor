@@ -3,18 +3,20 @@ package net.officefloor.hq.app.settings;
 import java.util.regex.Pattern;
 import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.sheet.SheetStore;
+import net.officefloor.hq.app.statement.Rollup;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /** PUT /api/sheets/{sheetId}/settings: change a setting (clerk-limit: an amount with up to two
- *  decimals, blank for no limit) and return the sheet's settings. */
+ *  decimals, blank for no limit; floor: an amount with up to two decimals, the least a claim's live
+ *  due can be) and return the sheet's settings. A floor change records the figures it moved. */
 public class SetSetting {
 
     private static final Pattern MONEY = Pattern.compile("\\d{1,9}(\\.\\d{1,2})?");
 
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SettingRequest request,
-            SheetStore sheets, SettingsStore store, Audit audit, ObjectResponse<Settings> response)
+            SheetStore sheets, SettingsStore store, Rollup rollup, Audit audit, ObjectResponse<Settings> response)
             throws InvalidSettingException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String key = request == null || request.key() == null ? "" : request.key().trim();
@@ -22,18 +24,33 @@ public class SetSetting {
         String user = request == null || request.user() == null ? "" : request.user().trim();
         if (user.isEmpty()) throw new InvalidSettingException("Sign in first.");
         if (sheets.today(sheet) == null) throw new InvalidSettingException("Load the sheet first.");
-        if (!"clerk-limit".equals(key)) throw new InvalidSettingException("Unknown setting.");
-        Long cents = null;
-        if (!value.isEmpty()) {
+        if ("floor".equals(key)) {
             if (!MONEY.matcher(value).matches())
-                throw new InvalidSettingException("Enter a clerk limit of 0.00 or more, with up to two decimals, or leave it blank.");
-            String[] parts = value.split("\\.");
-            cents = Long.parseLong(parts[0]) * 100
-                    + (parts.length > 1 ? Long.parseLong((parts[1] + "0").substring(0, 2)) : 0);
+                throw new InvalidSettingException("Enter a floor of 0.00 or more, with up to two decimals.");
+            long cents = cents(value);
+            Rollup.Snapshot before = rollup.snapshot(sheet);
+            store.setFloor(sheet, cents);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + SettingsStore.money(cents));
+            rollup.audit(sheet, user, before);
+        } else if ("clerk-limit".equals(key)) {
+            Long cents = null;
+            if (!value.isEmpty()) {
+                if (!MONEY.matcher(value).matches())
+                    throw new InvalidSettingException("Enter a clerk limit of 0.00 or more, with up to two decimals, or leave it blank.");
+                cents = cents(value);
+            }
+            store.setClerkLimit(sheet, cents);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key,
+                    "value=" + (cents == null ? "" : SettingsStore.money(cents)));
+        } else {
+            throw new InvalidSettingException("Unknown setting.");
         }
-        store.setClerkLimit(sheet, cents);
-        audit.change("SETTING_CHANGED", sheet, user, "key=" + key,
-                "value=" + (cents == null ? "" : SettingsStore.money(cents)));
         response.send(store.get(sheet));
+    }
+
+    private static long cents(String value) {
+        String[] parts = value.split("\\.");
+        return Long.parseLong(parts[0]) * 100
+                + (parts.length > 1 ? Long.parseLong((parts[1] + "0").substring(0, 2)) : 0);
     }
 }

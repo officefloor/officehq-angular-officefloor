@@ -14,6 +14,7 @@ import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonStore;
 import net.officefloor.hq.app.rate.Rate;
 import net.officefloor.hq.app.rate.RateStore;
+import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.sheet.SheetStore;
 import org.springframework.stereotype.Service;
 
@@ -40,8 +41,11 @@ public class Rollup {
     private final ClaimStore claims;
     private final RateStore rates;
     private final Audit audit;
+    private final SettingsStore settings;
 
-    public Rollup(SheetStore sheets, PersonStore people, ClaimStore claims, RateStore rates, Audit audit) {
+    public Rollup(SheetStore sheets, PersonStore people, ClaimStore claims, RateStore rates, Audit audit,
+            SettingsStore settings) {
+        this.settings = settings;
         this.sheets = sheets;
         this.people = people;
         this.claims = claims;
@@ -53,6 +57,7 @@ public class Rollup {
     public Snapshot snapshot(String sheetId) {
         LocalDate today = sheets.today(sheetId);
         List<Rate> rateList = rates.list(sheetId);
+        long floor = settings.floor(sheetId);
         Map<Long, List<Claim>> byPerson = new HashMap<>();
         for (Claim c : claims.list(sheetId)) byPerson.computeIfAbsent(c.personId(), k -> new ArrayList<>()).add(c);
         Map<Long, Figures> out = new LinkedHashMap<>();
@@ -65,7 +70,7 @@ public class Rollup {
             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
                 if (!counts(c, p.held())) continue;
                 claimed += Dues.cents(c.amount());
-                Long cents = Dues.figure(c, p.grade(), rateList);
+                Long cents = Dues.figure(c, p.grade(), rateList, floor);
                 if (cents == null) continue;
                 due += cents;
                 if (Dues.fixed(c)) fixed = true;
@@ -86,6 +91,7 @@ public class Rollup {
      *  (yyyy-mm-dd, inclusive), in cents; a claim with no figure adds nothing. */
     public long dueCentsBetween(String sheetId, String from, String to) {
         List<Rate> rateList = rates.list(sheetId);
+        long floor = settings.floor(sheetId);
         Map<Long, String> grades = new HashMap<>();
         Map<Long, Boolean> held = new HashMap<>();
         for (Person p : people.list(sheetId)) {
@@ -98,7 +104,7 @@ public class Rollup {
             if (c.date().compareTo(from) < 0 || c.date().compareTo(to) > 0) continue;
             String grade = grades.get(c.personId());
             if (grade == null) continue;
-            Long cents = Dues.figure(c, grade, rateList);
+            Long cents = Dues.figure(c, grade, rateList, floor);
             if (cents != null) total += cents;
         }
         return total;

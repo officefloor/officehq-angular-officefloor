@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Injectable, effect, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 
@@ -13,9 +13,20 @@ export interface SheetSettings {
   /** The clerk limit with two decimals; null when there is no limit. */
   clerkLimit: string | null;
   roles: Role[];
+  /** The floor with two decimals: the least a claim's live due can be. */
+  floor: string;
 }
 
-/** The active sheet's settings (the clerk limit) and roles; re-read on every sheet load. */
+/** The floor a sheet starts with, in cents. */
+export const DEFAULT_FLOOR_CENTS = 100;
+
+/** "12.34" as 1234. */
+function cents(two: string): number {
+  const [whole, frac = ''] = two.split('.');
+  return Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+}
+
+/** The active sheet's settings (the clerk limit and the floor) and roles; re-read on every sheet load. */
 @Injectable({ providedIn: 'root' })
 export class Settings {
   private readonly http = inject(HttpClient);
@@ -24,6 +35,13 @@ export class Settings {
 
   readonly clerkLimit = signal<string | null>(null);
   readonly roles = signal<Role[]>([]);
+  /** The floor with two decimals; null until read. */
+  readonly floor = signal<string | null>(null);
+  /** The floor in cents, the starting floor until read. */
+  readonly floorCents = computed(() => {
+    const f = this.floor();
+    return f === null ? DEFAULT_FLOOR_CENTS : cents(f);
+  });
   /** True while the settings are being read or saved. */
   readonly pending = signal(false);
 
@@ -42,12 +60,14 @@ export class Settings {
   private apply(s: SheetSettings): void {
     this.clerkLimit.set(s.clerkLimit);
     this.roles.set(s.roles);
+    this.floor.set(s.floor);
   }
 
   private async reload(sheet: string | null): Promise<void> {
     const seq = ++this.seq;
     this.clerkLimit.set(null);
     this.roles.set([]);
+    this.floor.set(null);
     if (!sheet) return;
     this.pending.set(true);
     try {

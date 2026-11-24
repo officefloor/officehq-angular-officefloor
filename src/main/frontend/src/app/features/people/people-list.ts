@@ -4,6 +4,7 @@ import { PersonClaims } from '../claims/person-claims';
 import { PersonForm } from './person-form';
 import { QuickAdd } from './quick-add';
 import { Rates, claimDueCents } from '../rates/rates';
+import { Settings } from '../settings/settings';
 import { People } from './people';
 import { Statements } from './statements';
 import { errorMessage } from '../../core/session';
@@ -181,6 +182,7 @@ export class PeopleList {
   }
   private readonly claims = inject(Claims);
   private readonly rates = inject(Rates);
+  private readonly settings = inject(Settings);
   protected readonly total = computed(() => money(this.claims.totalCents()));
 
   /** Each person's due-total in cents: the sum of the due figures of their claims that count
@@ -188,6 +190,7 @@ export class PeopleList {
    *  those claims keeps a settled figure. */
   private readonly dueTotals = computed(() => {
     const rates = this.rates.list();
+    const floor = this.settings.floorCents();
     const current = this.rates.current();
     const byPerson = this.claims.byPerson();
     const out = new Map<number, number | null>();
@@ -197,7 +200,7 @@ export class PeopleList {
       let frozen = false;
       for (const c of byPerson.get(p.id) ?? []) {
         if (!counts(c, held)) continue;
-        const cents = claimDueCents(c, p.grade, rates);
+        const cents = claimDueCents(c, p.grade, rates, floor);
         if (cents === undefined) continue;
         sum += cents;
         if ((c.status === 'SETTLED' && c.due !== null) || (c.stated && c.statedDue !== null)) frozen = true;

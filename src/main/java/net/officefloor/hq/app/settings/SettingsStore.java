@@ -18,7 +18,18 @@ public class SettingsStore {
         Long limit = clerkLimit(sheetId);
         List<Role> roles = jdbc.query("SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
                 (rs, i) -> new Role(rs.getString("user_name"), rs.getString("role")), sheetId);
-        return new Settings(limit == null ? null : money(limit), roles);
+        return new Settings(limit == null ? null : money(limit), roles, money(floor(sheetId)));
+    }
+
+    /** The sheet's floor in cents: the least a claim's live due can be (1.00 unless set). */
+    public long floor(String sheetId) {
+        List<Long> found = jdbc.query("SELECT floor_cents FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getLong("floor_cents"), sheetId);
+        return found.isEmpty() ? 100 : found.get(0);
+    }
+
+    public void setFloor(String sheetId, long cents) {
+        jdbc.update("UPDATE sheet SET floor_cents = ? WHERE id = ?", cents, sheetId);
     }
 
     /** The sheet's clerk limit in cents; null when there is no limit. */
@@ -47,7 +58,7 @@ public class SettingsStore {
                     sheetId, user, role, by);
     }
 
-    static String money(long cents) {
+    public static String money(long cents) {
         return String.format("%d.%02d", cents / 100, cents % 100);
     }
 }
