@@ -65,7 +65,7 @@ export interface ClaimDto {
   reviewLate: 'yes' | 'no';
   /** 'yes' once a steward waived the claim's late charge (it bears none from then on); else 'no'. */
   waived: 'yes' | 'no';
-  /** 'yes' while the claim is held (it leaves every live total as a held person's claims do); else 'no'. */
+  /** 'yes' while the claim is held (it still counts in every total); else 'no'. */
   held: 'yes' | 'no';
 }
 
@@ -115,8 +115,8 @@ export interface PersonDto {
   retired: 'yes' | 'no';
   /** The date the person is retired from (yyyy-MM-dd); '' when not retired. */
   retiredFrom: string;
-  /** 'yes' while the person has any hold: their OPEN claims dated within one, unless a statement
-   *  binds them, count in no live total. */
+  /** 'yes' while the person has any hold: it only takes them out of pool cuts; their claims still
+   *  count in every total. */
   hold: 'yes' | 'no';
   /** The person's holds, by from-date. */
   holds: HoldDto[];

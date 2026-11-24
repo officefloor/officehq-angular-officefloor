@@ -601,12 +601,12 @@ public class Claim {
     }
 
     /** Whether the claim counts toward live totals for its {@code person} on the sheet's {@code today}:
-     *  a deferred claim counts in none; an OPEN or PENDING claim that is held, or dated within one of their holds, counts
-     *  in none, unless a statement binds it; so does every OPEN or PENDING claim, unless a statement binds it,
-     *  once the person's retirement date is reached on {@code today}. */
+     *  a deferred claim counts in none; every OPEN or PENDING claim counts in none, unless a statement binds it,
+     *  once the person's retirement date is reached on {@code today}. A hold (the claim's own or one of the
+     *  person's) does not take a claim out of any total: it only takes the person out of the pool cuts. */
     public boolean countsFor(net.officefloor.hq.app.person.Person person, LocalDate today) {
         return !isDeferredOn(today)
-                && getStatus().countsFor((held || person.heldOn(getDate()) || person.retiredOn(today)) && !isBound());
+                && getStatus().countsFor(person.retiredOn(today) && !isBound());
     }
 
     /** Whether the claim counts toward claimed (and so the claimed-total) for its {@code person} on

@@ -19,8 +19,8 @@ import net.officefloor.hq.app.statement.Statement;
  *  force on the claim's date. statementCount is how many statements were taken of the person;
  *  statedTotal and statementDate are the last statement's due-total and the sheet's today when it
  *  was taken ("" when none was). retired is yes once a retirement date is set (whatever the date),
- *  retiredFrom that date ("" when none). hold is yes while the person has any hold (holds lists them): their OPEN claims
- *  dated within a hold (and held claims), unless a statement binds them, leave dueTotal and every due figure but still count in claimed. overdueCount is how
+ *  retiredFrom that date ("" when none). hold is yes while the person has any hold (holds lists them): a hold takes nothing
+ *  out of any total (their claims, and held claims, count as any other); it only takes them out of pool cuts. overdueCount is how
  *  many of their claims that count are overdue, overdueTotal the sum of those claims' due figures,
  *  skipping those that are n/a (two decimals). A claim's due includes its late charge while
  *  it is overdue. patrons are the names of the people they named as patrons (sorted, comma and
@@ -80,17 +80,15 @@ public record PersonResponse(long id, String name, String grade, long version, S
     }
 
     /** Whether the shown {@code claim} of this person counts toward live totals on the sheet's
-     *  {@code today}: its status counts, and when OPEN or PENDING and dated within a hold, or once the
-     *  person's retirement date is reached, a statement binds it. */
+     *  {@code today}: its status counts, and once the person's retirement date is reached, a statement
+     *  binds it when OPEN or PENDING. A hold does not take it out. */
     public boolean counts(ClaimResponse claim, LocalDate today) {
         net.officefloor.hq.app.claim.ClaimStatus status = net.officefloor.hq.app.claim.ClaimStatus.valueOf(claim.status());
         boolean bound = "yes".equals(claim.stated());
-        LocalDate date = LocalDate.parse(claim.date());
         if ("yes".equals(claim.deferred())) {
             return false;
         }
-        return status.countsFor(!bound && ("yes".equals(claim.held()) || retiredOn(today)
-                || holds.stream().anyMatch(h -> h.covers(date))));
+        return status.countsFor(!bound && retiredOn(today));
     }
 
     private static final java.util.regex.Pattern LOG_LINE =
@@ -115,7 +113,7 @@ public record PersonResponse(long id, String name, String grade, long version, S
 
     /** Whether the shown {@code claim} of this person counts toward a period ending {@code end}: by the
      *  status it had at the end of that day (see {@link #statusAsOf}), a deferred claim left out, and a
-     *  claim still open now (OPEN or PENDING), unbound and dated within a hold or of a person whose
+     *  claim still open now (OPEN or PENDING), unbound and of a person whose
      *  retirement date is reached on the sheet's {@code today}, left out as the live rules say. */
     public boolean countsAsOf(ClaimResponse claim, LocalDate end, LocalDate today) {
         net.officefloor.hq.app.claim.ClaimStatus status = statusAsOf(claim, end);
@@ -124,9 +122,8 @@ public record PersonResponse(long id, String name, String grade, long version, S
         }
         net.officefloor.hq.app.claim.ClaimStatus now = net.officefloor.hq.app.claim.ClaimStatus.valueOf(claim.status());
         boolean bound = "yes".equals(claim.stated());
-        LocalDate date = LocalDate.parse(claim.date());
-        if (now.isOpen() && !bound && ("yes".equals(claim.held()) || retiredOn(today) || holds.stream().anyMatch(h -> h.covers(date)))) {
-            return false; // a hold, or a retirement reached, takes a claim still open out of totals
+        if (now.isOpen() && !bound && retiredOn(today)) {
+            return false; // a retirement reached takes a claim still open out of totals (a hold does not)
         }
         return status.counts();
     }

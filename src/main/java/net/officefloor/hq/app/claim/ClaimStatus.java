@@ -17,13 +17,14 @@ public enum ClaimStatus {
         return this == OPEN || this == PENDING || this == SETTLED;
     }
 
-    /** Whether the claim is still open: OPEN or PENDING (it goes overdue, a hold takes it out of totals). */
+    /** Whether the claim is still open: OPEN or PENDING (it goes overdue; a reached retirement takes it out of totals unless bound). */
     public boolean isOpen() {
         return this == OPEN || this == PENDING;
     }
 
-    /** Whether a claim of this status counts when it is {@code held} (a hold covers it and no statement binds it: open claims then do not). */
-    public boolean countsFor(boolean held) {
-        return held ? this == SETTLED : counts();
+    /** Whether a claim of this status counts when it is {@code excluded} (its person's retirement is
+     *  reached and no statement binds it: open claims then do not). A hold never excludes a claim. */
+    public boolean countsFor(boolean excluded) {
+        return excluded ? this == SETTLED : counts();
     }
 }
