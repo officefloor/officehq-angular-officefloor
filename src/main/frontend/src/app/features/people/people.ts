@@ -53,6 +53,8 @@ export interface Person {
   aliases: string[];
   /** Whether the person's name or an alias is a name or alias on another sheet of the sheet's tree. */
   clashing?: boolean;
+  /** The id of the sheet the person was transferred from; null for anyone not transferred. */
+  origin?: string | null;
 }
 
 /** The person's grade in force on a date (yyyy-mm-dd): the recorded one with the latest from-date

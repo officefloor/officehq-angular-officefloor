@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.person.Person;
+import net.officefloor.hq.app.person.PersonStore;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -12,7 +14,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 /**
  * GET /api/sheets/{sheetId}/audit?name=: the sheet's audit lines as the file holds them, newest
  * first. With a name, only the lines carrying name=&lt;name&gt; or person=&lt;name&gt;, names
- * compared with case and surrounding spaces ignored.
+ * compared with case and surrounding spaces ignored. When the person of that name on the sheet was
+ * transferred to it, their lines from the sheet they came from follow, newest first, exactly as
+ * written there, up to the line recording their transfer to this sheet.
  */
 public class ListAudit {
 
@@ -20,14 +24,43 @@ public class ListAudit {
     private static final Pattern FIELD = Pattern.compile(" (?=[A-Za-z][A-Za-z0-9_-]*=)");
 
     public void list(@PathVariable("sheetId") String sheetId,
-            @RequestParam(value = "name", required = false) String name, Audit audit,
+            @RequestParam(value = "name", required = false) String name, Audit audit, PersonStore people,
             ObjectResponse<List<String>> response) {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String wanted = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
         List<String> lines = new ArrayList<>(audit.lines(sheet));
         if (!wanted.isEmpty()) lines.removeIf(l -> !about(l, wanted));
         java.util.Collections.reverse(lines);
+        if (!wanted.isEmpty()) lines.addAll(fromOrigin(sheet, wanted, audit, people));
         response.send(lines);
+    }
+
+    /** The lines about the person named {@code wanted} on the sheet they were transferred from, up to
+     *  the last line there recording their transfer to {@code sheet}, newest first; none when the
+     *  person of that name was not transferred. */
+    private static List<String> fromOrigin(String sheet, String wanted, Audit audit, PersonStore people) {
+        Person person = people.findByName(sheet, wanted);
+        if (person == null || person.origin() == null
+                || !person.name().trim().toLowerCase(Locale.ROOT).equals(wanted)) return List.of();
+        String origin = person.origin();
+        List<String> there = new ArrayList<>(audit.lines(origin));
+        int last = -1;
+        for (int i = 0; i < there.size(); i++) {
+            String l = there.get(i);
+            if (l.startsWith("PERSON_TRANSFERRED ") && about(l, wanted) && has(l, "to", sheet)) last = i;
+        }
+        List<String> out = new ArrayList<>();
+        for (int i = last < 0 ? there.size() - 1 : last; i >= 0; i--)
+            if (about(there.get(i), wanted)) out.add(there.get(i));
+        return out;
+    }
+
+    private static boolean has(String line, String key, String value) {
+        for (String field : FIELD.split(line)) {
+            int eq = field.indexOf('=');
+            if (eq > 0 && field.substring(0, eq).equals(key) && field.substring(eq + 1).trim().equals(value)) return true;
+        }
+        return false;
     }
 
     private static boolean about(String line, String wanted) {

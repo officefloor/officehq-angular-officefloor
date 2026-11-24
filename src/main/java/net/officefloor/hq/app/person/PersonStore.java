@@ -20,7 +20,7 @@ public class PersonStore {
 
     public List<Person> list(String sheetId) {
         List<Person> people = jdbc.query(
-                "SELECT id, name, grade, version, retired_from, terms_days, contact FROM person WHERE sheet_id = ? ORDER BY list_pos, id",
+                "SELECT id, name, grade, version, retired_from, terms_days, contact, origin_sheet FROM person WHERE sheet_id = ? ORDER BY list_pos, id",
                 PersonStore::row, sheetId);
         java.util.Map<Long, List<Long>> patrons = new java.util.HashMap<>();
         jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY created_at, patron_id",
@@ -60,7 +60,7 @@ public class PersonStore {
     private static Person withClashing(Person p, java.util.Set<String> treeNames) {
         boolean clash = clashes(p.name(), p.aliases(), treeNames);
         return new Person(p.id(), p.name(), p.grade(), p.version(), p.retiredFrom(), p.held(), p.patrons(),
-                p.grades(), p.holds(), p.terms(), p.contact(), p.aliases(), clash);
+                p.grades(), p.holds(), p.terms(), p.contact(), p.aliases(), clash, p.origin());
     }
 
     private static boolean clashes(String name, List<String> aliases, java.util.Set<String> treeNames) {
@@ -129,7 +129,7 @@ public class PersonStore {
         String shown = GradeFrom.on(all, today);
         return new Person(p.id(), p.name(), shown == null ? p.grade() : shown, p.version(), p.retiredFrom(),
                 !holds.isEmpty(), List.copyOf(patrons), all, List.copyOf(holds), p.terms(), p.contact(),
-                List.copyOf(aliases), false);
+                List.copyOf(aliases), false, p.origin());
     }
 
     private static Hold holdRow(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -226,13 +226,14 @@ public class PersonStore {
         java.sql.Date retired = rs.getDate("retired_from");
         return new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade"), rs.getLong("version"),
                 retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
-                rs.getObject("terms_days") == null ? null : rs.getInt("terms_days"), rs.getString("contact"), List.of(), false);
+                rs.getObject("terms_days") == null ? null : rs.getInt("terms_days"), rs.getString("contact"), List.of(), false,
+                rs.getString("origin_sheet"));
     }
 
     /** The person as stored on the sheet; null when no such person is on it. */
     public Person find(String sheetId, long id) {
         List<Person> found = jdbc.query(
-                "SELECT id, name, grade, version, retired_from, terms_days, contact FROM person WHERE sheet_id = ? AND id = ?",
+                "SELECT id, name, grade, version, retired_from, terms_days, contact, origin_sheet FROM person WHERE sheet_id = ? AND id = ?",
                 PersonStore::row, sheetId, id);
         return found.isEmpty() ? null : complete(sheetId, found.get(0));
     }
@@ -240,11 +241,11 @@ public class PersonStore {
     /** The person on the sheet with this name or alias, ignoring case; null when there is none. */
     public Person findByName(String sheetId, String name) {
         List<Person> found = jdbc.query(
-                "SELECT id, name, grade, version, retired_from, terms_days, contact FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
+                "SELECT id, name, grade, version, retired_from, terms_days, contact, origin_sheet FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
                 PersonStore::row, sheetId, name);
         if (found.isEmpty())
             found = jdbc.query(
-                    "SELECT p.id, p.name, p.grade, p.version, p.retired_from, p.terms_days, p.contact FROM person p"
+                    "SELECT p.id, p.name, p.grade, p.version, p.retired_from, p.terms_days, p.contact, p.origin_sheet FROM person p"
                     + " JOIN person_alias a ON a.person_id = p.id WHERE a.sheet_id = ? AND a.alias_key = LOWER(?)",
                     PersonStore::row, sheetId, name);
         return found.isEmpty() ? null : complete(sheetId, found.get(0));
@@ -524,7 +525,7 @@ public class PersonStore {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO person (sheet_id, name, grade, created_by, terms_days, contact) VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO person (sheet_id, name, grade, created_by, terms_days, contact, origin_sheet) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     new String[] {"ID"});
             ps.setString(1, to);
             ps.setString(2, p.name());
@@ -533,6 +534,7 @@ public class PersonStore {
             if (p.terms() == null) ps.setNull(5, java.sql.Types.INTEGER);
             else ps.setInt(5, p.terms());
             ps.setString(6, p.contact());
+            ps.setString(7, from);
             return ps;
         }, keys);
         long newId = Objects.requireNonNull(keys.getKey()).longValue();

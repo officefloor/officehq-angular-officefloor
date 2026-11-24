@@ -39,6 +39,7 @@ import { Session, errorMessage } from '../../core/session';
           <tr>
             <th scope="col"><span class="visually-hidden">Select</span></th>
             <th scope="col">Name</th>
+            <th scope="col">Came from</th>
             <th scope="col">Grade</th>
             <th scope="col">Terms</th>
             <th scope="col">Contact</th>
@@ -85,6 +86,7 @@ import { Session, errorMessage } from '../../core/session';
                 />
               </td>
               <td data-testid="person-name">{{ p.name }}</td>
+              <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
               <td data-testid="person-contact">{{ p.contact ?? '' }}</td>

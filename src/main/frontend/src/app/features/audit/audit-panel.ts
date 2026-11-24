@@ -4,7 +4,8 @@ import { firstValueFrom } from 'rxjs';
 import { Session, errorMessage } from '../../core/session';
 
 /** The audit viewer: the sheet's audit lines exactly as the audit file holds them, newest first;
- *  with a name in the filter, only the lines about that person (name= or person=). It reads the
+ *  with a name in the filter, only the lines about that person (name= or person=), followed, for a
+ *  transferred person, by their lines from the sheet they came from. It reads the
  *  file on each show — it keeps no record of its own. */
 @Component({
   selector: 'app-audit-panel',
