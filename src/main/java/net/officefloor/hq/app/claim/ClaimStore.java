@@ -248,13 +248,18 @@ public class ClaimStore {
         List<Integer> mine = jdbc.queryForList("SELECT terms_days FROM person WHERE sheet_id = ? AND id = ?",
                 Integer.class, sheetId, personId);
         if (!mine.isEmpty() && mine.get(0) != null) return mine.get(0);
+        return termsForGrade(sheetId, gradeOn(sheetId, personId, date), date);
+    }
+
+    /** The person's grade in force on the date: the latest recorded on or before it, else their current grade. */
+    public String gradeOn(String sheetId, long personId, java.time.LocalDate date) {
         List<String> grades = jdbc.queryForList("SELECT grade FROM person_grade WHERE sheet_id = ? AND person_id = ?"
                 + " AND (from_date IS NULL OR from_date <= ?) ORDER BY from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
                 String.class, sheetId, personId, Date.valueOf(date));
-        String grade = grades.isEmpty()
-                ? jdbc.queryForObject("SELECT grade FROM person WHERE sheet_id = ? AND id = ?", String.class, sheetId, personId)
-                : grades.get(0);
-        return termsForGrade(sheetId, grade, date);
+        if (!grades.isEmpty()) return grades.get(0);
+        List<String> current = jdbc.queryForList("SELECT grade FROM person WHERE sheet_id = ? AND id = ?",
+                String.class, sheetId, personId);
+        return current.isEmpty() ? null : current.get(0);
     }
 
     /** The due-by a claim of the person dated {@code date} would be fixed with: the terms-th

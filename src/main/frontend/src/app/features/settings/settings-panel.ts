@@ -10,7 +10,7 @@ const ROLES = ['clerk', 'steward', 'viewer'];
 /** The roles a permission matrix entry may name: a viewer is never permitted a change. */
 const PERM_ROLES = ['clerk', 'steward'];
 /** The settings saved from a from-date. */
-const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), 'late-pct'];
+const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct'];
 
 /** The sheet's settings (the clerk limit, the cap, the proof threshold, the floor, the terms, the late percent, each saved
  *  from a from-date, the policy date and the period numbering from-date) with the value of each in
@@ -78,6 +78,27 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor
           [value]="fromOf('proof-threshold')"
           (input)="onFrom('proof-threshold', $event)"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-proof-threshold-' + g">Proof threshold for grade {{ g }} (blank: the sheet's proof threshold)</label>
+          <input
+            [id]="'setting-proof-threshold-' + g"
+            [attr.data-testid]="'setting-proof-threshold-' + g"
+            (focus)="focused = 'proof-threshold-' + g"
+            inputmode="decimal"
+            [value]="gradeProof()[g] ?? ''"
+            (input)="onGradeProof(g, $event)"
+          />
+          <label [for]="'setting-proof-threshold-' + g + '-from'">From (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-proof-threshold-' + g + '-from'"
+            [attr.data-testid]="'setting-proof-threshold-' + g + '-from'"
+            (focus)="focused = 'proof-threshold-' + g"
+            type="text"
+            placeholder="yyyy-mm-dd"
+            [value]="fromOf('proof-threshold-' + g)"
+            (input)="onFrom('proof-threshold-' + g, $event)"
+          />
+        }
         <label for="setting-note-threshold">Note threshold (a claim due above it needs a note to open; blank: none)</label>
         <input
           id="setting-note-threshold"
@@ -271,6 +292,14 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor
           settings.pending() ? '' : (settings.proofThreshold() ?? '')
         }}</span>
       </p>
+      @for (g of grades; track g) {
+        <p>
+          Proof threshold for grade {{ g }} (blank: the sheet's):
+          <span [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{
+            settings.pending() ? '' : (settings.gradeProofThreshold()[g] ?? '')
+          }}</span>
+        </p>
+      }
       <p>
         Note threshold in force (blank: none):
         <span data-testid="setting-note-threshold-current">{{
@@ -422,6 +451,8 @@ export class SettingsPanel {
   protected readonly gradeTerms = signal<Record<string, string>>({});
   /** The grace days typed per grade. */
   protected readonly gradeGrace = signal<Record<string, string>>({});
+  /** The proof threshold typed per grade. */
+  protected readonly gradeProof = signal<Record<string, string>>({});
   protected readonly latePct = signal('');
   protected readonly permActions = PERM_ACTIONS;
   protected readonly standing: Record<string, string> = {
@@ -504,6 +535,13 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected onGradeProof(grade: string, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.gradeProof.update((t) => ({ ...t, [grade]: value }));
+    this.edited.add('proof-threshold-' + grade);
+    this.settingsError.set('');
+  }
+
   protected onLatePct(e: Event): void {
     this.latePct.set((e.target as HTMLInputElement).value);
     this.edited.add('late-pct');
@@ -567,7 +605,7 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const cap = this.cap().trim();
@@ -614,6 +652,13 @@ export class SettingsPanel {
       const t = (this.gradeGrace()[g] ?? '').trim();
       if (keys.includes('grace-' + g) && t && !DAYS.test(t)) {
         this.settingsError.set(`Enter grace days for grade ${g} as a whole number of days, 0 or more, or leave them blank.`);
+        return;
+      }
+    }
+    for (const g of GRADES) {
+      const t = (this.gradeProof()[g] ?? '').trim();
+      if (keys.includes('proof-threshold-' + g) && t && !MONEY.test(t)) {
+        this.settingsError.set(`Enter a proof threshold for grade ${g} of 0.00 or more, with up to two decimals, or leave it blank.`);
         return;
       }
     }
@@ -666,6 +711,7 @@ export class SettingsPanel {
     };
     for (const g of GRADES) values['terms-' + g] = (this.gradeTerms()[g] ?? '').trim();
     for (const g of GRADES) values['grace-' + g] = (this.gradeGrace()[g] ?? '').trim();
+    for (const g of GRADES) values['proof-threshold-' + g] = (this.gradeProof()[g] ?? '').trim();
     for (const a of PERM_ACTIONS) values['perm-' + a] = (this.perms()[a] ?? '').trim();
     this.busy.set(true);
     try {

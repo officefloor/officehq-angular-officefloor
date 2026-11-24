@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
+import { GRADES } from '../people/people';
 
 /** A user name's role on the sheet. A name with no role set is a clerk. */
 export interface Role {
@@ -39,7 +40,7 @@ export interface SheetSettings {
   /** The cap with two decimals: the most a person's due-total can be; null when there is no cap. */
   cap: string | null;
   /** Every value recorded for each dated key (floor, late-pct, terms, terms-<grade>, clerk-limit,
-   *  cap, proof-threshold, note-threshold), in from-date order: two decimals, or days for terms; null for none. */
+   *  cap, proof-threshold, proof-threshold-<grade>, note-threshold), in from-date order: two decimals, or days for terms; null for none. */
   dated: Record<string, DatedValue[]>;
   /** The permission matrix: per action, the comma separated roles that may take it; an action not
    *  listed keeps the standing rule. */
@@ -158,6 +159,16 @@ export class Settings {
   readonly cap = computed(() => this.current('cap'));
   /** The proof threshold in force on the sheet's today (two decimals); null when there is none (or until read). */
   readonly proofThreshold = computed(() => this.current('proof-threshold'));
+  /** The proof threshold in force on the sheet's today set for grades, by grade (two decimals); a
+   *  grade not listed uses the sheet's proof threshold. */
+  readonly gradeProofThreshold = computed(() => {
+    const out: Record<string, string> = {};
+    for (const g of GRADES) {
+      const v = this.current('proof-threshold-' + g);
+      if (v !== null) out[g] = v;
+    }
+    return out;
+  });
   /** The note threshold in force on the sheet's today (two decimals); null when there is none (or until read). */
   readonly noteThreshold = computed(() => this.current('note-threshold'));
   /** The cap in cents; null when there is none. */

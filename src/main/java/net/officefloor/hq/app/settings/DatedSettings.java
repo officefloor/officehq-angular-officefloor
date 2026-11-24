@@ -88,6 +88,18 @@ public record DatedSettings(Map<String, List<DatedValue>> values) implements jav
         return amountOn(PROOF_THRESHOLD, date == null ? null : date.toString());
     }
 
+    /** A grade's own proof threshold in cents in force on the date; null when it has none. */
+    public Long gradeProofThresholdOn(String grade, LocalDate date) {
+        if (grade == null) return null;
+        return amountOn(PROOF_THRESHOLD + "-" + grade, date == null ? null : date.toString());
+    }
+
+    /** The proof threshold in cents for a grade on the date: its own when in force, else the sheet's. */
+    public Long proofThresholdFor(String grade, LocalDate date) {
+        Long own = gradeProofThresholdOn(grade, date);
+        return own != null ? own : proofThresholdOn(date);
+    }
+
     /** The note threshold in cents in force on the date; null for none. */
     public Long noteThresholdOn(LocalDate date) {
         return amountOn(NOTE_THRESHOLD, date == null ? null : date.toString());

@@ -49,7 +49,7 @@ final class ClaimStatusChanger {
                     throw new InvalidClaimException("You opened this claim; someone else must settle it.");
                 if (user.equals(store.editedBy(sheet, id)))
                     throw new InvalidClaimException("You last edited this claim; someone else must settle it.");
-                needsProof(sheet, claim, settings, rollup);
+                needsProof(sheet, claim, store, settings, rollup);
                 // A clerk settles only within the sheet's clerk limit; a due of n/a is within any limit.
                 // Above it the claim goes PENDING, for a steward to approve or reject.
                 boolean pending = false;
@@ -69,7 +69,7 @@ final class ClaimStatusChanger {
                     throw new InvalidClaimException("You opened this claim; someone else must approve it.");
                 if (user.equals(store.editedBy(sheet, id)))
                     throw new InvalidClaimException("You last edited this claim; someone else must approve it.");
-                needsProof(sheet, claim, settings, rollup);
+                needsProof(sheet, claim, store, settings, rollup);
                 to = "SETTLED";
                 event = "CLAIM_APPROVED";
             }
@@ -187,11 +187,12 @@ final class ClaimStatusChanger {
     }
 
     /** Refuse settling or approving a claim with no proof while its due is above the proof threshold
-     *  in force on its date; a due of n/a is above no threshold. */
-    private static void needsProof(String sheet, Claim claim, SettingsStore settings, Rollup rollup)
+     *  in force on its date (its person's grade's, on that date, when one is set, else the sheet's); a due of n/a is above no threshold. */
+    private static void needsProof(String sheet, Claim claim, ClaimStore store, SettingsStore settings, Rollup rollup)
             throws InvalidClaimException {
         if (claim.proofs() > 0) return;
-        Long threshold = settings.proofThresholdOn(sheet, LocalDate.parse(claim.date()));
+        LocalDate date = LocalDate.parse(claim.date());
+        Long threshold = settings.proofThresholdFor(sheet, store.gradeOn(sheet, claim.personId(), date), date);
         if (threshold == null) return;
         Long due = rollup.settleCents(sheet, claim);
         if (due != null && due > threshold)

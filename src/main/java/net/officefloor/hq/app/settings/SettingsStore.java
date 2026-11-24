@@ -129,6 +129,12 @@ public class SettingsStore {
         return dated(sheetId).proofThresholdOn(date);
     }
 
+    /** The proof threshold in cents for a claim of the grade dated {@code date}: the grade's own
+     *  threshold in force on the date when one is set, else the sheet's; null when there is none. */
+    public Long proofThresholdFor(String sheetId, String grade, LocalDate date) {
+        return dated(sheetId).proofThresholdFor(grade, date);
+    }
+
     /** The note threshold in cents in force on the date; null when there is none. */
     public Long noteThresholdOn(String sheetId, LocalDate date) {
         return dated(sheetId).noteThresholdOn(date);
