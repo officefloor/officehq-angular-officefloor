@@ -154,6 +154,17 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
         <button type="button" data-testid="period-generate-fy" (click)="generateFy()">
           Generate fiscal year
         </button>
+        <label for="period-generate-quarters-year">Quarters of year (yyyy)</label>
+        <input
+          id="period-generate-quarters-year"
+          data-testid="period-generate-quarters-year"
+          inputmode="numeric"
+          [value]="genQuarterYear()"
+          (input)="onGenQuarterYear($event)"
+        />
+        <button type="button" data-testid="period-generate-quarters" (click)="generateQuarters()">
+          Generate quarters
+        </button>
         @if (generated() !== null) {
           <p role="status">Made <span data-testid="period-generated">{{ generated() }}</span></p>
         }
@@ -175,6 +186,7 @@ export class Periods {
   protected readonly genFrom = signal('');
   protected readonly genTo = signal('');
   protected readonly genYear = signal('');
+  protected readonly genQuarterYear = signal('');
   /** How many periods the last generate made; null while one runs or before any. */
   protected readonly generated = signal<number | null>(null);
   protected readonly genError = signal('');
@@ -199,6 +211,7 @@ export class Periods {
         this.genFrom.set('');
         this.genTo.set('');
         this.genYear.set('');
+        this.genQuarterYear.set('');
         this.generated.set(null);
         this.genError.set('');
       });
@@ -238,6 +251,36 @@ export class Periods {
   protected onGenYear(e: Event): void {
     this.genYear.set((e.target as HTMLInputElement).value);
     this.genError.set('');
+  }
+
+  protected onGenQuarterYear(e: Event): void {
+    this.genQuarterYear.set((e.target as HTMLInputElement).value);
+    this.genError.set('');
+  }
+
+  /** Generate the year's four calendar quarters; the count shows in the same place as a generate's. */
+  protected async generateQuarters(): Promise<void> {
+    if (this.genBusy) return;
+    this.genBusy = true;
+    this.generated.set(null);
+    this.genError.set('');
+    try {
+      const year = this.genQuarterYear().trim();
+      if (!/^\d{4}$/.test(year)) {
+        this.genError.set('The year must be a year (yyyy).');
+        return;
+      }
+      const result = await this.sheets.generateQuarters(year);
+      this.generated.set(result.made);
+    } catch (err) {
+      const reason =
+        err instanceof HttpErrorResponse && err.status === 400 && typeof err.error === 'string'
+          ? err.error
+          : '';
+      this.genError.set(reason || 'The quarters could not be generated.');
+    } finally {
+      this.genBusy = false;
+    }
   }
 
   /** Generate the fiscal year's twelve monthly periods; the count shows in the same place as a generate's. */

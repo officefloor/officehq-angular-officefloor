@@ -1353,6 +1353,21 @@ export class SheetStore {
     return { made: answer.made };
   }
 
+  /** Generate the four calendar quarters of the year as periods named <yyyy>-Q1 to <yyyy>-Q4, leaving
+   *  out a quarter already named or overlapping a period. Rejects (HTTP 400) when the year is not yyyy. */
+  async generateQuarters(year: string): Promise<GeneratePeriodsResult> {
+    const sheet = this.requireSheet();
+    const mine = ++this.seq;
+    const answer = await firstValueFrom(
+      this.http.post<{ sheet: SheetDto } & GeneratePeriodsResult>(
+        `/api/sheets/${encodeURIComponent(sheet.id)}/periods/generate-quarters`,
+        { year },
+      ),
+    );
+    if (mine === this.seq) this.current.set(answer.sheet);
+    return { made: answer.made };
+  }
+
   /** Add a plan to a person. Rejects (HTTP 400) for a bad amount, date or interval, or an end before the start. */
   async addPlan(personId: number, plan: PlanInput): Promise<void> {
     const sheet = this.requireSheet();

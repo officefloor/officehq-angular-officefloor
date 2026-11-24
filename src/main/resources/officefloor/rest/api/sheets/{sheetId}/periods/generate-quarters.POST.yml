@@ -1,0 +1,18 @@
+# Generate a calendar year's four quarterly periods (body: year). Validate first so a year that is not
+# yyyy is refused (400) and nothing is written. Each quarter is named yyyy-Q1 to yyyy-Q4 and made as the
+# period form adds it; a quarter already named, or overlapping a period, is left out. The answer
+# carries the sheet and how many periods were made.
+validate:
+  class: net.officefloor.hq.app.period.ValidateGenerateQuarters
+  next: load
+load:
+  class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
+  govern: [ transaction ]
+  next: generate
+generate:
+  class: net.officefloor.hq.app.period.GenerateQuarters
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.period.RespondWithGeneratePeriods
+  govern: [ transaction ]
