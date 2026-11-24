@@ -1,0 +1,6 @@
+# POST /api/sheets/{sheetId}/holidays: add a holiday to the sheet.
+add:
+  class: net.officefloor.hq.app.settings.AddHoliday
+  govern: [ transaction ]
+handle:
+  class: net.officefloor.hq.app.settings.HandleInvalidSetting

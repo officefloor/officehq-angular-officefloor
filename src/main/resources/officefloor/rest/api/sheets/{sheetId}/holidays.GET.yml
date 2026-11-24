@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/holidays: the sheet's holidays, in date order.
+list:
+  class: net.officefloor.hq.app.settings.ListHolidays
+  govern: [ readonly-transaction ]

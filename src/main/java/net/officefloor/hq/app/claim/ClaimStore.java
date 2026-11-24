@@ -215,9 +215,20 @@ public class ClaimStore {
         return termsForGrade(sheetId, grade, date);
     }
 
-    /** The due-by a claim of the person dated {@code date} would be fixed with: its date plus the person's terms. */
+    /** The due-by a claim of the person dated {@code date} would be fixed with: its date plus the
+     *  person's terms, moved past the sheet's holidays as they now stand. */
     public java.time.LocalDate dueByFor(String sheetId, long personId, java.time.LocalDate date) {
-        return date.plusDays(termsFor(sheetId, personId, date));
+        return pastHolidays(sheetId, date.plusDays(termsFor(sheetId, personId, date)));
+    }
+
+    /** {@code day} when it is not one of the sheet's holidays, else the next day that is not. */
+    public java.time.LocalDate pastHolidays(String sheetId, java.time.LocalDate day) {
+        java.util.Set<java.time.LocalDate> holidays = new java.util.HashSet<>();
+        jdbc.query("SELECT holiday_date FROM sheet_holiday WHERE sheet_id = ? AND holiday_date >= ?",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> holidays.add(rs.getDate(1).toLocalDate()),
+                sheetId, Date.valueOf(day));
+        while (holidays.contains(day)) day = day.plusDays(1);
+        return day;
     }
 
     /** The terms in days of the grade in force on {@code date}: its own terms when recorded, else the
@@ -298,7 +309,7 @@ public class ClaimStore {
      */
     public synchronized Claim addSplit(String sheetId, Claim original, long cents, String user) {
         java.time.LocalDate date = java.time.LocalDate.parse(original.date());
-        java.time.LocalDate dueBy = date.plusDays(termsFor(sheetId, original.personId(), date));
+        java.time.LocalDate dueBy = dueByFor(sheetId, original.personId(), date);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
