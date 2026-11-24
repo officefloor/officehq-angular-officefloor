@@ -1,0 +1,70 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+index 77443550..a16a0193 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+@@ -47,6 +47,8 @@ final class ClaimStatusChanger {
+                     throw new InvalidClaimException("The claim is deferred until " + claim.deferredUntil() + "; it cannot be settled yet.");
+                 if (user.equals(claim.openedBy()))
+                     throw new InvalidClaimException("You opened this claim; someone else must settle it.");
++                if (user.equals(store.editedBy(sheet, id)))
++                    throw new InvalidClaimException("You last edited this claim; someone else must settle it.");
+                 needsProof(sheet, claim, settings, rollup);
+                 // A clerk settles only within the sheet's clerk limit; a due of n/a is within any limit.
+                 // Above it the claim goes PENDING, for a steward to approve or reject.
+@@ -65,6 +67,8 @@ final class ClaimStatusChanger {
+                     throw new InvalidClaimException("Only a steward can approve a pending claim.");
+                 if (user.equals(claim.openedBy()))
+                     throw new InvalidClaimException("You opened this claim; someone else must approve it.");
++                if (user.equals(store.editedBy(sheet, id)))
++                    throw new InvalidClaimException("You last edited this claim; someone else must approve it.");
+                 needsProof(sheet, claim, settings, rollup);
+                 to = "SETTLED";
+                 event = "CLAIM_APPROVED";
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index b7737164..a86ff379 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -145,12 +145,20 @@ public class ClaimStore {
+ 
+     /**
+      * Settle an OPEN or PENDING claim, fixing {@code dueCents} as its due (null when no figure applies).
+-     * False when it is no longer at {@code from}, or when {@code user} is the one who opened it.
++     * False when it is no longer at {@code from}, or when {@code user} is the one who opened or last edited it.
+      */
+     public boolean settle(String sheetId, long id, String from, String user, Long dueCents) {
+         return jdbc.update("UPDATE claim c SET status = 'SETTLED', due_cents = ?"
+                 + " WHERE c.id = ? AND c.sheet_id = ? AND c.status = ?"
+-                + " AND (c.opened_by IS NULL OR c.opened_by <> ?)", dueCents, id, sheetId, from, user) == 1;
++                + " AND (c.opened_by IS NULL OR c.opened_by <> ?)"
++                + " AND (c.edited_by IS NULL OR c.edited_by <> ?)", dueCents, id, sheetId, from, user, user) == 1;
++    }
++
++    /** The user who last edited a claim (claim form or row amount entry); null when never edited. */
++    public String editedBy(String sheetId, long id) {
++        java.util.List<String> by = jdbc.queryForList("SELECT edited_by FROM claim WHERE id = ? AND sheet_id = ?",
++                String.class, id, sheetId);
++        return by.isEmpty() ? null : by.get(0);
+     }
+ 
+     /** Fix a SETTLED claim's due again ({@code dueCents}, null when no figure applies); false when it is no longer SETTLED. */
+@@ -312,9 +320,9 @@ public class ClaimStore {
+ 
+     /** Update a DRAFT claim on the sheet; null when no such draft is on it. */
+     public Claim update(String sheetId, long id, ClaimInput in) {
+-        int n = jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ?, corrects_number = ?, ref = ?, tags = ?, locked_by = NULL"
++        int n = jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ?, corrects_number = ?, ref = ?, tags = ?, locked_by = NULL, edited_by = ?"
+                 + " WHERE id = ? AND sheet_id = ? AND status = 'DRAFT' AND (locked_by IS NULL OR locked_by = ?)",
+-                in.cents(), Date.valueOf(in.date()), in.note(), in.corrects(), in.ref(), in.tags(), id, sheetId, in.user());
++                in.cents(), Date.valueOf(in.date()), in.note(), in.corrects(), in.ref(), in.tags(), in.user(), id, sheetId, in.user());
+         if (n == 1) recordTags(sheetId, in.tags());
+         return n == 1 ? find(sheetId, id) : null;
+     }
+diff --git a/src/main/resources/db/migration/V57__claim_edited_by.sql b/src/main/resources/db/migration/V57__claim_edited_by.sql
+new file mode 100644
+index 00000000..69ba2910
+--- /dev/null
++++ b/src/main/resources/db/migration/V57__claim_edited_by.sql
+@@ -0,0 +1,3 @@
++-- Who last edited a claim (through the claim form or the row's amount entry). NULL until edited.
++-- Like its opener, the user who last edited a claim cannot settle or approve it.
++ALTER TABLE claim ADD COLUMN edited_by VARCHAR(200);
