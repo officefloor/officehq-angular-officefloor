@@ -1,0 +1,64 @@
+{
+  "checkpoint": 243,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp243_person-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button on each person's row downloads their row as a CSV file: a header line cell,value then one\nline per cell for person-name, person-grade, person-claimed, person-due-total, person-statement-count,\nperson-overdue-total, person-hold, person-retired, person-aliases and person-score, in that order,\neach with the value as the row shows it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button on each person's row downloads their row as a CSV file: a header line cell,value then one\nline per cell for person-name, person-grade, person-claimed, person-due-total, person-statement-count,\nperson-overdue-total, person-hold, person-retired, person-aliases and person-score, in that order,\neach with the value as the row shows it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "50dfb864882030c15d9eaaad5ff51208eff4a31c",
+  "reset_sha": "",
+  "preagent_sha": "cbb64ed5878da84828036b463e915b4af8f0e8f8",
+  "prev_sha": "cbb64ed5878da84828036b463e915b4af8f0e8f8",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.49681980000000003,
+    "input_tokens": 20,
+    "output_tokens": 2113,
+    "cache_read_tokens": 360375,
+    "cache_creation_tokens": 7190,
+    "num_turns": 9,
+    "duration_ms": 401017,
+    "duration_api_ms": 56451,
+    "model": "claude-opus-5-5",
+    "session_id": "4abe9d62-e944-44d8-88c0-408d79a42cc4",
+    "stop_reason": "success",
+    "result_text": "Each person's row now has an **Export row** button (`person-export`) that downloads the row as a CSV. All 4 tests in the spec pass, but only when I ran the steps by hand. `bin/e2e` itself failed twice, for a reason unrelated to the change.\n\n**What changed:** only `src/main/frontend/src/app/features/people/people.ts`. No server or stored-data changes were needed, because every value is already on the screen.\n- The button sits next to \"Export statement\".\n- The new `exportPerson()` method writes the `cell,value` header, then one line per cell from `person-name` through `person-score` in the requested order. Each value is formatted the way the row shows it, for example `Ada (A)` for the name and the computed score.\n- It uses the app's existing CSV helper, which puts quotes around values containing commas (`\"Lee, Jo (B)\"`).\n\n**About the `bin/e2e` failures:** the machine was heavily loaded (load average around 21), and the app took about 91 seconds to start. `bin/e2e` only waits 60 seconds before starting the tests, so they hit a server that wasn't up yet and failed with connection-refused errors. Since I can't edit `bin/e2e`, I ran its steps myself (it had already built the app with the change) with a 300-second wait: `bin/start`, wait for the health check, `npx playwright test`, `bin/stop`. On a less loaded machine `bin/e2e` should pass as it is.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.49681980000000003,
+        "num_turns": 9,
+        "duration_ms": 401017,
+        "duration_api_ms": 56451,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp243.agent.jsonl",
+  "agent_diff_file": "cp243.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
