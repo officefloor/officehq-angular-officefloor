@@ -119,6 +119,28 @@ public class Claim {
         this.ref = ref;
     }
 
+    /** The sheet of the plan the claim was generated from; null when no plan made it. */
+    @Column(name = "plan_sheet")
+    private String planSheet;
+
+    /** The seq (on {@link #planSheet}) of the plan the claim was generated from; null when no plan made it. */
+    @Column(name = "plan_seq")
+    private Integer planSeq;
+
+    public String getPlanSheet() {
+        return planSheet;
+    }
+
+    public Integer getPlanSeq() {
+        return planSeq;
+    }
+
+    /** Record the plan (its sheet and seq) that generated the claim. */
+    public void setPlan(String planSheet, Integer planSeq) {
+        this.planSheet = planSheet;
+        this.planSeq = planSeq;
+    }
+
     /** The claim's tags, sorted and comma separated (see {@link ClaimTags}); null when none. */
     @Column(name = "tags")
     private String tags;

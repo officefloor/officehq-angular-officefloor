@@ -1,4 +1,4 @@
-# Change a plan's amount from the sheet's today. A bad amount is refused (400) and nothing is written.
+# Change a plan's amount from the sheet's today; its claims still DRAFT take the new amount (CLAIM_EDITED each). A bad amount is refused (400) and nothing is written.
 validate:
   class: net.officefloor.hq.app.plan.ValidatePlanAmount
   next: load
@@ -12,6 +12,10 @@ apply:
   next: audit
 audit:
   class: net.officefloor.hq.app.plan.AuditPlanChanged
+  govern: [ transaction ]
+  next: drafts
+drafts:
+  class: net.officefloor.hq.app.claim.EditPlanDrafts
   govern: [ transaction ]
   next: respond
 respond:

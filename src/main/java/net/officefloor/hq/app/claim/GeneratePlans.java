@@ -87,6 +87,7 @@ public class GeneratePlans {
                 claim.setDueTerms(ClosedPeriods.termsFor(person, on, date));
                 boolean late = ClosedPeriods.isLateEntry(periods, on.getId(), dueBy);
                 claim.setLateEntry(late);
+                claim.setPlan(sheet.getId(), plan.getSeq());
                 ClaimLog.record(claim, on, person, rates, user);
                 claims.save(claim);
                 claims.flush(); // each claim takes its place in the list in the order made
