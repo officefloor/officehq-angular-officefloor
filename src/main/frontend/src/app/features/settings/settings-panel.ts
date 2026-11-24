@@ -314,6 +314,25 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRA
         </tbody>
       </table>
       <p>Anyone not listed is a clerk. A viewer sees everything and can change nothing.</p>
+
+      <h3 id="delegations-heading">Delegations</h3>
+      <form (submit)="saveDelegation($event)" aria-label="Delegate the steward role">
+        <label for="delegate-user">User name</label>
+        <input id="delegate-user" data-testid="delegate-user" [value]="delegateUser()" (input)="onDelegate($event, 'user')" />
+        <label for="delegate-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input id="delegate-from" data-testid="delegate-from" [value]="delegateFrom()" (input)="onDelegate($event, 'from')" />
+        <label for="delegate-to">To (yyyy-mm-dd, inclusive)</label>
+        <input id="delegate-to" data-testid="delegate-to" [value]="delegateTo()" (input)="onDelegate($event, 'to')" />
+        <button type="submit" data-testid="delegate-submit" [disabled]="busy()">Delegate</button>
+        @if (delegateError()) {
+          <p role="alert" data-testid="delegate-error">{{ delegateError() }}</p>
+        }
+      </form>
+      <ul aria-labelledby="delegations-heading" data-testid="delegate-list">
+        @for (d of settings.delegations(); track $index) {
+          <li data-testid="delegate-line">{{ d.user }} acts as a steward {{ d.from }} to {{ d.to }}, for {{ d.by }}</li>
+        }
+      </ul>
     </section>
   `,
 })
@@ -352,6 +371,10 @@ export class SettingsPanel {
   protected readonly role = signal('');
   protected readonly settingsError = signal('');
   protected readonly roleError = signal('');
+  protected readonly delegateUser = signal('');
+  protected readonly delegateFrom = signal('');
+  protected readonly delegateTo = signal('');
+  protected readonly delegateError = signal('');
   protected readonly busy = signal(false);
 
   protected onLimit(e: Event): void {
@@ -560,6 +583,41 @@ export class SettingsPanel {
       await this.settings.setRole(name, role);
     } catch (err) {
       this.roleError.set(errorMessage(err, 'Could not set the role.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected onDelegate(e: Event, field: 'user' | 'from' | 'to'): void {
+    const value = (e.target as HTMLInputElement).value;
+    (field === 'user' ? this.delegateUser : field === 'from' ? this.delegateFrom : this.delegateTo).set(value);
+    this.delegateError.set('');
+  }
+
+  protected async saveDelegation(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy()) return;
+    this.delegateError.set('');
+    const name = this.delegateUser().trim();
+    const from = this.delegateFrom().trim();
+    const to = this.delegateTo().trim();
+    if (!name) {
+      this.delegateError.set('Enter a user name.');
+      return;
+    }
+    if ((from && !ISO_DATE.test(from)) || !ISO_DATE.test(to)) {
+      this.delegateError.set('Enter the dates as yyyy-mm-dd.');
+      return;
+    }
+    if (from && to < from) {
+      this.delegateError.set('The to-date cannot be before the from-date.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      await this.settings.delegate(name, from, to);
+    } catch (err) {
+      this.delegateError.set(errorMessage(err, 'Could not delegate the steward role.'));
     } finally {
       this.busy.set(false);
     }

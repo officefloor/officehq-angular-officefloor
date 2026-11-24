@@ -1,0 +1,6 @@
+# POST /api/sheets/{sheetId}/delegations: a steward delegates the steward role for a date range.
+delegate:
+  class: net.officefloor.hq.app.settings.Delegate
+  govern: [ transaction ]
+handle:
+  class: net.officefloor.hq.app.settings.HandleInvalidSetting

@@ -9,6 +9,14 @@ export interface Role {
   role: string;
 }
 
+/** A delegation of the steward role to a user for an inclusive range (yyyy-mm-dd), by a steward. */
+export interface Delegation {
+  user: string;
+  from: string;
+  to: string;
+  by: string;
+}
+
 export interface SheetSettings {
   /** The clerk limit with two decimals; null when there is no limit. */
   clerkLimit: string | null;
@@ -39,6 +47,8 @@ export interface SheetSettings {
   /** The grace days (a whole number), blank when off: a today change closes every open period
    *  whose to-date plus these is before the new today. */
   graceDays: string;
+  /** The steward role's delegations, in the order made. */
+  delegations: Delegation[];
 }
 
 /** The actions the permission matrix covers. */
@@ -84,6 +94,8 @@ export class Settings {
   /** Every value recorded per dated key; null until read. */
   readonly dated = signal<Record<string, DatedValue[]> | null>(null);
   readonly roles = signal<Role[]>([]);
+  /** The steward role's delegations, in the order made. */
+  readonly delegations = signal<Delegation[]>([]);
   /** The permission matrix entries set, by action; null until read. */
   readonly permissions = signal<Record<string, string> | null>(null);
 
@@ -176,6 +188,7 @@ export class Settings {
   private apply(s: SheetSettings): void {
     this.dated.set(s.dated ?? {});
     this.roles.set(s.roles);
+    this.delegations.set(s.delegations ?? []);
     this.permissions.set(s.permissions ?? {});
     this.policyDate.set(s.policyDate ?? '');
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
@@ -186,6 +199,7 @@ export class Settings {
     const seq = ++this.seq;
     this.dated.set(null);
     this.roles.set([]);
+    this.delegations.set([]);
     this.permissions.set(null);
     this.policyDate.set(null);
     this.periodNumberingFrom.set(null);
@@ -211,12 +225,20 @@ export class Settings {
     await this.save('roles', { name, role, user: this.session.user() ?? '' });
   }
 
-  private async save(path: string, body: object): Promise<void> {
+  /** Delegate the steward role to a user for an inclusive range (a blank from-date: the sheet's today). */
+  async delegate(name: string, from: string, to: string): Promise<void> {
+    await this.save('delegations', { name, from, to, user: this.session.user() ?? '' }, 'post');
+  }
+
+  private async save(path: string, body: object, method: 'put' | 'post' = 'put'): Promise<void> {
     const sheet = this.session.sheetId();
     if (!sheet) throw new Error('No sheet loaded.');
     // The values in force keep showing while a save runs: a refused save leaves them as they were.
     const seq = ++this.seq;
-    const s = await firstValueFrom(this.http.put<SheetSettings>(this.url(sheet, path), body));
+    const url = this.url(sheet, path);
+    const s = await firstValueFrom(
+      method === 'post' ? this.http.post<SheetSettings>(url, body) : this.http.put<SheetSettings>(url, body),
+    );
     if (seq === this.seq && this.session.sheetId() === sheet) this.apply(s);
   }
 }

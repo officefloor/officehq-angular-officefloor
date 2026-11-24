@@ -16,11 +16,16 @@ import java.util.List;
  *  terms-<grade>, clerk-limit, cap) with its from-date, in from-date order; {@code permissions} is the
  *  permission matrix: per action (open, settle, void, reassign, close, reopen) the comma separated
  *  roles that may take it, an action not listed keeping the standing rule; {@code graceDays} is the
- *  whole number of grace days (blank when off) after a period's to-date before a today change closes it. */
+ *  whole number of grace days (blank when off) after a period's to-date before a today change closes it;
+ *  {@code delegations} lists the steward role's delegations in the order made. */
 public record Settings(String clerkLimit, List<Role> roles, String floor, int terms, String latePct,
         String policyDate, String periodNumberingFrom, java.util.Map<String, Integer> gradeTerms,
         String cap, java.util.Map<String, List<Dated>> dated, java.util.Map<String, String> permissions,
-        String graceDays) {
+        String graceDays, List<Delegation> delegations) {
+
+    /** A delegation of the steward role to a user for an inclusive range (yyyy-mm-dd), by a steward. */
+    public record Delegation(String user, String from, String to, String by) {
+    }
 
     /** A value recorded from a date (yyyy-mm-dd): two decimals, or days for terms; null for none. */
     public record Dated(String from, String value) {

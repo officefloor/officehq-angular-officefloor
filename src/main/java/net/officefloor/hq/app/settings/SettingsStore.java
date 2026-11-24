@@ -37,7 +37,8 @@ public class SettingsStore {
         }
         return new Settings(limit == null ? null : money(limit), roles, money(dated.floorOn(on)), dated.termsOn(on),
                 money(dated.latePctOn(on)), policyDateSet(sheetId), periodNumberingFromSet(sheetId), gradeTerms,
-                cap == null ? null : money(cap), history, permissions(sheetId), graceDaysSet(sheetId));
+                cap == null ? null : money(cap), history, permissions(sheetId), graceDaysSet(sheetId),
+                delegations(sheetId));
     }
 
     /** The actions the permission matrix covers, and the roles allowed each when its entry is blank. */
@@ -181,8 +182,15 @@ public class SettingsStore {
                 date == null ? null : java.sql.Date.valueOf(date), sheetId);
     }
 
-    /** The user name's role on the sheet: clerk unless set otherwise. */
+    /** The user name's role on the sheet in every rule: steward while a delegation to the user covers
+     *  the sheet's today, else the role set ({@link #setRole}), clerk unless set otherwise. */
     public String role(String sheetId, String user) {
+        if (delegator(sheetId, user) != null) return Role.STEWARD;
+        return roleSet(sheetId, user);
+    }
+
+    /** The role set for the user name on the sheet, ignoring delegations: clerk unless set otherwise. */
+    public String roleSet(String sheetId, String user) {
         List<String> found = jdbc.queryForList("SELECT role FROM sheet_role WHERE sheet_id = ? AND user_name = ?",
                 String.class, sheetId, user);
         return found.isEmpty() ? Role.CLERK : found.get(0);
@@ -191,6 +199,31 @@ public class SettingsStore {
     /** Whether the user name is a viewer on the sheet: one who sees everything and changes nothing. */
     public boolean viewer(String sheetId, String user) {
         return Role.VIEWER.equals(role(sheetId, user));
+    }
+
+    /** The steward who delegated the steward role to the user for a range covering the sheet's today
+     *  (the latest such delegation); null when none does. */
+    public String delegator(String sheetId, String user) {
+        if (sheetId == null || user == null || user.isEmpty()) return null;
+        List<String> found = jdbc.queryForList("SELECT d.delegated_by FROM sheet_delegation d JOIN sheet s ON s.id = d.sheet_id"
+                + " WHERE d.sheet_id = ? AND d.user_name = ? AND s.today IS NOT NULL"
+                + " AND d.from_date <= s.today AND d.to_date >= s.today ORDER BY d.id DESC",
+                String.class, sheetId, user);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** The sheet's delegations, in the order they were made. */
+    public List<Settings.Delegation> delegations(String sheetId) {
+        return jdbc.query("SELECT user_name, from_date, to_date, delegated_by FROM sheet_delegation WHERE sheet_id = ? ORDER BY id",
+                (rs, i) -> new Settings.Delegation(rs.getString("user_name"), rs.getDate("from_date").toLocalDate().toString(),
+                        rs.getDate("to_date").toLocalDate().toString(), rs.getString("delegated_by")),
+                sheetId);
+    }
+
+    /** Record a delegation of the steward role to the user for the inclusive range, by the steward. */
+    public synchronized void delegate(String sheetId, String user, LocalDate from, LocalDate to, String by) {
+        jdbc.update("INSERT INTO sheet_delegation (sheet_id, user_name, from_date, to_date, delegated_by) VALUES (?, ?, ?, ?, ?)",
+                sheetId, user, java.sql.Date.valueOf(from), java.sql.Date.valueOf(to), by);
     }
 
     public synchronized void setRole(String sheetId, String user, String role, String by) {
