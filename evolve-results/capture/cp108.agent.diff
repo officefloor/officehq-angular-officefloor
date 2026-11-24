@@ -1,0 +1,70 @@
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index ba845eb8..943dd0d6 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -411,13 +411,15 @@ export class PeopleList {
+     return this.people.list().filter((o) => o.id !== p.id && !p.patrons.includes(o.id));
+   }
+ 
+-  /** The person's patrons' names, sorted, comma and space separated. */
++  /** The person's patrons as "<name> <share>", sorted by name, comma and space separated. */
+   protected patronNames(p: Person): string {
+     const byId = this.byId();
++    const shares = patronShares(p.patrons.length);
+     return p.patrons
+-      .map((id) => byId.get(id)?.name)
+-      .filter((n): n is string => !!n)
+-      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
++      .map((id, i) => ({ name: byId.get(id)?.name, share: shares[i] }))
++      .filter((x): x is { name: string; share: number } => !!x.name)
++      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
++      .map((x) => `${x.name} ${money(x.share)}`)
+       .join(', ');
+   }
+ 
+@@ -426,13 +428,15 @@ export class PeopleList {
+     return this.excess().get(personId) ?? 0;
+   }
+ 
+-  /** The person's patrons' settled figures over their SETTLED claims dated within the 90 days up
+-   *  to and including the sheet's today (each at its frozen figure), added up; 0.00 with none. */
++  /** The sum over the person's patrons of the patron's settled figures over their SETTLED claims
++   *  dated within the 90 days up to and including the sheet's today (each at its frozen figure)
++   *  times the patron's share / 100, rounded half to even; 0.00 with none. */
+   protected backing(p: Person): string {
+     const settled = this.recentSettled();
+-    let sum = 0;
+-    for (const id of p.patrons) sum += settled.get(id) ?? 0;
+-    return money(sum);
++    const shares = patronShares(p.patrons.length);
++    let n = 0n;
++    p.patrons.forEach((id, i) => (n += BigInt(settled.get(id) ?? 0) * BigInt(shares[i])));
++    return money(divHalfEven(n, 10000n));
+   }
+ 
+   protected clearPatronError(personId: number): void {
+@@ -751,6 +755,24 @@ export class PeopleList {
+ }
+ 
+ /** A CSV field: wrapped in double quotes (inner quotes doubled) when it holds a comma, quote or line break. */
++/** The patrons' shares in hundredths, in the order they were named: 100.00 split equally, each
++ *  share rounded half to even to two decimals, the remainder going to the first-named. */
++export function patronShares(count: number): number[] {
++  if (count <= 0) return [];
++  const each = Number(divHalfEven(10000n, BigInt(count)));
++  const shares = new Array<number>(count).fill(each);
++  shares[0] = 10000 - each * (count - 1);
++  return shares;
++}
++
++/** n / d (d > 0) rounded half to even; a negative n rounds its size the same way. */
++function divHalfEven(n: bigint, d: bigint): number {
++  if (n < 0n) return -divHalfEven(-n, d);
++  const q = n / d;
++  const r2 = (n % d) * 2n;
++  return Number(r2 > d || (r2 === d && q % 2n === 1n) ? q + 1n : q);
++}
++
+ function csvField(v: string): string {
+   return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+ }
