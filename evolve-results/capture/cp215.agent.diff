@@ -1,0 +1,231 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index 45b9099..087fa19 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -1356,6 +1356,16 @@ export class SheetStore {
+ 
+   /** Every person of the sheet's tree whose name or an alias contains the text (case ignored), one
+    *  line each as "sheet-id name due-total": this sheet's people first, then the other sheets' by id. */
++  /** A sheet's summary due-total per grade, read by id without loading or creating it: exists is
++   *  false for a sheet never used. Saves nothing. */
++  async gradeTotals(id: string): Promise<{ exists: boolean; totals: Record<string, string> }> {
++    return firstValueFrom(
++      this.http.get<{ exists: boolean; totals: Record<string, string> }>(
++        `/api/sheets/${encodeURIComponent(id)}/grade-totals`,
++      ),
++    );
++  }
++
+   async treeSearch(id: string, text: string): Promise<string[]> {
+     const res = await firstValueFrom(
+       this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(id)}/search`, { params: { text } }),
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 6b02cc9..aab5bc2 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -31,11 +31,12 @@ import { ImportOpenings } from '../periods/import-openings';
+ import { Settings } from '../settings/settings';
+ import { Summary } from '../summary/summary';
+ import { SnapshotCompare } from '../snapshots/snapshot-compare';
++import { SheetCompare } from '../summary/sheet-compare';
+ 
+ // The one screen: sign in by name, then load a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [Dashboard, DuplicateClaims, AuditViewer, ActivityViewer, ImportRates, ImportOpenings, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkVoid, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Notes, Templates, Pools, Crews, Header, People, Periods, Rates, Settings, Summary, SnapshotCompare],
++  imports: [Dashboard, DuplicateClaims, AuditViewer, ActivityViewer, ImportRates, ImportOpenings, Consolidated, TreeSearch, BulkOpen, BulkSettle, BulkVoid, BulkReassign, BulkRedate, PasteClaims, GeneratePlans, Delegations, Holidays, VoidReasons, Notes, Templates, Pools, Crews, Header, People, Periods, Rates, Settings, Summary, SnapshotCompare, SheetCompare],
+   template: `
+     @if (session.user(); as user) {
+       <app-header />
+@@ -118,6 +119,7 @@ import { SnapshotCompare } from '../snapshots/snapshot-compare';
+             <p role="alert" data-testid="asof-error">{{ asOfError() }}</p>
+           }
+           <app-summary />
++          <app-sheet-compare />
+           <app-snapshot-compare />
+           <app-settings />
+           <app-delegations />
+diff --git a/src/main/frontend/src/app/features/summary/sheet-compare.ts b/src/main/frontend/src/app/features/summary/sheet-compare.ts
+new file mode 100644
+index 0000000..a8bd617
+--- /dev/null
++++ b/src/main/frontend/src/app/features/summary/sheet-compare.ts
+@@ -0,0 +1,67 @@
++import { Component, inject, signal } from '@angular/core';
++import { SheetStore } from '../../core/sheet-store';
++import { cents, GRADES, text } from './summary';
++
++// Compare this sheet with another by id: one line per grade of this sheet,
++// "<grade> <this sheet's summary due-total> <the other sheet's>", 0.00 for a grade the other sheet
++// has no one on. A sheet never used gives no lines (and is not created). Reads only.
++@Component({
++  selector: 'app-sheet-compare',
++  template: `
++    <section aria-label="Sheet comparison">
++      <h2>Compare with another sheet</h2>
++      <form (submit)="compare($event)" aria-label="Compare with another sheet">
++        <label for="compare-sheet">Other sheet id</label>
++        <input id="compare-sheet" data-testid="compare-sheet" [value]="other()" (input)="onInput($event)" />
++        <button type="submit" data-testid="compare">Compare</button>
++      </form>
++      @if (error()) {
++        <p role="alert" data-testid="compare-error">{{ error() }}</p>
++      }
++      <ul aria-label="Sheet comparison lines">
++        @for (line of lines(); track $index) {
++          <li data-testid="compare-line">{{ line }}</li>
++        }
++      </ul>
++    </section>
++  `,
++})
++export class SheetCompare {
++  private readonly sheets = inject(SheetStore);
++  protected readonly other = signal('');
++  protected readonly lines = signal<string[]>([]);
++  protected readonly error = signal('');
++  private seq = 0;
++
++  protected onInput(e: Event): void {
++    this.other.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
++  protected async compare(e: Event): Promise<void> {
++    e.preventDefault();
++    const sheet = this.sheets.current();
++    if (!sheet) return;
++    const mine = ++this.seq;
++    this.lines.set([]);
++    this.error.set('');
++    const id = this.other().trim();
++    if (!id) return;
++    try {
++      const got = await this.sheets.gradeTotals(id);
++      if (mine !== this.seq || !got.exists) return;
++      const active = (this.sheets.current()?.people ?? []).filter((p) => p.retired !== 'yes');
++      this.lines.set(
++        GRADES.map((grade) => {
++          const mineTotal = active
++            .filter((p) => p.grade === grade && p.dueTotal !== 'n/a')
++            .reduce((sum, p) => sum + cents(p.dueTotal), 0);
++          const theirs = got.totals[grade] ?? '0.00';
++          return `${grade} ${text(mineTotal)} ${theirs}`;
++        }),
++      );
++    } catch {
++      if (mine === this.seq) this.error.set('The comparison could not be run.');
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/summary/summary.ts b/src/main/frontend/src/app/features/summary/summary.ts
+index 6d8ed11..44f6777 100644
+--- a/src/main/frontend/src/app/features/summary/summary.ts
++++ b/src/main/frontend/src/app/features/summary/summary.ts
+@@ -1,7 +1,7 @@
+ import { Component, computed, inject } from '@angular/core';
+ import { ClaimStatus, Grade, PersonDto, SheetStore } from '../../core/sheet-store';
+ 
+-const GRADES: Grade[] = ['A', 'B', 'C'];
++export const GRADES: Grade[] = ['A', 'B', 'C'];
+ /** The statuses the summary counts. */
+ export const STATUSES: ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
+ 
+@@ -15,7 +15,7 @@ export function statusCounts(people: readonly PersonDto[]): { status: ClaimStatu
+ }
+ 
+ /** Two-decimal text to whole cents. */
+-function cents(text: string): number {
++export function cents(text: string): number {
+   const negative = text.trim().startsWith('-');
+   const [whole, frac = ''] = text.trim().replace('-', '').split('.');
+   const value = Number(whole) * 100 + Number((frac + '00').slice(0, 2));
+@@ -23,7 +23,7 @@ function cents(text: string): number {
+ }
+ 
+ /** Whole cents to two-decimal text. */
+-function text(c: number): string {
++export function text(c: number): string {
+   const sign = c < 0 ? '-' : '';
+   const abs = Math.abs(c);
+   return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/GradeTotalsResponse.java b/src/main/java/net/officefloor/hq/app/sheet/GradeTotalsResponse.java
+new file mode 100644
+index 0000000..cbae7f7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/GradeTotalsResponse.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.Map;
++
++/** A sheet's summary due-total per grade (retired people excluded, n/a skipped), two decimals each;
++ *  exists is false (and totals empty) when the sheet was never used. */
++public record GradeTotalsResponse(boolean exists, Map<String, String> totals) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/RespondWithGradeTotals.java b/src/main/java/net/officefloor/hq/app/sheet/RespondWithGradeTotals.java
+new file mode 100644
+index 0000000..f2e2e23
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/RespondWithGradeTotals.java
+@@ -0,0 +1,49 @@
++package net.officefloor.hq.app.sheet;
++
++import java.math.BigDecimal;
++import java.math.RoundingMode;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import net.officefloor.hq.app.claim.ClaimRepository;
++import net.officefloor.hq.app.period.PeriodRepository;
++import net.officefloor.hq.app.person.PatronRepository;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonRepository;
++import net.officefloor.hq.app.person.PersonResponse;
++import net.officefloor.hq.app.rate.RateRepository;
++import net.officefloor.hq.app.statement.StatementRepository;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** Respond with the sheet's summary due-total per grade, as its summary shows it: the due-totals of
++ *  the people on the grade who are not retired, skipping n/a. A sheet never used is not created:
++ *  it answers exists=false. Reads only. */
++public class RespondWithGradeTotals {
++
++    public void respond(@PathVariable("sheetId") String sheetId, SheetRepository sheets, PersonRepository people,
++            ClaimRepository claims, RateRepository rates, StatementRepository statements, PeriodRepository periods,
++            PatronRepository patrons, ObjectResponse<GradeTotalsResponse> response) {
++        String id = sheetId.trim();
++        Sheet sheet = id.isEmpty() ? null : sheets.findById(id).orElse(null);
++        if (sheet == null) {
++            response.send(new GradeTotalsResponse(false, Map.of()));
++            return;
++        }
++        List<Person> persons = people.findBySheetIdOrderByPositionAscIdAsc(id);
++        SheetResponse shown = SheetResponse.from(sheet, persons, claims.findBySheetIdOrderByListedDescIdDesc(id),
++                rates.findInForce(id), statements.findBySheetIdOrderByIdAsc(id),
++                periods.findBySheetIdOrderByFromAsc(id), List.of(), patrons.findBySheetIdOrderByIdAsc(id));
++        Map<String, BigDecimal> sums = new LinkedHashMap<>();
++        for (PersonResponse p : shown.people()) {
++            if ("yes".equals(p.retired()) || p.grade() == null) {
++                continue;
++            }
++            BigDecimal due = "n/a".equals(p.dueTotal()) ? BigDecimal.ZERO : new BigDecimal(p.dueTotal().trim());
++            sums.merge(p.grade(), due, BigDecimal::add);
++        }
++        Map<String, String> totals = new LinkedHashMap<>();
++        sums.forEach((g, v) -> totals.put(g, v.setScale(2, RoundingMode.HALF_UP).toPlainString()));
++        response.send(new GradeTotalsResponse(true, totals));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-totals.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-totals.GET.yml
+new file mode 100644
+index 0000000..b680877
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grade-totals.GET.yml
+@@ -0,0 +1,5 @@
++# The sheet's summary due-total per grade (retired people excluded, n/a skipped). A sheet never used is
++# not created: it answers exists=false. A read: nothing is saved and nothing is audited.
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithGradeTotals
++  govern: [ readonly-transaction ]
