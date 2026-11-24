@@ -1,0 +1,271 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 92b8a52..5d66004 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -120,6 +120,12 @@ export class Claims {
+     }
+   }
+ 
++  /** Show a claim the server has just added (e.g. by a quick-add) on the sheet it was added to. */
++  added(sheet: string, c: Claim): void {
++    if (this.session.sheetId() !== sheet) return;
++    this.list.update((l) => (l.some((x) => x.id === c.id) ? l : [c, ...l]));
++  }
++
+   async edit(id: number, v: ClaimValues): Promise<void> {
+     const sheet = this.requireSheet();
+     const c = await firstValueFrom(
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 9beb0ae..ed3c8c8 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
+ import { Claims, counts, money } from '../claims/claims';
+ import { PersonClaims } from '../claims/person-claims';
+ import { PersonForm } from './person-form';
++import { QuickAdd } from './quick-add';
+ import { Rates, claimDueCents } from '../rates/rates';
+ import { People } from './people';
+ import { Statements } from './statements';
+@@ -11,11 +12,12 @@ import { errorMessage } from '../../core/session';
+  *  claimed and due-total; and the sheet's claimed-total and due-total. */
+ @Component({
+   selector: 'app-people-list',
+-  imports: [PersonForm, PersonClaims],
++  imports: [PersonForm, PersonClaims, QuickAdd],
+   template: `
+     <section aria-labelledby="people-heading">
+       <h2 id="people-heading">People</h2>
+       <app-person-form #form />
++      <app-quick-add />
+       <table data-testid="people-list">
+         <thead>
+           <tr>
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 74c89c7..0ccf46c 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -95,6 +95,12 @@ export class People {
+     if (this.session.sheetId() === sheet) this.replace(p);
+   }
+ 
++  /** Show a person the server has just stored (e.g. by a quick-add) on the sheet it was stored on. */
++  stored(sheet: string, p: Person): void {
++    if (this.session.sheetId() !== sheet) return;
++    this.list.update((l) => (l.some((x) => x.id === p.id) ? l : [...l, p]));
++  }
++
+   private replace(p: Person): void {
+     this.list.update((l) => l.map((x) => (x.id === p.id ? p : x)));
+   }
+diff --git a/src/main/frontend/src/app/features/people/quick-add.ts b/src/main/frontend/src/app/features/people/quick-add.ts
+new file mode 100644
+index 0000000..6163aa2
+--- /dev/null
++++ b/src/main/frontend/src/app/features/people/quick-add.ts
+@@ -0,0 +1,85 @@
++import { HttpClient } from '@angular/common/http';
++import { Component, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session, errorMessage } from '../../core/session';
++import { Claim, Claims } from '../claims/claims';
++import { People, Person } from './people';
++
++interface QuickAdded {
++  person: Person;
++  personAdded: boolean;
++  claim: Claim;
++}
++
++/** Quick-add: a name and an amount make a DRAFT claim dated the sheet's today for the named
++ *  person, who is first added with grade A when the name is not on the sheet. */
++@Component({
++  selector: 'app-quick-add',
++  template: `
++    <form (submit)="submit($event)" aria-label="Quick add claim">
++      <label for="quick-name">Name</label>
++      <input id="quick-name" data-testid="quick-name" [value]="name()" (input)="onName($event)" />
++      <label for="quick-amount">Amount</label>
++      <input
++        id="quick-amount"
++        data-testid="quick-amount"
++        inputmode="decimal"
++        [value]="amount()"
++        (input)="onAmount($event)"
++      />
++      <button type="submit" data-testid="quick-submit" [disabled]="busy()">Quick add</button>
++      @if (error()) {
++        <p role="alert" data-testid="quick-error">{{ error() }}</p>
++      }
++    </form>
++  `,
++})
++export class QuickAdd {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++  private readonly people = inject(People);
++  private readonly claims = inject(Claims);
++  protected readonly name = signal('');
++  protected readonly amount = signal('');
++  protected readonly error = signal('');
++  protected readonly busy = signal(false);
++
++  protected onName(e: Event): void {
++    this.name.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
++  protected onAmount(e: Event): void {
++    this.amount.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy()) return;
++    this.error.set('');
++    const sheet = this.session.sheetId();
++    if (!sheet) {
++      this.error.set('Load the sheet first.');
++      return;
++    }
++    this.busy.set(true);
++    try {
++      const r = await firstValueFrom(
++        this.http.post<QuickAdded>(`/api/sheets/${encodeURIComponent(sheet)}/quick-add`, {
++          name: this.name(),
++          amount: this.amount(),
++          user: this.session.user() ?? '',
++        }),
++      );
++      this.people.stored(sheet, r.person);
++      this.claims.added(sheet, r.claim);
++      this.name.set('');
++      this.amount.set('');
++    } catch (err) {
++      this.error.set(errorMessage(err, 'Could not quick-add the claim.'));
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index 79f7262..44dbc49 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -35,6 +35,14 @@ public class PersonStore {
+         return found.isEmpty() ? null : found.get(0);
+     }
+ 
++    /** The person on the sheet with this name, ignoring case; null when there is none. */
++    public Person findByName(String sheetId, String name) {
++        List<Person> found = jdbc.query(
++                "SELECT id, name, grade, version FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
++                PersonStore::row, sheetId, name);
++        return found.isEmpty() ? null : found.get(0);
++    }
++
+     static final String NAME_IN_USE = "That name is already in use on this sheet.";
+ 
+     /** True when another person on the sheet (not {@code exceptId}) has this name, ignoring case. */
+diff --git a/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java b/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
+new file mode 100644
+index 0000000..55b44ec
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/quick/QuickAdd.java
+@@ -0,0 +1,59 @@
++package net.officefloor.hq.app.quick;
++
++import java.time.LocalDate;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimInput;
++import net.officefloor.hq.app.claim.ClaimRequest;
++import net.officefloor.hq.app.claim.ClaimStore;
++import net.officefloor.hq.app.claim.InvalidClaimException;
++import net.officefloor.hq.app.period.PeriodStore;
++import net.officefloor.hq.app.person.InvalidPersonException;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonInput;
++import net.officefloor.hq.app.person.PersonRequest;
++import net.officefloor.hq.app.person.PersonStore;
++import net.officefloor.hq.app.sheet.SheetStore;
++import net.officefloor.hq.app.statement.Rollup;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * POST /api/sheets/{sheetId}/quick-add: add a DRAFT claim of the amount, dated the sheet's today
++ * with an empty note, to the named person, first adding them with grade A when the name is not on
++ * the sheet. One change: every rule of the person and claim forms is checked before anything is
++ * written, and a refusal (rolled back with the transaction) leaves no person behind.
++ */
++public class QuickAdd {
++    public void create(@PathVariable("sheetId") String sheetId, @RequestBody QuickAddRequest request,
++            SheetStore sheets, PersonStore people, ClaimStore claims, PeriodStore periods, Audit audit,
++            Rollup rollup, ObjectResponse<QuickAdded> response) throws InvalidPersonException, InvalidClaimException {
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        LocalDate today = sheets.today(sheet);
++        if (today == null) throw new InvalidPersonException("Load the sheet first.");
++        String name = request == null ? null : request.name();
++        String amount = request == null ? null : request.amount();
++        String user = request == null ? null : request.user();
++        PersonInput person = PersonInput.of(new PersonRequest(name, "A", user, null));
++        ClaimInput claim = ClaimInput.of(new ClaimRequest(amount, "", "", user), today);
++        String closed = periods.closedOn(sheet, claim.date());
++        if (closed != null)
++            throw new InvalidClaimException("Period " + closed + " is closed; its claims cannot change.");
++
++        Person p = people.findByName(sheet, person.name());
++        boolean added = p == null;
++        if (added) {
++            Rollup.Snapshot before = rollup.snapshot(sheet);
++            p = people.add(sheet, person);
++            audit.change("PERSON_ADDED", sheet, person.user(), "name=" + p.name(), "grade=" + p.grade());
++            rollup.audit(sheet, person.user(), before);
++        }
++        Rollup.Snapshot before = rollup.snapshot(sheet);
++        Claim saved = claims.add(sheet, p.id(), claim);
++        audit.change("CLAIM_ADDED", sheet, claim.user(), "person=" + p.name(),
++                "amount=" + saved.amount(), "date=" + saved.date());
++        rollup.audit(sheet, claim.user(), before);
++        response.send(new QuickAdded(p, added, saved));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/quick/QuickAddRequest.java b/src/main/java/net/officefloor/hq/app/quick/QuickAddRequest.java
+new file mode 100644
+index 0000000..00c70ac
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/quick/QuickAddRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.quick;
++
++/** The body of a quick-add: the person's name, the claim's amount and who makes the change. */
++public record QuickAddRequest(String name, String amount, String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/quick/QuickAdded.java b/src/main/java/net/officefloor/hq/app/quick/QuickAdded.java
+new file mode 100644
+index 0000000..6330ac4
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/quick/QuickAdded.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.quick;
++
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.person.Person;
++
++/** What a quick-add made: the person (new or found) and the new draft claim. */
++public record QuickAdded(Person person, boolean personAdded, Claim claim) {
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml
+new file mode 100644
+index 0000000..d6187f8
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml
+@@ -0,0 +1,5 @@
++# POST /api/sheets/{sheetId}/quick-add: add a DRAFT claim to the named person, adding them (grade A)
++# first when the name is not on the sheet; all of it is one change.
++create:
++  class: net.officefloor.hq.app.quick.QuickAdd
++  govern: [ transaction ]
