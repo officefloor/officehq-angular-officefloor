@@ -1448,6 +1448,15 @@ export class SheetStore {
     );
   }
 
+  /** The people of the sheet's whole tree (this sheet first in list order, then the other sheets by
+   *  sheet id), each row sheet id, name, grade and due-total as that sheet shows them. A read. */
+  async treeExport(id: string): Promise<string[][]> {
+    const res = await firstValueFrom(
+      this.http.get<{ rows: string[][] }>(`/api/sheets/${encodeURIComponent(id)}/tree-export`),
+    );
+    return res.rows;
+  }
+
   async treeSearch(id: string, text: string): Promise<string[]> {
     const res = await firstValueFrom(
       this.http.get<{ lines: string[] }>(`/api/sheets/${encodeURIComponent(id)}/search`, { params: { text } }),

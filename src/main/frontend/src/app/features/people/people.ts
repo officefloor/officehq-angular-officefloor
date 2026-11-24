@@ -128,6 +128,7 @@ import { Session } from '../../core/session';
       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
       <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
       <button type="button" data-testid="export-periods" (click)="exportPeriods()">Export period figures (CSV)</button>
+      <button type="button" data-testid="export-tree" (click)="exportTree()">Export tree people (CSV)</button>
       <label>
         <input
           type="checkbox"
@@ -866,6 +867,15 @@ export class People {
       }
     }
     downloadCsv(lines, 'claims-' + (this.sheetId() || 'sheet') + '.csv');
+  }
+
+  /** Downloads the people of the sheet's whole tree (this sheet first in list order, then the other
+   *  sheets of the tree by sheet id) as a CSV file, re-read from the store. */
+  protected async exportTree(): Promise<void> {
+    const id = this.sheets.current()?.id;
+    if (!id) return;
+    const rows = await this.sheets.treeExport(id);
+    downloadCsv([['sheet', 'name', 'grade', 'due-total'], ...rows], 'tree-people-' + id + '.csv');
   }
 
   /** Downloads the period figures (people in list order, each person's periods in the order they

@@ -1,0 +1,6 @@
+# The people of the sheet's whole tree for a CSV export: this sheet's people first in list order,
+# then the other sheets' of the tree by sheet id, each with sheet id, name, grade (in force on that
+# sheet's today) and due-total as that sheet shows it. A read: nothing is saved and nothing is audited.
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithTreeExport
+  govern: [ readonly-transaction ]

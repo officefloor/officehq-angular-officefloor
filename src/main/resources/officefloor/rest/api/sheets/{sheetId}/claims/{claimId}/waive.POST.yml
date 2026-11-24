@@ -1,5 +1,5 @@
 # Waive an OPEN or PENDING claim's late charge (steward only): it bears none from then on and
-# CLAIM_WAIVED is audited. Anyone else, any other status, or a claim already waived is refused (400)
+# CLAIM_WAIVED is audited, then the ROLLUP and TOTALS lines it moved. Anyone else, any other status, or a claim already waived is refused (400)
 # and writes nothing.
 load:
   class: net.officefloor.hq.app.sheet.LoadOrCreateSheet
@@ -7,6 +7,10 @@ load:
   next: hold
 hold:
   class: net.officefloor.hq.app.claim.HoldSheet
+  govern: [ transaction ]
+  next: rollupBefore
+rollupBefore:
+  class: net.officefloor.hq.app.rollup.SnapshotRollup
   govern: [ transaction ]
   next: loadClaim
 loadClaim:
@@ -19,6 +23,10 @@ apply:
   next: audit
 audit:
   class: net.officefloor.hq.app.claim.AuditClaimWaived
+  govern: [ transaction ]
+  next: rollup
+rollup:
+  class: net.officefloor.hq.app.rollup.AuditRollup
   govern: [ transaction ]
   next: respond
 respond:
