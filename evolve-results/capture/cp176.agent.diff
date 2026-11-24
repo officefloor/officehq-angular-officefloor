@@ -1,0 +1,119 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index fd66530..3d6717e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -64,6 +64,11 @@ public class Claim {
+     @Column(name = "stated_due", precision = 14, scale = 2)
+     private BigDecimal statedDue;
+ 
++    /** Whether {@link #statedDue} is the due as shown when bound (late charge and floor included,
++     *  shown as it is); false for an older binding of the rate figure alone. */
++    @Column(name = "stated_shown", nullable = false)
++    private boolean statedShown;
++
+     /** For a correction (a negative amount): the number of the SETTLED claim of the same person it
+      *  corrects; null for any other claim. */
+     @Column(name = "corrects")
+@@ -492,16 +497,24 @@ public class Claim {
+         return statedDue;
+     }
+ 
+-    /** Bind the claim to a statement's figure (null for n/a). */
+-    public void bind(BigDecimal figure) {
++    /** Whether the claim is bound to its due as shown (see {@link #bindShown}). */
++    public boolean isStatedShown() {
++        return stated && statedShown;
++    }
++
++    /** Bind the claim to a statement's due as shown, late charge included (null for n/a): while
++     *  bound it shows and totals that figure, its late charge no longer following the sheet's today. */
++    public void bindShown(BigDecimal due) {
+         this.stated = true;
+-        this.statedDue = figure;
++        this.statedDue = due;
++        this.statedShown = true;
+     }
+ 
+     /** Leave the claim unbound: its figure is live again. */
+     public void unbind() {
+         this.stated = false;
+         this.statedDue = null;
++        this.statedShown = false;
+     }
+ 
+     /** Whether the claim's figure is bound by a statement now: it is stated (a PENDING claim too,
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+index 4c9e396..41ba93f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimResponse.java
+@@ -90,10 +90,15 @@ public record ClaimResponse(long id, String amount, String date, String note, St
+                 && graceDueBy(claim, sheet, grade).isBefore(today);
+     }
+ 
+-    /** The due the claim shows: a settled claim's fixed due; otherwise the greater of the floor in
++    /** The due the claim shows: a settled claim's fixed due; a claim a statement bound to its due as
++     *  shown, that bound due; otherwise the greater of the floor in
+      *  force on its date (none for a correction) and its {@link #figure} plus, while it is overdue,
+      *  its late charge (worked out on that figure); null when it has no figure. */
+     public static BigDecimal shownDue(Claim claim, BigDecimal pct, Sheet sheet, String grade) {
++        if (claim.getSettledDue() == null && claim.isStatedShown()) {
++            // bound by a statement to its due as shown then, late charge included
++            return claim.getStatedDue() == null ? null : claim.getStatedDue().setScale(2);
++        }
+         BigDecimal figure = figure(claim, pct, sheet);
+         if (figure == null || claim.getSettledDue() != null) {
+             return figure;
+@@ -115,8 +120,8 @@ public record ClaimResponse(long id, String amount, String date, String note, St
+      *  late percent in force on that boundary date, of the figure plus the charges of the boundaries
+      *  before it (compounding), rounded like due (by the claim's
+      *  rounding mode under the policy date in force, two decimals), added up; a boundary whose percent
+-     *  is 0.00 adds nothing. 0.00 when it is not overdue or its late charge was waived. Never bound by a statement: it follows the
+-     *  sheet's today until the claim is settled. */
++     *  is 0.00 adds nothing. 0.00 when it is not overdue or its late charge was waived. It follows the
++     *  sheet's today until the claim is settled, or while a statement binds the claim's due as shown. */
+     public static BigDecimal lateCharge(Claim claim, BigDecimal figure, Sheet sheet, String grade) {
+         if (figure == null || claim.isCorrection() || claim.isWaived() || !isOverdue(claim, sheet, grade)) {
+             return BigDecimal.ZERO.setScale(2);
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index 5f26f15..203d1f8 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -20,8 +20,9 @@ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
+ 
+ /** Take a statement of the person: record their due-total and bind each of their counting claims to its
+- *  rate figure (not floored; the floor is applied last and its late charge is never bound: it keeps
+- *  following the sheet's today); a claim that does not count is left unbound (live again).
++ *  due as shown, late charge included (while bound it shows and totals that figure, its late charge no
++ *  longer following the sheet's today; a claim already bound is bound again to the figure it shows,
++ *  a settled one to its frozen due); a claim that does not count is left unbound (live again).
+  *  <p>Taken now, the figures are those of the sheet as it is. Taken as of a date on or before the
+  *  sheet's today, they are those of the sheet as it stood at the end of that date (every change made
+  *  while the sheet's today was on or before it, none made later; see {@link SheetHistory}), with that
+@@ -66,13 +67,14 @@ public class TakeStatement {
+         Map<Long, BigDecimal> figures = new HashMap<>();
+         for (Claim claim : basisClaims) {
+             if (claim.countsFor(basisPerson, date)) {
+-                figures.put(claim.getId(), ClaimResponse.figure(claim,
+-                        Rate.pctFor(basisRates, basisPerson.gradeOn(claim.getDate()), claim), basisSheet));
++                String grade = basisPerson.gradeOn(claim.getDate());
++                figures.put(claim.getId(), ClaimResponse.shownDue(claim,
++                        Rate.pctFor(basisRates, grade, claim), basisSheet, grade));
+             }
+         }
+         for (Claim claim : theirs) {
+             if (figures.containsKey(claim.getId())) {
+-                claim.bind(figures.get(claim.getId()));
++                claim.bindShown(figures.get(claim.getId()));
+             } else {
+                 claim.unbind();
+             }
+diff --git a/src/main/resources/db/migration/V89__claim_stated_shown.sql b/src/main/resources/db/migration/V89__claim_stated_shown.sql
+new file mode 100644
+index 0000000..358b096
+--- /dev/null
++++ b/src/main/resources/db/migration/V89__claim_stated_shown.sql
+@@ -0,0 +1,3 @@
++-- Whether a statement bound the claim to its due as shown (late charge and floor included), so the
++-- bound figure is shown as it is; false for a binding of the rate figure alone (taken before this).
++ALTER TABLE claim ADD COLUMN stated_shown BOOLEAN NOT NULL DEFAULT FALSE;
