@@ -392,6 +392,9 @@ export interface SheetDto {
   notes: string[];
   /** The review SLA, whole days ('' when none). Not dated. */
   reviewSla: string;
+  /** The score thresholds, whole numbers ('' when blank). Not dated. */
+  scoreMid: string;
+  scoreHigh: string;
   /** The rounding mode in force on the sheet's today: half-up or half-even, '' when none. */
   rounding: string;
   /** Everyone's due-total added up, with no trimming (skipping n/a), two decimals. */
@@ -547,6 +550,8 @@ export interface SettingsChange {
   proofKinds?: string;
   defaultGrade?: string;
   reviewSla?: string;
+  scoreMid?: string;
+  scoreHigh?: string;
   rounding?: string;
   roundingFrom?: string;
   parent?: string;

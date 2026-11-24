@@ -77,6 +77,12 @@ public class ApplySettings {
         if (input.reviewSlaGiven()) {
             sheet.setReviewSla(input.reviewSla());
         }
+        if (input.scoreMidGiven()) {
+            sheet.setScoreMid(input.scoreMid());
+        }
+        if (input.scoreHighGiven()) {
+            sheet.setScoreHigh(input.scoreHigh());
+        }
         if (input.proofKindsGiven()) {
             sheet.setProofKinds(input.proofKinds());
         }

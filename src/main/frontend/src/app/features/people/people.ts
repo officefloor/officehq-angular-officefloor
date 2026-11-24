@@ -210,6 +210,7 @@ import { Session } from '../../core/session';
               @if (col('due-total')) {— due <span data-testid="person-due-total">{{ p.dueTotal }}</span>}
               — settled <span data-testid="person-settled-total">{{ p.settledTotal }}</span>
               — score <span data-testid="person-score">{{ scoreOf(p.settledTotal, p.overdueCount) }}</span>
+              <span data-testid="person-band">{{ bandOf(scoreOf(p.settledTotal, p.overdueCount)) }}</span>
               — open <span data-testid="person-open-total">{{ p.openTotal }}</span>
               — cut <span data-testid="person-cut-total">{{ cutOf(p.id) }}</span>
               @if (col('excess')) {— excess over cap <span data-testid="person-excess">{{ p.excess }}</span>}
@@ -615,6 +616,18 @@ export class People {
       whole += 1;
     }
     return whole === 0 ? '0' : String(whole);
+  }
+
+  /** The person's band from their score while both score thresholds are set: HIGH at or above the
+   *  high threshold, MID at or above the mid one, else LOW; '' while either is blank. */
+  protected bandOf(score: string): string {
+    const mid = this.sheets.current()?.scoreMid ?? '';
+    const high = this.sheets.current()?.scoreHigh ?? '';
+    if (mid === '' || high === '' || score === '') {
+      return '';
+    }
+    const s = Number(score);
+    return s >= Number(high) ? 'HIGH' : s >= Number(mid) ? 'MID' : 'LOW';
   }
 
   protected cutOf(id: number): string {

@@ -91,6 +91,14 @@ public class AuditSettingChanged {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=review-sla",
                     "value=" + (input.reviewSla() == null ? "" : input.reviewSla()));
         }
+        if (input.scoreMidGiven()) {
+            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=score-mid",
+                    "value=" + (input.scoreMid() == null ? "" : input.scoreMid()));
+        }
+        if (input.scoreHighGiven()) {
+            audit.change("SETTING_CHANGED", sheet.getId(), user, "key=score-high",
+                    "value=" + (input.scoreHigh() == null ? "" : input.scoreHigh()));
+        }
         if (input.proofKindsGiven()) {
             audit.change("SETTING_CHANGED", sheet.getId(), user, "key=proof-kinds",
                     "value=" + (input.proofKinds() == null ? "" : input.proofKinds()));

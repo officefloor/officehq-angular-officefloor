@@ -23,7 +23,8 @@ import java.math.BigDecimal;
  *  whether the review SLA is saved and its days (null: none);
  *  whether the proof kinds are saved and their list, comma separated (null: none);
  *  whether the default grade is saved and its value (null: blank, A);
- *  gradeClerkLimit: each grade whose own clerk limit is saved, with its value (empty: none), in grade order. */
+ *  gradeClerkLimit: each grade whose own clerk limit is saved, with its value (empty: none), in grade order;
+ *  whether each score threshold is saved and its value (null: blank). */
 public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigDecimal floor, Integer terms, BigDecimal latePct,
         boolean policyDateGiven, java.time.LocalDate policyDate,
         boolean periodNumberingFromGiven, java.time.LocalDate periodNumberingFrom,
@@ -43,7 +44,8 @@ public record SettingsInput(boolean clerkLimitGiven, BigDecimal clerkLimit, BigD
         boolean reviewSlaGiven, Integer reviewSla,
         boolean proofKindsGiven, String proofKinds,
         boolean defaultGradeGiven, String defaultGrade,
-        java.util.SortedMap<String, java.util.Optional<BigDecimal>> gradeClerkLimit) {
+        java.util.SortedMap<String, java.util.Optional<BigDecimal>> gradeClerkLimit,
+        boolean scoreMidGiven, Integer scoreMid, boolean scoreHighGiven, Integer scoreHigh) {
 
     /** The from-date given for {@code key}, or null when none was (the sheet's today). */
     public java.time.LocalDate fromOf(String key) {

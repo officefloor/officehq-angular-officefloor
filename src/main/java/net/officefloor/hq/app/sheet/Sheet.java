@@ -681,6 +681,30 @@ public class Sheet {
         this.reviewSla = reviewSla;
     }
 
+    /** The score thresholds, whole numbers (null: blank). Not dated. While both are set each person
+     *  shows a band: HIGH at or above the high one, MID at or above the mid one, else LOW. */
+    @Column(name = "score_mid")
+    private Integer scoreMid;
+
+    @Column(name = "score_high")
+    private Integer scoreHigh;
+
+    public Integer getScoreMid() {
+        return scoreMid;
+    }
+
+    public void setScoreMid(Integer scoreMid) {
+        this.scoreMid = scoreMid;
+    }
+
+    public Integer getScoreHigh() {
+        return scoreHigh;
+    }
+
+    public void setScoreHigh(Integer scoreHigh) {
+        this.scoreHigh = scoreHigh;
+    }
+
     /** The parent sheet's id (null: none): its rates stand in where this sheet has none. Not dated. */
     @Column(name = "parent")
     private String parent;
@@ -991,6 +1015,8 @@ public class Sheet {
         copy.alertThreshold = alertThreshold;
         copy.escalateAfter = escalateAfter;
         copy.reviewSla = reviewSla;
+        copy.scoreMid = scoreMid;
+        copy.scoreHigh = scoreHigh;
         copy.proofKinds = proofKinds;
         copy.defaultGrade = defaultGrade;
         copy.fiscalStartMonth = fiscalStartMonth;

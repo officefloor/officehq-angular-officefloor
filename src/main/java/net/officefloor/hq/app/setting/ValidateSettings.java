@@ -39,6 +39,8 @@ public class ValidateSettings {
         String rawSla = request == null ? null : request.reviewSla();
         String rawKinds = request == null ? null : request.proofKinds();
         String rawDefaultGrade = request == null ? null : request.defaultGrade();
+        String rawScoreMid = request == null ? null : request.scoreMid();
+        String rawScoreHigh = request == null ? null : request.scoreHigh();
         java.util.Map<String, String> rawGradeTerms = new java.util.TreeMap<>();
         if (request != null) {
             if (request.termsA() != null) rawGradeTerms.put("A", request.termsA());
@@ -71,6 +73,7 @@ public class ValidateSettings {
                         && rawGradeProof.isEmpty() && rawPot == null && rawParent == null && rawFiscal == null
                         && rawAlert == null && rawRounding == null && rawReview == null && rawEscalate == null
                         && rawSla == null && rawKinds == null && rawDefaultGrade == null
+                        && rawScoreMid == null && rawScoreHigh == null
                         && rawGradeLimit.isEmpty());
         BigDecimal limit = null;
         if (limitGiven) {
@@ -321,6 +324,8 @@ public class ValidateSettings {
                 reviewSla = Integer.valueOf(text);
             }
         }
+        Integer scoreMid = scoreThreshold(rawScoreMid, "mid");
+        Integer scoreHigh = scoreThreshold(rawScoreHigh, "high");
         String proofKinds = null;
         if (rawKinds != null && !rawKinds.trim().isEmpty()) {
             java.util.List<String> kinds = new java.util.ArrayList<>();
@@ -397,7 +402,21 @@ public class ValidateSettings {
                 rawAlert != null, alertThreshold, rawRounding != null, rounding,
                 rawReview != null, reviewThreshold, rawEscalate != null, escalateAfter,
                 rawSla != null, reviewSla, rawKinds != null, proofKinds,
-                rawDefaultGrade != null, defaultGrade, gradeLimit));
+                rawDefaultGrade != null, defaultGrade, gradeLimit,
+                rawScoreMid != null, scoreMid, rawScoreHigh != null, scoreHigh));
+    }
+
+    /** A score threshold: a whole number (may be negative), or null when blank or not given. */
+    private static Integer scoreThreshold(String raw, String which) throws InvalidSettingException {
+        if (raw == null || raw.trim().isEmpty()) {
+            return null;
+        }
+        String text = raw.trim();
+        if (!text.matches("-?\\d{1,9}")) {
+            throw new InvalidSettingException(
+                    "The " + which + " score threshold must be a whole number, or blank for none.");
+        }
+        return Integer.valueOf(text);
     }
 
     /** Put {@code key}'s from-date into {@code from} when one is given (blank: none, the sheet's today). */
