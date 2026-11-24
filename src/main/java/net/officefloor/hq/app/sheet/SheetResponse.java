@@ -162,9 +162,9 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
     }
 
     /** One of the sheet's periods: its name, from and to dates, due-total with two decimals (the sum of
-     *  its people's figures for it, fixed when it was closed, once closed) and closed (yes/no, or soft while soft-closed) and fy (FY<yyyy>, the fiscal year its from-date falls in) and cap (its cap on open claims per person, "" when none). */
+     *  its people's figures for it, fixed when it was closed, once closed) and closed (yes/no, or soft while soft-closed) and fy (FY<yyyy>, the fiscal year its from-date falls in) and cap (its cap on open claims per person, "" when none) and claimsCount (how many claims belong to it, VOID and DELETED left out). */
     public record PeriodRow(String name, String from, String to, String dueTotal, String closed, String fy, String cap,
-            String classicDueTotal, String locked) {
+            String classicDueTotal, String locked, int claimsCount) {
     }
 
     /** One of the sheet's rates: its grade, from-date ("" when none) and percent with two decimals and to-date ("" when none), and how many
@@ -231,7 +231,8 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                                         .reduce(BigDecimal.ZERO, BigDecimal::add)).setScale(2).toPlainString(),
                         pd.isSoftClosed() ? "soft" : pd.isClosed() ? "yes" : "no", sheet.fiscalYearOf(pd.getFrom()),
                         pd.getCap() == null ? "" : pd.getCap().toString(),
-                        classicPeriodDue(withPeriods, pd, today).toPlainString(), pd.isLocked() ? "yes" : "no"))
+                        classicPeriodDue(withPeriods, pd, today).toPlainString(), pd.isLocked() ? "yes" : "no",
+                        periodClaimsCount(withPeriods, pd)))
                 .toList();
         return new SheetResponse(sheet.getId(), sheet.getToday().toString(), shown,
                 shown.stream().map(p -> new BigDecimal(p.claimed())).reduce(BigDecimal.ZERO, BigDecimal::add)
@@ -624,6 +625,14 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
             return period.closedTotalOf(person.id());
         }
         return livePeriodDue(person, period, today);
+    }
+
+    /** How many claims belong to the period (their period is it), leaving out VOID and DELETED ones. */
+    private static int periodClaimsCount(List<PersonResponse> people, Period period) {
+        return (int) people.stream().flatMap(p -> p.claims().stream())
+                .filter(c -> period.getName().equals(c.period()) && !"VOID".equals(c.status())
+                        && !"DELETED".equals(c.status()))
+                .count();
     }
 
     /** The classic due-total of the period: fixed when it was closed (each person's figure added up),

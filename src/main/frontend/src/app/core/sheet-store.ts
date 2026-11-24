@@ -643,6 +643,8 @@ export interface PeriodDto {
   classicDueTotal: string;
   /** 'yes' while a steward has locked the period (it then cannot be reopened); else 'no'. */
   locked: 'yes' | 'no';
+  /** How many claims belong to the period, VOID and DELETED ones left out. */
+  claimsCount: number;
 }
 
 export interface PeriodInput {

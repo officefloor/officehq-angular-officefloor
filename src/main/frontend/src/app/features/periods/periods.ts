@@ -23,6 +23,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
             <th scope="col">Fiscal year</th>
             <th scope="col">Open-claim cap</th>
             <th scope="col">Locked</th>
+            <th scope="col">Claims</th>
             <th scope="col">Actions</th>
           </tr>
         </thead>
@@ -37,6 +38,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
               <td data-testid="period-fy">{{ p.fy }}</td>
               <td data-testid="period-cap">{{ p.cap }}</td>
               <td data-testid="period-locked">{{ p.locked }}</td>
+              <td data-testid="period-claims-count">{{ p.claimsCount }}</td>
               <td>
                 @if (p.closed !== 'yes') {
                   <button
