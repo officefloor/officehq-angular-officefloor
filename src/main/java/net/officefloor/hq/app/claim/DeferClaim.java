@@ -1,8 +1,10 @@
 package net.officefloor.hq.app.claim;
 
+import net.officefloor.hq.app.settings.Role;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.period.PeriodStore;
 import net.officefloor.hq.app.statement.Rollup;
 import net.officefloor.web.ObjectResponse;
@@ -18,11 +20,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class DeferClaim {
     public void defer(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @RequestBody ClaimDeferRequest request, ClaimStore store, PeriodStore periods, Audit audit, Rollup rollup,
-            ObjectResponse<Claim> response) throws InvalidClaimException {
+            SettingsStore roles, ObjectResponse<Claim> response) throws InvalidClaimException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String user = request == null || request.user() == null ? "" : request.user().trim();
         String raw = request == null || request.until() == null ? "" : request.until().trim();
         if (user.isEmpty()) throw new InvalidClaimException("Sign in first.");
+        if (roles.viewer(sheet, user)) throw new InvalidClaimException(Role.VIEWER_REFUSED);
         long id;
         try {
             id = Long.parseLong(claimId == null ? "" : claimId.trim());

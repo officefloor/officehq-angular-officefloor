@@ -1,6 +1,8 @@
 package net.officefloor.hq.app.person;
 
+import net.officefloor.hq.app.settings.Role;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.sheet.SheetStore;
 import net.officefloor.hq.app.statement.Rollup;
 import net.officefloor.web.ObjectResponse;
@@ -11,7 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  person was saved by someone else since the editor loaded the version it sends. */
 public class EditPerson {
     public void edit(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
-            @RequestBody PersonRequest request, SheetStore sheets, PersonStore store, Audit audit, Rollup rollup, ObjectResponse<Person> response)
+            @RequestBody PersonRequest request, SheetStore sheets, PersonStore store, Audit audit, Rollup rollup, SettingsStore roles, ObjectResponse<Person> response)
             throws InvalidPersonException, PersonConflictException {
         PersonInput in = PersonInput.of(request);
         long id;
@@ -22,6 +24,7 @@ public class EditPerson {
         }
         if (request.version() == null) throw new InvalidPersonException("Open the person's editor first.");
         String sheet = sheetId == null ? "" : sheetId.trim();
+        if (roles.viewer(sheet, in.user())) throw new InvalidPersonException(Role.VIEWER_REFUSED);
         java.time.LocalDate today = sheets.today(sheet);
         if (today == null) throw new InvalidPersonException("Load the sheet first.");
         Rollup.Snapshot before = rollup.snapshot(sheet);

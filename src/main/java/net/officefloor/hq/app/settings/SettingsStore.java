@@ -170,6 +170,11 @@ public class SettingsStore {
         return found.isEmpty() ? Role.CLERK : found.get(0);
     }
 
+    /** Whether the user name is a viewer on the sheet: one who sees everything and changes nothing. */
+    public boolean viewer(String sheetId, String user) {
+        return Role.VIEWER.equals(role(sheetId, user));
+    }
+
     public synchronized void setRole(String sheetId, String user, String role, String by) {
         int n = jdbc.update("UPDATE sheet_role SET role = ?, set_by = ?, set_at = CURRENT_TIMESTAMP"
                 + " WHERE sheet_id = ? AND user_name = ?", role, by, sheetId, user);

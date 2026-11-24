@@ -1,5 +1,6 @@
 package net.officefloor.hq.app.statement;
 
+import net.officefloor.hq.app.settings.Role;
 import java.time.LocalDate;
 import java.util.List;
 import net.officefloor.hq.app.Audit;
@@ -34,6 +35,7 @@ public class TakeStatement {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String user = request == null || request.user() == null ? "" : request.user().trim();
         if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
+        if (settings.viewer(sheet, user)) throw new InvalidPersonException(Role.VIEWER_REFUSED);
         LocalDate today = sheets.today(sheet);
         if (today == null) throw new InvalidPersonException("Load the sheet first.");
         long id;

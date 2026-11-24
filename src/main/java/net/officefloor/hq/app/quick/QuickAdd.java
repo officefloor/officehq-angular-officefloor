@@ -1,7 +1,9 @@
 package net.officefloor.hq.app.quick;
 
+import net.officefloor.hq.app.settings.Role;
 import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimInput;
 import net.officefloor.hq.app.claim.ClaimRequest;
@@ -28,13 +30,14 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class QuickAdd {
     public void create(@PathVariable("sheetId") String sheetId, @RequestBody QuickAddRequest request,
             SheetStore sheets, PersonStore people, ClaimStore claims, PeriodStore periods, Audit audit,
-            Rollup rollup, ObjectResponse<QuickAdded> response) throws InvalidPersonException, InvalidClaimException {
+            Rollup rollup, SettingsStore roles, ObjectResponse<QuickAdded> response) throws InvalidPersonException, InvalidClaimException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         LocalDate today = sheets.today(sheet);
         if (today == null) throw new InvalidPersonException("Load the sheet first.");
         String name = request == null ? null : request.name();
         String amount = request == null ? null : request.amount();
         String user = request == null ? null : request.user();
+        if (roles.viewer(sheet, (user == null ? "" : user.trim()))) throw new InvalidPersonException(Role.VIEWER_REFUSED);
         PersonInput person = PersonInput.of(new PersonRequest(name, "A", user, null, null));
         ClaimInput claim = ClaimInput.of(new ClaimRequest(amount, "", "", user, null), today);
         String closed = periods.closedOn(sheet, claim.date());

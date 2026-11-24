@@ -1,9 +1,11 @@
 package net.officefloor.hq.app.claim;
 
+import net.officefloor.hq.app.settings.Role;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.period.PeriodStore;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonStore;
@@ -27,12 +29,13 @@ public class PasteClaims {
 
     public void create(@PathVariable("sheetId") String sheetId, @RequestBody PasteRequest request,
             SheetStore sheets, ClaimStore store, PersonStore people, PeriodStore periods, Audit audit,
-            Rollup rollup, ObjectResponse<List<Claim>> response) throws InvalidClaimException {
+            Rollup rollup, SettingsStore roles, ObjectResponse<List<Claim>> response) throws InvalidClaimException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         LocalDate today = sheets.today(sheet);
         if (today == null) throw new InvalidClaimException("Load the sheet first.");
         String text = request == null || request.text() == null ? "" : request.text();
         String user = request == null || request.user() == null ? "" : request.user();
+        if (roles.viewer(sheet, user.trim())) throw new InvalidClaimException(Role.VIEWER_REFUSED);
 
         List<Line> lines = new ArrayList<>();
         String[] raw = text.split("\\r?\\n|\\r");

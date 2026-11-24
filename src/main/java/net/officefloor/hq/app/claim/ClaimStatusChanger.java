@@ -22,6 +22,8 @@ final class ClaimStatusChanger {
 
     static Claim change(String sheet, String user, String action, String reason, long id, ClaimStore store,
             PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup) throws InvalidClaimException {
+        // A viewer changes nothing: a single change shows the error, a bulk one counts it as refused.
+        if (settings.viewer(sheet, user)) throw new InvalidClaimException(Role.VIEWER_REFUSED);
         Claim claim = store.find(sheet, id);
         if (claim == null) throw new InvalidClaimException("No such claim on this sheet.");
         ClaimGuard.notClosed(periods, sheet, LocalDate.parse(claim.date()));

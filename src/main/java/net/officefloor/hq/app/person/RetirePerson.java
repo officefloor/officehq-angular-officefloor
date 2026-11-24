@@ -1,8 +1,10 @@
 package net.officefloor.hq.app.person;
 
+import net.officefloor.hq.app.settings.Role;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.sheet.SheetStore;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -13,11 +15,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class RetirePerson {
     public void retire(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @RequestBody RetireRequest request, SheetStore sheets, PersonStore store, Audit audit,
-            ObjectResponse<Person> response) throws InvalidPersonException {
+            SettingsStore roles, ObjectResponse<Person> response) throws InvalidPersonException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String user = request == null || request.user() == null ? "" : request.user().trim();
         String raw = request == null || request.date() == null ? "" : request.date().trim();
         if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
+        if (roles.viewer(sheet, user)) throw new InvalidPersonException(Role.VIEWER_REFUSED);
         LocalDate today = sheets.today(sheet);
         if (today == null) throw new InvalidPersonException("Load the sheet first.");
         long id;

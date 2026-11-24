@@ -6,7 +6,9 @@ import { GRADES } from '../people/people';
 const MONEY = /^\d+(\.\d{1,2})?$/;
 const DAYS = /^\d{1,4}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const ROLES = ['clerk', 'steward'];
+const ROLES = ['clerk', 'steward', 'viewer'];
+/** The roles a permission matrix entry may name: a viewer is never permitted a change. */
+const PERM_ROLES = ['clerk', 'steward'];
 /** The settings saved from a from-date. */
 const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct'];
 
@@ -260,7 +262,7 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRA
       <form (submit)="saveRole($event)" aria-label="Set role">
         <label for="role-form-user">User name</label>
         <input id="role-form-user" data-testid="role-form-user" [value]="roleUser()" (input)="onRoleUser($event)" />
-        <label for="role-form-role">Role (clerk or steward)</label>
+        <label for="role-form-role">Role (clerk, steward or viewer)</label>
         <input
           id="role-form-role"
           data-testid="role-form-role"
@@ -294,7 +296,7 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'floor', 'terms', ...GRA
           }
         </tbody>
       </table>
-      <p>Anyone not listed is a clerk.</p>
+      <p>Anyone not listed is a clerk. A viewer sees everything and can change nothing.</p>
     </section>
   `,
 })
@@ -471,7 +473,7 @@ export class SettingsPanel {
     }
     for (const a of PERM_ACTIONS) {
       const roles = (this.perms()[a] ?? '').split(',').map((r) => r.trim()).filter((r) => r);
-      if (keys.includes('perm-' + a) && roles.some((r) => !ROLES.includes(r))) {
+      if (keys.includes('perm-' + a) && roles.some((r) => !PERM_ROLES.includes(r))) {
         this.settingsError.set(`Enter who may ${a} as a comma separated list of roles (clerk, steward), or leave it blank.`);
         return;
       }
@@ -519,7 +521,7 @@ export class SettingsPanel {
       return;
     }
     if (!ROLES.includes(role)) {
-      this.roleError.set('Choose a role: clerk or steward.');
+      this.roleError.set('Choose a role: clerk, steward or viewer.');
       return;
     }
     this.busy.set(true);

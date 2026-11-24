@@ -1,6 +1,8 @@
 package net.officefloor.hq.app.person;
 
+import net.officefloor.hq.app.settings.Role;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.sheet.SheetStore;
 import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -11,10 +13,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class AddPatron {
     public void add(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @RequestBody PatronRequest request, SheetStore sheets, PersonStore store, Audit audit,
-            ObjectResponse<Person> response) throws InvalidPersonException {
+            SettingsStore roles, ObjectResponse<Person> response) throws InvalidPersonException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String user = request == null || request.user() == null ? "" : request.user().trim();
         if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
+        if (roles.viewer(sheet, user)) throw new InvalidPersonException(Role.VIEWER_REFUSED);
         if (sheets.today(sheet) == null) throw new InvalidPersonException("Load the sheet first.");
         long id;
         try {

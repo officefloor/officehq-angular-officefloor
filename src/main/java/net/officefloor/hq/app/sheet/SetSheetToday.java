@@ -1,5 +1,7 @@
 package net.officefloor.hq.app.sheet;
 
+import net.officefloor.hq.app.settings.Role;
+import net.officefloor.hq.app.settings.SettingsStore;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import net.officefloor.hq.app.statement.Rollup;
@@ -10,12 +12,13 @@ import org.springframework.web.bind.annotation.RequestBody;
 /** PUT /api/sheets/{sheetId}/today: change the sheet's today and return the sheet. */
 public class SetSheetToday {
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SheetTodayRequest request,
-            SheetStore store, Rollup rollup, ObjectResponse<Sheet> response) throws InvalidSheetException {
+            SheetStore store, Rollup rollup, SettingsStore roles, ObjectResponse<Sheet> response) throws InvalidSheetException {
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
         String raw = request == null || request.date() == null ? "" : request.date().trim();
         if (id.isEmpty() || id.length() > 200) throw new InvalidSheetException("Enter a sheet id.");
         if (by.isEmpty()) throw new InvalidSheetException("Sign in first.");
+        if (roles.viewer(id, by)) throw new InvalidSheetException(Role.VIEWER_REFUSED);
         LocalDate date;
         try {
             date = LocalDate.parse(raw);

@@ -1,7 +1,9 @@
 package net.officefloor.hq.app.claim;
 
+import net.officefloor.hq.app.settings.Role;
 import java.time.LocalDate;
 import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.settings.SettingsStore;
 import net.officefloor.hq.app.period.PeriodStore;
 import net.officefloor.hq.app.person.PersonStore;
 import net.officefloor.hq.app.sheet.SheetStore;
@@ -14,11 +16,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class EditClaim {
     public void edit(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @RequestBody ClaimRequest request, SheetStore sheets, ClaimStore store, Audit audit, Rollup rollup, PeriodStore periods,
-            PersonStore people, ObjectResponse<Claim> response) throws InvalidClaimException {
+            PersonStore people, SettingsStore roles, ObjectResponse<Claim> response) throws InvalidClaimException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         LocalDate today = sheets.today(sheet);
         if (today == null) throw new InvalidClaimException("Load the sheet first.");
         ClaimInput in = ClaimInput.of(request, today);
+        if (roles.viewer(sheet, in.user())) throw new InvalidClaimException(Role.VIEWER_REFUSED);
         long id;
         try {
             id = Long.parseLong(claimId == null ? "" : claimId.trim());
