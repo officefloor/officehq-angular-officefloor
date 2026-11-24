@@ -1,0 +1,161 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 4b751c2..bd58f14 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -17,6 +17,8 @@ export interface Claim {
+   /** The due fixed when the claim was settled (two decimals); null when not settled, or settled
+    *  while its grade had no rate (its due then stays live). */
+   due: string | null;
++  /** Who opened the claim; null when it was never opened. */
++  openedBy: string | null;
+ }
+ 
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 5f94257..bfb7b53 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -58,6 +58,9 @@ const AMOUNT = /^\d+(\.\d{1,2})?$/;
+           <span data-testid="claim-number" [attr.aria-label]="c.number === null ? 'No number' : 'Number ' + c.number">{{
+             c.number ?? ''
+           }}</span>
++          <span data-testid="claim-opened-by" [attr.aria-label]="c.openedBy ? 'Opened by ' + c.openedBy : 'Not opened'">{{
++            c.openedBy ?? ''
++          }}</span>
+           <button
+             type="button"
+             data-testid="claim-open"
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+index 9be3445..a1b2ef5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ChangeClaimStatus.java
+@@ -36,6 +36,8 @@ public class ChangeClaimStatus {
+             }
+             case "settle" -> {
+                 if (!"OPEN".equals(from)) throw new InvalidClaimException("Only an open claim can be settled.");
++                if (user.equals(claim.openedBy()))
++                    throw new InvalidClaimException("You opened this claim; someone else must settle it.");
+                 to = "SETTLED";
+                 event = "CLAIM_SETTLED";
+             }
+@@ -49,7 +51,8 @@ public class ChangeClaimStatus {
+         }
+         // Only move from the status read, so a concurrent change by another user is refused.
+         // Settling fixes the claim's due as it stands now; later rate changes do not alter it.
+-        boolean changed = "SETTLED".equals(to) ? store.settle(sheet, id)
++        boolean changed = "SETTLED".equals(to) ? store.settle(sheet, id, user)
++                : "OPEN".equals(to) ? store.open(sheet, id, user)
+                 : store.changeStatus(sheet, id, from, to);
+         if (!changed)
+             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
+@@ -57,11 +60,12 @@ public class ChangeClaimStatus {
+         String due = "SETTLED".equals(to) ? store.find(sheet, id).due() : claim.due();
+         Long number = claim.number();
+         if ("OPEN".equals(to)) number = store.number(sheet, id);
++        String openedBy = "OPEN".equals(to) ? user : claim.openedBy();
+         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
+-                number, due);
++                number, due, openedBy);
+         if ("VOID".equals(to) && number != null) store.clearNumber(sheet, id);
+         Claim saved = "VOID".equals(to) ? new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(),
+-                claim.note(), to, null, null) : audited;
++                claim.note(), to, null, null, openedBy) : audited;
+         String[] fields = audited.auditFields(store.personName(sheet, saved.personId()));
+         if ("SETTLED".equals(to)) {
+             fields = java.util.Arrays.copyOf(fields, fields.length + 1);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index e24ac08..5acf95a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -3,10 +3,11 @@ package net.officefloor.hq.app.claim;
+ /**
+  * A claim as the screen shows it: its id, its person, amount (two decimals), date (ISO), note and
+  * status (DRAFT, OPEN, SETTLED or VOID), its number on the sheet (null while a draft or once voided),
+- * and the due fixed when it was settled (two decimals; null when not settled or settled with no rate).
++ * the due fixed when it was settled (two decimals; null when not settled or settled with no rate),
++ * and who opened it (null when it was never opened).
+  */
+ public record Claim(long id, long personId, String amount, String date, String note, String status,
+-        Long number, String due) {
++        Long number, String due, String openedBy) {
+ 
+     static String money(long cents) {
+         return String.format("%d.%02d", cents / 100, cents % 100);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 96b5a0d..e819f3a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -19,11 +19,12 @@ public class ClaimStore {
+         this.jdbc = jdbc;
+     }
+ 
+-    private static final String COLUMNS = "id, person_id, amount_cents, claim_date, note, status, number, due_cents";
++    private static final String COLUMNS = "id, person_id, amount_cents, claim_date, note, status, number, due_cents, opened_by";
+ 
+     private static final RowMapper<Claim> ROW = (rs, i) -> new Claim(rs.getLong("id"), rs.getLong("person_id"),
+             Claim.money(rs.getLong("amount_cents")), rs.getDate("claim_date").toLocalDate().toString(),
+-            rs.getString("note"), rs.getString("status"), rs.getObject("number", Long.class), due(rs.getObject("due_cents", Long.class)));
++            rs.getString("note"), rs.getString("status"), rs.getObject("number", Long.class), due(rs.getObject("due_cents", Long.class)),
++            rs.getString("opened_by"));
+ 
+     private static String due(Long cents) {
+         return cents == null ? null : Claim.money(cents);
+@@ -46,13 +47,19 @@ public class ClaimStore {
+                 to, id, sheetId, from) == 1;
+     }
+ 
++    /** Open a DRAFT claim, recording who opened it; false when it is no longer a draft. */
++    public boolean open(String sheetId, long id, String user) {
++        return jdbc.update("UPDATE claim SET status = 'OPEN', opened_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'",
++                user, id, sheetId) == 1;
++    }
++
+     /**
+      * Settle an OPEN claim, fixing its due in the same update: its amount times its person's grade
+      * rate in force on the claim's date (the latest from-date on or before it) / 100, in cents rounded
+      * half to even (NULL when no rate applies). False when it is no
+-     * longer OPEN.
++     * longer OPEN, or when {@code user} is the one who opened it.
+      */
+-    public boolean settle(String sheetId, long id) {
++    public boolean settle(String sheetId, long id, String user) {
+         return jdbc.update("UPDATE claim c SET status = 'SETTLED', due_cents = ("
+                 + "SELECT CASE WHEN MOD(c.amount_cents * r.rate_bp, 10000) > 5000"
+                 + " OR (MOD(c.amount_cents * r.rate_bp, 10000) = 5000 AND MOD(c.amount_cents * r.rate_bp / 10000, 2) = 1)"
+@@ -61,7 +68,8 @@ public class ClaimStore {
+                 + " WHERE p.id = c.person_id AND p.sheet_id = c.sheet_id"
+                 + " AND (r.from_date IS NULL OR r.from_date <= c.claim_date)"
+                 + " ORDER BY r.from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY)"
+-                + " WHERE c.id = ? AND c.sheet_id = ? AND c.status = 'OPEN'", id, sheetId) == 1;
++                + " WHERE c.id = ? AND c.sheet_id = ? AND c.status = 'OPEN'"
++                + " AND (c.opened_by IS NULL OR c.opened_by <> ?)", id, sheetId, user) == 1;
+     }
+ 
+     /**
+@@ -110,7 +118,7 @@ public class ClaimStore {
+             return ps;
+         }, keys);
+         long id = Objects.requireNonNull(keys.getKey()).longValue();
+-        return new Claim(id, personId, Claim.money(in.cents()), in.date().toString(), in.note(), "DRAFT", null, null);
++        return new Claim(id, personId, Claim.money(in.cents()), in.date().toString(), in.note(), "DRAFT", null, null, null);
+     }
+ 
+     /** Update a claim on the sheet; null when no such claim is on it. */
+@@ -119,6 +127,7 @@ public class ClaimStore {
+         if (was == null) return null;
+         jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
+                 in.cents(), Date.valueOf(in.date()), in.note(), id, sheetId);
+-        return new Claim(id, was.personId(), Claim.money(in.cents()), in.date().toString(), in.note(), was.status(), was.number(), was.due());
++        return new Claim(id, was.personId(), Claim.money(in.cents()), in.date().toString(), in.note(), was.status(), was.number(), was.due(),
++                was.openedBy());
+     }
+ }
+diff --git a/src/main/resources/db/migration/V11__claim_opened_by.sql b/src/main/resources/db/migration/V11__claim_opened_by.sql
+new file mode 100644
+index 0000000..06c63be
+--- /dev/null
++++ b/src/main/resources/db/migration/V11__claim_opened_by.sql
+@@ -0,0 +1,3 @@
++-- Who opened a claim: the signed-in name that moved it from DRAFT to OPEN. NULL while a draft (and
++-- for a claim voided as a draft); kept once set. The user who opened a claim cannot settle it.
++ALTER TABLE claim ADD COLUMN opened_by VARCHAR(200);

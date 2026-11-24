@@ -1,0 +1,64 @@
+{
+  "checkpoint": 13,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp13_four-eyes",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A claim records who opened it; show opened-by on the claim. The user who opened a claim cannot\nsettle it: the settle action is refused with an error on the claim, and the status is unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim records who opened it; show opened-by on the claim. The user who opened a claim cannot\nsettle it: the settle action is refused with an error on the claim, and the status is unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "56cfab0ce884bc5504399bf4fbe148be4c0bc43b",
+  "reset_sha": "",
+  "preagent_sha": "3b63e430099a2c15c4e867fdb178ded1ead028bf",
+  "prev_sha": "3b63e430099a2c15c4e867fdb178ded1ead028bf",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5345710000000001,
+    "input_tokens": 26,
+    "output_tokens": 4405,
+    "cache_read_tokens": 478995,
+    "cache_creation_tokens": 43821,
+    "num_turns": 14,
+    "duration_ms": 128886,
+    "duration_api_ms": 43589,
+    "model": "claude-opus-5-5",
+    "session_id": "027ef96b-d975-4dcf-b630-e6c5320eab52",
+    "stop_reason": "success",
+    "result_text": "Claims now record who opened them, and that person can't settle them. All 4 tests in `bin/e2e` pass.\n\n- **Stored data:** a new migration `V11__claim_opened_by.sql` adds an `opened_by` column to claims. It is empty while a claim is a draft and is filled in when the claim is opened.\n- **Server:**\n  - Opening a claim now saves who opened it, as part of the same step that moves it from DRAFT to OPEN.\n  - When the opener tries to settle the claim, `ChangeClaimStatus` refuses with \"You opened this claim; someone else must settle it.\" The status stays the same and nothing is written to the audit file.\n  - The settle database update also checks that the person settling isn't the opener, so the rule can't be bypassed by acting twice at the same moment.\n- **Front end:** each claim row shows the opener in `claim-opened-by`, blank for claims never opened. A refused settle shows its error in the existing `claim-error` element on that row.\n\nTwo choices the request didn't settle:\n- **Voided claims:** a claim that was opened and then voided keeps its opener. The tests only void drafts, so this case isn't checked.\n- **Name matching:** \"the same user\" means exactly the same signed-in name, so \"Uma\" and \"uma\" count as different people.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5345710000000001,
+        "num_turns": 14,
+        "duration_ms": 128886,
+        "duration_api_ms": 43589,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp13.agent.jsonl",
+  "agent_diff_file": "cp13.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
