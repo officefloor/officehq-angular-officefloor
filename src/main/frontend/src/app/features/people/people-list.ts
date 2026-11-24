@@ -4,6 +4,7 @@ import { PersonClaims } from '../claims/person-claims';
 import { PersonForm } from './person-form';
 import { QuickAdd } from './quick-add';
 import { PasteClaims } from '../claims/paste-claims';
+import { ImportPeople } from './import-people';
 import { GRADES, People, Person, gradeOn } from './people';
 import { Statements } from './statements';
 import { DueTotals } from '../summary/due-totals';
@@ -15,12 +16,13 @@ import { Session, errorMessage } from '../../core/session';
  *  claimed and due-total; and the sheet's claimed-total and due-total. */
 @Component({
   selector: 'app-people-list',
-  imports: [PersonForm, PersonClaims, QuickAdd, PasteClaims],
+  imports: [PersonForm, PersonClaims, QuickAdd, PasteClaims, ImportPeople],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
       <app-person-form #form />
       <app-quick-add />
+      <app-import-people />
       <app-paste-claims />
       <label>
         <input

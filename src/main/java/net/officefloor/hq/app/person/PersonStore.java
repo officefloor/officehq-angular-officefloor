@@ -271,11 +271,16 @@ public class PersonStore {
         return n != null && n > 0;
     }
 
-    public Person add(String sheetId, PersonInput in) throws InvalidPersonException {
+    /** Refuse, writing nothing, a person whose name or contact the add would refuse as in use. */
+    public void checkAdd(String sheetId, PersonInput in) throws InvalidPersonException {
         if (nameInUse(sheetId, in.name(), -1) || aliasInUse(sheetId, in.name()))
             throw new InvalidPersonException(NAME_IN_USE);
         if (usedInTree(sheetId, in.name())) throw new InvalidPersonException(NAME_IN_TREE);
         if (contactInUse(sheetId, in.contact(), -1)) throw new InvalidPersonException(CONTACT_IN_USE);
+    }
+
+    public Person add(String sheetId, PersonInput in) throws InvalidPersonException {
+        checkAdd(sheetId, in);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         try {
             jdbc.update(con -> {

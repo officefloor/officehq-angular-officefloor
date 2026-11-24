@@ -1,0 +1,5 @@
+# POST /api/sheets/{sheetId}/people/import: add a person per pasted line of name,grade,terms,contact;
+# every line is checked first and one bad line refuses the whole import.
+create:
+  class: net.officefloor.hq.app.person.ImportPeople
+  govern: [ transaction ]
