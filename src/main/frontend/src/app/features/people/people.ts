@@ -127,6 +127,7 @@ import { Session } from '../../core/session';
       <app-import-people />
       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
       <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
+      <button type="button" data-testid="export-periods" (click)="exportPeriods()">Export period figures (CSV)</button>
       <label>
         <input
           type="checkbox"
@@ -865,6 +866,19 @@ export class People {
       }
     }
     downloadCsv(lines, 'claims-' + (this.sheetId() || 'sheet') + '.csv');
+  }
+
+  /** Downloads the period figures (people in list order, each person's periods in the order they
+   *  were added) as a CSV file, with the figures as the rows show them. */
+  protected exportPeriods(): void {
+    const all = this.sheets.current()?.people ?? [];
+    const lines = [['person', 'period', 'figure', 'carried']];
+    for (const p of all) {
+      for (const t of p.periodTotals) {
+        lines.push([p.name, t.period, t.dueTotal, t.carried]);
+      }
+    }
+    downloadCsv(lines, 'periods-' + (this.sheetId() || 'sheet') + '.csv');
   }
 
   /** Downloads the person's statement as a CSV file: each claim their last statement binds, oldest
