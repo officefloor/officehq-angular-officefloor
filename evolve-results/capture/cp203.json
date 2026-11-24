@@ -1,0 +1,64 @@
+{
+  "checkpoint": 203,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp203_plan-pause",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A plan can be paused and resumed (buttons on the plan; PLAN_PAUSED and PLAN_RESUMED\nname=<person> start=<plan start>; pausing a paused plan or resuming a running one is refused).\nA plan date on or after the day it was paused and before the day it was resumed is skipped, not\npostponed: generate makes nothing for it and the plan's next dates leave it out (a plan paused and\nnot resumed shows no next dates). Show paused yes/no on the plan.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA plan can be paused and resumed (buttons on the plan; PLAN_PAUSED and PLAN_RESUMED\nname=<person> start=<plan start>; pausing a paused plan or resuming a running one is refused).\nA plan date on or after the day it was paused and before the day it was resumed is skipped, not\npostponed: generate makes nothing for it and the plan's next dates leave it out (a plan paused and\nnot resumed shows no next dates). Show paused yes/no on the plan.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "146b96a547dc52f695b6ffabd023e04114d5dc0b",
+  "reset_sha": "",
+  "preagent_sha": "c166878e02d473b5114c10bffef7aee0a485612d",
+  "prev_sha": "c166878e02d473b5114c10bffef7aee0a485612d",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8436526000000001,
+    "input_tokens": 38,
+    "output_tokens": 10716,
+    "cache_read_tokens": 810103,
+    "cache_creation_tokens": 58395,
+    "num_turns": 19,
+    "duration_ms": 310537,
+    "duration_api_ms": 93914,
+    "model": "claude-opus-5-5",
+    "session_id": "a5b37d1f-698a-47d2-aec5-b7de45a6c5fb",
+    "stop_reason": "success",
+    "result_text": "Plans can now be paused and resumed, and all 4 tests in `bin/e2e` pass.\n\n**What it does**\n- Each plan shows **Pause plan** and **Resume plan** buttons and a `paused` yes/no value.\n- Pausing records the sheet's today as the start of a pause, and resuming records the end. Any plan date on or after the pause day and before the resume day is skipped. Generate makes no claim for it, it isn't counted in \"made\", and it is left out of the next dates. Skipped dates are never made up later.\n- A plan that is paused and not resumed shows no next dates.\n- Pausing a plan that is already paused, or resuming one that is running, is refused. The error appears inside that plan's row and nothing is written. Viewers and archived sheets are refused by the existing guard.\n- Each successful pause or resume writes `PLAN_PAUSED` / `PLAN_RESUMED sheet=\u2026 by=\u2026 name=<person> start=<plan start>` to the audit file.\n\n**Changes**\n- **Stored data:** a new migration, `V99__plan_pause.sql`, adds two columns to `sheet_plan`: `paused`, and `pauses`, which keeps every pause period. A plan can be paused and resumed more than once and each period still applies.\n- **Server:** `Plan.java` now skips paused dates, so generate and the next dates both follow the same rule. There are two new endpoints, `POST /api/sheets/{sheetId}/plans/{planId}/pause` and `/resume`, with their step classes in `app/plan/`. `SheetResponse.PlanRow` now includes `paused`.\n- **Front end:** `sheet-store.ts` gets a new `setPlanPaused`, and `person-plans.ts` gets the buttons, the paused value and an error message for each plan.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8436526000000001,
+        "num_turns": 19,
+        "duration_ms": 310537,
+        "duration_api_ms": 93914,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp203.agent.jsonl",
+  "agent_diff_file": "cp203.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
