@@ -48,7 +48,7 @@ export function roundsHalfUp(c: Claim, policy: string | null): boolean {
   return policy !== null && policy !== '' && (c.roundOn ?? c.date) < policy;
 }
 
-/** What a late charge needs: the sheet's today, its terms in days and its late percent in
+/** What a late charge needs: the sheet's today, its terms in days (no longer read: a claim's due-by is fixed on it) and its late percent in
  *  hundredths of a percent; and the policy date in force (the one set, else the sheet's today),
  *  which decides how each claim's figures round. */
 export interface LateTerms {
@@ -71,10 +71,8 @@ function daysBetween(from: string, to: string): number {
  *  late percent of the figure for every full 30 days it is overdue, rounded as the policy date says; else 0.
  *  It is never bound by a statement: it follows the sheet's today. A correction carries none. */
 export function lateCents(c: Claim, figure: number, late: LateTerms): number {
-  if (isCorrection(c) || late.bp === 0 || !overdue(c, late.terms, late.today) || late.today === null) return 0;
-  const [y, m, d] = c.date.split('-').map(Number);
-  const dueBy = new Date(Date.UTC(y, m - 1, d + late.terms)).toISOString().slice(0, 10);
-  const periods = Math.floor(daysBetween(dueBy, late.today) / 30);
+  if (isCorrection(c) || late.bp === 0 || !overdue(c, late.today) || late.today === null) return 0;
+  const periods = Math.floor(daysBetween(c.dueBy, late.today) / 30);
   return dueCents(figure, late.bp * periods, roundsHalfUp(c, late.policy));
 }
 

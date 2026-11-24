@@ -20,7 +20,7 @@ public class SettingsStore {
         List<Role> roles = jdbc.query("SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name",
                 (rs, i) -> new Role(rs.getString("user_name"), rs.getString("role")), sheetId);
         return new Settings(limit == null ? null : money(limit), roles, money(floor(sheetId)), terms(sheetId),
-                money(latePct(sheetId)), policyDateSet(sheetId), periodNumberingFromSet(sheetId));
+                money(latePct(sheetId)), policyDateSet(sheetId), periodNumberingFromSet(sheetId), gradeTerms(sheetId));
     }
 
     /** The sheet's floor in cents: the least a claim's live due can be (1.00 unless set). */
@@ -43,6 +43,26 @@ public class SettingsStore {
 
     public void setTerms(String sheetId, int days) {
         jdbc.update("UPDATE sheet SET terms_days = ? WHERE id = ?", days, sheetId);
+    }
+
+    /** The terms in days set for grades of the sheet, by grade; a grade not listed uses the sheet's terms. */
+    public java.util.Map<String, Integer> gradeTerms(String sheetId) {
+        java.util.Map<String, Integer> out = new java.util.TreeMap<>();
+        jdbc.query("SELECT grade, terms_days FROM grade_terms WHERE sheet_id = ?",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> out.put(rs.getString("grade"), rs.getInt("terms_days")),
+                sheetId);
+        return out;
+    }
+
+    /** Set a grade's own terms in days; null clears them (the grade then uses the sheet's terms). */
+    public synchronized void setGradeTerms(String sheetId, String grade, Integer days) {
+        if (days == null) {
+            jdbc.update("DELETE FROM grade_terms WHERE sheet_id = ? AND grade = ?", sheetId, grade);
+            return;
+        }
+        int n = jdbc.update("UPDATE grade_terms SET terms_days = ? WHERE sheet_id = ? AND grade = ?", days, sheetId, grade);
+        if (n == 0)
+            jdbc.update("INSERT INTO grade_terms (sheet_id, grade, terms_days) VALUES (?, ?, ?)", sheetId, grade, days);
     }
 
     /** The sheet's late percent in hundredths of a percent (0.00 unless set). */

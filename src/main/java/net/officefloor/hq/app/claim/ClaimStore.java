@@ -19,7 +19,7 @@ public class ClaimStore {
         this.jdbc = jdbc;
     }
 
-    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number,"
+    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by,"
             // the date the claim rounds by: a correction's is the date of the claim it corrects
             + " COALESCE((SELECT o.claim_date FROM claim o WHERE o.sheet_id = c.sheet_id AND o.person_id = c.person_id"
             + " AND o.number = c.corrects_number FETCH FIRST 1 ROW ONLY), c.claim_date) AS round_on";
@@ -28,7 +28,8 @@ public class ClaimStore {
             Claim.money(rs.getLong("amount_cents")), rs.getDate("claim_date").toLocalDate().toString(),
             rs.getString("note"), rs.getString("status"), rs.getString("number"), due(rs.getObject("due_cents", Long.class)),
             rs.getString("opened_by"), rs.getBoolean("stated"), due(rs.getObject("stated_cents", Long.class)),
-            rs.getString("corrects_number"), rs.getDate("round_on").toLocalDate().toString());
+            rs.getString("corrects_number"), rs.getDate("round_on").toLocalDate().toString(),
+            rs.getDate("due_by").toLocalDate().toString());
 
     private static String due(Long cents) {
         return cents == null ? null : Claim.money(cents);
@@ -126,12 +127,32 @@ public class ClaimStore {
                 String.class, sheetId, personId);
     }
 
+    /**
+     * The terms in days of the person's grade in force on {@code date}: the grade's own terms when
+     * set on the sheet, else the sheet's terms.
+     */
+    public int termsFor(String sheetId, long personId, java.time.LocalDate date) {
+        List<String> grades = jdbc.queryForList("SELECT grade FROM person_grade WHERE sheet_id = ? AND person_id = ?"
+                + " AND (from_date IS NULL OR from_date <= ?) ORDER BY from_date DESC NULLS LAST FETCH FIRST 1 ROW ONLY",
+                String.class, sheetId, personId, Date.valueOf(date));
+        String grade = grades.isEmpty()
+                ? jdbc.queryForObject("SELECT grade FROM person WHERE sheet_id = ? AND id = ?", String.class, sheetId, personId)
+                : grades.get(0);
+        List<Integer> own = jdbc.queryForList("SELECT terms_days FROM grade_terms WHERE sheet_id = ? AND grade = ?",
+                Integer.class, sheetId, grade);
+        if (!own.isEmpty()) return own.get(0);
+        List<Integer> sheet = jdbc.queryForList("SELECT terms_days FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return sheet.isEmpty() ? 14 : sheet.get(0);
+    }
+
+    /** Add a claim, fixing its due-by: its date plus the terms of its person's grade in force on that date. */
     public synchronized Claim add(String sheetId, long personId, ClaimInput in) {
+        java.time.LocalDate dueBy = in.date().plusDays(termsFor(sheetId, personId, in.date()));
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, corrects_number, list_seq)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
+                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, corrects_number, due_by, list_seq)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
                     new String[] {"ID"});
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -140,7 +161,8 @@ public class ClaimStore {
             ps.setString(5, in.note());
             ps.setString(6, in.user());
             ps.setObject(7, in.corrects());
-            ps.setString(8, sheetId);
+            ps.setDate(8, Date.valueOf(dueBy));
+            ps.setString(9, sheetId);
             return ps;
         }, keys);
         long id = Objects.requireNonNull(keys.getKey()).longValue();

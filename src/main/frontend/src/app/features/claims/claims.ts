@@ -28,6 +28,9 @@ export interface Claim {
   corrects: string | null;
   /** The date its rounding goes by (yyyy-mm-dd): its own date, or a correction's corrected claim's date. */
   roundOn: string;
+  /** The claim's due-by (yyyy-mm-dd), fixed when it was created: its date plus the terms of its
+   *  person's grade in force on that date. It does not move when the terms or its date change. */
+  dueBy: string;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
@@ -65,15 +68,9 @@ export function isCorrection(c: Claim): boolean {
   return c.amount.startsWith('-');
 }
 
-/** The claim's due-by (yyyy-mm-dd): its date plus the terms in days. */
-export function dueBy(date: string, terms: number): string {
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + terms)).toISOString().slice(0, 10);
-}
-
 /** True when the claim is OPEN or PENDING and its due-by is before the sheet's today. */
-export function overdue(c: Claim, terms: number, today: string | null): boolean {
-  return isOpen(c) && today !== null && dueBy(c.date, terms) < today;
+export function overdue(c: Claim, today: string | null): boolean {
+  return isOpen(c) && today !== null && c.dueBy < today;
 }
 
 /** A shown amount ("12.34", "-1.50") in whole cents. */

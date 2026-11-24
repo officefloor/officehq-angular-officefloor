@@ -26,6 +26,8 @@ export interface SheetSettings {
   /** The period numbering from-date (yyyy-mm-dd), blank when off: while the sheet's today is on or
    *  after it, an opened claim is numbered within its period. */
   periodNumberingFrom: string;
+  /** The terms in days set for grades, by grade; a grade not listed uses the sheet's terms. */
+  gradeTerms: Record<string, number>;
 }
 
 /** The terms a sheet starts with, in days. */
@@ -60,6 +62,8 @@ export class Settings {
   readonly terms = signal<number | null>(null);
   /** The terms in days, the starting terms until read. */
   readonly termsDays = computed(() => this.terms() ?? DEFAULT_TERMS);
+  /** The terms in days set per grade; a grade not listed uses the sheet's terms. Null until read. */
+  readonly gradeTerms = signal<Record<string, number> | null>(null);
   /** The late percent with two decimals; null until read. */
   readonly latePct = signal<string | null>(null);
   /** The policy date as set; '' when unset, null until read. */
@@ -94,6 +98,7 @@ export class Settings {
     this.roles.set(s.roles);
     this.floor.set(s.floor);
     this.terms.set(s.terms);
+    this.gradeTerms.set(s.gradeTerms ?? {});
     this.latePct.set(s.latePct);
     this.policyDate.set(s.policyDate ?? '');
     this.periodNumberingFrom.set(s.periodNumberingFrom ?? '');
@@ -105,6 +110,7 @@ export class Settings {
     this.roles.set([]);
     this.floor.set(null);
     this.terms.set(null);
+    this.gradeTerms.set(null);
     this.latePct.set(null);
     this.policyDate.set(null);
     this.periodNumberingFrom.set(null);

@@ -326,7 +326,6 @@ export class PeopleList {
   private readonly overdues = computed(() => {
     const rates = this.rates.list();
     const floor = this.settings.floorCents();
-    const terms = this.settings.termsDays();
     const late = this.settings.late();
     const today = this.session.today();
     const byPerson = this.claims.byPerson();
@@ -336,7 +335,7 @@ export class PeopleList {
       let count = 0;
       let sum = 0;
       for (const c of byPerson.get(p.id) ?? []) {
-        if (!counts(c, held) || !overdue(c, terms, today)) continue;
+        if (!counts(c, held) || !overdue(c, today)) continue;
         count++;
         sum += claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
       }

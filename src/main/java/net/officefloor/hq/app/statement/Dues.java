@@ -36,12 +36,12 @@ final class Dues {
     }
 
     /** The late charge in cents on a claim whose figure is {@code figure}: when it is OPEN or PENDING and past its
-     *  due-by (its date plus the terms) on {@code today}, the late percent (hundredths of a percent)
+     *  due-by (fixed when it was created) on {@code today}, the late percent (hundredths of a percent)
      *  of the figure for every full 30 days it is overdue, rounded as the policy date says; else 0. */
     static long late(Claim c, Long figure, LocalDate today, int terms, long lateBp, LocalDate policy) {
         if (correction(c)) return 0;
         if (figure == null || today == null || lateBp == 0 || !("OPEN".equals(c.status()) || "PENDING".equals(c.status()))) return 0;
-        LocalDate dueBy = LocalDate.parse(c.date()).plusDays(terms);
+        LocalDate dueBy = LocalDate.parse(c.dueBy());
         if (!dueBy.isBefore(today)) return 0;
         long periods = ChronoUnit.DAYS.between(dueBy, today) / 30;
         return round(c, policy, figure * lateBp * periods);

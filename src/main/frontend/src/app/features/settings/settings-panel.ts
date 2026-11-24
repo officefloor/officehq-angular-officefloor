@@ -1,6 +1,7 @@
 import { Component, inject, linkedSignal, signal } from '@angular/core';
 import { errorMessage } from '../../core/session';
 import { Settings } from './settings';
+import { GRADES } from '../people/people';
 
 const MONEY = /^\d+(\.\d{1,2})?$/;
 const DAYS = /^\d{1,4}$/;
@@ -41,6 +42,17 @@ const ROLES = ['clerk', 'steward'];
           [value]="terms()"
           (input)="onTerms($event)"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-terms-' + g">Terms for grade {{ g }} (days; blank: the sheet's terms)</label>
+          <input
+            [id]="'setting-terms-' + g"
+            [attr.data-testid]="'setting-terms-' + g"
+            (focus)="focused = 'terms-' + g"
+            inputmode="numeric"
+            [value]="gradeTerms()[g] ?? ''"
+            (input)="onGradeTerms(g, $event)"
+          />
+        }
         <label for="setting-late-pct">Late percent (added per full 30 days overdue)</label>
         <input
           id="setting-late-pct"
@@ -90,6 +102,15 @@ const ROLES = ['clerk', 'steward'];
         Terms in force (days):
         <span data-testid="setting-terms-current">{{ settings.pending() ? '' : (settings.terms() ?? '') }}</span>
       </p>
+
+      @for (g of grades; track g) {
+        <p>
+          Terms for grade {{ g }} (days; blank: the sheet's terms):
+          <span [attr.data-testid]="'setting-terms-' + g + '-current'">{{
+            settings.pending() ? '' : (settings.gradeTerms()?.[g] ?? '')
+          }}</span>
+        </p>
+      }
 
       <p>
         Late percent in force:
@@ -158,6 +179,9 @@ export class SettingsPanel {
   protected readonly limit = signal('');
   protected readonly floor = signal('');
   protected readonly terms = signal('');
+  protected readonly grades = GRADES;
+  /** The terms typed per grade. */
+  protected readonly gradeTerms = signal<Record<string, string>>({});
   protected readonly latePct = signal('');
   /** The policy date typed; shows the one in force until typed into. */
   protected readonly policyDate = linkedSignal(() => this.settings.policyDate() ?? '');
@@ -188,6 +212,13 @@ export class SettingsPanel {
   protected onTerms(e: Event): void {
     this.terms.set((e.target as HTMLInputElement).value);
     this.edited.add('terms');
+    this.settingsError.set('');
+  }
+
+  protected onGradeTerms(grade: string, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.gradeTerms.update((t) => ({ ...t, [grade]: value }));
+    this.edited.add('terms-' + grade);
     this.settingsError.set('');
   }
 
@@ -224,7 +255,7 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'floor', 'terms', 'late-pct', 'policy-date', 'period-numbering-from'].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), 'late-pct', 'policy-date', 'period-numbering-from'].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const terms = this.terms().trim();
@@ -242,6 +273,13 @@ export class SettingsPanel {
     if (keys.includes('terms') && !DAYS.test(terms)) {
       this.settingsError.set('Enter terms as a whole number of days, 0 or more.');
       return;
+    }
+    for (const g of GRADES) {
+      const t = (this.gradeTerms()[g] ?? '').trim();
+      if (keys.includes('terms-' + g) && t && !DAYS.test(t)) {
+        this.settingsError.set(`Enter terms for grade ${g} as a whole number of days, 0 or more, or leave them blank.`);
+        return;
+      }
     }
     if (keys.includes('late-pct') && !MONEY.test(latePct)) {
       this.settingsError.set('Enter a late percent of 0.00 or more, with up to two decimals.');
@@ -263,6 +301,7 @@ export class SettingsPanel {
       'policy-date': policyDate,
       'period-numbering-from': periodNumberingFrom,
     };
+    for (const g of GRADES) values['terms-' + g] = (this.gradeTerms()[g] ?? '').trim();
     this.busy.set(true);
     try {
       for (const key of keys) {

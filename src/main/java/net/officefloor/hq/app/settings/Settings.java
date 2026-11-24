@@ -9,7 +9,8 @@ import java.util.List;
  *  share of its figure for every full 30 days it is overdue, and the policy date (yyyy-mm-dd; blank
  *  when unset, the sheet's today then serving): a claim dated before it rounds half up, one on or
  *  after it half to even, and the period numbering from-date (yyyy-mm-dd; blank when off): while the
- *  sheet's today is on or after it, an opened claim is numbered within its period. */
+ *  sheet's today is on or after it, an opened claim is numbered within its period, and the terms in
+ *  days set for each grade (a grade not listed uses the sheet's terms). */
 public record Settings(String clerkLimit, List<Role> roles, String floor, int terms, String latePct,
-        String policyDate, String periodNumberingFrom) {
+        String policyDate, String periodNumberingFrom, java.util.Map<String, Integer> gradeTerms) {
 }
