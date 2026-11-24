@@ -260,6 +260,14 @@ import { Session } from '../../core/session';
               >
                 Export statement
               </button>
+              <button
+                type="button"
+                data-testid="person-export"
+                [attr.aria-label]="'Download row of ' + p.name + ' as CSV'"
+                (click)="exportPerson(p)"
+              >
+                Export row
+              </button>
               @if (col('retired')) {— retired <span data-testid="person-retired">{{ p.retired }}</span>}
               @if (p.retired === 'yes') {from }<span data-testid="person-retired-from">{{ p.retiredFrom }}</span>
               <label [for]="'person-retire-date-' + p.id">Retire from</label>
@@ -935,6 +943,27 @@ export class People {
       }
     }
     downloadCsv(lines, 'statement-' + (this.sheetId() || 'sheet') + '-' + p.name + '.csv');
+  }
+
+  /** Downloads the person's row as a CSV file: one line per cell, with the value as the row shows it. */
+  protected exportPerson(p: PersonDto): void {
+    this.setRowError(p.id, '');
+    this.setPatronError(p.id, '');
+    const q = this.sheets.current()?.people.find((x) => x.id === p.id) ?? p;
+    const lines = [
+      ['cell', 'value'],
+      ['person-name', q.name + ' (' + q.grade + ')'],
+      ['person-grade', q.grade],
+      ['person-claimed', String(q.claimed)],
+      ['person-due-total', String(q.dueTotal)],
+      ['person-statement-count', String(q.statementCount)],
+      ['person-overdue-total', String(q.overdueTotal)],
+      ['person-hold', q.hold],
+      ['person-retired', q.retired],
+      ['person-aliases', q.aliases],
+      ['person-score', this.scoreOf(q.scoreSettledTotal, q.overdueCount)],
+    ];
+    downloadCsv(lines, 'person-' + (this.sheetId() || 'sheet') + '-' + q.name + '.csv');
   }
 
   protected onSortBy(e: Event): void {
