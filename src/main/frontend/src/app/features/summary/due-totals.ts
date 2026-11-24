@@ -148,6 +148,34 @@ export class DueTotals {
     return out;
   });
 
+  /** Each person's due figures in cents of their OPEN and PENDING claims that count, split by the
+   *  claim's age on the sheet's today (days from its date): 0 to 30 (a claim dated after today
+   *  included), 31 to 60, and 61 or more. A claim with no figure adds nothing. */
+  readonly agedByPerson = computed(() => {
+    const rates = this.rates.list();
+    const floor = this.settings.floorOn();
+    const late = this.settings.late();
+    const today = this.session.today();
+    const byPerson = this.claims.byPerson();
+    const held = this.people.holdsById();
+    const retired = this.people.retiredById();
+    const from30 = today ? addDays(today, -30) : null;
+    const from60 = today ? addDays(today, -60) : null;
+    const out = new Map<number, { d30: number; d60: number; d61: number }>();
+    for (const p of this.people.list()) {
+      const aged = { d30: 0, d60: 0, d61: 0 };
+      for (const c of byPerson.get(p.id) ?? []) {
+        if (!isOpen(c) || !counts(c, held, today, retired)) continue;
+        const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
+        if (from30 === null || from60 === null || c.date >= from30) aged.d30 += cents;
+        else if (c.date >= from60) aged.d60 += cents;
+        else aged.d61 += cents;
+      }
+      out.set(p.id, aged);
+    }
+    return out;
+  });
+
   /** The sheet's overdue count (everyone's added up) and overdue-total in cents (everyone's
    *  figure added up, trimmed — see {@link trimmedSum}). */
   readonly sheetOverdue = computed(() => {

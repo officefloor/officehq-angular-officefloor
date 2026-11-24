@@ -40,6 +40,9 @@ import { Session, errorMessage } from '../../core/session';
             <th scope="col">Terms</th>
             <th scope="col">Claimed</th>
             <th scope="col">Due</th>
+            <th scope="col">Due aged 0–30 days</th>
+            <th scope="col">Due aged 31–60 days</th>
+            <th scope="col">Due aged 61+ days</th>
             @for (pd of periods.list(); track pd.name) {
               <th scope="col">Due in {{ pd.name }}</th>
             }
@@ -77,6 +80,9 @@ import { Session, errorMessage } from '../../core/session';
               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
               <td data-testid="person-claimed">{{ claimed(p.id) }}</td>
               <td data-testid="person-due-total">{{ dueTotal(p.id) }}</td>
+              <td data-testid="person-aged-0-30">{{ money(agedOf(p.id).d30) }}</td>
+              <td data-testid="person-aged-31-60">{{ money(agedOf(p.id).d60) }}</td>
+              <td data-testid="person-aged-61">{{ money(agedOf(p.id).d61) }}</td>
               @for (pd of periods.list(); track pd.name) {
                 <td [attr.data-testid]="'person-period-' + pd.name + '-due-total'">{{ periodTotals.personPeriodShown(pd, p.id) }}</td>
               }
@@ -527,6 +533,13 @@ export class PeopleList {
 
   /** The sheet's overdue count and overdue-total: everyone's added up. */
   protected readonly overdueRollup = inject(DueTotals).sheetOverdue;
+
+  /** Each person's due of OPEN and PENDING claims that count, split by age, in cents. */
+  private readonly aged = inject(DueTotals).agedByPerson;
+
+  protected agedOf(personId: number): { d30: number; d60: number; d61: number } {
+    return this.aged().get(personId) ?? { d30: 0, d60: 0, d61: 0 };
+  }
 
   protected overdueOf(personId: number): { count: number; cents: number } {
     return this.overdues().get(personId) ?? { count: 0, cents: 0 };
