@@ -245,6 +245,14 @@ import { ColumnPrefs, PERSON_COLUMNS, PersonColumn } from '../../core/column-pre
               >
                 Cancel statement
               </button>
+              <button
+                type="button"
+                data-testid="person-export-statement"
+                [attr.aria-label]="'Download statement of ' + p.name + ' as CSV'"
+                (click)="exportStatement(p)"
+              >
+                Export statement
+              </button>
               @if (col('retired')) {— retired <span data-testid="person-retired">{{ p.retired }}</span>}
               @if (p.retired === 'yes') {from }<span data-testid="person-retired-from">{{ p.retiredFrom }}</span>
               <label [for]="'person-retire-date-' + p.id">Retire from</label>
@@ -782,6 +790,21 @@ export class People {
       }
     }
     downloadCsv(lines, 'claims-' + (this.sheetId() || 'sheet') + '.csv');
+  }
+
+  /** Downloads the person's statement as a CSV file: each claim their last statement binds, oldest
+   *  first, with its bound figure as the claim shows it. */
+  protected exportStatement(p: PersonDto): void {
+    this.setRowError(p.id, '');
+    this.setPatronError(p.id, '');
+    const person = this.sheets.current()?.people.find((q) => q.id === p.id) ?? p;
+    const lines = [['number', 'date', 'amount', 'figure', 'status']];
+    for (const c of [...person.claims].reverse()) {
+      if (c.stated === 'yes') {
+        lines.push([c.number, c.date, c.amount, c.due, c.status]);
+      }
+    }
+    downloadCsv(lines, 'statement-' + (this.sheetId() || 'sheet') + '-' + p.name + '.csv');
   }
 
   protected onSortBy(e: Event): void {
