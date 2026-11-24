@@ -1,0 +1,64 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, effect, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { Session } from '../../core/session';
+
+export interface Period {
+  name: string;
+  /** yyyy-mm-dd, inclusive. */
+  from: string;
+  /** yyyy-mm-dd, inclusive. */
+  to: string;
+}
+
+/** The period whose dates contain the date; undefined when none does. */
+export function periodOf(periods: Period[], date: string): Period | undefined {
+  return periods.find((p) => p.from <= date && date <= p.to);
+}
+
+/** The active sheet's periods, by from-date; re-read on every sheet load. */
+@Injectable({ providedIn: 'root' })
+export class Periods {
+  private readonly http = inject(HttpClient);
+  private readonly session = inject(Session);
+  private seq = 0;
+
+  readonly list = signal<Period[]>([]);
+
+  constructor() {
+    effect(() => {
+      const id = this.session.sheetId();
+      this.session.loads();
+      void this.reload(id);
+    });
+  }
+
+  private url(sheet: string): string {
+    return `/api/sheets/${encodeURIComponent(sheet)}/periods`;
+  }
+
+  private async reload(sheet: string | null): Promise<void> {
+    const seq = ++this.seq;
+    this.list.set([]);
+    if (!sheet) return;
+    try {
+      const periods = await firstValueFrom(this.http.get<Period[]>(this.url(sheet)));
+      if (seq === this.seq) this.list.set(periods);
+    } catch {
+      /* the list stays empty; the next load tries again */
+    }
+  }
+
+  async add(name: string, from: string, to: string): Promise<void> {
+    const sheet = this.session.sheetId();
+    if (!sheet) throw new Error('No sheet loaded.');
+    const p = await firstValueFrom(
+      this.http.post<Period>(this.url(sheet), { name, from, to, user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) =>
+        [...l.filter((x) => x.name !== p.name), p].sort((a, b) => a.from.localeCompare(b.from)),
+      );
+    }
+  }
+}

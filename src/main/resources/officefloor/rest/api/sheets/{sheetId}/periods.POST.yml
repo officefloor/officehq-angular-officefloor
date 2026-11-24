@@ -1,0 +1,5 @@
+# POST /api/sheets/{sheetId}/periods: add a period (a name unique on the sheet, from and to dates
+# inclusive, overlapping no other period).
+add:
+  class: net.officefloor.hq.app.period.AddPeriod
+  govern: [ transaction ]

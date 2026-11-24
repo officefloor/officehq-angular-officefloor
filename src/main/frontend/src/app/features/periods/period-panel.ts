@@ -1,0 +1,118 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import { errorMessage } from '../../core/session';
+import { Claims, counts, money } from '../claims/claims';
+import { People } from '../people/people';
+import { Rates, claimDueCents } from '../rates/rates';
+import { Periods, periodOf } from './periods';
+
+/** The sheet's periods with each one's due-total, and the form that adds a period. */
+@Component({
+  selector: 'app-period-panel',
+  template: `
+    <section aria-labelledby="periods-heading">
+      <h2 id="periods-heading">Periods</h2>
+      <form (submit)="submit($event)" aria-label="Add period">
+        <label for="period-form-name">Name</label>
+        <input id="period-form-name" data-testid="period-form-name" [value]="name()" (input)="name.set(value($event)); error.set('')" />
+        <label for="period-form-from">From</label>
+        <input id="period-form-from" data-testid="period-form-from" type="date" [value]="from()" (input)="from.set(value($event)); error.set('')" />
+        <label for="period-form-to">To</label>
+        <input id="period-form-to" data-testid="period-form-to" type="date" [value]="to()" (input)="to.set(value($event)); error.set('')" />
+        <button type="submit" data-testid="period-form-submit" [disabled]="busy()">Add period</button>
+        @if (error()) {
+          <p role="alert" data-testid="period-form-error">{{ error() }}</p>
+        }
+      </form>
+      <table data-testid="period-list">
+        <caption>Periods and the due of the claims that count in each</caption>
+        <thead>
+          <tr>
+            <th scope="col">Period</th>
+            <th scope="col">From</th>
+            <th scope="col">To</th>
+            <th scope="col">Due total</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of periods.list(); track p.name) {
+            <tr [attr.data-testid]="'period-row-' + p.name">
+              <th scope="row" data-testid="period-name">{{ p.name }}</th>
+              <td data-testid="period-from">{{ p.from }}</td>
+              <td data-testid="period-to">{{ p.to }}</td>
+              <td data-testid="period-due-total">{{ dueTotal(p.name) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </section>
+  `,
+})
+export class PeriodPanel {
+  protected readonly periods = inject(Periods);
+  private readonly claims = inject(Claims);
+  private readonly people = inject(People);
+  private readonly rates = inject(Rates);
+  protected readonly name = signal('');
+  protected readonly from = signal('');
+  protected readonly to = signal('');
+  protected readonly error = signal('');
+  protected readonly busy = signal(false);
+
+  /** Each period's due-total in cents: the due figures of the claims that count (OPEN and SETTLED)
+   *  whose date falls in it; a claim with no figure adds nothing. */
+  private readonly dueTotals = computed(() => {
+    const periods = this.periods.list();
+    const rates = this.rates.list();
+    const grades = new Map(this.people.list().map((p) => [p.id, p.grade]));
+    const out = new Map<string, number>(periods.map((p) => [p.name, 0]));
+    for (const c of this.claims.list()) {
+      if (!counts(c)) continue;
+      const period = periodOf(periods, c.date);
+      const grade = grades.get(c.personId);
+      if (!period || grade === undefined) continue;
+      const cents = claimDueCents(c, grade, rates);
+      if (cents !== undefined) out.set(period.name, (out.get(period.name) ?? 0) + cents);
+    }
+    return out;
+  });
+
+  protected dueTotal(name: string): string {
+    return money(this.dueTotals().get(name) ?? 0);
+  }
+
+  protected value(e: Event): string {
+    return (e.target as HTMLInputElement).value;
+  }
+
+  protected async submit(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy()) return;
+    this.error.set('');
+    const name = this.name().trim();
+    const from = this.from().trim();
+    const to = this.to().trim();
+    if (!name) {
+      this.error.set('Enter a name.');
+      return;
+    }
+    if (!from || !to) {
+      this.error.set('Enter a from-date and a to-date.');
+      return;
+    }
+    if (from > to) {
+      this.error.set('The from-date must be on or before the to-date.');
+      return;
+    }
+    this.busy.set(true);
+    try {
+      await this.periods.add(name, from, to);
+      this.name.set('');
+      this.from.set('');
+      this.to.set('');
+    } catch (err) {
+      this.error.set(errorMessage(err, 'Could not add the period.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}

@@ -1,6 +1,7 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { errorMessage } from '../../core/session';
 import { Rates, claimDueCents } from '../rates/rates';
+import { Periods, periodOf } from '../periods/periods';
 import { Claim, ClaimAction, Claims, money } from './claims';
 
 const AMOUNT = /^\d+(\.\d{1,2})?$/;
@@ -53,6 +54,7 @@ const AMOUNT = /^\d+(\.\d{1,2})?$/;
           <span data-testid="claim-amount">{{ c.amount }}</span>
           <span data-testid="claim-date">{{ c.date }}</span>
           <span data-testid="claim-due">{{ due(c) }}</span>
+          <span data-testid="claim-period">{{ period(c) }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           <span data-testid="claim-stated" [attr.aria-label]="c.stated ? 'Stated' : 'Not stated'">{{
             c.stated ? 'yes' : 'no'
@@ -116,6 +118,7 @@ export class PersonClaims {
   readonly personName = input.required<string>();
   readonly grade = input.required<string>();
   private readonly rates = inject(Rates);
+  private readonly periods = inject(Periods);
 
   protected readonly list = computed(() => this.claims.byPerson().get(this.personId()) ?? []);
   protected readonly amount = signal('');
@@ -147,6 +150,11 @@ export class PersonClaims {
   protected due(c: Claim): string {
     const cents = claimDueCents(c, this.grade(), this.rates.list());
     return cents === undefined ? 'n/a' : money(cents);
+  }
+
+  /** The name of the period whose dates contain the claim's date; empty when none does. */
+  protected period(c: Claim): string {
+    return periodOf(this.periods.list(), c.date)?.name ?? '';
   }
 
   protected value(e: Event): string {

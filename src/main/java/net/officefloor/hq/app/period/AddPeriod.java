@@ -1,0 +1,22 @@
+package net.officefloor.hq.app.period;
+
+import net.officefloor.hq.app.Audit;
+import net.officefloor.hq.app.sheet.SheetStore;
+import net.officefloor.web.ObjectResponse;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+
+/** POST /api/sheets/{sheetId}/periods: add a period (unique name, no overlap) and return it. */
+public class AddPeriod {
+    public void add(@PathVariable("sheetId") String sheetId, @RequestBody PeriodRequest request,
+            SheetStore sheets, PeriodStore store, Audit audit, ObjectResponse<Period> response)
+            throws InvalidPeriodException {
+        PeriodInput in = PeriodInput.of(request);
+        String sheet = sheetId == null ? "" : sheetId.trim();
+        if (sheets.today(sheet) == null) throw new InvalidPeriodException("Load the sheet first.");
+        Period saved = store.add(sheet, in);
+        audit.change("PERIOD_ADDED", sheet, in.user(), "period=" + saved.name(), "from=" + saved.from(),
+                "to=" + saved.to());
+        response.send(saved);
+    }
+}

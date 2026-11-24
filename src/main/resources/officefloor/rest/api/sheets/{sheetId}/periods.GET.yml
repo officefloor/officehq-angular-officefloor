@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/periods: the sheet's periods, by from-date.
+list:
+  class: net.officefloor.hq.app.period.ListPeriods
+  govern: [ readonly-transaction ]
