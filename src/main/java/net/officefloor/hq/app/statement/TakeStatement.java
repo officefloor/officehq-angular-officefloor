@@ -33,6 +33,7 @@ public class TakeStatement {
     public void take(@Val Sheet sheet, @Val Person person, @Val StatementAsOf asOf, ClaimRepository claims,
             RateRepository rates, StatementRepository statements, SheetHistoryRepository history,
             net.officefloor.hq.app.history.SheetHistories histories,
+            net.officefloor.hq.app.person.PersonRepository people,
             Out<Statement> statementOut) throws StatementRefusedException {
         LocalDate today = sheet.getToday();
         LocalDate date = asOf.date() == null ? today : asOf.date();
@@ -46,6 +47,7 @@ public class TakeStatement {
         Person basisPerson = person;
         List<Claim> basisClaims = theirs;
         List<Rate> basisRates = rates.findInForce(sheet.getId());
+        List<Person> basisPeople = people.findBySheetIdOrderByPositionAscIdAsc(sheet.getId());
         if (date.isBefore(today)) {
             SheetHistory held = history.findFirstBySheetIdAndHeldOnLessThanEqualOrderByIdDesc(sheet.getId(), date)
                     .orElseThrow(() -> new StatementRefusedException(
@@ -56,6 +58,7 @@ public class TakeStatement {
                 throw new StatementRefusedException(person.getName() + " was not on the sheet on " + date + ".");
             }
             basisSheet = state.sheet;
+            basisPeople = state.people;
             basisSheet.setToday(date); // the as-of date stands in for the sheet's today
             basisClaims = state.claimsOf(person.getId());
             basisRates = new java.util.ArrayList<>(state.rates);
@@ -63,7 +66,8 @@ public class TakeStatement {
         }
 
         String dueTotal = PersonResponse.from(basisPerson, basisClaims, basisRates, basisSheet, List.of(), List.of())
-                .withCap(basisSheet.getCap()).dueTotal();
+                .withCap(basisSheet.getCap(), net.officefloor.hq.app.sheet.SheetResponse.cutTotals(basisSheet, basisPeople)
+                        .getOrDefault(basisPerson.getId(), BigDecimal.ZERO)).dueTotal();
         Map<Long, BigDecimal> figures = new HashMap<>();
         for (Claim claim : basisClaims) {
             if (claim.countsFor(basisPerson, date)) {

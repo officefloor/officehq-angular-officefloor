@@ -133,7 +133,7 @@ export interface PersonDto {
   patrons: string;
   /** The patrons' settled figures over their SETTLED claims dated within the 90 days up to the sheet's today (0.00 with none). */
   backing: string;
-  /** How far the sum of their due figures is above the sheet's cap (0.00 when not). */
+  /** How far the sum of their due figures is above the sheet's cap less their cut total (not below 0.00; 0.00 when not). */
   excess: string;
   /** The person's due-total for each of the sheet's periods, by from-date (fixed once closed). */
   periodTotals: PersonPeriodTotalDto[];

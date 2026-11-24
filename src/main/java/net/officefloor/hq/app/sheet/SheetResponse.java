@@ -183,7 +183,10 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
                 .map(p -> PersonResponse.from(p, byPerson.getOrDefault(p.getId(), List.of()), rates, sheet,
                         statementsOf.getOrDefault(p.getId(), List.of()), periods))
                 .toList(), people, claims, today).stream()
-                .map(p -> p.withCap(sheet.getCap()))
+                .toList();
+        Map<Long, BigDecimal> cutsOf = cutTotals(pools(sheet, people));
+        shown = shown.stream()
+                .map(p -> p.withCap(sheet.getCap(), cutsOf.getOrDefault(p.id(), BigDecimal.ZERO)))
                 .toList();
         Map<Long, PersonResponse> byId = shown.stream()
                 .collect(Collectors.toMap(PersonResponse::id, p -> p));
@@ -338,6 +341,26 @@ public record SheetResponse(String id, String today, List<PersonResponse> people
      *  ("pool-&lt;name&gt;" for a pool as the member, else the person's id). */
     public static String cutKey(PoolRow pool, PoolMemberRow m) {
         return pool.name() + "\n" + (m.memberPool().isEmpty() ? String.valueOf(m.personId()) : "pool-" + m.memberPool());
+    }
+
+    /** Each person's cut total: their cuts added up across every pool they are a member of (a pool
+     *  showing no cuts adds nothing), by person id. */
+    public static Map<Long, BigDecimal> cutTotals(List<PoolRow> pools) {
+        Map<Long, BigDecimal> out = new java.util.HashMap<>();
+        for (PoolRow pool : pools) {
+            for (PoolMemberRow m : pool.members()) {
+                if (!m.memberPool().isEmpty() || m.cut().isEmpty()) {
+                    continue;
+                }
+                out.merge(m.personId(), new BigDecimal(m.cut()), BigDecimal::add);
+            }
+        }
+        return out;
+    }
+
+    /** As {@link #cutTotals(List)} for the {@code sheet}'s pools among {@code people}. */
+    public static Map<Long, BigDecimal> cutTotals(Sheet sheet, List<Person> people) {
+        return cutTotals(pools(sheet, people));
     }
 
     private static final BigDecimal FULL_SHARE = new BigDecimal("100.00");

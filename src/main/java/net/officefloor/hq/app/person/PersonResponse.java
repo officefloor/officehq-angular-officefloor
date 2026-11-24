@@ -26,7 +26,7 @@ import net.officefloor.hq.app.statement.Statement;
  *  it is overdue. patrons are the names of the people they named as patrons (sorted, comma and
  *  space separated) and backing the sum of those patrons' recent SETTLED claims' frozen figures (see
  *  {@link #withPatrons}). excess is how far the sum of their due figures is above the sheet's
- *  cap in force on its today (0.00 when not, see {@link #withCap}). terms are the person's own terms in days ("" when none). periodTotals are their due-totals for each of the
+ *  cap in force on its today less their cut total (0.00 when not, see {@link #withCap}). terms are the person's own terms in days ("" when none). periodTotals are their due-totals for each of the
  *  sheet's periods (see {@link #withPeriodTotals}). active is yes when they have an OPEN or PENDING
  *  claim that counts dated within the 30 days up to and including the sheet's today, else no.
  *  aged0to30, aged31to60 and aged61 split the due of their OPEN and PENDING claims that count by
@@ -196,20 +196,21 @@ public record PersonResponse(long id, String name, String grade, long version, S
         return out;
     }
 
-    /** The person with their due-total held to the sheet's {@code cap} (null: no cap): above it, the
-     *  due-total shows the cap and excess the difference; otherwise excess is 0.00. An n/a due-total
-     *  is not capped. */
-    public PersonResponse withCap(BigDecimal cap) {
+    /** The person with their due-total held to the sheet's {@code cap} (null: no cap) less their
+     *  {@code cutTotal} (not below 0.00): above that limit, the due-total shows the limit and excess what
+     *  the due-total exceeds it by; otherwise excess is 0.00. An n/a due-total is not capped. */
+    public PersonResponse withCap(BigDecimal cap, BigDecimal cutTotal) {
         if (cap == null || "n/a".equals(dueTotal)) {
             return this;
         }
+        BigDecimal limit = cap.subtract(cutTotal == null ? BigDecimal.ZERO : cutTotal).max(BigDecimal.ZERO);
         BigDecimal sum = new BigDecimal(dueTotal);
-        if (sum.compareTo(cap) <= 0) {
+        if (sum.compareTo(limit) <= 0) {
             return this;
         }
-        return new PersonResponse(id, name, grade, version, claimed, claims, cap.setScale(2).toPlainString(),
+        return new PersonResponse(id, name, grade, version, claimed, claims, limit.setScale(2).toPlainString(),
                 statementCount, statedTotal, statementDate, retired, retiredFrom, hold, overdueCount, overdueTotal,
-                patrons, backing, holds, sum.subtract(cap).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal);
+                patrons, backing, holds, sum.subtract(limit).setScale(2).toPlainString(), periodTotals, terms, active, aged0to30, aged31to60, aged61, settledTotal, openTotal, contact, aliases, origin, retirements, tags, snapshots, statementLines, flag, approver, scoreSettledTotal);
     }
 
     /** {@code claims} are the person's claims, newest first; {@code rates} are the sheet's rates;
