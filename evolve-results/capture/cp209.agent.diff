@@ -1,0 +1,99 @@
+diff --git a/src/main/frontend/src/app/core/sheet-store.ts b/src/main/frontend/src/app/core/sheet-store.ts
+index bc831ab..d1321bf 100644
+--- a/src/main/frontend/src/app/core/sheet-store.ts
++++ b/src/main/frontend/src/app/core/sheet-store.ts
+@@ -651,6 +651,9 @@ export interface ConsolidatedDto {
+ export class SheetStore {
+   private readonly http = inject(HttpClient);
+   readonly current = signal<SheetDto | null>(null);
++  /** The ids of the people this screen added (add person, quick add) since the sheet was last
++   *  loaded: a restricted user still sees on the list the people they just added, until a re-load. */
++  readonly addedHere = signal<ReadonlySet<number>>(new Set());
+   /** The active sheet's today, never the real clock; '' when no sheet is loaded. */
+   readonly today = computed(() => this.current()?.today ?? '');
+   /** The ids of the claims selected (ticked) for a bulk action. */
+@@ -713,6 +716,7 @@ export class SheetStore {
+     );
+     if (mine === this.seq) {
+       this.current.set(sheet);
++      this.addedHere.set(new Set());
+       this.shownAsOf.set(asOf);
+     }
+   }
+@@ -755,6 +759,7 @@ export class SheetStore {
+     await this.apply(
+       this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/people`, person),
+     );
++    this.noteAdded(sheet);
+   }
+ 
+   /** Change a person on the active sheet. Rejects when refused (empty name, unknown person), and
+@@ -955,6 +960,7 @@ export class SheetStore {
+     await this.apply(
+       this.http.post<SheetDto>(`/api/sheets/${encodeURIComponent(sheet.id)}/quick-claims`, { name, amount }),
+     );
++    this.noteAdded(sheet);
+   }
+ 
+   /** Change a claim's amount, date and note. Rejects when refused. */
+@@ -1720,6 +1726,15 @@ export class SheetStore {
+     return sheet;
+   }
+ 
++  /** Remember the people on the current sheet that were not on {@code before}. */
++  private noteAdded(before: SheetDto): void {
++    const after = this.current();
++    if (!after || after.id !== before.id) return;
++    const had = new Set((before.people ?? []).map((p) => p.id));
++    const added = (after.people ?? []).filter((p) => !had.has(p.id)).map((p) => p.id);
++    if (added.length > 0) this.addedHere.set(new Set([...this.addedHere(), ...added]));
++  }
++
+   private async apply(request: Observable<SheetDto>): Promise<void> {
+     const mine = ++this.seq;
+     const updated = await firstValueFrom(request);
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 7c234e2..c7784f5 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -209,6 +209,7 @@ import { Session } from '../../core/session';
+               @if (col('claimed')) {— claimed <span data-testid="person-claimed">{{ p.claimed }}</span>}
+               @if (col('due-total')) {— due <span data-testid="person-due-total">{{ p.dueTotal }}</span>}
+               — settled <span data-testid="person-settled-total">{{ p.settledTotal }}</span>
++              — score <span data-testid="person-score">{{ scoreOf(p.settledTotal, p.overdueCount) }}</span>
+               — open <span data-testid="person-open-total">{{ p.openTotal }}</span>
+               — cut <span data-testid="person-cut-total">{{ cutOf(p.id) }}</span>
+               @if (col('excess')) {— excess over cap <span data-testid="person-excess">{{ p.excess }}</span>}
+@@ -533,7 +534,7 @@ export class People {
+     if (!sheet || !(sheet.roles ?? []).some((r) => nameKey(r.user) === key && r.role === 'restricted')) {
+       return null;
+     }
+-    const ids = new Set<number>();
++    const ids = new Set<number>(this.sheets.addedHere());
+     const me = (sheet.people ?? []).find(
+       (p) => nameKey(p.name) === key || (p.aliases !== '' && p.aliases.split(', ').some((a) => nameKey(a) === key)),
+     );
+@@ -599,6 +600,23 @@ export class People {
+     (Array.from(this.cutCents().values()).reduce((a, b) => a + b, 0) / 100).toFixed(2),
+   );
+   /** A person's cut total, two decimals. */
++  /** The person's score: settled figures / 100, minus 5 per overdue counting claim, rounded half to
++   *  even to a whole number. Worked in exact integer hundredths of a cent-hundred (1/10000). */
++  protected scoreOf(settledTotal: string, overdueCount: number): string {
++    const m = /^(-?)(\d+)(?:\.(\d{0,2}))?$/.exec((settledTotal ?? '').trim());
++    if (!m) {
++      return '';
++    }
++    const cents = (m[1] ? -1 : 1) * (Number(m[2]) * 100 + Number((m[3] ?? '').padEnd(2, '0')));
++    const scaled = cents - 5 * 10000 * (overdueCount ?? 0); // score × 10000
++    let whole = Math.floor(scaled / 10000);
++    const rest = scaled - whole * 10000;
++    if (rest > 5000 || (rest === 5000 && whole % 2 !== 0)) {
++      whole += 1;
++    }
++    return whole === 0 ? '0' : String(whole);
++  }
++
+   protected cutOf(id: number): string {
+     return ((this.cutCents().get(id) ?? 0) / 100).toFixed(2);
+   }
