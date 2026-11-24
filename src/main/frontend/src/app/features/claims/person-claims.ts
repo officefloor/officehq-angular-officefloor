@@ -163,6 +163,11 @@ export class PersonClaims {
 
   protected open(c: Claim): void {
     this.rowError.set(null);
+    if (c.status !== 'DRAFT') {
+      // Only a draft can change; an open claim is voided and a new one added instead.
+      this.rowError.set({ id: c.id, message: 'Only a draft claim can be edited; void it and add a new one.' });
+      return;
+    }
     this.editing.set(c.id);
     this.amount.set(c.amount);
     this.date.set(c.date);

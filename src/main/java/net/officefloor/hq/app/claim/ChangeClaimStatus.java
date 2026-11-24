@@ -61,14 +61,13 @@ public class ChangeClaimStatus {
                 : store.changeStatus(sheet, id, from, to);
         if (!changed)
             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
-        // Opening numbers the claim; voiding clears its number, but its audit line carries the one it had.
+        // Opening numbers the claim; voiding keeps its number (never reused), carried on its audit line.
         String due = "SETTLED".equals(to) ? store.find(sheet, id).due() : claim.due();
         Long number = claim.number();
         if ("OPEN".equals(to)) number = store.number(sheet, id);
         String openedBy = "OPEN".equals(to) ? user : claim.openedBy();
         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
                 number, due, openedBy, claim.stated(), claim.statedDue());
-        if ("VOID".equals(to) && number != null) store.clearNumber(sheet, id);
         Claim saved = store.find(sheet, id);
         String[] fields = audited.auditFields(store.personName(sheet, saved.personId()));
         if ("SETTLED".equals(to)) {

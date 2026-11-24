@@ -9,7 +9,7 @@ import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** PUT /api/sheets/{sheetId}/claims/{claimId}: change a claim's amount, date and note. */
+/** PUT /api/sheets/{sheetId}/claims/{claimId}: change a DRAFT claim's amount, date and note. */
 public class EditClaim {
     public void edit(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @RequestBody ClaimRequest request, SheetStore sheets, ClaimStore store, Audit audit, Rollup rollup, PeriodStore periods,
@@ -26,11 +26,14 @@ public class EditClaim {
         }
         Claim was = store.find(sheet, id);
         if (was == null) throw new InvalidClaimException("No such claim on this sheet.");
+        if (!"DRAFT".equals(was.status()))
+            throw new InvalidClaimException("Only a draft claim can be edited; void it and add a new one.");
         ClaimGuard.notClosed(periods, sheet, LocalDate.parse(was.date()));
         ClaimGuard.notClosed(periods, sheet, in.date());
         Rollup.Snapshot before = rollup.snapshot(sheet);
         Claim saved = store.update(sheet, id, in);
-        if (saved == null) throw new InvalidClaimException("No such claim on this sheet.");
+        if (saved == null)
+            throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
         audit.change("CLAIM_EDITED", sheet, in.user(), saved.auditFields(store.personName(sheet, saved.personId())));
         rollup.audit(sheet, in.user(), before);
         response.send(saved);

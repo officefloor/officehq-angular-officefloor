@@ -84,11 +84,6 @@ public class ClaimStore {
         return number;
     }
 
-    /** Clear a claim's number (its number is not given to another claim). */
-    public void clearNumber(String sheetId, long id) {
-        jdbc.update("UPDATE claim SET number = NULL WHERE id = ? AND sheet_id = ?", id, sheetId);
-    }
-
     /** The person's claims, newest first. */
     public List<Claim> listOf(String sheetId, long personId) {
         return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id DESC",
@@ -133,12 +128,10 @@ public class ClaimStore {
         return new Claim(id, personId, Claim.money(in.cents()), in.date().toString(), in.note(), "DRAFT", null, null, null, false, null);
     }
 
-    /** Update a claim on the sheet; null when no such claim is on it. */
+    /** Update a DRAFT claim on the sheet; null when no such draft is on it. */
     public Claim update(String sheetId, long id, ClaimInput in) {
-        Claim was = find(sheetId, id);
-        if (was == null) return null;
-        jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
-                in.cents(), Date.valueOf(in.date()), in.note(), id, sheetId);
-        return find(sheetId, id);
+        int n = jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?"
+                + " AND status = 'DRAFT'", in.cents(), Date.valueOf(in.date()), in.note(), id, sheetId);
+        return n == 1 ? find(sheetId, id) : null;
     }
 }
