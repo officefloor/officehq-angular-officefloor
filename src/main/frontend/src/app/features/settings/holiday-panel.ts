@@ -6,7 +6,8 @@ import { Session, errorMessage } from '../../core/session';
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The sheet's holidays: a claim's due-by, fixed when it is created, counts its terms in business
- *  days, skipping Saturdays, Sundays and these holidays. Re-read on every sheet load. */
+ *  days, skipping Saturdays, Sundays and these holidays; adding one re-fixes the due-by of every claim
+ *  not SETTLED or VOID due on or after it. Re-read on every sheet load. */
 @Component({
   selector: 'app-holiday-panel',
   template: `
@@ -88,7 +89,11 @@ export class HolidayPanel {
       const list = await firstValueFrom(
         this.http.post<string[]>(this.url(sheet), { date, user: this.session.user() ?? '' }),
       );
-      if (seq === this.seq && this.session.sheetId() === sheet) this.holidays.set(list);
+      if (seq === this.seq && this.session.sheetId() === sheet) {
+        this.holidays.set(list);
+        // a new holiday can re-fix claims' due-bys: re-read the sheet's lists and figures
+        this.session.loads.update((n) => n + 1);
+      }
     } catch (err) {
       this.error.set(errorMessage(err, 'Could not add the holiday.'));
     } finally {

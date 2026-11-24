@@ -291,6 +291,27 @@ public class ClaimStore {
         return sheet.isEmpty() || sheet.get(0) == null ? 14 : sheet.get(0).intValue();
     }
 
+    /**
+     * A holiday was added on {@code holiday}: every claim on the sheet that is not SETTLED or VOID and
+     * whose due-by is on or after it has its due-by worked out again from its date, with the terms it
+     * was fixed with, over the sheet's holidays as they now stand. Returns how many due-bys moved.
+     */
+    public int refixDueBys(String sheetId, java.time.LocalDate holiday) {
+        record Row(long id, java.time.LocalDate date, int terms, java.time.LocalDate dueBy) {
+        }
+        List<Row> rows = jdbc.query("SELECT id, claim_date, terms_days, due_by FROM claim WHERE sheet_id = ?"
+                + " AND status NOT IN ('SETTLED', 'VOID') AND due_by >= ?",
+                (rs, i) -> new Row(rs.getLong(1), rs.getDate(2).toLocalDate(), rs.getInt(3), rs.getDate(4).toLocalDate()),
+                sheetId, Date.valueOf(holiday));
+        int moved = 0;
+        for (Row r : rows) {
+            java.time.LocalDate due = businessDaysAfter(sheetId, r.date(), r.terms());
+            if (due.equals(r.dueBy())) continue;
+            moved += jdbc.update("UPDATE claim SET due_by = ? WHERE id = ? AND sheet_id = ?", Date.valueOf(due), r.id(), sheetId);
+        }
+        return moved;
+    }
+
     /** Mark a claim as a late entry: added while its period was soft-closed. */
     public void markLateEntry(String sheetId, long id) {
         jdbc.update("UPDATE claim SET late_entry = TRUE WHERE sheet_id = ? AND id = ?", sheetId, id);
@@ -298,12 +319,13 @@ public class ClaimStore {
 
     /** Add a claim, fixing its due-by: its date plus the terms for its person in force on that date. */
     public synchronized Claim add(String sheetId, long personId, ClaimInput in) {
-        java.time.LocalDate dueBy = dueByFor(sheetId, personId, in.date());
+        int terms = termsFor(sheetId, personId, in.date());
+        java.time.LocalDate dueBy = businessDaysAfter(sheetId, in.date(), terms);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, corrects_number, due_by, ref, tags, list_seq)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
+                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, corrects_number, due_by, ref, tags, terms_days, list_seq)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
                     new String[] {"ID"});
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
@@ -315,7 +337,8 @@ public class ClaimStore {
             ps.setDate(8, Date.valueOf(dueBy));
             ps.setString(9, in.ref());
             ps.setString(10, in.tags());
-            ps.setString(11, sheetId);
+            ps.setInt(11, terms);
+            ps.setString(12, sheetId);
             return ps;
         }, keys);
         long id = Objects.requireNonNull(keys.getKey()).longValue();
@@ -361,12 +384,13 @@ public class ClaimStore {
      */
     public synchronized Claim addSplit(String sheetId, Claim original, long cents, String user) {
         java.time.LocalDate date = java.time.LocalDate.parse(original.date());
-        java.time.LocalDate dueBy = dueByFor(sheetId, original.personId(), date);
+        int terms = termsFor(sheetId, original.personId(), date);
+        java.time.LocalDate dueBy = businessDaysAfter(sheetId, date, terms);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, status, opened_by, due_by, split_from, late_entry, tags, list_seq)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
+                    "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, status, opened_by, due_by, split_from, late_entry, tags, terms_days, list_seq)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?))",
                     new String[] {"ID"});
             ps.setString(1, sheetId);
             ps.setLong(2, original.personId());
@@ -379,7 +403,8 @@ public class ClaimStore {
             ps.setString(9, original.number());
             ps.setBoolean(10, original.lateEntry());
             ps.setString(11, original.tags().isEmpty() ? null : String.join(",", original.tags()));
-            ps.setString(12, sheetId);
+            ps.setInt(12, terms);
+            ps.setString(13, sheetId);
             return ps;
         }, keys);
         long id = Objects.requireNonNull(keys.getKey()).longValue();
