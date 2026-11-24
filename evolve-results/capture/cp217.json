@@ -1,0 +1,64 @@
+{
+  "checkpoint": 217,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp217_shared-claims",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A claim can be shared with other people on the sheet: a person select, a share percent (two\ndecimals, more than 0.00) and a button on the claim (CLAIM_SHARED naming the claim, ending\nwith=<person> share=<share>; the claim's own person, a person already holding a share, or shares\ntotalling more than 100.00 are refused; a SETTLED, VOID or DELETED claim cannot be shared). Each\nholder's due-total includes their part: the claim's due times their share divided by 100, rounded\nhalf to even; the claim's own person's due-total counts the claim's due less the holders' parts,\nand each person's settled-total and open-total count the same part. Show the holders on the claim as\n<name> <share>, comma and space separated.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim can be shared with other people on the sheet: a person select, a share percent (two\ndecimals, more than 0.00) and a button on the claim (CLAIM_SHARED naming the claim, ending\nwith=<person> share=<share>; the claim's own person, a person already holding a share, or shares\ntotalling more than 100.00 are refused; a SETTLED, VOID or DELETED claim cannot be shared). Each\nholder's due-total includes their part: the claim's due times their share divided by 100, rounded\nhalf to even; the claim's own person's due-total counts the claim's due less the holders' parts,\nand each person's settled-total and open-total count the same part. Show the holders on the claim as\n<name> <share>, comma and space separated.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "178b3218135222afe070e91f8320bdaf048d90d9",
+  "reset_sha": "",
+  "preagent_sha": "e1ec774b4cf8a3a6e60cc97f7d8a77fd5756235f",
+  "prev_sha": "e1ec774b4cf8a3a6e60cc97f7d8a77fd5756235f",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.6880368000000003,
+    "input_tokens": 66,
+    "output_tokens": 19149,
+    "cache_read_tokens": 2408844,
+    "cache_creation_tokens": 102878,
+    "num_turns": 34,
+    "duration_ms": 410974,
+    "duration_api_ms": 183542,
+    "model": "claude-opus-5-5",
+    "session_id": "cf238e16-d17e-4b07-bbb6-f9253549aafd",
+    "stop_reason": "success",
+    "result_text": "Claims can now be shared with other people on the sheet, and all 4 tests in the acceptance spec pass under `bin/e2e`.\n\n**How it works**\n- **Stored data:** a new migration `V106__claim_shares.sql` adds a `shares` column to `claim`, holding one \"person id, share\" entry per holder in the order added. The as-of history picks this up automatically.\n- **Server:** a new endpoint, `POST /api/sheets/{sheetId}/claims/{claimId}/share` (`share.POST.yml`), checks the input, records the share, writes the audit line and then the usual ROLLUP/TOTALS lines.\n  - It refuses a SETTLED, VOID or DELETED claim, the claim's own person, someone who already holds a share, a share of 0.00 or less, and shares totalling more than 100.00. A refusal writes nothing.\n  - The audit line is `CLAIM_SHARED person=\u2026 amount=\u2026 date=\u2026 [number=\u2026] with=<name> share=<share>`. `for=` is added automatically when the user is acting for someone through a delegation.\n- **Totals:** a new `sheet/ClaimShares.java` runs while the sheet response is built, before the cap is applied. Each holder's part is the claim's due \u00d7 share \u00f7 100, rounded half to even. It is added to the holder's due-total and taken off the claim's own person's. The same part moves the settled-total for a SETTLED claim, or the open-total for an OPEN or PENDING claim.\n- **Front end:** each claim row has a person select, a share-percent field and a Share button. It shows the holders as `Ben 33.33, Cam 33.33`, and refusals appear in the row's existing error element.\n\n**Choices the request didn't settle**\n- Only a claim that currently counts in totals (not DRAFT, deferred, VOID and so on) with a due that isn't n/a moves any money. A DRAFT claim can still be shared, as the test requires, but its parts only count once it is opened.\n- If a holder's due-total was \"n/a\", it shows their part instead. The owner's \"n/a\" stays \"n/a\".\n- Overdue totals, age buckets, period totals, score and pool cuts are unchanged; only due-total, settled-total and open-total were asked for.\n- When a sheet is cloned, shares are not copied, because the copy gives people new ids.\n- Statements taken of a person don't include shared parts.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.6880368000000003,
+        "num_turns": 34,
+        "duration_ms": 410974,
+        "duration_api_ms": 183542,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp217.agent.jsonl",
+  "agent_diff_file": "cp217.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
