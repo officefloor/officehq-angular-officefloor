@@ -19,11 +19,15 @@ public class ClaimStore {
         this.jdbc = jdbc;
     }
 
-    private static final String COLUMNS = "id, person_id, amount_cents, claim_date, note, status, number";
+    private static final String COLUMNS = "id, person_id, amount_cents, claim_date, note, status, number, due_cents";
 
     private static final RowMapper<Claim> ROW = (rs, i) -> new Claim(rs.getLong("id"), rs.getLong("person_id"),
             Claim.money(rs.getLong("amount_cents")), rs.getDate("claim_date").toLocalDate().toString(),
-            rs.getString("note"), rs.getString("status"), rs.getObject("number", Long.class));
+            rs.getString("note"), rs.getString("status"), rs.getObject("number", Long.class), due(rs.getObject("due_cents", Long.class)));
+
+    private static String due(Long cents) {
+        return cents == null ? null : Claim.money(cents);
+    }
 
     public List<Claim> list(String sheetId) {
         return jdbc.query("SELECT " + COLUMNS + " FROM claim WHERE sheet_id = ? ORDER BY id DESC", ROW, sheetId);
@@ -40,6 +44,19 @@ public class ClaimStore {
     public boolean changeStatus(String sheetId, long id, String from, String to) {
         return jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status = ?",
                 to, id, sheetId, from) == 1;
+    }
+
+    /**
+     * Settle an OPEN claim, fixing its due in the same update: its amount times its person's grade
+     * rate / 100, in cents rounded half up (NULL when the grade has no rate). False when it is no
+     * longer OPEN.
+     */
+    public boolean settle(String sheetId, long id) {
+        return jdbc.update("UPDATE claim c SET status = 'SETTLED', due_cents = ("
+                + "SELECT (c.amount_cents * r.rate_bp + 5000) / 10000 FROM person p"
+                + " JOIN rate r ON r.sheet_id = p.sheet_id AND r.grade = p.grade"
+                + " WHERE p.id = c.person_id AND p.sheet_id = c.sheet_id)"
+                + " WHERE c.id = ? AND c.sheet_id = ? AND c.status = 'OPEN'", id, sheetId) == 1;
     }
 
     /**
@@ -88,7 +105,7 @@ public class ClaimStore {
             return ps;
         }, keys);
         long id = Objects.requireNonNull(keys.getKey()).longValue();
-        return new Claim(id, personId, Claim.money(in.cents()), in.date().toString(), in.note(), "DRAFT", null);
+        return new Claim(id, personId, Claim.money(in.cents()), in.date().toString(), in.note(), "DRAFT", null, null);
     }
 
     /** Update a claim on the sheet; null when no such claim is on it. */
@@ -97,6 +114,6 @@ public class ClaimStore {
         if (was == null) return null;
         jdbc.update("UPDATE claim SET amount_cents = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
                 in.cents(), Date.valueOf(in.date()), in.note(), id, sheetId);
-        return new Claim(id, was.personId(), Claim.money(in.cents()), in.date().toString(), in.note(), was.status(), was.number());
+        return new Claim(id, was.personId(), Claim.money(in.cents()), in.date().toString(), in.note(), was.status(), was.number(), was.due());
     }
 }

@@ -48,17 +48,26 @@ public class ChangeClaimStatus {
             default -> throw new InvalidClaimException("Unknown claim action.");
         }
         // Only move from the status read, so a concurrent change by another user is refused.
-        if (!store.changeStatus(sheet, id, from, to))
+        // Settling fixes the claim's due as it stands now; later rate changes do not alter it.
+        boolean changed = "SETTLED".equals(to) ? store.settle(sheet, id)
+                : store.changeStatus(sheet, id, from, to);
+        if (!changed)
             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
         // Opening numbers the claim; voiding clears its number, but its audit line carries the one it had.
+        String due = "SETTLED".equals(to) ? store.find(sheet, id).due() : claim.due();
         Long number = claim.number();
         if ("OPEN".equals(to)) number = store.number(sheet, id);
         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
-                number);
+                number, due);
         if ("VOID".equals(to) && number != null) store.clearNumber(sheet, id);
         Claim saved = "VOID".equals(to) ? new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(),
-                claim.note(), to, null) : audited;
-        audit.change(event, sheet, user, audited.auditFields(store.personName(sheet, saved.personId())));
+                claim.note(), to, null, null) : audited;
+        String[] fields = audited.auditFields(store.personName(sheet, saved.personId()));
+        if ("SETTLED".equals(to)) {
+            fields = java.util.Arrays.copyOf(fields, fields.length + 1);
+            fields[fields.length - 1] = "due=" + (due == null ? "n/a" : due);
+        }
+        audit.change(event, sheet, user, fields);
         response.send(saved);
     }
 }

@@ -14,6 +14,9 @@ export interface Claim {
   status: ClaimStatus;
   /** The claim's number on the sheet, given when opened; null while a draft or once voided. */
   number: number | null;
+  /** The due fixed when the claim was settled (two decimals); null when not settled, or settled
+   *  while its grade had no rate (its due then stays live). */
+  due: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
