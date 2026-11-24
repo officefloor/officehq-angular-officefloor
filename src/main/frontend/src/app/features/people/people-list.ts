@@ -137,6 +137,24 @@ import { Session, errorMessage } from '../../core/session';
               <td>
                 <button
                   type="button"
+                  data-testid="person-move-up"
+                  [attr.aria-label]="'Move ' + p.name + ' up'"
+                  [disabled]="moving() === p.id"
+                  (click)="move(p.id, 'up')"
+                >
+                  Up
+                </button>
+                <button
+                  type="button"
+                  data-testid="person-move-down"
+                  [attr.aria-label]="'Move ' + p.name + ' down'"
+                  [disabled]="moving() === p.id"
+                  (click)="move(p.id, 'down')"
+                >
+                  Down
+                </button>
+                <button
+                  type="button"
                   [attr.data-testid]="'person-edit-' + p.id"
                   [attr.aria-label]="'Edit ' + p.name"
                   (click)="rowError.set(null); clearPatronError(p.id); form.open(p)"
@@ -390,6 +408,7 @@ export class PeopleList {
   protected readonly transferring = signal<number | null>(null);
   protected readonly holding = signal<number | null>(null);
   protected readonly watching = signal<number | null>(null);
+  protected readonly moving = signal<number | null>(null);
   /** The refusal of the last patron added on a person's row, shown on that row. */
   protected readonly patronError = signal<{ id: number; message: string } | null>(null);
   protected readonly patroning = signal<number | null>(null);
@@ -499,6 +518,21 @@ export class PeopleList {
 
   protected clearRowError(personId: number): void {
     if (this.rowError()?.id === personId) this.rowError.set(null);
+  }
+
+  /** Swap the person with the one above or below in the list; a refusal is shown on their row. */
+  protected async move(personId: number, direction: 'up' | 'down'): Promise<void> {
+    if (this.moving() !== null) return;
+    this.rowError.set(null);
+    this.clearPatronError(personId);
+    this.moving.set(personId);
+    try {
+      await this.people.move(personId, direction);
+    } catch (err) {
+      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not move the person.') });
+    } finally {
+      this.moving.set(null);
+    }
   }
 
   /** Retire the person from the date entered (blank: the sheet's today); a refusal is shown on their row. */

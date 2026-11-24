@@ -192,6 +192,18 @@ export class People {
     if (this.session.sheetId() === sheet) this.replace(p);
   }
 
+  /** Swap the person with the one above or below in the list; the list is then shown as stored. */
+  async move(id: number, direction: 'up' | 'down'): Promise<void> {
+    const sheet = this.requireSheet();
+    const people = await firstValueFrom(
+      this.http.post<Person[]>(`${this.url(sheet)}/${id}/move`, { direction, user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.seq++;
+      this.list.set(people);
+    }
+  }
+
   /** Start (true) or stop (false) watching the person as the signed-in user. */
   async watch(id: number, on: boolean): Promise<void> {
     const sheet = this.requireSheet();

@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/people/{personId}/move: swap the person with the one above or below.
+move:
+  class: net.officefloor.hq.app.person.MovePerson
+  govern: [ transaction ]

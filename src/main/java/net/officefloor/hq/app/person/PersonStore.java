@@ -8,7 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
 
-/** Persists the people on each sheet, listed in the order they were added. */
+/** Persists the people on each sheet, listed by their position (new people go to the end). */
 @Repository
 public class PersonStore {
 
@@ -20,7 +20,7 @@ public class PersonStore {
 
     public List<Person> list(String sheetId) {
         List<Person> people = jdbc.query(
-                "SELECT id, name, grade, version, retired_from, terms_days, contact FROM person WHERE sheet_id = ? ORDER BY id",
+                "SELECT id, name, grade, version, retired_from, terms_days, contact FROM person WHERE sheet_id = ? ORDER BY list_pos, id",
                 PersonStore::row, sheetId);
         java.util.Map<Long, List<Long>> patrons = new java.util.HashMap<>();
         jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY created_at, patron_id",
@@ -289,6 +289,23 @@ public class PersonStore {
         if (contactInUse(sheetId, in.contact(), current.id())) throw new InvalidPersonException(CONTACT_IN_USE);
     }
 
+    /** Swap the person with the one above ({@code up}) or below in the sheet's list and return their
+     *  new position counting from 1; -1 when there is no one to swap with (top or bottom row). */
+    public int move(String sheetId, long id, boolean up) {
+        List<Long> order = jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? ORDER BY list_pos, id",
+                Long.class, sheetId);
+        int at = order.indexOf(id);
+        if (at < 0) return -1;
+        int to = up ? at - 1 : at + 1;
+        if (to < 0 || to >= order.size()) return -1;
+        // Renumber the whole sheet so positions are distinct, then swap the two.
+        for (int i = 0; i < order.size(); i++) {
+            long pos = i == at ? to : i == to ? at : i;
+            jdbc.update("UPDATE person SET list_pos = ? WHERE sheet_id = ? AND id = ?", pos, sheetId, order.get(i));
+        }
+        return to + 1;
+    }
+
     public Person add(String sheetId, PersonInput in) throws InvalidPersonException {
         checkAdd(sheetId, in);
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
@@ -310,6 +327,7 @@ public class PersonStore {
             throw new InvalidPersonException(nameInUse(sheetId, in.name(), -1) ? NAME_IN_USE : CONTACT_IN_USE);
         }
         long id = Objects.requireNonNull(keys.getKey()).longValue();
+        jdbc.update("UPDATE person SET list_pos = id WHERE id = ?", id);
         recordGrade(sheetId, id, in.grade(), null, in.user());
         return find(sheetId, id);
     }
@@ -518,6 +536,7 @@ public class PersonStore {
             return ps;
         }, keys);
         long newId = Objects.requireNonNull(keys.getKey()).longValue();
+        jdbc.update("UPDATE person SET list_pos = id WHERE id = ?", newId);
         jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date, set_by, set_at)"
                 + " SELECT ?, ?, grade, from_date, set_by, set_at FROM person_grade WHERE person_id = ?",
                 to, newId, personId);
