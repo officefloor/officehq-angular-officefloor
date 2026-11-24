@@ -33,6 +33,8 @@ export interface Claim {
   dueBy: string;
   /** Every status the claim has had, oldest first (the DRAFT line written when it was added first). */
   log: ClaimLogEntry[];
+  /** The date (yyyy-mm-dd) the claim was last deferred until; null when never deferred. */
+  deferredUntil: string | null;
 }
 
 /** One line of a claim's status log. */
@@ -56,11 +58,19 @@ export function isOpen(c: Claim): boolean {
   return c.status === 'OPEN' || c.status === 'PENDING';
 }
 
-/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; an OPEN
- *  or PENDING claim dated within one of its person's holds counts in none, unless a statement binds it. */
-export function counts(c: Claim, holds: ReadonlyMap<number, readonly Hold[]>): boolean {
+/** True when the claim is OPEN and deferred until a date after the sheet's today: it then counts in
+ *  no total, is not overdue and cannot be settled. */
+export function deferred(c: Claim, today: string | null): boolean {
+  return c.status === 'OPEN' && c.deferredUntil !== null && today !== null && today < c.deferredUntil;
+}
+
+/** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; a deferred
+ *  OPEN claim counts in none, nor does an OPEN or PENDING claim dated within one of its person's
+ *  holds, unless a statement binds it. */
+export function counts(c: Claim, holds: ReadonlyMap<number, readonly Hold[]>, today: string | null): boolean {
   if (c.status === 'SETTLED') return true;
   if (!isOpen(c)) return false;
+  if (deferred(c, today)) return false;
   return bound(c) || !heldOn(holds.get(c.personId), c.date);
 }
 
@@ -83,9 +93,9 @@ export function isCorrection(c: Claim): boolean {
   return c.amount.startsWith('-');
 }
 
-/** True when the claim is OPEN or PENDING and its due-by is before the sheet's today. */
+/** True when the claim is OPEN or PENDING, not deferred, and its due-by is before the sheet's today. */
 export function overdue(c: Claim, today: string | null): boolean {
-  return isOpen(c) && today !== null && c.dueBy < today;
+  return isOpen(c) && today !== null && !deferred(c, today) && c.dueBy < today;
 }
 
 /** A shown amount ("12.34", "-1.50") in whole cents. */
@@ -129,12 +139,13 @@ export class Claims {
   readonly claimedCents = computed(() => {
     const out = new Map<number, number>();
     const held = this.people.holdsById();
-    for (const c of this.list()) if (counts(c, held)) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
+    const today = this.session.today();
+    for (const c of this.list()) if (counts(c, held, today)) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
     return out;
   });
 
   readonly totalCents = computed(() =>
-    this.list().reduce((n, c) => (counts(c, this.people.holdsById()) ? n + toCents(c.amount) : n), 0),
+    this.list().reduce((n, c) => (counts(c, this.people.holdsById(), this.session.today()) ? n + toCents(c.amount) : n), 0),
   );
 
   constructor() {
@@ -199,6 +210,17 @@ export class Claims {
         reason,
         user: this.session.user() ?? '',
       }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
+    }
+  }
+
+  /** Defer an OPEN claim until a date after the sheet's today. */
+  async defer(id: number, until: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const c = await firstValueFrom(
+      this.http.put<Claim>(`${this.url(sheet)}/claims/${id}/defer`, { until, user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));

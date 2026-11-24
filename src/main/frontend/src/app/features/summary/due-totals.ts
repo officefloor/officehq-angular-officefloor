@@ -53,7 +53,7 @@ export class DueTotals {
       let sum = 0;
       let figured = false;
       for (const c of byPerson.get(p.id) ?? []) {
-        if (!counts(c, held)) continue;
+        if (!counts(c, held, today)) continue;
         const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late);
         if (cents === undefined) continue;
         sum += cents;
@@ -79,8 +79,9 @@ export class DueTotals {
       periods.map((p) => [p.name, new Map(peopleList.map((x) => [x.id, 0]))]),
     );
     const held = this.people.holdsById();
+    const today = this.session.today();
     for (const c of this.claims.list()) {
-      if (!counts(c, held)) continue;
+      if (!counts(c, held, today)) continue;
       const period = periodOf(periods, c.date);
       const person = people.get(c.personId);
       if (!period || person === undefined) continue;
@@ -135,7 +136,7 @@ export class DueTotals {
       let count = 0;
       let sum = 0;
       for (const c of byPerson.get(p.id) ?? []) {
-        if (!counts(c, held) || !overdue(c, today)) continue;
+        if (!counts(c, held, today) || !overdue(c, today)) continue;
         count++;
         sum += claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
       }

@@ -37,6 +37,8 @@ final class ClaimStatusChanger {
             }
             case "settle" -> {
                 if (!"OPEN".equals(from)) throw new InvalidClaimException("Only an open claim can be settled.");
+                if (claim.deferredOn(store.today(sheet)))
+                    throw new InvalidClaimException("The claim is deferred until " + claim.deferredUntil() + "; it cannot be settled yet.");
                 if (user.equals(claim.openedBy()))
                     throw new InvalidClaimException("You opened this claim; someone else must settle it.");
                 // A clerk settles only within the sheet's clerk limit; a due of n/a is within any limit.
@@ -97,7 +99,7 @@ final class ClaimStatusChanger {
         if ("open".equals(action)) number = store.number(sheet, id, numberingSequence(sheet, claim, periods, settings));
         String openedBy = "open".equals(action) ? user : claim.openedBy();
         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
-                number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn(), claim.dueBy(), claim.log());
+                number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn(), claim.dueBy(), claim.log(), claim.deferredUntil());
         Claim moved = store.find(sheet, id);
         store.log(sheet, id, to, user, store.today(sheet), rollup.dueText(sheet, moved));
         Claim saved = store.find(sheet, id);
@@ -128,7 +130,7 @@ final class ClaimStatusChanger {
         long id = claim.id();
         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
                 claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.roundOn(), claim.dueBy(),
-                claim.log());
+                claim.log(), claim.deferredUntil());
         Long figure = rollup.settleFigure(sheet, asOpen);
         Long fixed = figure == null ? null : figure + rollup.lateCents(sheet, asOpen, figure);
         Rollup.Snapshot before = rollup.snapshot(sheet);

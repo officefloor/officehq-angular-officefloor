@@ -74,7 +74,7 @@ public class Rollup {
             boolean figured = false;
             long overdue = 0;
             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
-                if (!counts(c, p)) continue;
+                if (!counts(c, p, today)) continue;
                 claimed += Dues.cents(c.amount());
                 Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
                 if (cents != null && overdue(c, today)) overdue += cents;
@@ -103,6 +103,7 @@ public class Rollup {
     static boolean overdue(Claim c, LocalDate today) {
         if (today == null || c.dueBy() == null) return false;
         if (!"OPEN".equals(c.status()) && !"PENDING".equals(c.status())) return false;
+        if (c.deferredOn(today)) return false;
         return LocalDate.parse(c.dueBy()).isBefore(today);
     }
 
@@ -135,7 +136,7 @@ public class Rollup {
         for (Claim c : claims.list(sheetId)) {
             Person p = grades.get(c.personId());
             if (p == null) continue;
-            if (!counts(c, p)) continue;
+            if (!counts(c, p, today)) continue;
             if (c.date().compareTo(from) < 0 || c.date().compareTo(to) > 0) continue;
             Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
             if (cents != null) out.merge(p.id(), cents, Long::sum);
@@ -168,11 +169,13 @@ public class Rollup {
         return cents == null ? "n/a" : TakeStatement.money(cents);
     }
 
-    /** True when the claim counts in live totals: OPEN, PENDING or SETTLED, but not an OPEN or
-     *  PENDING one dated within one of its person's holds, unless a statement binds it. */
-    static boolean counts(Claim c, Person p) {
+    /** True when the claim counts in live totals: OPEN, PENDING or SETTLED, but not an OPEN one
+     *  deferred past the sheet's {@code today}, nor an OPEN or PENDING one dated within one of its
+     *  person's holds, unless a statement binds it. */
+    static boolean counts(Claim c, Person p, LocalDate today) {
         if ("SETTLED".equals(c.status())) return true;
         if (!"OPEN".equals(c.status()) && !"PENDING".equals(c.status())) return false;
+        if (c.deferredOn(today)) return false;
         boolean bound = c.stated() && !"PENDING".equals(c.status());
         return bound || p == null || !p.heldOn(c.date());
     }

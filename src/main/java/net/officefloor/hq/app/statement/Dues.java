@@ -44,6 +44,7 @@ final class Dues {
         if (correction(c)) return 0;
         long lateBp = dated.latePctOn(c.date());
         if (figure == null || today == null || lateBp == 0 || !("OPEN".equals(c.status()) || "PENDING".equals(c.status()))) return 0;
+        if (c.deferredOn(today)) return 0;
         LocalDate dueBy = LocalDate.parse(c.dueBy());
         if (!dueBy.isBefore(today)) return 0;
         long periods = ChronoUnit.DAYS.between(dueBy, today) / 30;

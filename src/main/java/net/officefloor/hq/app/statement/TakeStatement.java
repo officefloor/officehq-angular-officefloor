@@ -53,9 +53,9 @@ public class TakeStatement {
             int counted = 0;
             boolean figured = false;
             for (Claim c : claims.listOf(sheet, id)) {
-                // An OPEN claim dated within a hold counts in nothing, so a statement neither counts nor
+                // A deferred OPEN claim, like an OPEN claim dated within a hold, counts in nothing, so a statement neither counts nor
                 // binds it — unless an earlier statement already binds it.
-                boolean counts = Rollup.counts(c, person);
+                boolean counts = Rollup.counts(c, person, today);
                 if (!counts) {
                     if (c.stated()) claims.bind(sheet, c.id(), false, null);
                     continue;

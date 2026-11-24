@@ -4,7 +4,7 @@ import { Rates, claimDueCents } from '../rates/rates';
 import { Settings } from '../settings/settings';
 import { People, Person, gradeOn } from '../people/people';
 import { Periods, periodOf } from '../periods/periods';
-import { Claim, ClaimAction, Claims, money, overdue } from './claims';
+import { Claim, ClaimAction, Claims, deferred, money, overdue } from './claims';
 
 const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
 
@@ -80,6 +80,14 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
           <span data-testid="claim-overdue" [attr.aria-label]="isOverdue(c) ? 'Overdue' : 'Not overdue'">{{
             isOverdue(c) ? 'yes' : 'no'
           }}</span>
+          <span data-testid="claim-deferred" [attr.aria-label]="isDeferred(c) ? 'Deferred' : 'Not deferred'">{{
+            isDeferred(c) ? 'yes' : 'no'
+          }}</span>
+          <span
+            data-testid="claim-deferred-until"
+            [attr.aria-label]="isDeferred(c) ? 'Deferred until ' + c.deferredUntil : 'Not deferred'"
+            >{{ isDeferred(c) ? c.deferredUntil : '' }}</span
+          >
           <span data-testid="claim-period">{{ period(c) }}</span>
           <span data-testid="claim-note">{{ c.note }}</span>
           <span data-testid="claim-stated" [attr.aria-label]="c.stated ? 'Stated' : 'Not stated'">{{
@@ -155,6 +163,24 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
             (click)="act(c, 'reject')"
           >
             Reject
+          </button>
+          <label>
+            <span class="visually-hidden">Date to defer claim of {{ c.amount }} on {{ c.date }} until</span>
+            <input
+              type="date"
+              data-testid="claim-defer-date"
+              [value]="deferDates().get(c.id) ?? ''"
+              (input)="setDeferDate(c.id, value($event))"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="claim-defer"
+            [attr.aria-label]="'Defer claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="defer(c)"
+          >
+            Defer
           </button>
           <button
             type="button"
@@ -267,6 +293,38 @@ export class PersonClaims {
     } finally {
       this.acting.set(null);
     }
+  }
+
+  /** The date typed to defer each claim until, by claim id. */
+  protected readonly deferDates = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setDeferDate(id: number, until: string): void {
+    this.rowError.update((e) => (e?.id === id ? null : e));
+    this.deferDates.update((m) => new Map(m).set(id, until));
+  }
+
+  /** Defer an OPEN claim until the date typed for it; a refusal is shown on the row. */
+  protected async defer(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const until = (this.deferDates().get(c.id) ?? '').trim();
+    if (!until) {
+      this.rowError.set({ id: c.id, message: 'Enter the date to defer the claim until.' });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      await this.claims.defer(c.id, until);
+    } catch (err) {
+      this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not defer the claim.') });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** True when the claim is OPEN and deferred until after the sheet's today. */
+  protected isDeferred(c: Claim): boolean {
+    return deferred(c, this.session.today());
   }
 
   protected setRejectReason(id: number, reason: string): void {

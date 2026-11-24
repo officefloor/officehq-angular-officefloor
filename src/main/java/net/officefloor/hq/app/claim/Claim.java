@@ -9,16 +9,25 @@ package net.officefloor.hq.app.claim;
  * the number of the settled claim it corrects (null unless it is a correction: a negative amount),
  * and the date its rounding goes by (ISO): its own date, or for a correction the date of the claim
  * it corrects, and its due-by (ISO): fixed when it was created as its date plus the terms of its
- * person's grade in force on that date, and its status log (oldest first).
+ * person's grade in force on that date, its status log (oldest first), and the date it was last
+ * deferred until (ISO; null when never deferred): an OPEN claim is deferred while the sheet's today
+ * is before that date (see {@link #deferredOn}).
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
-        String roundOn, String dueBy, java.util.List<ClaimLogEntry> log) {
+        String roundOn, String dueBy, java.util.List<ClaimLogEntry> log, String deferredUntil) {
 
     /** This claim with its status log, oldest first. */
     Claim withLog(java.util.List<ClaimLogEntry> entries) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
-                corrects, roundOn, dueBy, java.util.List.copyOf(entries));
+                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil);
+    }
+
+    /** True when the claim is OPEN and deferred until a date after {@code today}: it then counts in no
+     *  total, is not overdue, cannot be settled and is left unbound by a statement. */
+    public boolean deferredOn(java.time.LocalDate today) {
+        return "OPEN".equals(status) && deferredUntil != null && today != null
+                && java.time.LocalDate.parse(deferredUntil).isAfter(today);
     }
 
     static String money(long cents) {
