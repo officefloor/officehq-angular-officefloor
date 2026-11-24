@@ -267,6 +267,17 @@ export class Claims {
     }
   }
 
+  /** Re-date an OPEN or PENDING claim (a steward only). */
+  async redate(id: number, date: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const c = await firstValueFrom(
+      this.http.put<Claim>(`${this.url(sheet)}/claims/${id}/date`, { date, user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
+    }
+  }
+
   /** Split an amount off an OPEN claim: the claim keeps the rest, and the new OPEN claim is listed first. */
   async split(id: number, amount: string): Promise<void> {
     const sheet = this.requireSheet();

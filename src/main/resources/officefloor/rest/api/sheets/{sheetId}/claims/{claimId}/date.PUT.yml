@@ -1,0 +1,4 @@
+# PUT /api/sheets/{sheetId}/claims/{claimId}/date: a steward re-dates an OPEN or PENDING claim.
+redate:
+  class: net.officefloor.hq.app.claim.RedateClaim
+  govern: [ transaction ]

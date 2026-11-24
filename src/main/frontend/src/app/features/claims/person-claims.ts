@@ -189,6 +189,24 @@ const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
             Defer
           </button>
           <label>
+            <span class="visually-hidden">New date for claim of {{ c.amount }} on {{ c.date }}</span>
+            <input
+              type="date"
+              data-testid="claim-date-new"
+              [value]="redates().get(c.id) ?? ''"
+              (input)="setRedate(c.id, value($event))"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="claim-redate"
+            [attr.aria-label]="'Re-date claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="redate(c)"
+          >
+            Re-date
+          </button>
+          <label>
             <span class="visually-hidden">Amount to split off claim of {{ c.amount }} on {{ c.date }}</span>
             <input
               data-testid="claim-split-amount"
@@ -351,6 +369,33 @@ export class PersonClaims {
       await this.claims.defer(c.id, until);
     } catch (err) {
       this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not defer the claim.') });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** The new date typed for each claim, by claim id. */
+  protected readonly redates = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setRedate(id: number, date: string): void {
+    this.rowError.update((e) => (e?.id === id ? null : e));
+    this.redates.update((m) => new Map(m).set(id, date));
+  }
+
+  /** Re-date an OPEN or PENDING claim to the date typed for it; a refusal is shown on the row. */
+  protected async redate(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const date = (this.redates().get(c.id) ?? '').trim();
+    if (!date) {
+      this.rowError.set({ id: c.id, message: "Enter the claim's new date." });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      await this.claims.redate(c.id, date);
+    } catch (err) {
+      this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not re-date the claim.') });
     } finally {
       this.acting.set(null);
     }

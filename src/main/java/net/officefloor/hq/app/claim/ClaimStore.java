@@ -96,6 +96,12 @@ public class ClaimStore {
                 Date.valueOf(until), id, sheetId) == 1;
     }
 
+    /** Re-date a claim still at {@code status} and dated {@code from}; its due-by and any bound figure stay. */
+    public boolean redate(String sheetId, long id, String status, java.time.LocalDate from, java.time.LocalDate to) {
+        return jdbc.update("UPDATE claim SET claim_date = ? WHERE id = ? AND sheet_id = ? AND status = ? AND claim_date = ?",
+                Date.valueOf(to), id, sheetId, status, Date.valueOf(from)) == 1;
+    }
+
     /** Open a DRAFT claim, recording who opened it; false when it is no longer a draft. */
     public boolean open(String sheetId, long id, String user) {
         return jdbc.update("UPDATE claim SET status = 'OPEN', opened_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'",
