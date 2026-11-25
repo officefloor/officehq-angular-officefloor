@@ -80,6 +80,9 @@ export interface SheetSettings {
   /** The score log switch: 'on', or '' for off (not dated). While on, a today change writes each
    *  person's score on the day being left to the audit file. */
   scoreLog: string;
+  /** The most OPEN or PENDING claims a person may hold when a claim of theirs is opened; blank when
+   *  none (not dated). */
+  maxOpen: string;
 }
 
 /** The actions the permission matrix covers. */
@@ -256,6 +259,8 @@ export class Settings {
   readonly scoreHigh = signal<string | null>(null);
   /** The score log switch as set: 'on', or '' when off; null until read. */
   readonly scoreLog = signal<string | null>(null);
+  /** The maximum of open claims per person as set; '' when none, null until read. */
+  readonly maxOpen = signal<string | null>(null);
   /** The parent sheet's id as set; '' when none, null until read. */
   readonly parent = signal<string | null>(null);
   /** The month (1 to 12) a fiscal year starts; null until read. */
@@ -316,6 +321,7 @@ export class Settings {
     this.scoreMid.set(s.scoreMid ?? '');
     this.scoreHigh.set(s.scoreHigh ?? '');
     this.scoreLog.set(s.scoreLog ?? '');
+    this.maxOpen.set(s.maxOpen ?? '');
     this.parent.set(s.parent ?? '');
     this.fiscalStartMonth.set(s.fiscalStartMonth || 1);
   }
@@ -339,6 +345,7 @@ export class Settings {
     this.scoreMid.set(null);
     this.scoreHigh.set(null);
     this.scoreLog.set(null);
+    this.maxOpen.set(null);
     this.parent.set(null);
     this.fiscalStartMonth.set(null);
     if (!sheet) return;

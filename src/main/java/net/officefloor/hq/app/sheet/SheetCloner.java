@@ -38,9 +38,9 @@ public class SheetCloner {
      *  they are to be numbered (the today when each was opened, then the order added on the clone). */
     public synchronized List<ToNumber> copy(String from, String to, String user) {
         jdbc.update("INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days,"
-                + " entry_date, settle_batches, pot, parent_id, fiscal_start_month, alert_threshold, escalate_after, review_sla, proof_kinds, default_grade, score_mid, score_high, score_log, cloned_from)"
+                + " entry_date, settle_batches, pot, parent_id, fiscal_start_month, alert_threshold, escalate_after, review_sla, proof_kinds, default_grade, score_mid, score_high, score_log, max_open, cloned_from)"
                 + " SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, settle_batches,"
-                + " pot, parent_id, fiscal_start_month, alert_threshold, escalate_after, review_sla, proof_kinds, default_grade, score_mid, score_high, score_log, id FROM sheet WHERE id = ?", to, user, from);
+                + " pot, parent_id, fiscal_start_month, alert_threshold, escalate_after, review_sla, proof_kinds, default_grade, score_mid, score_high, score_log, max_open, id FROM sheet WHERE id = ?", to, user, from);
         jdbc.update("INSERT INTO setting_value (sheet_id, setting_key, from_date, amount)"
                 + " SELECT ?, setting_key, from_date, amount FROM setting_value WHERE sheet_id = ?", to, from);
         jdbc.update("INSERT INTO sheet_permission (sheet_id, action, roles)"

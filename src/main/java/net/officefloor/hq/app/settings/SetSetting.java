@@ -34,6 +34,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  score-mid, score-high: a whole number, blank for unset; while both are set each person shows a band (not dated);
  *  score-log: on, or blank for off; while on a today change writes each person's score on the day being left (not dated);
  *  review-sla: a whole number of days, blank for none, a REVIEW claim's allowance before it is review-late (not dated);
+ *  max-open: a whole number, blank for none, the most OPEN or PENDING claims a person may hold when a claim of theirs is opened (not dated);
  *  escalate-after: a whole number of days, blank for off, the gap since a claim's previous reminder at which reminding it escalates it (not dated);
  *  fiscal-start-month: a whole number from 1 to 12, the month a fiscal year starts (not dated);
  *  grace-days: a whole number of days, blank for off, after a period's to-date before a today change closes it (not dated);
@@ -216,6 +217,15 @@ public class SetSetting {
             }
             store.setReviewSla(sheet, days);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (days == null ? "" : days.toString()));
+        } else if ("max-open".equals(key)) {
+            Integer max = null;
+            if (!value.isEmpty()) {
+                if (!DAYS.matcher(value).matches())
+                    throw new InvalidSettingException("Enter a maximum of open claims as a whole number, 0 or more, or leave it blank.");
+                max = Integer.parseInt(value);
+            }
+            store.setMaxOpen(sheet, max);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (max == null ? "" : max.toString()));
         } else if ("escalate-after".equals(key)) {
             Integer days = null;
             if (!value.isEmpty()) {

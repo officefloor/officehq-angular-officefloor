@@ -25,7 +25,7 @@ public class SettingsStore {
                 null, null, null, permissions(sheetId), graceDaysSet(sheetId), delegations(sheetId),
                 entryDateSet(sheetId), potSet(sheetId), parentSet(sheetId), fiscalStartMonth(sheetId), alertThresholdSet(sheetId),
                 escalateAfterSet(sheetId), reviewSlaSet(sheetId), String.join(",", proofKinds(sheetId)), defaultGradeSet(sheetId),
-                intSet(sheetId, "score_mid"), intSet(sheetId, "score_high"), scoreLog(sheetId) ? "on" : "");
+                intSet(sheetId, "score_mid"), intSet(sheetId, "score_high"), scoreLog(sheetId) ? "on" : "", intSet(sheetId, "max_open"));
         return on(base, dated, today);
     }
 
@@ -61,7 +61,8 @@ public class SettingsStore {
                 base.defaultGrade() == null ? "" : base.defaultGrade(),
                 base.scoreMid() == null ? "" : base.scoreMid(),
                 base.scoreHigh() == null ? "" : base.scoreHigh(),
-                base.scoreLog() == null ? "" : base.scoreLog());
+                base.scoreLog() == null ? "" : base.scoreLog(),
+                base.maxOpen() == null ? "" : base.maxOpen());
     }
 
     /** The actions the permission matrix covers, and the roles allowed each when its entry is blank. */
@@ -309,6 +310,20 @@ public class SettingsStore {
     /** Set the high score threshold; null for unset. */
     public void setScoreHigh(String sheetId, Integer score) {
         jdbc.update("UPDATE sheet SET score_high = ? WHERE id = ?", score, sheetId);
+    }
+
+    /** The sheet's maximum of OPEN or PENDING claims per person; null when none. */
+    public Integer maxOpen(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT max_open FROM sheet WHERE id = ?", (rs, i) -> {
+            int v = rs.getInt("max_open");
+            return rs.wasNull() ? null : v;
+        }, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Set the maximum of OPEN or PENDING claims per person; null for none. */
+    public void setMaxOpen(String sheetId, Integer max) {
+        jdbc.update("UPDATE sheet SET max_open = ? WHERE id = ?", max, sheetId);
     }
 
     /** The review SLA as set (whole days), blank when none. */

@@ -212,6 +212,13 @@ public class ClaimStore {
         return n == null ? 0 : n;
     }
 
+    /** How many OPEN or PENDING claims the person has on the sheet. */
+    public int openOrPending(String sheetId, long personId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " AND status IN ('OPEN', 'PENDING')", Integer.class, sheetId, personId);
+        return n == null ? 0 : n;
+    }
+
     /** Open a DRAFT claim, recording who opened it; false when it is no longer a draft. */
     public boolean open(String sheetId, long id, String user) {
         return open(sheetId, id, user, "OPEN");

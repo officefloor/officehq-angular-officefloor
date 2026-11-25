@@ -98,6 +98,7 @@ final class ClaimStatusChanger {
                             + "; only a steward can open their claims.");
                 needsNote(sheet, claim, settings, rollup);
                 withinCap(sheet, claim, store, periods);
+                withinMaxOpen(sheet, claim, store, settings);
                 boolean review = aboveReviewThreshold(sheet, claim, settings, rollup);
                 to = review ? "REVIEW" : "OPEN";
                 event = review ? "CLAIM_REVIEW" : "CLAIM_OPENED";
@@ -317,6 +318,17 @@ final class ClaimStatusChanger {
 
     /** Refuse opening a claim in a period (the one holding its due-by) with a cap while its person already has
      *  that many OPEN or PENDING claims in the period. */
+    /** Refuse opening a claim for a person who already holds the sheet's maximum of OPEN or PENDING claims. */
+    private static void withinMaxOpen(String sheet, Claim claim, ClaimStore store, SettingsStore settings)
+            throws InvalidClaimException {
+        Integer max = settings.maxOpen(sheet);
+        if (max == null) return;
+        int held = store.openOrPending(sheet, claim.personId());
+        if (held >= max)
+            throw new InvalidClaimException("The person already has " + held
+                    + " open or pending claims, the sheet's maximum of " + max + ".");
+    }
+
     private static void withinCap(String sheet, Claim claim, ClaimStore store, PeriodStore periods)
             throws InvalidClaimException {
         net.officefloor.hq.app.period.Period period = periods.on(sheet, LocalDate.parse(claim.dueBy()));
