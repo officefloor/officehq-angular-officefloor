@@ -1,7 +1,7 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { GRADES, Grade, Session } from '../../core/session';
 
-// The sheet's settings: the clerk limit, the floor, the terms (and each grade's own terms), the late percent, the policy date, period numbering from, the cap, and the roles assigned to user names (clerk by default, or steward).
+// The sheet's settings: the clerk limit, the floor, the terms (and each grade's own terms), the late percent, the policy date, period numbering from, the cap, the proof threshold, and the roles assigned to user names (clerk by default, or steward).
 // All but the policy date and period numbering from are dated: each is saved from its from-date (blank: the sheet's
 // today), and the value shown in force is the one in force on the sheet's today.
 @Component({
@@ -127,6 +127,23 @@ import { GRADES, Grade, Session } from '../../core/session';
           [value]="fromInput()['cap'] ?? ''"
           (input)="setFrom('cap', $any($event.target).value)"
         />
+        <label for="setting-proof-threshold">Proof threshold (a claim due above it needs a proof; blank: none)</label>
+        <input
+          id="setting-proof-threshold"
+          data-testid="setting-proof-threshold"
+          inputmode="decimal"
+          [value]="proofThresholdInput()"
+          (focus)="proofThresholdDirty = true"
+          (input)="proofThresholdInput.set($any($event.target).value); proofThresholdDirty = true; settingsError.set(null)"
+        />
+        <label for="setting-proof-threshold-from">Proof threshold from (yyyy-mm-dd; blank: today)</label>
+        <input
+          id="setting-proof-threshold-from"
+          data-testid="setting-proof-threshold-from"
+          placeholder="yyyy-mm-dd"
+          [value]="fromInput()['proof-threshold'] ?? ''"
+          (input)="setFrom('proof-threshold', $any($event.target).value)"
+        />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -144,6 +161,8 @@ import { GRADES, Grade, Session } from '../../core/session';
       <p>Period numbering from (blank: off): <strong data-testid="setting-period-numbering-from-current">{{ periodNumberingFrom() }}</strong></p>
 
       <p>Cap in force (blank: none): <strong data-testid="setting-cap-current">{{ cap() }}</strong></p>
+      <p>Proof threshold in force (blank: none):
+        <strong data-testid="setting-proof-threshold-current">{{ proofThreshold() }}</strong></p>
 
       <h3>Roles</h3>
       <form (submit)="saveRole($event)" aria-label="Set role">
@@ -219,6 +238,7 @@ export class Settings {
       case 'terms': this.termsDirty = true; break;
       case 'late-pct': this.latePctDirty = true; break;
       case 'cap': this.capDirty = true; break;
+      case 'proof-threshold': this.proofThresholdDirty = true; break;
       default: this.gradeTermsDirty.add(key.slice('terms-'.length) as Grade);
     }
     this.settingsError.set(null);
@@ -253,6 +273,10 @@ export class Settings {
   /** Starts at the cap in force, so clearing it is an edit; focusing it marks it to be saved. */
   protected readonly capInput = linkedSignal(() => this.cap());
   protected capDirty = false;
+  protected readonly proofThreshold = computed(() => this.session.sheet()?.proofThreshold ?? '');
+  /** Starts at the threshold in force, so clearing it is an edit; focusing it marks it to be saved. */
+  protected readonly proofThresholdInput = linkedSignal(() => this.proofThreshold());
+  protected proofThresholdDirty = false;
   protected readonly limit = signal('');
   protected readonly floorInput = signal('');
   /** Which settings were edited since the last save: only those are saved. */
@@ -278,9 +302,10 @@ export class Settings {
       const savePolicyDate = this.policyDateDirty;
       const savePeriodNumbering = this.periodNumberingFromDirty;
       const saveCap = this.capDirty;
+      const saveProofThreshold = this.proofThresholdDirty;
       const saveGradeTerms = GRADES.filter((g) => this.gradeTermsDirty.has(g));
       const saveLimit = this.limitDirty
-        || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !savePeriodNumbering && !saveCap
+        || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !savePeriodNumbering && !saveCap && !saveProofThreshold
           && saveGradeTerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
@@ -319,6 +344,11 @@ export class Settings {
         await this.session.setCap(this.capInput(), this.from('cap'));
         this.capDirty = false;
         this.clearFrom('cap');
+      }
+      if (saveProofThreshold) {
+        await this.session.setProofThreshold(this.proofThresholdInput(), this.from('proof-threshold'));
+        this.proofThresholdDirty = false;
+        this.clearFrom('proof-threshold');
       }
     } catch (e) {
       this.settingsError.set(e instanceof Error ? e.message : String(e));

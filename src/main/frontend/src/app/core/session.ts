@@ -40,8 +40,10 @@ export interface Claim {
   log: string[];
   /** OPEN and deferred until a date after the sheet's today: counts in no total, not overdue, cannot be settled. */
   deferred: boolean;
-  /** The date the claim is deferred until while deferred (yyyy-MM-dd); else null. */
+  /** The date the claim was last deferred until (yyyy-MM-dd), kept once it has passed; null when never deferred. */
   deferredUntil: string | null;
+  /** How many proofs were added to the claim (0 unless raised). */
+  proofs: number;
 }
 
 /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
@@ -200,6 +202,9 @@ export interface Sheet {
   periodNumberingFrom: string | null;
   /** The most a person's due-total is, two decimals; null for no cap. */
   cap: string | null;
+  /** The due above which a claim needs a proof to be settled or approved (in force on the claim's date), two
+   *  decimals; null for none. */
+  proofThreshold: string | null;
 }
 
 // Who is signed in and which sheet is active. Signing in is by name only (no password).
@@ -466,6 +471,16 @@ export class Session {
     );
   }
 
+  /** Raise a DRAFT, OPEN or PENDING claim's proofs count by one. Rejects with a message and changes nothing when
+   *  refused. */
+  async addProof(claimId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/proof`, {}, this.byUser()),
+      'The proof could not be added.',
+    );
+  }
+
   /** Move a DRAFT, OPEN or PENDING claim of the active sheet to another person of it (a steward only). Rejects with a
    *  message and changes nothing when refused. */
   async reassignClaim(claimId: number, personId: number | null): Promise<void> {
@@ -561,6 +576,21 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'clerk-limit', value: v, from: f },
         this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set the active sheet's proof threshold (blank: none). Rejects with a message when refused. */
+  async setProofThreshold(value: string, from = ''): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    const f = this.settingFrom(from);
+    if (v && !/^\d+(\.\d{1,2})?$/.test(v)) {
+      throw new Error('A proof threshold must be blank or 0.00 or more with at most two decimals.');
+    }
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
+        { key: 'proof-threshold', value: v, from: f }, this.byUser()),
       'The setting could not be saved.',
     );
   }

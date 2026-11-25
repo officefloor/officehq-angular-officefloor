@@ -17,9 +17,10 @@ package net.officefloor.hq.app.sheet;
  * log: its status log, oldest first, one line per status it has had: {@code <STATUS> by <user> on <date> due=<due>},
  * the date the sheet's today and the due the claim's due at the moment of the change.
  * deferred: OPEN and deferred until a date after the sheet's today (it counts in no total, is not overdue, cannot be
- * settled and is left unbound by a statement); deferredUntil: that date while deferred, else null.
+ * settled and is left unbound by a statement); deferredUntil: the date it was last deferred until (kept once that date has passed), else null.
+ * proofs: how many proofs were added to it (0 unless raised).
  */
 public record Claim(long id, String amount, String date, String note, String due, String status, String number, String openedBy,
         boolean stated, String period, String dueBy, boolean overdue, String figure,
-        String corrects, java.util.List<String> log, boolean deferred, String deferredUntil) {
+        String corrects, java.util.List<String> log, boolean deferred, String deferredUntil, int proofs) {
 }

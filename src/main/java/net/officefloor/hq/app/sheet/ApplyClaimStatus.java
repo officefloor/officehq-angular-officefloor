@@ -52,6 +52,7 @@ public class ApplyClaimStatus {
                     if (openedBy != null && openedBy.equals(by)) {
                         throw new InvalidClaimStatusException("The user who opened a claim cannot settle it", true);
                     }
+                    checkProofs(repository, id, cid, "settled");
                     BigDecimal limit = repository.clerkLimit(id);
                     if (limit != null && !steward) {
                         String due = settleDue(repository, id, cid);
@@ -72,6 +73,7 @@ public class ApplyClaimStatus {
                     if (openedBy != null && openedBy.equals(by)) {
                         throw new InvalidClaimStatusException("The user who opened a claim cannot approve it", true);
                     }
+                    checkProofs(repository, id, cid, "approved");
                 }
             }
             case REJECT -> {
@@ -141,6 +143,21 @@ public class ApplyClaimStatus {
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
         return after;
+    }
+
+    /** Refuses settling or approving a claim with no proofs whose due is above the proof threshold in force on its
+     *  date (none: no threshold). */
+    private static void checkProofs(SheetRepository repository, String id, long cid, String verb)
+            throws InvalidClaimStatusException {
+        BigDecimal threshold = repository.settings(id).proofThreshold(repository.claim(id, cid).date());
+        if (threshold == null || repository.proofs(id, cid) > 0) {
+            return;
+        }
+        String due = settleDue(repository, id, cid);
+        if (!SheetRepository.NA.equals(due) && new BigDecimal(due).compareTo(threshold) > 0) {
+            throw new InvalidClaimStatusException("A claim with a due above the proof threshold of " + threshold
+                    + " cannot be " + verb + " without a proof", true);
+        }
     }
 
     /** The due a claim of the sheet settles at: the due it shows now — its figure (bound by a statement unless

@@ -1,0 +1,8 @@
+# Add a proof to a claim: raise its proofs count by one. A SETTLED or VOID claim, or one in a closed period, is
+# refused; a missing claim is a 404.
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyProof
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

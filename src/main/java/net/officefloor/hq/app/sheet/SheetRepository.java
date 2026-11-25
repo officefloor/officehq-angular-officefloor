@@ -73,6 +73,7 @@ public class SheetRepository {
         DatedSettings settings = settings(id);
         BigDecimal clerkLimit = settings.clerkLimit(today);
         BigDecimal cap = settings.cap(today);
+        BigDecimal proofThreshold = settings.proofThreshold(today);
         return new Sheet(id, today.toString(), people, total.toPlainString(), rates.current(today),
                 dueTotal.toPlainString(), rates.all(), periods, roles(id),
                 clerkLimit == null ? null : clerkLimit.toPlainString(), settings.floor(today).toPlainString(),
@@ -80,7 +81,8 @@ public class SheetRepository {
                 settings.latePct(today).toPlainString(),
                 policyDate(id) == null ? null : policyDate(id).toString(),
                 periodNumberingFrom(id) == null ? null : periodNumberingFrom(id).toString(),
-                cap == null ? null : cap.toPlainString());
+                cap == null ? null : cap.toPlainString(),
+                proofThreshold == null ? null : proofThreshold.toPlainString());
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -401,7 +403,7 @@ public class SheetRepository {
         Map<String, LocalDate> byNumber = datesByNumber(sheetId);
         Map<Long, List<String>> logs = claimLogs(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
-                + " stated_due, corrects, due_by, deferred_until FROM claim"
+                + " stated_due, corrects, due_by, deferred_until, proofs FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -441,7 +443,7 @@ public class SheetRepository {
                             periods.stream().filter(p -> p.contains(date)).map(StoredPeriod::name).findFirst()
                                     .orElse(null), dueBy.toString(), overdue, figure,
                             rs.getString("corrects"), List.copyOf(logs.getOrDefault(rs.getLong("id"), List.of())),
-                            deferred, deferred ? deferredUntil.toString() : null));
+                            deferred, deferredUntil == null ? null : deferredUntil.toString(), rs.getInt("proofs")));
                     if (!deferred && counts(status, heldOut(holds.getOrDefault(pid, List.of()), status, stated, date))) {
                         claimed.merge(pid, amount, BigDecimal::add);
                         if (!NA.equals(due)) {
@@ -579,6 +581,23 @@ public class SheetRepository {
     public boolean deferClaim(String sheetId, long claimId, LocalDate until) {
         return jdbc.update("UPDATE claim SET deferred_until = ? WHERE id = ? AND sheet_id = ? AND status = 'OPEN'",
                 Date.valueOf(until), claimId, sheetId) == 1;
+    }
+
+    /** Raise the proofs count of a DRAFT, OPEN or PENDING claim of the sheet by one (checked in the same update); the
+     *  new count, or -1 when the claim's status does not allow it. */
+    public int addProof(String sheetId, long claimId) {
+        if (jdbc.update("UPDATE claim SET proofs = proofs + 1 WHERE id = ? AND sheet_id = ?"
+                + " AND status IN ('DRAFT', 'OPEN', 'PENDING')", claimId, sheetId) != 1) {
+            return -1;
+        }
+        return proofs(sheetId, claimId);
+    }
+
+    /** The proofs count of a claim of the sheet. */
+    public int proofs(String sheetId, long claimId) {
+        Integer n = jdbc.queryForObject("SELECT proofs FROM claim WHERE id = ? AND sheet_id = ?", Integer.class,
+                claimId, sheetId);
+        return n == null ? 0 : n;
     }
 
     /** Whether a claim in this status counts in the live totals, given whether a hold of its person leaves it out:

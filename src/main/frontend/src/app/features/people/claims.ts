@@ -66,6 +66,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span>Status <span data-testid="claim-status">{{ c.status }}</span></span>
             <span>Deferred <span data-testid="claim-deferred">{{ c.deferred ? 'yes' : 'no' }}</span></span>
             <span>Until <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span></span>
+            <span>Proofs <span data-testid="claim-proofs">{{ c.proofs }}</span></span>
             @if (c.log.length) {
               <ol data-testid="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
                 @for (line of c.log; track $index) {
@@ -88,6 +89,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               [attr.aria-label]="'Reason to reject claim of ' + c.amount + ' on ' + c.date" />
             <button type="button" data-testid="claim-reject" (click)="act(c, 'reject')"
               [attr.aria-label]="'Reject claim of ' + c.amount + ' on ' + c.date">Reject</button>
+            <button type="button" data-testid="claim-proof" (click)="addProof(c)"
+              [attr.aria-label]="'Add a proof to claim of ' + c.amount + ' on ' + c.date">Add proof</button>
             <label [for]="'claim-defer-date-' + c.id">Defer until</label>
             <input type="date" [id]="'claim-defer-date-' + c.id" data-testid="claim-defer-date"
               [value]="deferDates()[c.id] ?? ''"
@@ -182,6 +185,16 @@ export class Claims {
     try {
       await this.session.deferClaim(c.id, this.deferDates()[c.id] ?? '');
       this.setDeferDate(c.id, '');
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
+    }
+  }
+
+  protected async addProof(c: Claim): Promise<void> {
+    this.clearRowError(c.id);
+    try {
+      await this.session.addProof(c.id);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
