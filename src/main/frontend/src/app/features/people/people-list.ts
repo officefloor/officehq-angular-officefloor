@@ -11,6 +11,7 @@ import { GeneratePlans } from '../plans/generate-plans';
 import { ImportPeople } from './import-people';
 import { GRADES, People, Person, gradeOn } from './people';
 import { Statements } from './statements';
+import { PeopleColumns } from './people-columns';
 import { DueTotals } from '../summary/due-totals';
 import { Periods, periodOf } from '../periods/periods';
 import { Rates, claimDueCents } from '../rates/rates';
@@ -51,6 +52,20 @@ import { Session, errorMessage } from '../../core/session';
       </label>
       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
       <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
+      <fieldset>
+        <legend>Columns</legend>
+        @for (c of columnChoices; track c.key) {
+          <label>
+            <input
+              type="checkbox"
+              [attr.data-testid]="'column-' + c.key"
+              [checked]="col(c.key)"
+              (change)="columns.set(c.key, checked($event))"
+            />
+            {{ c.label }}
+          </label>
+        }
+      </fieldset>
       <table data-testid="people-list">
         <thead>
           <tr>
@@ -58,11 +73,11 @@ import { Session, errorMessage } from '../../core/session';
             <th scope="col">Name</th>
             <th scope="col">Came from</th>
             <th scope="col">Grade</th>
-            <th scope="col">Terms</th>
-            <th scope="col">Contact</th>
+            @if (col('terms')) { <th scope="col">Terms</th> }
+            @if (col('contact')) { <th scope="col">Contact</th> }
             <th scope="col">Tags</th>
-            <th scope="col">Claimed</th>
-            <th scope="col">Due</th>
+            @if (col('claimed')) { <th scope="col">Claimed</th> }
+            @if (col('due-total')) { <th scope="col">Due</th> }
             <th scope="col">Settled total</th>
             <th scope="col">Open total</th>
             <th scope="col">Due aged 0–30 days</th>
@@ -71,24 +86,24 @@ import { Session, errorMessage } from '../../core/session';
             @for (pd of periods.list(); track pd.name) {
               <th scope="col">Due in {{ pd.name }}</th>
             }
-            <th scope="col">Excess</th>
+            @if (col('excess')) { <th scope="col">Excess</th> }
             <th scope="col">Cut total</th>
-            <th scope="col">Statements</th>
-            <th scope="col">Last stated</th>
-            <th scope="col">Stated on</th>
+            @if (col('statement-count')) { <th scope="col">Statements</th> }
+            @if (col('stated-total')) { <th scope="col">Last stated</th> }
+            @if (col('statement-date')) { <th scope="col">Stated on</th> }
             <th scope="col">Watched</th>
             <th scope="col">Active</th>
-            <th scope="col">Retired</th>
+            @if (col('retired')) { <th scope="col">Retired</th> }
             <th scope="col">Retired from</th>
             <th scope="col">Past retirements</th>
             <th scope="col">Snapshots</th>
-            <th scope="col">On hold</th>
-            <th scope="col">Overdue</th>
-            <th scope="col">Overdue total</th>
-            <th scope="col">Aliases</th>
+            @if (col('hold')) { <th scope="col">On hold</th> }
+            @if (col('overdue-count')) { <th scope="col">Overdue</th> }
+            @if (col('overdue-total')) { <th scope="col">Overdue total</th> }
+            @if (col('aliases')) { <th scope="col">Aliases</th> }
             <th scope="col">Clashing</th>
-            <th scope="col">Patrons</th>
-            <th scope="col">Backing</th>
+            @if (col('patrons')) { <th scope="col">Patrons</th> }
+            @if (col('backing')) { <th scope="col">Backing</th> }
             <th scope="col">Claims</th>
             <th scope="col">Plans</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
@@ -109,11 +124,11 @@ import { Session, errorMessage } from '../../core/session';
               <td data-testid="person-name">{{ p.name }}</td>
               <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
-              <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
-              <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
+              @if (col('terms')) { <td data-testid="person-terms">{{ p.terms ?? '' }}</td> }
+              @if (col('contact')) { <td data-testid="person-contact">{{ p.contact ?? '' }}</td> }
               <td data-testid="person-tags">{{ (p.tags ?? []).join(', ') }}</td>
-              <td data-testid="person-claimed">{{ (claimed(p.id)) | fig }}</td>
-              <td data-testid="person-due-total">{{ (dueTotal(p.id)) | fig }}</td>
+              @if (col('claimed')) { <td data-testid="person-claimed">{{ (claimed(p.id)) | fig }}</td> }
+              @if (col('due-total')) { <td data-testid="person-due-total">{{ (dueTotal(p.id)) | fig }}</td> }
               <td data-testid="person-settled-total">{{ (money(splitOf(p.id).settled)) | fig }}</td>
               <td data-testid="person-open-total">{{ (money(splitOf(p.id).open)) | fig }}</td>
               <td data-testid="person-aged-0-30">{{ (money(agedOf(p.id).d30)) | fig }}</td>
@@ -122,11 +137,11 @@ import { Session, errorMessage } from '../../core/session';
               @for (pd of periods.list(); track pd.name) {
                 <td [attr.data-testid]="'person-period-' + pd.name + '-due-total'">{{ (periodTotals.personPeriodShown(pd, p.id)) | fig }}</td>
               }
-              <td data-testid="person-excess">{{ (money(excessOf(p.id))) | fig }}</td>
+              @if (col('excess')) { <td data-testid="person-excess">{{ (money(excessOf(p.id))) | fig }}</td> }
               <td data-testid="person-cut-total">{{ (money(cutTotals().get(p.id) ?? 0)) | fig }}</td>
-              <td data-testid="person-statement-count">{{ statements.byPerson().get(p.id)?.count ?? 0 }}</td>
-              <td data-testid="person-stated-total">{{ (statements.byPerson().get(p.id)?.dueTotal ?? '') | fig }}</td>
-              <td data-testid="person-statement-date">{{ statements.byPerson().get(p.id)?.date ?? '' }}</td>
+              @if (col('statement-count')) { <td data-testid="person-statement-count">{{ statements.byPerson().get(p.id)?.count ?? 0 }}</td> }
+              @if (col('stated-total')) { <td data-testid="person-stated-total">{{ (statements.byPerson().get(p.id)?.dueTotal ?? '') | fig }}</td> }
+              @if (col('statement-date')) { <td data-testid="person-statement-date">{{ statements.byPerson().get(p.id)?.date ?? '' }}</td> }
               <td>
                 <span data-testid="person-watched">{{ people.watched().has(p.id) ? 'yes' : 'no' }}</span>
                 <button
@@ -141,7 +156,7 @@ import { Session, errorMessage } from '../../core/session';
                 </button>
               </td>
               <td data-testid="person-active">{{ activeIds().has(p.id) ? 'yes' : 'no' }}</td>
-              <td data-testid="person-retired">{{ p.retiredFrom ? 'yes' : 'no' }}</td>
+              @if (col('retired')) { <td data-testid="person-retired">{{ p.retiredFrom ? 'yes' : 'no' }}</td> }
               <td data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</td>
               <td>
                 @if (p.retirements?.length) {
@@ -161,6 +176,7 @@ import { Session, errorMessage } from '../../core/session';
                   </ul>
                 }
               </td>
+              @if (col('hold')) {
               <td>
                 <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
                 @if (p.holds?.length) {
@@ -171,12 +187,13 @@ import { Session, errorMessage } from '../../core/session';
                   </ul>
                 }
               </td>
-              <td data-testid="person-overdue-count">{{ overdueOf(p.id).count }}</td>
-              <td data-testid="person-overdue-total">{{ (money(overdueOf(p.id).cents)) | fig }}</td>
-              <td data-testid="person-aliases">{{ aliasNames(p) }}</td>
+              }
+              @if (col('overdue-count')) { <td data-testid="person-overdue-count">{{ overdueOf(p.id).count }}</td> }
+              @if (col('overdue-total')) { <td data-testid="person-overdue-total">{{ (money(overdueOf(p.id).cents)) | fig }}</td> }
+              @if (col('aliases')) { <td data-testid="person-aliases">{{ aliasNames(p) }}</td> }
               <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
-              <td data-testid="person-patrons">{{ patronNames(p) }}</td>
-              <td data-testid="person-backing">{{ backing(p) }}</td>
+              @if (col('patrons')) { <td data-testid="person-patrons">{{ patronNames(p) }}</td> }
+              @if (col('backing')) { <td data-testid="person-backing">{{ backing(p) }}</td> }
               <td><app-person-claims [personId]="p.id" [personName]="p.name" [person]="p" /></td>
               <td><app-person-plans [personId]="p.id" [personName]="p.name" /></td>
               <td>
@@ -525,6 +542,28 @@ import { Session, errorMessage } from '../../core/session';
   `,
 })
 export class PeopleList {
+  protected readonly columns = inject(PeopleColumns);
+  protected readonly columnChoices = [
+    { key: 'claimed', label: 'Claimed' },
+    { key: 'due-total', label: 'Due' },
+    { key: 'statement-count', label: 'Statements' },
+    { key: 'stated-total', label: 'Last stated' },
+    { key: 'statement-date', label: 'Stated on' },
+    { key: 'overdue-count', label: 'Overdue' },
+    { key: 'overdue-total', label: 'Overdue total' },
+    { key: 'patrons', label: 'Patrons' },
+    { key: 'backing', label: 'Backing' },
+    { key: 'hold', label: 'On hold' },
+    { key: 'retired', label: 'Retired' },
+    { key: 'terms', label: 'Terms' },
+    { key: 'contact', label: 'Contact' },
+    { key: 'aliases', label: 'Aliases' },
+    { key: 'excess', label: 'Excess' },
+  ] as const;
+  /** Whether this user's screen shows the people-list column `key`. */
+  protected col(key: string): boolean {
+    return !this.columns.hidden().has(key);
+  }
   protected readonly people = inject(People);
   protected readonly statements = inject(Statements);
   private readonly pools = inject(Pools);
