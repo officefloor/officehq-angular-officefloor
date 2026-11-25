@@ -1,0 +1,64 @@
+{
+  "checkpoint": 73,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp73_statement-as-of",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A statement can be taken as of a date on or before the sheet's today (a date entry beside the\nstatement button; blank takes the statement now). It binds the person's claims that counted at the\nend of that date to their figures as they stood then: every change made while the sheet's today\nwas on or before that date counts, every later change does not, and that date stands in for the\nsheet's today in every figure (the grade and rate in force, the floor, late charges, holds,\nretirements, closed periods). Every other claim of theirs is unstated, as a statement does. The\nrow shows that date as the statement date and that day's due-total as the stated total; STATEMENT\ngains asof=<date> at its end when a date was given. A date after the sheet's today is refused with\nan error on the person.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA statement can be taken as of a date on or before the sheet's today (a date entry beside the\nstatement button; blank takes the statement now). It binds the person's claims that counted at the\nend of that date to their figures as they stood then: every change made while the sheet's today\nwas on or before that date counts, every later change does not, and that date stands in for the\nsheet's today in every figure (the grade and rate in force, the floor, late charges, holds,\nretirements, closed periods). Every other claim of theirs is unstated, as a statement does. The\nrow shows that date as the statement date and that day's due-total as the stated total; STATEMENT\ngains asof=<date> at its end when a date was given. A date after the sheet's today is refused with\nan error on the person.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "dfec5a1cd2cba56ec7366b896d77df591ea00186",
+  "reset_sha": "",
+  "preagent_sha": "9e0bb4ea18d4d8e06173baa468916fcb2974422f",
+  "prev_sha": "9e0bb4ea18d4d8e06173baa468916fcb2974422f",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.9062226000000002,
+    "input_tokens": 54,
+    "output_tokens": 26010,
+    "cache_read_tokens": 2338153,
+    "cache_creation_tokens": 114772,
+    "num_turns": 29,
+    "duration_ms": 423343,
+    "duration_api_ms": 235365,
+    "model": "claude-opus-5-5",
+    "session_id": "ae601cad-87a6-43c5-80c0-7aeae11c2b73",
+    "stop_reason": "success",
+    "result_text": "I've added the as-of statement: a date box sits beside each person's Statement button, and all 4 tests in `e2e/specs/acceptance.spec.ts` pass with `bin/e2e`.\n\n**What it does**\n- **Blank date:** the statement is taken now, as before.\n- **A date on or before the sheet's today:** the person's figures are worked out as they stood at the end of that date. Changes made while the sheet's today was on or before the date count, later ones don't, and that date replaces today in the grade and rate in force, the floor, late charges, the cap, holds, retirement and deferrals.\n  - The claims that counted then are bound to their figures from that day; every other claim of the person is left unstated.\n  - The row shows that date as the statement date and that day's due-total as the stated total.\n  - The `STATEMENT` audit line ends with `asof=<date>`.\n- **Refused, with an error on the person's row and nothing written:** a date after the sheet's today, a date that isn't a valid date, or a date before the person was added. The spec needs that last case: it expects a statement for a person added on 03-20, taken as of an earlier date, to be refused.\n- The date box clears after a successful statement, so the next plain Statement press doesn't carry the old date.\n\n**How past figures are reconstructed.** The app didn't record when most changes were made, so a new migration, `V49__statement_as_of.sql`, adds that:\n- New history tables for rates (`rate_log`) and dated settings (`setting_log`). Setting a rate with no from-date used to overwrite the old one, so the earlier rate was lost.\n- The sheet's today is now saved when a person is added, held, retired, given a dated grade or has a claim deferred, and when a statement is taken.\n- Whether a claim counted on the date comes from the existing claim status log.\n- Changes made before this migration carry no date, so they count for every as-of date.\n\nThe calculation is `SheetRepository.personAsOf`; `ApplyStatement` uses it when a date is sent.\n\n**Where it's approximate**\n- **Claim edits and reassignments** made after the date aren't rolled back. A claim's current amount, date and person are used.\n- **Earlier statement bindings:** if the person's last statement was taken after the as-of date, their claims are treated as unbound then. Bindings from statements before it aren't stored, so they can't be restored.\n- **Policy date and grace days** use their current values; they have no history.\n\n**API change:** the statement request (`POST \u2026/people/{personId}/statement`) now takes a JSON body `{\"asOf\": \"yyyy-MM-dd\"}`, where blank means now. The front end always sends it, but any other caller that posts with no body will need to send one.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.9062226000000002,
+        "num_turns": 29,
+        "duration_ms": 423343,
+        "duration_api_ms": 235365,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp73.agent.jsonl",
+  "agent_diff_file": "cp73.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
