@@ -116,6 +116,38 @@ public class Rollup {
                 TakeStatement.money(trimmedSum(dueFigures)), TakeStatement.money(trimmedSum(overdueFigures)));
     }
 
+    /** Each person's score as the screen shows it now, by name in list order (the order added): the due of
+     *  their SETTLED claims that count divided by 100, minus 5 for every overdue claim that counts, rounded
+     *  half to even to a whole number. */
+    public Map<Long, String[]> scores(String sheetId) {
+        RateChain rateList = rates.chain(sheetId);
+        DatedSettings dated = settings.dated(sheetId);
+        LocalDate policy = settings.policyDate(sheetId);
+        LocalDate today = sheets.today(sheetId);
+        Map<Long, List<Claim>> byPerson = new HashMap<>();
+        for (Claim c : claims.list(sheetId)) byPerson.computeIfAbsent(c.personId(), k -> new ArrayList<>()).add(c);
+        Map<Long, String[]> out = new LinkedHashMap<>();
+        for (Person p : people.list(sheetId)) {
+            long settled = 0;
+            long overdueCount = 0;
+            for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
+                if (!counts(c, p, today)) continue;
+                String grade = p.gradeOn(c.date());
+                if ("SETTLED".equals(c.status())) {
+                    Long cents = Dues.total(c, grade, rateList, dated, today, policy);
+                    if (cents != null) settled += cents;
+                }
+                if (overdue(c, grade, dated, today)) overdueCount++;
+            }
+            long n = settled - 50000L * overdueCount;
+            long q = Math.floorDiv(n, 10000L);
+            long r = n - q * 10000L;
+            if (r > 5000 || (r == 5000 && q % 2 != 0)) q++;
+            out.put(p.id(), new String[] { p.name(), Long.toString(q) });
+        }
+        return out;
+    }
+
     /** A sheet total of per-person figures: their sum, leaving out the single highest and the
      *  single lowest figure when there are three or more. */
     static long trimmedSum(List<Long> figures) {

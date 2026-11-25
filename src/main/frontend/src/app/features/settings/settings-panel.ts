@@ -400,6 +400,15 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
           [value]="scoreHigh()"
           (input)="onScore($event, 'score-high')"
         />
+        <label for="setting-score-log">Score log (on, or blank: off)</label>
+        <input
+          id="setting-score-log"
+          data-testid="setting-score-log"
+          (focus)="focused = 'score-log'"
+          type="text"
+          [value]="scoreLog()"
+          (input)="onScoreLog($event)"
+        />
         <label for="setting-proof-kinds">Proof kinds (comma separated: receipt, photo; blank: none; a claim above the proof threshold needs one of each)</label>
         <input
           id="setting-proof-kinds"
@@ -586,6 +595,13 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
       </p>
 
       <p>
+        Score log (blank: off):
+        <span data-testid="setting-score-log-current">{{
+          settings.pending() ? '' : (settings.scoreLog() ?? '')
+        }}</span>
+      </p>
+
+      <p>
         Proof kinds (blank: none):
         <span data-testid="setting-proof-kinds-current">{{
           settings.pending() ? '' : (settings.proofKinds() ?? '')
@@ -716,6 +732,8 @@ export class SettingsPanel {
   /** The score thresholds typed; each shows the one set until typed into. */
   protected readonly scoreMid = linkedSignal(() => this.settings.scoreMid() ?? '');
   protected readonly scoreHigh = linkedSignal(() => this.settings.scoreHigh() ?? '');
+  /** The score log switch typed; shows the one set until typed into. */
+  protected readonly scoreLog = linkedSignal(() => this.settings.scoreLog() ?? '');
   /** The proof kinds typed; shows the ones set until typed into. */
   protected readonly proofKinds = linkedSignal(() => this.settings.proofKinds() ?? '');
   protected readonly defaultGrade = linkedSignal(() => this.settings.defaultGrade() ?? '');
@@ -874,6 +892,12 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected onScoreLog(e: Event): void {
+    this.scoreLog.set((e.target as HTMLInputElement).value);
+    this.edited.add('score-log');
+    this.settingsError.set('');
+  }
+
   protected onReviewSla(e: Event): void {
     this.reviewSla.set((e.target as HTMLInputElement).value);
     this.edited.add('review-sla');
@@ -930,7 +954,7 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), ...GRADES.map((g) => 'clerk-limit-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'alert-threshold', 'parent', 'fiscal-start-month', 'grace-days', 'escalate-after', 'review-sla', 'score-mid', 'score-high', 'proof-kinds', 'default-grade', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), ...GRADES.map((g) => 'clerk-limit-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'alert-threshold', 'parent', 'fiscal-start-month', 'grace-days', 'escalate-after', 'review-sla', 'score-mid', 'score-high', 'score-log', 'proof-kinds', 'default-grade', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const cap = this.cap().trim();
@@ -1053,6 +1077,11 @@ export class SettingsPanel {
         return;
       }
     }
+    const scoreLog = this.scoreLog().trim();
+    if (keys.includes('score-log') && scoreLog && scoreLog !== 'on') {
+      this.settingsError.set('Enter on for the score log, or leave it blank for off.');
+      return;
+    }
     const proofKinds = this.proofKinds().trim();
     if (keys.includes('proof-kinds') && proofKinds && proofKinds.split(',').some((k) => !PROOF_KINDS.includes(k.trim()))) {
       this.settingsError.set('Enter proof kinds as a comma separated list of receipt and photo, or leave it blank.');
@@ -1102,6 +1131,7 @@ export class SettingsPanel {
       'review-sla': reviewSla,
       'score-mid': scoreMid,
       'score-high': scoreHigh,
+      'score-log': scoreLog,
       'proof-kinds': proofKinds,
       'default-grade': defaultGrade,
       'fiscal-start-month': fiscalStartMonth,

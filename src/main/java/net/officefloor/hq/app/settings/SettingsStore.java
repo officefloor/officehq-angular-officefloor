@@ -25,7 +25,7 @@ public class SettingsStore {
                 null, null, null, permissions(sheetId), graceDaysSet(sheetId), delegations(sheetId),
                 entryDateSet(sheetId), potSet(sheetId), parentSet(sheetId), fiscalStartMonth(sheetId), alertThresholdSet(sheetId),
                 escalateAfterSet(sheetId), reviewSlaSet(sheetId), String.join(",", proofKinds(sheetId)), defaultGradeSet(sheetId),
-                intSet(sheetId, "score_mid"), intSet(sheetId, "score_high"));
+                intSet(sheetId, "score_mid"), intSet(sheetId, "score_high"), scoreLog(sheetId) ? "on" : "");
         return on(base, dated, today);
     }
 
@@ -60,7 +60,8 @@ public class SettingsStore {
                 base.proofKinds() == null ? "" : base.proofKinds(),
                 base.defaultGrade() == null ? "" : base.defaultGrade(),
                 base.scoreMid() == null ? "" : base.scoreMid(),
-                base.scoreHigh() == null ? "" : base.scoreHigh());
+                base.scoreHigh() == null ? "" : base.scoreHigh(),
+                base.scoreLog() == null ? "" : base.scoreLog());
     }
 
     /** The actions the permission matrix covers, and the roles allowed each when its entry is blank. */
@@ -292,6 +293,17 @@ public class SettingsStore {
     /** Set the mid score threshold; null for unset. */
     public void setScoreMid(String sheetId, Integer score) {
         jdbc.update("UPDATE sheet SET score_mid = ? WHERE id = ?", score, sheetId);
+    }
+
+    /** True while the sheet's score log is on. */
+    public boolean scoreLog(String sheetId) {
+        List<Boolean> found = jdbc.query("SELECT score_log FROM sheet WHERE id = ?", (rs, i) -> rs.getBoolean(1), sheetId);
+        return !found.isEmpty() && Boolean.TRUE.equals(found.get(0));
+    }
+
+    /** Turn the sheet's score log on or off. */
+    public void setScoreLog(String sheetId, boolean on) {
+        jdbc.update("UPDATE sheet SET score_log = ? WHERE id = ?", on, sheetId);
     }
 
     /** Set the high score threshold; null for unset. */

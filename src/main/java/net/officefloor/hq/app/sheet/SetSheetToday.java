@@ -37,6 +37,10 @@ public class SetSheetToday {
         if (was == null) throw new InvalidSheetException("Load the sheet first.");
         // One SNAPSHOT per person, in list order, of the due-total on the day being left; written while
         // the sheet is still on that day, so a delegation covering it is carried (for=) on each line.
+        // While the score log is on, one SCORE per person, in list order, of the score on the day being left.
+        if (!date.equals(was) && roles.scoreLog(id))
+            for (String[] s : rollup.scores(id).values())
+                audit.change("SCORE", id, by, "name=" + s[0], "score=" + s[1]);
         if (!date.equals(was))
             for (java.util.Map.Entry<Long, Rollup.Figures> e : before.people().entrySet()) {
                 Rollup.Figures f = e.getValue();

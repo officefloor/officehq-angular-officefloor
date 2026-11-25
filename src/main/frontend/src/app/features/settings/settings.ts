@@ -77,6 +77,9 @@ export interface SheetSettings {
    *  person shows a band, HIGH at or above the high one, MID at or above the mid one, else LOW. */
   scoreMid: string;
   scoreHigh: string;
+  /** The score log switch: 'on', or '' for off (not dated). While on, a today change writes each
+   *  person's score on the day being left to the audit file. */
+  scoreLog: string;
 }
 
 /** The actions the permission matrix covers. */
@@ -251,6 +254,8 @@ export class Settings {
   /** The mid and high score thresholds as set; '' when unset, null until read. */
   readonly scoreMid = signal<string | null>(null);
   readonly scoreHigh = signal<string | null>(null);
+  /** The score log switch as set: 'on', or '' when off; null until read. */
+  readonly scoreLog = signal<string | null>(null);
   /** The parent sheet's id as set; '' when none, null until read. */
   readonly parent = signal<string | null>(null);
   /** The month (1 to 12) a fiscal year starts; null until read. */
@@ -310,6 +315,7 @@ export class Settings {
     this.defaultGrade.set(s.defaultGrade ?? '');
     this.scoreMid.set(s.scoreMid ?? '');
     this.scoreHigh.set(s.scoreHigh ?? '');
+    this.scoreLog.set(s.scoreLog ?? '');
     this.parent.set(s.parent ?? '');
     this.fiscalStartMonth.set(s.fiscalStartMonth || 1);
   }
@@ -332,6 +338,7 @@ export class Settings {
     this.defaultGrade.set(null);
     this.scoreMid.set(null);
     this.scoreHigh.set(null);
+    this.scoreLog.set(null);
     this.parent.set(null);
     this.fiscalStartMonth.set(null);
     if (!sheet) return;

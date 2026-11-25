@@ -32,6 +32,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  proof-kinds: a comma separated list of proof kinds (receipt, photo), blank for none, each of which a claim above the proof threshold needs a proof of (not dated);
  *  default-grade: A, B or C, blank for A, the grade quick-add gives a new person and an imported line with a blank grade takes (not dated);
  *  score-mid, score-high: a whole number, blank for unset; while both are set each person shows a band (not dated);
+ *  score-log: on, or blank for off; while on a today change writes each person's score on the day being left (not dated);
  *  review-sla: a whole number of days, blank for none, a REVIEW claim's allowance before it is review-late (not dated);
  *  escalate-after: a whole number of days, blank for off, the gap since a claim's previous reminder at which reminding it escalates it (not dated);
  *  fiscal-start-month: a whole number from 1 to 12, the month a fiscal year starts (not dated);
@@ -201,6 +202,11 @@ public class SetSetting {
             if ("score-mid".equals(key)) store.setScoreMid(sheet, score);
             else store.setScoreHigh(sheet, score);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (score == null ? "" : score.toString()));
+        } else if ("score-log".equals(key)) {
+            if (!value.isEmpty() && !"on".equals(value))
+                throw new InvalidSettingException("Enter on for the score log, or leave it blank for off.");
+            store.setScoreLog(sheet, "on".equals(value));
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + value);
         } else if ("review-sla".equals(key)) {
             Integer days = null;
             if (!value.isEmpty()) {
