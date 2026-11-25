@@ -4,7 +4,7 @@ import { Rates, claimDueCents, lateFrom } from '../rates/rates';
 import { Settings } from '../settings/settings';
 import { People, Person, gradeOn } from '../people/people';
 import { Periods, periodOf } from '../periods/periods';
-import { Claim, ClaimAction, Claims, deferred, money, overdue } from './claims';
+import { Claim, ClaimAction, Claims, money, overdue } from './claims';
 import { VoidReasons } from '../settings/void-reasons';
 import { Templates } from './templates';
 
@@ -670,9 +670,11 @@ export class PersonClaims {
     }
   }
 
-  /** True when the claim is OPEN and deferred until after the sheet's today. */
+  /** True when the claim was last deferred until a date after the sheet's today (whatever its
+   *  status now); only an OPEN one is held out of the totals (see `deferred` in claims.ts). */
   protected isDeferred(c: Claim): boolean {
-    return deferred(c, this.session.today());
+    const today = this.session.today();
+    return c.deferredUntil !== null && today !== null && today < c.deferredUntil;
   }
 
   protected readonly voidReasons = inject(VoidReasons);
