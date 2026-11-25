@@ -1,5 +1,9 @@
 # Paste claims: a DRAFT claim per line for a named person on the sheet. Validate every line by the claim form's rules
 # first; the build checks every line before storing any, in one transaction, so a refused paste adds nothing.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
 validate:
   class: net.officefloor.hq.app.sheet.ValidatePasteClaims
   next: build

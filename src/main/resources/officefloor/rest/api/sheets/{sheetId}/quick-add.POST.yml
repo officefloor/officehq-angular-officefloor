@@ -1,5 +1,9 @@
 # Quick-add a DRAFT claim by person name, adding the person (grade A) when not on the sheet. Validate the body
 # first; the build is one transaction, so a refused claim leaves no new person behind.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
 validate:
   class: net.officefloor.hq.app.sheet.ValidateQuickAdd
   next: build

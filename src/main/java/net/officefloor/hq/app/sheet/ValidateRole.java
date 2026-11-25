@@ -4,9 +4,11 @@ import java.util.Set;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Validates a role assignment: a user name is given and the role is clerk or steward. */
+/** Validates a role assignment: a user name is given and the role is clerk, steward or viewer. */
 public class ValidateRole {
-    static final Set<String> ROLES = Set.of("clerk", "steward");
+    static final Set<String> ROLES = Set.of("clerk", "steward", "viewer");
+    /** The roles a permission may name: a viewer may take no action. */
+    static final Set<String> ACTING_ROLES = Set.of("clerk", "steward");
 
     public void validate(@RequestBody RoleRequest request, Out<ValidRole> role) throws InvalidRoleException {
         String user = request == null || request.user() == null ? "" : request.user().trim();
@@ -15,7 +17,7 @@ public class ValidateRole {
             throw new InvalidRoleException("Enter a user name");
         }
         if (!ROLES.contains(r)) {
-            throw new InvalidRoleException("A role must be clerk or steward");
+            throw new InvalidRoleException("A role must be clerk, steward or viewer");
         }
         role.set(new ValidRole(user, r));
     }

@@ -1,4 +1,8 @@
 # Close a period of a sheet, fixing its due-total. A missing or already closed period is a 400.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: close
 close:
   class: net.officefloor.hq.app.sheet.ClosePeriod
   govern: [ transaction ]

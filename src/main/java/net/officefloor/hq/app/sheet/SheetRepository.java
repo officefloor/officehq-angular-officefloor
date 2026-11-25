@@ -98,6 +98,11 @@ public class SheetRepository {
         return r.isEmpty() ? "clerk" : r.get(0);
     }
 
+    /** Whether the user's role on the sheet is viewer (who may change nothing). */
+    public boolean isViewer(String sheetId, String user) {
+        return "viewer".equals(role(sheetId, user == null ? "" : user.trim()));
+    }
+
     /** Assign a role to a user name on the sheet, replacing the one it had. */
     public void setRole(String sheetId, String user, String role) {
         int updated = jdbc.update("UPDATE sheet_role SET user_name = ?, role = ? WHERE sheet_id = ? AND user_key = LOWER(?)",

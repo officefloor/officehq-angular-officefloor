@@ -55,7 +55,7 @@ public class ValidateSetting {
             java.util.LinkedHashSet<String> roles = new java.util.LinkedHashSet<>();
             for (String r : text.split(",", -1)) {
                 String role = r.trim().toLowerCase(java.util.Locale.ROOT);
-                if (!ValidateRole.ROLES.contains(role)) {
+                if (!ValidateRole.ACTING_ROLES.contains(role)) {
                     throw new InvalidSettingException("A permission must be blank or a comma separated list of roles (clerk, steward)");
                 }
                 roles.add(role);

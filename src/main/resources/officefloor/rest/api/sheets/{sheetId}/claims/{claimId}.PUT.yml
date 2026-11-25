@@ -1,4 +1,8 @@
 # Edit a claim on a sheet. Validate the body first so a bad amount is a 400 before a missing claim's 404.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
 validate:
   class: net.officefloor.hq.app.sheet.ValidateClaim
   next: apply

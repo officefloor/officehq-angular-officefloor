@@ -1,5 +1,9 @@
 # Change a claim's status (open, settle or void). Validate the body first so an unknown status is a 400;
 # a change the claim's current status does not allow is a 409, a missing claim a 404.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
 validate:
   class: net.officefloor.hq.app.sheet.ValidateClaimStatus
   next: apply

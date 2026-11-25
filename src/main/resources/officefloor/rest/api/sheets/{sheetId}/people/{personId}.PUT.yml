@@ -1,4 +1,8 @@
 # Edit a person on a sheet. Validate the body first so a bad body is a 400 before a missing person's 404.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
 validate:
   class: net.officefloor.hq.app.sheet.ValidatePerson
   next: apply

@@ -1,4 +1,8 @@
 # Change a sheet's today. Validate the body first so a bad date is a 400.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: validate
 validate:
   class: net.officefloor.hq.app.sheet.ValidateToday
   next: apply
