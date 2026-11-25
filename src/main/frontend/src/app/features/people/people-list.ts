@@ -58,6 +58,7 @@ import { Session, errorMessage } from '../../core/session';
       </label>
       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
       <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
+      <button type="button" data-testid="export-periods" (click)="exportPeriods()">Export period figures (CSV)</button>
       <fieldset>
         <legend>Columns</legend>
         @for (c of columnChoices; track c.key) {
@@ -1353,6 +1354,23 @@ export class PeopleList {
   private readonly rates = inject(Rates);
   private readonly settings = inject(Settings);
   private readonly reads = inject(SheetReads);
+
+  /** Download the period figures as CSV: one line per person (list order, retired included) and
+   *  period (in the order added), with the figure and carried amount as the rows show them. */
+  protected async exportPeriods(): Promise<void> {
+    await this.reads.settled();
+    const lines = ['person,period,figure,carried'];
+    for (const p of this.people.list()) {
+      for (const pd of this.periods.list()) {
+        lines.push(
+          [p.name, pd.name, this.periodTotals.personPeriodShown(pd, p.id), this.periodTotals.personPeriodCarried(pd, p.id)]
+            .map(csvField)
+            .join(','),
+        );
+      }
+    }
+    downloadCsv(lines, 'periods.csv');
+  }
 
   /** Download every claim as CSV: people in list order (retired included), each person's claims
    *  oldest first, with number, date, amount, due, status and period as the screen shows them;
