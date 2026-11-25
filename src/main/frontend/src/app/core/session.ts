@@ -118,6 +118,8 @@ export interface Sheet {
   roles: Role[];
   /** The most a clerk may settle a claim's due at, two decimals; null for no limit. */
   clerkLimit: string | null;
+  /** The least a claim's live due is, two decimals (1.00 unless changed). */
+  floor: string;
 }
 
 // Who is signed in and which sheet is active. Signing in is by name only (no password).
@@ -348,6 +350,18 @@ export class Session {
     if (v && !/^\d+(\.\d{1,2})?$/.test(v)) throw new Error('A clerk limit must be 0.00 or more with at most two decimals.');
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'clerk-limit', value: v },
+        this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set the active sheet's floor: the least a claim's live due is. Rejects with a message when refused. */
+  async setFloor(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(v)) throw new Error('A floor must be 0.00 or more with at most two decimals.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'floor', value: v },
         this.byUser()),
       'The setting could not be saved.',
     );

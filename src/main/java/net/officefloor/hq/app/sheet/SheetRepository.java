@@ -68,7 +68,7 @@ public class SheetRepository {
         }
         return new Sheet(id, today.toString(), people, total.toPlainString(), rates.current(today),
                 dueTotal.toPlainString(), rates.all(), periods, roles(id),
-                clerkLimit(id) == null ? null : clerkLimit(id).toPlainString());
+                clerkLimit(id) == null ? null : clerkLimit(id).toPlainString(), floor(id).toPlainString());
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -97,6 +97,18 @@ public class SheetRepository {
     public BigDecimal clerkLimit(String sheetId) {
         List<BigDecimal> l = jdbc.queryForList("SELECT clerk_limit FROM sheet WHERE id = ?", BigDecimal.class, sheetId);
         return l.isEmpty() || l.get(0) == null ? null : l.get(0).setScale(2);
+    }
+
+    /** The sheet's floor, two decimals: a claim's live due is at least it (1.00 unless changed). */
+    public BigDecimal floor(String sheetId) {
+        List<BigDecimal> l = jdbc.queryForList("SELECT floor FROM sheet WHERE id = ?", BigDecimal.class, sheetId);
+        return l.isEmpty() || l.get(0) == null ? DEFAULT_FLOOR : l.get(0).setScale(2);
+    }
+
+    public static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
+
+    public void setFloor(String sheetId, BigDecimal floor) {
+        jdbc.update("UPDATE sheet SET floor = ? WHERE id = ?", floor, sheetId);
     }
 
     public void setClerkLimit(String sheetId, BigDecimal limit) {
@@ -188,12 +200,14 @@ public class SheetRepository {
         }
     }
 
-    /** An amount times a percent rate divided by 100, rounded half to even to two decimals; n/a without a rate. */
-    static String due(BigDecimal amount, BigDecimal rate) {
+    /** An amount times a percent rate divided by 100, rounded half to even to two decimals, raised to the floor when
+     *  below it; n/a without a rate. */
+    static String due(BigDecimal amount, BigDecimal rate, BigDecimal floor) {
         if (rate == null) {
             return NA;
         }
-        return amount.multiply(rate).divide(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_EVEN).toPlainString();
+        BigDecimal due = amount.multiply(rate).divide(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_EVEN);
+        return (floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due).toPlainString();
     }
 
     /** Fix the due of a just-settled claim of the sheet (null when its grade has no rate: it stays live). */
@@ -234,6 +248,7 @@ public class SheetRepository {
         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
         Map<Long, BigDecimal> dueSums = new LinkedHashMap<>();
         Set<Long> frozen = new HashSet<>();
+        BigDecimal floor = floor(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
                 + " stated_due FROM claim"
                 + " WHERE sheet_id = ? ORDER BY id DESC",
@@ -248,7 +263,7 @@ public class SheetRepository {
                     boolean stated = rs.getBoolean("stated");
                     BigDecimal statedDue = rs.getBigDecimal("stated_due");
                     BigDecimal bound = fixed != null ? fixed : stated && statedDue != null ? statedDue.setScale(2) : null;
-                    String due = bound != null ? bound.toPlainString() : stated ? NA : due(amount, rate);
+                    String due = bound != null ? bound.toPlainString() : stated ? NA : due(amount, rate, floor);
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due,

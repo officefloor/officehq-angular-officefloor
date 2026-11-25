@@ -4,14 +4,25 @@ import java.math.BigDecimal;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Validates a setting change: the key is clerk-limit, its value blank (no limit) or 0 or more with at most two decimals. */
+/**
+ * Validates a setting change: the key is clerk-limit, its value blank (no limit) or 0 or more with at most two
+ * decimals; or floor, its value 0 or more with at most two decimals (never blank).
+ */
 public class ValidateSetting {
     public static final String CLERK_LIMIT = "clerk-limit";
+    public static final String FLOOR = "floor";
 
     public void validate(@RequestBody SettingRequest request, Out<ValidSetting> setting)
             throws InvalidSettingException {
         String key = request == null || request.key() == null ? "" : request.key().trim();
         String text = request == null || request.value() == null ? "" : request.value().trim();
+        if (FLOOR.equals(key)) {
+            if (!text.matches("\\d+(\\.\\d{1,2})?")) {
+                throw new InvalidSettingException("A floor must be 0.00 or more with at most two decimals");
+            }
+            setting.set(new ValidSetting(key, new BigDecimal(text).setScale(2)));
+            return;
+        }
         if (!CLERK_LIMIT.equals(key)) {
             throw new InvalidSettingException("Unknown setting");
         }

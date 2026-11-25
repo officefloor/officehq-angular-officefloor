@@ -60,7 +60,8 @@ public class ApplyClaimStatus {
     private static String settleDue(SheetRepository repository, String id, long cid) {
         BigDecimal bound = repository.statedDue(id, cid);
         return bound != null ? bound.toPlainString()
-                : SheetRepository.due(repository.claim(id, cid).amount(), repository.claimRate(id, cid));
+                : SheetRepository.due(repository.claim(id, cid).amount(), repository.claimRate(id, cid),
+                        repository.floor(id));
     }
 
     private static String refusal(ClaimStatus current, ClaimStatus target) {

@@ -10,9 +10,10 @@ import java.util.List;
  * skipping n/a, with two decimals; {@code rateHistory} is every rate set on the sheet, by grade then from-date
  * (a rate with no from-date first); {@code periods} are the sheet's periods in from-date order, each with its due-total;
  * {@code roles} are the roles assigned on the sheet, by user name (a name not listed is a clerk); {@code clerkLimit}
- * is the most a clerk may settle a claim's due at, two decimals, null for no limit.
+ * is the most a clerk may settle a claim's due at, two decimals, null for no limit; {@code floor} is the least a claim's live due
+ * is, two decimals.
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
         String dueTotal, List<Rate> rateHistory, List<Period> periods,
-        List<Role> roles, String clerkLimit) {
+        List<Role> roles, String clerkLimit, String floor) {
 }
