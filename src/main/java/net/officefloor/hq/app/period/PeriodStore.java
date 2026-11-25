@@ -190,4 +190,22 @@ public class PeriodStore {
         }
         return made;
     }
+
+    /** Add the four calendar quarters of the year (each its first to last day, named yyyy-Q1..yyyy-Q4),
+     *  leaving out a quarter whose name is taken or whose days overlap a period. The periods made, in
+     *  quarter order. */
+    public synchronized List<Period> generateQuarters(String sheetId, int year, String user) {
+        List<Period> made = new ArrayList<>();
+        for (int q = 1; q <= 4; q++) {
+            java.time.YearMonth first = java.time.YearMonth.of(year, q * 3 - 2);
+            LocalDate from = first.atDay(1);
+            LocalDate to = first.plusMonths(2).atEndOfMonth();
+            try {
+                made.add(add(sheetId, new PeriodInput(String.format("%04d", year) + "-Q" + q, from, to, user)));
+            } catch (InvalidPeriodException e) {
+                /* name taken or days overlap: this quarter is left out */
+            }
+        }
+        return made;
+    }
 }

@@ -117,6 +117,21 @@ export class Periods {
     return r.made;
   }
 
+  /** Make the calendar year's four quarterly periods (yyyy-Q1..yyyy-Q4), leaving out any whose name
+   *  is taken or whose days overlap; resolves to how many were made. */
+  async generateQuarters(year: string): Promise<number> {
+    const sheet = this.session.sheetId();
+    if (!sheet) throw new Error('No sheet loaded.');
+    const r = await firstValueFrom(
+      this.http.post<{ made: number; periods: Period[] }>(`${this.url(sheet)}/generate-quarters`, {
+        year,
+        user: this.session.user() ?? '',
+      }),
+    );
+    for (const p of r.periods) this.put(sheet, p);
+    return r.made;
+  }
+
   /** Paste opening balances (lines of name,period,amount), each adding to a person's carried figure
    *  for a period; the whole paste is refused on any bad line. Resolves to how many lines went through. */
   async importOpenings(text: string): Promise<number> {

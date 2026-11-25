@@ -1,0 +1,5 @@
+# POST /api/sheets/{sheetId}/periods/generate-quarters: make a calendar year's four quarterly periods
+# (named yyyy-Q1..yyyy-Q4), leaving out quarters whose name is taken or whose days overlap.
+generate:
+  class: net.officefloor.hq.app.period.GenerateQuarters
+  govern: [ transaction ]

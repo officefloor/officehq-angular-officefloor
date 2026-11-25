@@ -39,6 +39,11 @@ import { ImportOpenings } from './import-openings';
         <input id="period-generate-fy-year" data-testid="period-generate-fy-year" type="text" inputmode="numeric" [value]="fyYear()" (input)="fyYear.set(value($event)); genError.set('')" />
         <button type="submit" data-testid="period-generate-fy" [disabled]="generating()">Generate fiscal year</button>
       </form>
+      <form (submit)="generateQuarters($event)" aria-label="Generate a year's quarterly periods">
+        <label for="period-generate-quarters-year">Quarters of year (yyyy)</label>
+        <input id="period-generate-quarters-year" data-testid="period-generate-quarters-year" type="text" inputmode="numeric" [value]="quartersYear()" (input)="quartersYear.set(value($event)); genError.set('')" />
+        <button type="submit" data-testid="period-generate-quarters" [disabled]="generating()">Generate quarters</button>
+      </form>
       @if (generated() !== null) {
         <p role="status">Made <span data-testid="period-generated">{{ generated() }}</span></p>
       }
@@ -136,6 +141,7 @@ export class PeriodPanel {
   protected readonly dueTotals = inject(DueTotals);
   private readonly settings = inject(Settings);
   protected readonly fyYear = signal('');
+  protected readonly quartersYear = signal('');
   protected readonly name = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
@@ -256,6 +262,26 @@ export class PeriodPanel {
       this.generated.set(await this.periods.generateFiscalYear(year));
     } catch (err) {
       this.genError.set(errorMessage(err, 'Could not generate the fiscal year.'));
+    } finally {
+      this.generating.set(false);
+    }
+  }
+
+  protected async generateQuarters(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.generating()) return;
+    this.genError.set('');
+    this.generated.set(null);
+    const year = this.quartersYear().trim();
+    if (!/^\d{4}$/.test(year)) {
+      this.genError.set('Enter a year as yyyy.');
+      return;
+    }
+    this.generating.set(true);
+    try {
+      this.generated.set(await this.periods.generateQuarters(year));
+    } catch (err) {
+      this.genError.set(errorMessage(err, 'Could not generate the quarters.'));
     } finally {
       this.generating.set(false);
     }
