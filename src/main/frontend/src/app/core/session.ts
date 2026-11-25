@@ -14,7 +14,7 @@ export interface Claim {
   date: string;
   /** May be empty. */
   note: string;
-  /** Amount times the person's grade's rate / 100, rounded half up to two decimals; "n/a" without a rate. */
+  /** Amount times the person's grade's rate / 100, rounded half to even to two decimals; "n/a" without a rate. */
   due: string;
   /** DRAFT when added; only OPEN and SETTLED claims count toward claimed, due-total and the totals. */
   status: ClaimStatus;
@@ -43,7 +43,7 @@ export interface Person {
   grade: Grade;
   /** The sum of the person's claims' amounts, two decimals. */
   claimed: string;
-  /** Claimed times the grade's rate / 100, rounded half up to two decimals; "n/a" without a rate. */
+  /** Sum of the counting claims' dues (n/a skipped), 0.00 with none; "n/a" when the grade has no rate today and no settled claim keeps a due. */
   dueTotal: string;
   /** The person's claims, newest first. */
   claims: Claim[];

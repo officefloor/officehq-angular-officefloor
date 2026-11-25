@@ -5,6 +5,8 @@ import java.math.RoundingMode;
 import java.sql.Date;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -83,12 +85,12 @@ public class SheetRepository {
         }
     }
 
-    /** An amount times a percent rate divided by 100, rounded half up (away from zero) to two decimals; n/a without a rate. */
+    /** An amount times a percent rate divided by 100, rounded half to even to two decimals; n/a without a rate. */
     static String due(BigDecimal amount, BigDecimal rate) {
         if (rate == null) {
             return NA;
         }
-        return amount.multiply(rate).divide(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_UP).toPlainString();
+        return amount.multiply(rate).divide(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_EVEN).toPlainString();
     }
 
     /** Fix the due of a just-settled claim of the sheet (null when its grade has no rate: it stays live). */
@@ -110,8 +112,10 @@ public class SheetRepository {
 
     /**
      * The people of the sheet in the order they were added, each with their claims (newest first), claimed and
-     * dues. A claim's due uses the rate in force on its date; due-total is claimed times the rate in force on
-     * the sheet's today. Claimed and due-total count only OPEN and SETTLED claims.
+     * dues. A claim's due uses the rate in force on its date (a SETTLED claim keeps its frozen figure); due-total
+     * is the sum of the counting claims' figures (n/a ones skipped), 0.00 with none — but n/a when the grade has no
+     * rate on the sheet's today and no counting SETTLED claim keeps a frozen figure. Claimed and due-total count
+     * only OPEN and SETTLED claims.
      */
     public List<Person> people(String sheetId, Rates rates, LocalDate today) {
         Map<Long, String> grades = new LinkedHashMap<>();
@@ -121,6 +125,8 @@ public class SheetRepository {
                 }, sheetId);
         Map<Long, List<Claim>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
+        Map<Long, BigDecimal> dueSums = new LinkedHashMap<>();
+        Set<Long> frozen = new HashSet<>();
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due FROM claim"
                 + " WHERE sheet_id = ? ORDER BY id DESC",
                 rs -> {
@@ -131,12 +137,19 @@ public class SheetRepository {
                     ClaimStatus status = ClaimStatus.valueOf(rs.getString("status"));
                     BigDecimal settledDue = rs.getBigDecimal("settled_due");
                     BigDecimal fixed = status == ClaimStatus.SETTLED && settledDue != null ? settledDue.setScale(2) : null;
+                    String due = fixed != null ? fixed.toPlainString() : due(amount, rate);
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
-                            rs.getString("note"), fixed != null ? fixed.toPlainString() : due(amount, rate),
+                            rs.getString("note"), due,
                             status.name(), (Integer) rs.getObject("number")));
                     if (status.counts()) {
                         claimed.merge(pid, amount, BigDecimal::add);
+                        if (!NA.equals(due)) {
+                            dueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
+                        }
+                        if (fixed != null) {
+                            frozen.add(pid);
+                        }
                     }
                 }, sheetId);
         return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id",
@@ -144,8 +157,9 @@ public class SheetRepository {
                     long pid = rs.getLong("id");
                     String grade = rs.getString("grade");
                     BigDecimal sum = claimed.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
-                    return new Person(pid, rs.getString("name"), grade, sum.toPlainString(),
-                            due(sum, rates.on(grade, today)),
+                    String dueTotal = rates.on(grade, today) == null && !frozen.contains(pid) ? NA
+                            : dueSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString();
+                    return new Person(pid, rs.getString("name"), grade, sum.toPlainString(), dueTotal,
                             List.copyOf(claims.getOrDefault(pid, List.of())));
                 }, sheetId);
     }
