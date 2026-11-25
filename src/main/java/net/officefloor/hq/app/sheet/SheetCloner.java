@@ -50,10 +50,10 @@ public class SheetCloner {
         jdbc.update("INSERT INTO sheet_delegation (sheet_id, user_name, from_date, to_date, delegated_by, set_at)"
                 + " SELECT ?, user_name, from_date, to_date, delegated_by, set_at FROM sheet_delegation"
                 + " WHERE sheet_id = ? ORDER BY id", to, from);
-        jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, set_by, set_at, from_date, to_date, version)"
-                + " SELECT ?, grade, rate_bp, set_by, set_at, from_date, to_date, version FROM rate WHERE sheet_id = ?", to, from);
-        jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, rate_bp, to_date, set_by, set_at)"
-                + " SELECT ?, grade, from_date, version, rate_bp, to_date, set_by, set_at FROM rate_version WHERE sheet_id = ?",
+        jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, set_by, set_at, from_date, to_date, version, forward_after)"
+                + " SELECT ?, grade, rate_bp, set_by, set_at, from_date, to_date, version, forward_after FROM rate WHERE sheet_id = ?", to, from);
+        jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, rate_bp, to_date, set_by, set_at, forward_after)"
+                + " SELECT ?, grade, from_date, version, rate_bp, to_date, set_by, set_at, forward_after FROM rate_version WHERE sheet_id = ?",
                 to, from);
         jdbc.update("INSERT INTO sheet_holiday (sheet_id, holiday_date, added_by)"
                 + " SELECT ?, holiday_date, added_by FROM sheet_holiday WHERE sheet_id = ?", to, from);
@@ -140,11 +140,11 @@ public class SheetCloner {
                 long newId = insert("INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by,"
                         + " created_at, status, due_cents, opened_by, stated, stated_cents, corrects_number, due_by,"
                         + " deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags, void_reason, edited_by,"
-                        + " terms_days, settle_batch, list_seq)"
+                        + " terms_days, settle_batch, list_seq, added_seq)"
                         + " SELECT ?, ?, amount_cents, claim_date, note, created_by, created_at, status, due_cents,"
                         + " opened_by, FALSE, NULL, corrects_number, due_by, deferred_until, proofs, split_from,"
-                        + " late_entry, reminded_on, ref, tags, void_reason, edited_by, terms_days, settle_batch, list_seq"
-                        + " FROM claim WHERE sheet_id = ? AND id = ?", to, newPerson, from, oldId);
+                        + " late_entry, reminded_on, ref, tags, void_reason, edited_by, terms_days, settle_batch, list_seq,"
+                        + " COALESCE(added_seq, id) FROM claim WHERE sheet_id = ? AND id = ?", to, newPerson, from, oldId);
                 jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due)"
                         + " SELECT ?, ?, status, by_user, on_date, due FROM claim_log WHERE sheet_id = ? AND claim_id = ?"
                         + " ORDER BY id", to, newId, from, oldId);

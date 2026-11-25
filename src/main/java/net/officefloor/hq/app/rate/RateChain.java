@@ -25,6 +25,22 @@ public record RateChain(List<List<Rate>> levels) implements java.io.Serializable
         return null;
     }
 
+    /** The grade's rate on a claim's date for a claim added as {@code added}: as {@link #bpOn(String, String)}
+     *  but each rate taken as the version that applies to the claim (a forward-only rate saved after
+     *  the claim was added does not; see {@link Rate#forClaim}). */
+    public Long bpFor(String grade, String date, long added) {
+        for (List<Rate> level : levels) {
+            List<Rate> applying = new java.util.ArrayList<>();
+            for (Rate r : level) {
+                Rate v = r.grade().equals(grade) ? r.forClaim(added) : null;
+                if (v != null) applying.add(v);
+            }
+            Long bp = bpOn(applying, grade, date);
+            if (bp != null) return bp;
+        }
+        return null;
+    }
+
     /** The grade's rate on a date in one list: the latest from-date on or before it; null when there
      *  is none, or when the date is after that rate's to-date. */
     public static Long bpOn(List<Rate> rates, String grade, String date) {

@@ -15,6 +15,20 @@ export interface Rate {
   to: string | null;
   /** How many versions the rate has; the one in force is the newest. Absent on a what-if. */
   version?: number;
+  /** Set when it is forward-only (saved with a from-date on or after the sheet's today): it applies
+   *  only to claims added after this (see Claim.added). Absent or null: it applies to every claim. */
+  after?: number | null;
+  /** For a forward-only rate, the older versions a claim it does not apply to goes by instead,
+   *  newest first. */
+  earlier?: Rate[];
+}
+
+/** The version of a rate a claim added as {@code added} goes by: the newest that applies to it;
+ *  undefined when none does. */
+function forClaim(r: Rate, added: number): Rate | undefined {
+  const applies = (v: Rate) => v.after === undefined || v.after === null || added > v.after;
+  if (applies(r)) return r;
+  return (r.earlier ?? []).find(applies);
 }
 
 /** The rate (in hundredths of a percent) of a grade in force on a date: the one whose from-date is
@@ -39,6 +53,22 @@ export type RateChain = readonly (readonly Rate[])[];
 export function rateOnChain(chain: RateChain, grade: string, date: string): number | undefined {
   for (const level of chain) {
     const bp = rateOn(level, grade, date);
+    if (bp !== undefined) return bp;
+  }
+  return undefined;
+}
+
+/** A grade's rate (in hundredths of a percent) on a claim's date for a claim added as {@code added}:
+ *  as rateOnChain, but each rate taken as the version that applies to the claim (a forward-only rate
+ *  saved after the claim was added does not apply to it). */
+export function rateForClaim(chain: RateChain, grade: string, date: string, added: number): number | undefined {
+  for (const level of chain) {
+    const applying: Rate[] = [];
+    for (const r of level) {
+      const v = r.grade === grade ? forClaim(r, added) : undefined;
+      if (v) applying.push(v);
+    }
+    const bp = rateOn(applying, grade, date);
     if (bp !== undefined) return bp;
   }
   return undefined;
@@ -131,12 +161,13 @@ export function lateCents(c: Claim, grade: string, figure: number, late: LateTer
 /** A claim's figure in cents before its late charge and floor: a settled claim's frozen due (kept
  *  by a settled claim since voided); else
  *  the rate figure its person's latest statement bound it to; otherwise its amount times its person's
- *  grade rate in force on the claim's date (the sheet's own, else its nearest ancestor's), rounded by the rounding mode in force on its date, else as the policy date says (see roundsHalfUp);
+ *  grade rate in force on the claim's date (the sheet's own, else its nearest ancestor's; leaving out
+ *  a forward-only rate saved after the claim was added), rounded by the rounding mode in force on its date, else as the policy date says (see roundsHalfUp);
  *  undefined when no figure applies. */
 export function claimFigureCents(c: Claim, grade: string, rates: RateChain, rounding: Pick<LateTerms, 'policy' | 'roundingOn'>): number | undefined {
   if ((c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null) return toCents(c.due);
   if (bound(c)) return c.statedDue === null ? undefined : toCents(c.statedDue);
-  const bp = rateOnChain(rates, grade, c.date);
+  const bp = rateForClaim(rates, grade, c.date, c.added);
   if (bp === undefined) return undefined;
   return dueCents(toCents(c.amount), bp, roundsHalfUp(c, rounding));
 }

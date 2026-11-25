@@ -686,10 +686,10 @@ public class PersonStore {
                 PreparedStatement ps = con.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, created_at,"
                         + " status, due_cents, opened_by, stated, stated_cents, corrects_number, due_by, deferred_until,"
-                        + " proofs, split_from, late_entry, reminded_on, tags, void_reason, edited_by, terms_days, list_seq)"
+                        + " proofs, split_from, late_entry, reminded_on, tags, void_reason, edited_by, terms_days, list_seq, added_seq)"
                         + " SELECT ?, ?, amount_cents, claim_date, note, created_by, created_at,"
                         + " status, due_cents, opened_by, stated, stated_cents, corrects_number, due_by, deferred_until,"
-                        + " proofs, split_from, late_entry, reminded_on, tags, void_reason, edited_by, terms_days, ?"
+                        + " proofs, split_from, late_entry, reminded_on, tags, void_reason, edited_by, terms_days, ?, COALESCE(added_seq, id)"
                         + " FROM claim WHERE id = ? AND sheet_id = ?",
                         new String[] {"ID"});
                 ps.setString(1, to);

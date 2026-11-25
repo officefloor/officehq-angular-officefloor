@@ -24,11 +24,11 @@ final class Dues {
 
     /** The claim's figure in cents before its late charge and floor: a settled claim's frozen figure,
      *  else the rate figure a statement bound it to, else its amount times its grade's rate in force on
-     *  its date, rounded as the policy date says (see {@link #round}); null when no figure applies. */
+     *  its date (leaving out a forward-only rate saved after the claim was added), rounded as the policy date says (see {@link #round}); null when no figure applies. */
     static Long figure(Claim c, String grade, RateChain rates, DatedSettings dated, LocalDate policy) {
         if (settled(c)) return cents(c.due());
         if (bound(c)) return c.statedDue() == null ? null : cents(c.statedDue());
-        Long bp = rateOn(rates, grade, c.date());
+        Long bp = rates.bpFor(grade, c.date(), c.added());
         if (bp == null) return null;
         return round(c, dated, policy, cents(c.amount()) * bp);
     }

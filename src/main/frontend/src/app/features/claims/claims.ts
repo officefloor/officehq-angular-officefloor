@@ -56,6 +56,9 @@ export interface Claim {
   batch: number | null;
   /** The claim's lines, in the order added; empty when it has none. With lines its amount is their total. */
   lines: ClaimLine[];
+  /** When it was added (the id it was first added under): a forward-only rate applies only to
+   *  claims added after it was saved. */
+  added: number;
 }
 
 /** A line of a claim: its label, quantity (a whole number, at least 1) and unit amount (two decimals). */

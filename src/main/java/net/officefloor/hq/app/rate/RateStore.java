@@ -17,15 +17,35 @@ public class RateStore {
     }
 
     public List<Rate> list(String sheetId) {
-        return jdbc.query("SELECT grade, rate_bp, from_date, to_date, version FROM rate WHERE sheet_id = ?"
-                + " ORDER BY grade, from_date NULLS FIRST",
-                (rs, i) -> {
-                    Date from = rs.getDate("from_date");
-                    Date to = rs.getDate("to_date");
-                    return new Rate(rs.getString("grade"), Rate.percent(rs.getLong("rate_bp")),
-                            from == null ? null : from.toLocalDate().toString(),
-                            to == null ? null : to.toLocalDate().toString(), rs.getInt("version"));
-                }, sheetId);
+        List<Rate> newest = jdbc.query("SELECT grade, rate_bp, from_date, to_date, version, forward_after FROM rate"
+                + " WHERE sheet_id = ? ORDER BY grade, from_date NULLS FIRST", RateStore::row, sheetId);
+        List<Rate> out = new java.util.ArrayList<>();
+        for (Rate r : newest) out.add(r.after() == null ? r : withEarlier(sheetId, r));
+        return out;
+    }
+
+    private static Rate row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
+        Date from = rs.getDate("from_date");
+        Date to = rs.getDate("to_date");
+        return new Rate(rs.getString("grade"), Rate.percent(rs.getLong("rate_bp")),
+                from == null ? null : from.toLocalDate().toString(),
+                to == null ? null : to.toLocalDate().toString(), rs.getInt("version"),
+                rs.getObject("forward_after", Long.class), List.of());
+    }
+
+    /** A forward-only rate with the older versions a claim added before it goes by, newest first, down
+     *  to the newest one that applies to every claim. */
+    private Rate withEarlier(String sheetId, Rate r) {
+        List<Rate> older = jdbc.query("SELECT grade, rate_bp, from_date, to_date, version, forward_after FROM rate_version"
+                + " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ? AND version < ?"
+                + " ORDER BY version DESC", RateStore::row, sheetId, r.grade(),
+                r.from() == null ? null : Date.valueOf(r.from()), r.version());
+        List<Rate> earlier = new java.util.ArrayList<>();
+        for (Rate o : older) {
+            earlier.add(o);
+            if (o.after() == null) break;
+        }
+        return new Rate(r.grade(), r.rate(), r.from(), r.to(), r.version(), r.after(), earlier);
     }
 
     /** Set the grade's rate from the date on the sheet. When the grade already has a rate from that
@@ -34,22 +54,26 @@ public class RateStore {
         Date from = in.from() == null ? null : Date.valueOf(in.from());
         Date to = in.to() == null ? null : Date.valueOf(in.to());
         String where = " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?";
-        jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, rate_bp, to_date, set_by, set_at)"
-                + " SELECT sheet_id, grade, from_date, version, rate_bp, to_date, set_by, set_at FROM rate" + where,
+        // forward-only when its from-date is on or after the sheet's today: it applies only to claims
+        // added after now, i.e. with an id above the highest there is
+        List<Date> today = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId);
+        LocalDate t = today.isEmpty() || today.get(0) == null ? null : today.get(0).toLocalDate();
+        Long after = in.from() != null && t != null && !in.from().isBefore(t)
+                ? jdbc.queryForObject("SELECT COALESCE(MAX(id), 0) FROM claim", Long.class)
+                : null;
+        jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, rate_bp, to_date, set_by, set_at, forward_after)"
+                + " SELECT sheet_id, grade, from_date, version, rate_bp, to_date, set_by, set_at, forward_after FROM rate" + where,
                 sheetId, in.grade(), from);
         int n = jdbc.update("UPDATE rate SET rate_bp = ?, to_date = ?, set_by = ?, set_at = CURRENT_TIMESTAMP,"
-                + " version = version + 1" + where,
-                in.bp(), to, in.user(), sheetId, in.grade(), from);
-        int version = 1;
+                + " version = version + 1, forward_after = ?" + where,
+                in.bp(), to, in.user(), after, sheetId, in.grade(), from);
         if (n == 0) {
-            jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, set_by, set_at, from_date, to_date, version)"
-                    + " VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, 1)", sheetId, in.grade(), in.bp(), in.user(), from, to);
-        } else {
-            version = jdbc.queryForObject("SELECT version FROM rate" + where, Integer.class, sheetId, in.grade(), from);
+            jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, set_by, set_at, from_date, to_date, version, forward_after)"
+                    + " VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, 1, ?)", sheetId, in.grade(), in.bp(), in.user(), from, to, after);
         }
-        LocalDate f = in.from();
-        return new Rate(in.grade(), Rate.percent(in.bp()), f == null ? null : f.toString(),
-                in.to() == null ? null : in.to().toString(), version);
+        Rate saved = jdbc.queryForObject("SELECT grade, rate_bp, from_date, to_date, version, forward_after FROM rate" + where,
+                RateStore::row, sheetId, in.grade(), from);
+        return saved.after() == null ? saved : withEarlier(sheetId, saved);
     }
 
     /** The rates the sheet's figures go by: its own, then its ancestors' (see {@link #ancestors}). */

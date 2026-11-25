@@ -41,7 +41,7 @@ public class SetSheetToday {
             for (java.util.Map.Entry<Long, Rollup.Figures> e : before.people().entrySet()) {
                 Rollup.Figures f = e.getValue();
                 audit.change("SNAPSHOT", id, by, "name=" + f.name(), "due-total=" + f.dueTotal());
-                snapshots.add(id, e.getKey(), was, f.dueTotal(), by);
+                snapshots.add(id, e.getKey(), was, date, f.dueTotal(), by);
             }
         Sheet sheet = store.setToday(id, date);
         if (sheet == null) throw new InvalidSheetException("Load the sheet first.");
