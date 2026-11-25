@@ -439,11 +439,12 @@ public class PersonStore {
     /**
      * Merge person {@code fromId} into {@code intoId} on the sheet. The merged person's claims move to
      * the other (numbers and dates kept, listed after the other's claims in the order they were added,
-     * each unbound from any statement); their name and aliases become the other's aliases; their
+     * each keeping the figure a statement bound it to); their name and aliases become the other's aliases; their
      * patrons are added to the other's (not the other themselves, no repeats); anyone naming them as
      * patron names the other instead (not themselves, no repeats); their pool memberships move to the
      * other (shares added where the other is already a member) and their fixed period figures add to
-     * the other's. Their statements, holds, watchers, grades and contact are dropped with them.
+     * the other's. Their statements join the other's (see {@link #joinStatements}). Their holds,
+     * watchers, grades and contact are dropped with them.
      */
     public void merge(String sheetId, long fromId, long intoId, String user) {
         Person from = find(sheetId, fromId);
@@ -455,7 +456,7 @@ public class PersonStore {
         long seq = max == null ? 0 : max;
         for (long claimId : claims) {
             seq++;
-            jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_cents = NULL, list_seq = ?"
+            jdbc.update("UPDATE claim SET person_id = ?, list_seq = ?"
                     + " WHERE id = ? AND sheet_id = ?", intoId, seq, claimId, sheetId);
         }
         // name and aliases
@@ -508,8 +509,8 @@ public class PersonStore {
                         periodId, intoId, cents);
         }
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", fromId);
+        joinStatements(sheetId, fromId, sheetId, intoId);
         // dropped with the merged person
-        jdbc.update("DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
@@ -570,7 +571,8 @@ public class PersonStore {
      * Move the person from sheet {@code from} to sheet {@code to}: a new person there with their name,
      * first grade, every grade with its from-date, terms, contact and aliases; their claims with their
      * status, dates, notes, tags, frozen figures, logs and comments (listed in the same order, after the
-     * other sheet's), each unbound from any statement, without its reference, settle batch or number.
+     * other sheet's), each keeping the figure a statement bound it to, without its reference, settle
+     * batch or number. Their statements go with them (see {@link #joinStatements}).
      * The claims that had a number are returned to be numbered on the other sheet in the order they
      * were opened (the sheet's today when each was opened, then the order they were added). The person
      * then leaves {@code from} entirely: statements, holds, watches, patron links (both ways), pool
@@ -584,7 +586,7 @@ public class PersonStore {
      * As {@link #transfer(String, long, String, String)}, but when {@code intoId} is given the person is
      * merged on arrival into that person on sheet {@code to}, as a merge does: their claims are listed
      * after the other's, their name and aliases join the other's aliases, and their grades, terms and
-     * contact are dropped (as are their statements and fixed figures).
+     * contact are dropped (as are their fixed figures); their statements join the other's.
      */
     public Transferred transfer(String from, long personId, String to, String user, Long intoId) {
         Person p = find(from, personId);
@@ -640,6 +642,28 @@ public class PersonStore {
         return newId;
     }
 
+    /**
+     * The statements of person {@code fromId} on sheet {@code from} become those of person
+     * {@code intoId} on sheet {@code to}, so the receiving person's count is their own plus the
+     * other's. The receiving person's last statement stays theirs: their own statements are listed
+     * after the joining ones (in their order); having none, the other's last becomes theirs.
+     */
+    private void joinStatements(String from, long fromId, String to, long intoId) {
+        List<Long> own = jdbc.queryForList("SELECT id FROM statement WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                Long.class, to, intoId);
+        String copy = "INSERT INTO statement (sheet_id, person_id, due_total, claims, taken_on, taken_by, taken_at)"
+                + " SELECT ?, ?, due_total, claims, taken_on, taken_by, taken_at FROM statement WHERE id = ?";
+        for (long id : jdbc.queryForList("SELECT id FROM statement WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                Long.class, from, fromId)) {
+            jdbc.update(copy, to, intoId, id);
+            jdbc.update("DELETE FROM statement WHERE id = ?", id);
+        }
+        for (long id : own) {
+            jdbc.update(copy, to, intoId, id);
+            jdbc.update("DELETE FROM statement WHERE id = ?", id);
+        }
+    }
+
     private Transferred moveClaims(String from, long personId, String to, long newId) {
         // claims, in the order they are listed, after the other sheet's
         record Moved(long oldId, long newId, String number, java.time.LocalDate openedOn) {
@@ -663,7 +687,7 @@ public class PersonStore {
                         + " status, due_cents, opened_by, stated, stated_cents, corrects_number, due_by, deferred_until,"
                         + " proofs, split_from, late_entry, reminded_on, tags, void_reason, edited_by, terms_days, list_seq)"
                         + " SELECT ?, ?, amount_cents, claim_date, note, created_by, created_at,"
-                        + " status, due_cents, opened_by, FALSE, NULL, corrects_number, due_by, deferred_until,"
+                        + " status, due_cents, opened_by, stated, stated_cents, corrects_number, due_by, deferred_until,"
                         + " proofs, split_from, late_entry, reminded_on, tags, void_reason, edited_by, terms_days, ?"
                         + " FROM claim WHERE id = ? AND sheet_id = ?",
                         new String[] {"ID"});
@@ -708,7 +732,7 @@ public class PersonStore {
         jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", personId, personId);
         jdbc.update("DELETE FROM pool_member WHERE person_id = ?", personId);
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", personId);
-        jdbc.update("DELETE FROM statement WHERE sheet_id = ? AND person_id = ?", from, personId);
+        joinStatements(from, personId, to, newId);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", from, personId);
         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", from, personId);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", from, personId);
