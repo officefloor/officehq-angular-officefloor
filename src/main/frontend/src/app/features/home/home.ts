@@ -22,11 +22,12 @@ import { PoolPanel } from '../pools/pool-panel';
 import { CrewPanel } from '../crews/crew-panel';
 import { NotePanel } from '../notes/note-panel';
 import { TreeSearch } from '../search/tree-search';
+import { DuplicateClaims } from '../claims/duplicate-claims';
 
 // The one screen: sign in by name, then choose a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [LocalePicker, SheetHeader, StewardDashboard, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, CrewPanel, NotePanel, PeopleList, SummaryPanel, AuditPanel, ActivityPanel],
+  imports: [LocalePicker, SheetHeader, StewardDashboard, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, CrewPanel, NotePanel, PeopleList, DuplicateClaims, SummaryPanel, AuditPanel, ActivityPanel],
   template: `
     <app-sheet-header />
     <app-steward-dashboard />
@@ -49,6 +50,7 @@ import { TreeSearch } from '../search/tree-search';
         <app-crew-panel />
         <app-note-panel />
         <app-people-list />
+        <app-duplicate-claims />
         <app-summary-panel />
         <app-audit-panel />
         <app-activity-panel />
