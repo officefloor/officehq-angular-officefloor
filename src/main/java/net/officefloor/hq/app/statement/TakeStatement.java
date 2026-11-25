@@ -117,7 +117,7 @@ public class TakeStatement {
                 Long cents = Dues.total(c, person.gradeOn(c.date()), rateList, dated, on, policy);
                 if (cents != null) {
                     // the parts its holders hold of a shared claim count in theirs, not here
-                    sum += Rollup.ownPart(c, cents);
+                    sum += Rollup.ownPart(c, cents, owner, rateList, dated, policy);
                     figured = true;
                 }
                 bound.put(c.id(), cents);
@@ -131,9 +131,15 @@ public class TakeStatement {
                 if (!holds) continue;
                 Person p = owner.apply(c.personId());
                 if (p == null || !Rollup.counts(c, p, on)) continue;
-                Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, on, policy);
-                if (cents == null) continue;
-                for (var sh : c.shares()) if (sh.personId() == id) part += sh.partOf(cents);
+                boolean has = false;
+                for (var sh : c.shares()) {
+                    if (sh.personId() != id) continue;
+                    Long x = Rollup.part(c, sh, person, rateList, dated, policy);
+                    if (x == null) continue;
+                    part += x;
+                    has = true;
+                }
+                if (!has) continue;
                 sum += part;
                 figured = true;
             }

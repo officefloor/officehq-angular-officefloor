@@ -88,6 +88,25 @@ final class Dues {
         return floored + late(c, grade, floored, today, dated, policy);
     }
 
+    /** A holder's part of a shared claim in cents: a settled claim keeps its parts as frozen (its frozen figure
+     *  times the share divided by 100, rounded half to even); otherwise the claim's amount times the share
+     *  divided by 100, times the rate of the holder's grade ({@code holderGrade}, their grade on the claim's
+     *  date) in force on the claim's date divided by 100, rounded like the claim; null (a part of 0.00 that
+     *  gives the holder no figure) when that grade has no rate. */
+    static Long sharePart(Claim c, net.officefloor.hq.app.claim.ClaimShare s, String holderGrade, RateChain rates,
+            DatedSettings dated, LocalDate policy) {
+        if (settled(c)) return s.partOf(cents(c.due()));
+        Long bp = rates.bpFor(holderGrade, c.date(), c.added());
+        if (bp == null) return null;
+        java.math.BigInteger n = java.math.BigInteger.valueOf(cents(c.amount()))
+                .multiply(java.math.BigInteger.valueOf(s.bp())).multiply(java.math.BigInteger.valueOf(bp));
+        java.math.BigDecimal v = new java.math.BigDecimal(n).movePointLeft(8);
+        String mode = dated == null ? null : dated.roundingOn(c.roundOn());
+        boolean up = DatedSettings.HALF_UP.equals(mode)
+                || (!DatedSettings.HALF_EVEN.equals(mode) && roundsHalfUp(c, policy));
+        return v.setScale(0, up ? java.math.RoundingMode.HALF_UP : java.math.RoundingMode.HALF_EVEN).longValueExact();
+    }
+
     /** True when the claim is a correction: its amount is negative. A correction carries no late charge. */
     static boolean correction(Claim c) {
         return c.amount().startsWith("-");

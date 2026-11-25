@@ -1,10 +1,10 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { Claim, Claims, counts, countsAsOf, isOpen, money, overdue, ownPart, sharePart, statusAsOf, toCents } from '../claims/claims';
+import { Claim, Claims, counts, countsAsOf, isOpen, money, overdue, statusAsOf, toCents } from '../claims/claims';
 import { People, gradeOn } from '../people/people';
 import { Period, Periods, fixed, periodOf } from '../periods/periods';
 import { Pools } from '../pools/pools';
-import { Rates, addDays, claimDueCents, lateFrom } from '../rates/rates';
+import { Rates, addDays, claimDueCents, holderPartCents, lateFrom, ownPartCents } from '../rates/rates';
 import { Settings } from '../settings/settings';
 
 /** Every status a claim's count is summarised under. */
@@ -41,6 +41,18 @@ export class DueTotals {
   private readonly rates = inject(Rates);
   private readonly settings = inject(Settings);
   private readonly pools = inject(Pools);
+
+  /** The people on the sheet by id. */
+  private readonly peopleById = computed(() => new Map(this.people.list().map((p) => [p.id, p])));
+
+  /** A holder's grade on a claim's date, by the holder's id; undefined when they are not on the sheet. */
+  private gradeOf(c: Claim): (personId: number) => string | undefined {
+    const byId = this.peopleById();
+    return (id) => {
+      const p = byId.get(id);
+      return p ? gradeOn(p, c.date) : undefined;
+    };
+  }
 
   /** Each person's cut total in cents: their cuts across every pool they are a member of (a pool
    *  showing no cut adds nothing). */
@@ -114,7 +126,7 @@ export class DueTotals {
         if (!counts(c, held, today, this.people.retiredById())) continue;
         const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late);
         if (cents === undefined) continue;
-        sum += ownPart(c, cents);
+        sum += ownPartCents(c, cents, this.gradeOf(c), rates, late);
         // a claim with a figure (its grade on its date had a rate, or the figure is fixed) shows the total
         figured = true;
       }
@@ -123,11 +135,10 @@ export class DueTotals {
     return out;
   });
 
-  /** The parts of shared claims (that count and have a figure) each holder holds, in cents, split by
+  /** The parts of shared claims (that count) each holder holds, in cents (see holderPartCents), split by
    *  the claim's status: settled (SETTLED) and open (OPEN and PENDING). Only holders with a part have an entry. */
   readonly sharedParts = computed(() => {
     const rates = this.rates.chain();
-    const floor = this.settings.floorOn();
     const late = this.settings.late();
     const byPerson = this.claims.byPerson();
     const today = this.session.today();
@@ -137,12 +148,13 @@ export class DueTotals {
     for (const p of this.people.list()) {
       for (const c of byPerson.get(p.id) ?? []) {
         if (!c.shares?.length || !counts(c, held, today, retired)) continue;
-        const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late);
-        if (cents === undefined) continue;
+        const gradeOf = this.gradeOf(c);
         for (const s of c.shares) {
+          const cents = holderPartCents(c, s, gradeOf(s.personId), rates, late);
+          if (cents === undefined) continue;
           const part = out.get(s.personId) ?? { settled: 0, open: 0 };
-          if (c.status === 'SETTLED') part.settled += sharePart(s, cents);
-          else part.open += sharePart(s, cents);
+          if (c.status === 'SETTLED') part.settled += cents;
+          else part.open += cents;
           out.set(s.personId, part);
         }
       }
@@ -170,7 +182,7 @@ export class DueTotals {
       for (const c of byPerson.get(p.id) ?? []) {
         if (!counts(c, held, today, retired)) continue;
         const cents = claimDueCents(c, gradeOn(p, c.date), rates, floor, late) ?? 0;
-        const own = ownPart(c, cents);
+        const own = ownPartCents(c, cents, this.gradeOf(c), rates, late);
         if (c.status === 'SETTLED') {
           split.settled += own;
           if (c.corrects == null) split.scored += cents;

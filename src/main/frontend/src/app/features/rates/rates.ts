@@ -4,7 +4,7 @@ import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { Settings } from '../settings/settings';
-import { Claim, bound, boundWhole, isCorrection, overdue, toCents } from '../claims/claims';
+import { Claim, ClaimShare, bound, boundWhole, isCorrection, overdue, sharePart, toCents } from '../claims/claims';
 
 export interface Rate {
   grade: string;
@@ -183,6 +183,38 @@ export function claimDueCents(c: Claim, grade: string, rates: RateChain, floorOn
   if (((c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null) || isCorrection(c) || boundWhole(c)) return figure;
   const floored = Math.max(floorOn(c.date), figure);
   return floored + lateCents(c, grade, floored, late);
+}
+
+/** A holder's part of a shared claim in cents: a settled claim keeps its parts as frozen (its frozen
+ *  due times the share divided by 100, rounded half to even); otherwise the claim's amount times the
+ *  share divided by 100, times the rate of the holder's grade ({@code holderGrade}: their grade on the
+ *  claim's date) in force on the claim's date divided by 100, rounded like the claim; undefined (a part
+ *  of 0.00 that gives the holder no figure) when that grade has no rate. */
+export function holderPartCents(c: Claim, s: ClaimShare, holderGrade: string | undefined, rates: RateChain,
+    rounding: Pick<LateTerms, 'policy' | 'roundingOn'>): number | undefined {
+  if ((c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null) return sharePart(s, toCents(c.due));
+  if (holderGrade === undefined) return undefined;
+  const bp = rateForClaim(rates, holderGrade, c.date, c.added);
+  if (bp === undefined) return undefined;
+  const cents = toCents(c.amount);
+  const neg = cents < 0;
+  const n = BigInt(Math.abs(cents)) * BigInt(toBasisPoints(s.share)) * BigInt(bp);
+  const d = 100000000n;
+  const q = n / d;
+  const r = n % d;
+  const half = d / 2n;
+  const up = roundsHalfUp(c, rounding) ? r >= half : r > half || (r === half && q % 2n === 1n);
+  const v = Number(up ? q + 1n : q);
+  return neg ? -v : v;
+}
+
+/** The part of a claim's due of {@code cents} its own person holds: the due less its holders' parts
+ *  (see holderPartCents; {@code gradeOf} gives a holder's grade on the claim's date). */
+export function ownPartCents(c: Claim, cents: number, gradeOf: (personId: number) => string | undefined,
+    rates: RateChain, rounding: Pick<LateTerms, 'policy' | 'roundingOn'>): number {
+  let own = cents;
+  for (const s of c.shares ?? []) own -= holderPartCents(c, s, gradeOf(s.personId), rates, rounding) ?? 0;
+  return own;
 }
 
 /** The active sheet's rates (per grade, one per from-date); re-read on every sheet load. */

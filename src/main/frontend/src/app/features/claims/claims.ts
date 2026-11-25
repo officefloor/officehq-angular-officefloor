@@ -94,13 +94,6 @@ export function sharePart(s: ClaimShare, cents: number): number {
   return neg ? -q : q;
 }
 
-/** The part of a claim's due its own person holds: the due less its holders' parts. */
-export function ownPart(c: Claim, cents: number): number {
-  let own = cents;
-  for (const s of c.shares ?? []) own -= sharePart(s, cents);
-  return own;
-}
-
 /** A line of a claim: its label, quantity (a whole number, at least 1) and unit amount (two decimals). */
 export interface ClaimLine {
   label: string;

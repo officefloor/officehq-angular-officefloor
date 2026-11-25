@@ -14,9 +14,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * POST /api/sheets/{sheetId}/claims/{claimId}/shares: share a claim with another person on the sheet
- * at a percent (two decimals, more than 0.00). The claim's own person, a person already holding a
- * share of it, shares totalling more than 100.00, a SETTLED, VOID or DELETED claim, a claim in a
- * closed period, a viewer and an archived sheet are refused and write nothing. Writes CLAIM_SHARED
+ * at a percent (two decimals, more than 0.00). Each holder's part is worked out from their own grade's
+ * rate (see the rollup). The claim's own person, a person already holding a
+ * share of it, shares totalling more than 100.00, a SETTLED, VOID or DELETED claim, a claim (other
+ * than a DRAFT) in a closed period, a viewer and an archived sheet are refused and write nothing. Writes CLAIM_SHARED
  * (the claim's fields, then with=<holder> share=<share>) and the figures that moved.
  */
 public class ShareClaim {
@@ -60,7 +61,8 @@ public class ShareClaim {
         long total = bp;
         for (ClaimShare s : claim.shares()) total += s.bp();
         if (total > 10000) throw new InvalidClaimException("The shares would total more than 100.00.");
-        ClaimGuard.notClosed(periods, sheet, claim);
+        // a DRAFT claim counts in no total, so sharing it moves no closed period's fixed figures
+        if (!"DRAFT".equals(status)) ClaimGuard.notClosed(periods, sheet, claim);
         Rollup.Snapshot before = rollup.snapshot(sheet);
         store.share(sheet, id, holderId, bp);
         String[] base = claim.auditFields(store.personName(sheet, claim.personId()));
