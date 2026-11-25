@@ -1,0 +1,191 @@
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index b55c4d41..c5168078 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -521,17 +521,34 @@ public class PersonStore {
+         return null;
+     }
+ 
++    /** The ids of the people on sheet {@code to} whose name or an alias equals, as names are compared,
++     *  the arriving person's name or one of their aliases (in the order they were added). */
++    public List<Long> transferMatches(String to, Person p) {
++        java.util.Set<Long> ids = new java.util.LinkedHashSet<>();
++        List<String> names = new java.util.ArrayList<>();
++        names.add(p.name());
++        names.addAll(p.aliases());
++        for (String n : names) {
++            ids.addAll(jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?) ORDER BY id",
++                    Long.class, to, n));
++            ids.addAll(jdbc.queryForList("SELECT person_id FROM person_alias WHERE sheet_id = ? AND alias_key = LOWER(?)"
++                    + " ORDER BY person_id", Long.class, to, n));
++        }
++        return List.copyOf(ids);
++    }
++
+     /** A person on sheet {@code to} after a transfer: their id there, and the ids there of the claims
+      *  that had a number, in the order they are to be numbered. */
+-    public record Transferred(long id, List<Long> toNumber, List<String> oldNumbers) {
++    public record Transferred(long id, List<Long> toNumber, List<String> oldNumbers, List<Long> arrived) {
+     }
+ 
+     /** After a transfer numbered the person's claims afresh, point the claims that correct or were
+      *  split from one of them at its new number (old number to new). */
+-    public void renumberLinks(String sheetId, long personId, java.util.Map<String, String> numbers) {
++    public void renumberLinks(String sheetId, Transferred moved, java.util.Map<String, String> numbers) {
+         for (java.util.Map<String, Object> r : jdbc.queryForList(
+-                "SELECT id, corrects_number, split_from FROM claim WHERE sheet_id = ? AND person_id = ?", sheetId, personId)) {
++                "SELECT id, corrects_number, split_from FROM claim WHERE sheet_id = ? AND person_id = ?", sheetId, moved.id())) {
+             long id = ((Number) r.get("ID")).longValue();
++            if (!moved.arrived().contains(id)) continue; // the claims already there keep their links
+             String corrects = (String) r.get("CORRECTS_NUMBER");
+             String split = (String) r.get("SPLIT_FROM");
+             if (corrects != null && numbers.containsKey(corrects))
+@@ -552,8 +569,39 @@ public class PersonStore {
+      * memberships and fixed period figures are dropped.
+      */
+     public Transferred transfer(String from, long personId, String to, String user) {
++        return transfer(from, personId, to, user, null);
++    }
++
++    /**
++     * As {@link #transfer(String, long, String, String)}, but when {@code intoId} is given the person is
++     * merged on arrival into that person on sheet {@code to}, as a merge does: their claims are listed
++     * after the other's, their name and aliases join the other's aliases, and their grades, terms and
++     * contact are dropped (as are their statements and fixed figures).
++     */
++    public Transferred transfer(String from, long personId, String to, String user, Long intoId) {
+         Person p = find(from, personId);
+         if (p == null) return null;
++        long newId = intoId == null ? arrive(from, personId, to, user, p) : intoId;
++        if (intoId != null) {
++            List<String> have = new java.util.ArrayList<>(aliasesOf(to, intoId));
++            Person into = find(to, intoId);
++            if (into != null) have.add(into.name());
++            List<String> joining = new java.util.ArrayList<>();
++            joining.add(p.name());
++            joining.addAll(jdbc.queryForList("SELECT alias FROM person_alias WHERE sheet_id = ? AND person_id = ? ORDER BY id",
++                    String.class, from, personId));
++            for (String a : joining) {
++                if (have.contains(a)) continue;
++                jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias, created_by) VALUES (?, ?, ?, ?)",
++                        to, intoId, a, user);
++                have.add(a);
++            }
++        }
++        return moveClaims(from, personId, to, newId);
++    }
++
++    /** A new person on sheet {@code to} with the person's name, grades, terms, contact and aliases. */
++    private long arrive(String from, long personId, String to, String user, Person p) {
+         String firstGrade = jdbc.queryForObject("SELECT grade FROM person WHERE sheet_id = ? AND id = ?",
+                 String.class, from, personId);
+         GeneratedKeyHolder keys = new GeneratedKeyHolder();
+@@ -579,6 +627,10 @@ public class PersonStore {
+         jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias, created_by, created_at)"
+                 + " SELECT ?, ?, alias, created_by, created_at FROM person_alias WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                 to, newId, from, personId);
++        return newId;
++    }
++
++    private Transferred moveClaims(String from, long personId, String to, long newId) {
+         // claims, in the order they are listed, after the other sheet's
+         record Moved(long oldId, long newId, String number, java.time.LocalDate openedOn) {
+         }
+@@ -588,6 +640,7 @@ public class PersonStore {
+         Long max = jdbc.queryForObject("SELECT MAX(list_seq) FROM claim WHERE sheet_id = ?", Long.class, to);
+         long seq = max == null ? 0 : max;
+         List<Moved> moved = new java.util.ArrayList<>();
++        List<Long> arrived = new java.util.ArrayList<>();
+         java.util.Map<String, String> numbers = new java.util.HashMap<>();
+         for (java.util.Map<String, Object> c : claims) {
+             long oldId = ((Number) c.get("ID")).longValue();
+@@ -612,6 +665,7 @@ public class PersonStore {
+                 return ps;
+             }, ck);
+             long claimId = Objects.requireNonNull(ck.getKey()).longValue();
++            arrived.add(claimId);
+             jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due)"
+                     + " SELECT ?, ?, status, by_user, on_date, due FROM claim_log WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
+                     to, claimId, from, oldId);
+@@ -652,6 +706,6 @@ public class PersonStore {
+         jdbc.update("DELETE FROM person_grade WHERE person_id = ?", personId);
+         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", from, personId);
+         return new Transferred(newId, moved.stream().map(Moved::newId).toList(),
+-                moved.stream().map(Moved::number).toList());
++                moved.stream().map(Moved::number).toList(), List.copyOf(arrived));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+index 90fce73a..984468af 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+@@ -2,6 +2,7 @@ package net.officefloor.hq.app.person;
+ 
+ import java.time.LocalDate;
+ import java.util.HashMap;
++import java.util.List;
+ import java.util.Map;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.claim.Claim;
+@@ -17,7 +18,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** POST /api/sheets/{sheetId}/people/{personId}/transfer: a steward moves a person (not retired) to
+  *  another sheet by id, with their grades, terms, contact, aliases and claims; gets back the person as
+- *  they now stand on the other sheet. */
++ *  they now stand on the other sheet. When someone there already has the person's name or one of
++ *  their aliases (as names are compared), the person is merged into them on arrival, as a merge does. */
+ public class TransferPerson {
+     public void transfer(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+             @RequestBody TransferRequest request, SheetStore sheets, PersonStore store, ClaimStore claims,
+@@ -46,12 +48,23 @@ public class TransferPerson {
+         // a sheet id never used starts an empty sheet, as loading it would
+         sheets.open(to, user);
+         if (roles.archived(to)) throw new InvalidPersonException("The other sheet is archived; nothing on it can change.");
+-        String conflict = store.transferConflict(to, person);
+-        if (conflict != null) throw new InvalidPersonException(conflict);
++        // arriving where someone already goes by the name or an alias, the person is merged into them
++        List<Long> matches = store.transferMatches(to, person);
++        Person into = null;
++        if (matches.size() > 1)
++            throw new InvalidPersonException("The person's names match more than one person on the other sheet.");
++        if (matches.size() == 1) {
++            into = store.find(to, matches.get(0));
++            if (into.retiredFrom() != null)
++                throw new InvalidPersonException("The person would merge into a retired person on the other sheet.");
++        } else {
++            String conflict = store.transferConflict(to, person);
++            if (conflict != null) throw new InvalidPersonException(conflict);
++        }
+ 
+         Rollup.Snapshot beforeHere = rollup.snapshot(sheet);
+         Rollup.Snapshot beforeThere = rollup.snapshot(to);
+-        PersonStore.Transferred moved = store.transfer(sheet, id, to, user);
++        PersonStore.Transferred moved = store.transfer(sheet, id, to, user, into == null ? null : into.id());
+         boolean byPeriod = roles.periodNumberingOn(to);
+         Map<String, String> numbers = new HashMap<>();
+         for (int i = 0; i < moved.toNumber().size(); i++) {
+@@ -64,11 +77,12 @@ public class TransferPerson {
+             }
+             numbers.put(moved.oldNumbers().get(i), claims.number(to, claimId, sequence));
+         }
+-        store.renumberLinks(to, moved.id(), numbers);
++        store.renumberLinks(to, moved, numbers);
+ 
+         audit.change("PERSON_TRANSFERRED", sheet, user, "name=" + person.name(), "to=" + to);
+         rollup.audit(sheet, user, beforeHere);
+         audit.change("PERSON_TRANSFERRED", to, user, "name=" + person.name(), "from=" + sheet);
++        if (into != null) audit.change("PERSON_MERGED", to, user, "from=" + person.name(), "into=" + into.name());
+         rollup.audit(to, user, beforeThere);
+         response.send(store.find(to, moved.id()));
+     }
+diff --git a/src/main/resources/db/migration/V72__alias_merge_join.sql b/src/main/resources/db/migration/V72__alias_merge_join.sql
+new file mode 100644
+index 00000000..9838aa72
+--- /dev/null
++++ b/src/main/resources/db/migration/V72__alias_merge_join.sql
+@@ -0,0 +1,5 @@
++-- A transfer that merges the arriving person into one already on the sheet joins their aliases to
++-- that person's as they are, so two aliases of one person may now differ only in case. Uniqueness
++-- of a new name or alias against every name and alias on the sheet is kept by the app.
++DROP INDEX person_alias_sheet_key;
++CREATE INDEX person_alias_sheet_key ON person_alias (sheet_id, alias_key);
