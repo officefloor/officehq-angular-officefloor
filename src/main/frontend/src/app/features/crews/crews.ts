@@ -17,6 +17,15 @@ export interface Crew {
   members: CrewMember[];
 }
 
+/** A crew's due-total in cents: its lead's and its members' due-totals added up, n/a (null) and
+ *  unknown skipped. */
+export function crewDueCents(crew: Crew, totals: ReadonlyMap<number, number | null>): number {
+  const ids = [...(crew.lead ? [crew.lead.personId] : []), ...crew.members.map((m) => m.personId)];
+  let sum = 0;
+  for (const id of ids) sum += totals.get(id) ?? 0;
+  return sum;
+}
+
 /** The sheet's crews, in the order added; re-read on every sheet load. */
 @Injectable({ providedIn: 'root' })
 export class Crews {

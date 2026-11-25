@@ -4,7 +4,7 @@ import { errorMessage } from '../../core/session';
 import { money } from '../claims/claims';
 import { People } from '../people/people';
 import { DueTotals } from '../summary/due-totals';
-import { Crew, Crews } from './crews';
+import { Crew, Crews, crewDueCents } from './crews';
 
 /** One crew: its lead, its due-total (the lead's and the members' due-totals added up, n/a skipped),
  *  its members, and a form to add a member. */
@@ -52,12 +52,7 @@ export class CrewRow {
 
   /** The lead's and the members' due-totals added up, those shown as n/a skipped. */
   protected readonly dueTotal = computed(() => {
-    const totals = this.dueTotals();
-    const c = this.crew();
-    const ids = [...(c.lead ? [c.lead.personId] : []), ...c.members.map((m) => m.personId)];
-    let sum = 0;
-    for (const id of ids) sum += totals.get(id) ?? 0;
-    return money(sum);
+    return money(crewDueCents(this.crew(), this.dueTotals()));
   });
 
   protected onPerson(e: Event): void {

@@ -4,11 +4,13 @@ import { Session } from '../../core/session';
 import { money } from '../claims/claims';
 import { People } from '../people/people';
 import { DueTotals } from './due-totals';
+import { Crews, crewDueCents } from '../crews/crews';
 
 /** The sheet's counters, shown at all times: its people (retired included), its claims per status,
  *  its due-total and its overdue-total — the same figures the summary and the totals show — and
  *  the signed-in user's own figures when a person on the sheet has the user's name (by name or
- *  alias, as names are compared): that person's due-total and overdue-total; nothing otherwise. */
+ *  alias, as names are compared): that person's due-total and overdue-total; nothing otherwise — and, when that person leads a
+ *  crew, the due-totals of the crews they lead added up; nothing otherwise. */
 @Component({
   selector: 'app-sheet-header',
   imports: [FigPipe],
@@ -41,6 +43,10 @@ import { DueTotals } from './due-totals';
           <dt>My overdue total</dt>
           <dd data-testid="my-overdue-total">{{ (mine()?.overdue ?? '') | fig }}</dd>
         </div>
+        <div>
+          <dt>My crew due total</dt>
+          <dd data-testid="my-crew-due-total">{{ (myCrewDue() ?? '') | fig }}</dd>
+        </div>
       </dl>
     </header>
   `,
@@ -56,6 +62,7 @@ export class SheetHeader {
   protected readonly dueTotals = inject(DueTotals);
   protected readonly money = money;
   private readonly session = inject(Session);
+  private readonly crews = inject(Crews);
 
   /** The person on the sheet who has the signed-in user's name, by name or alias (trimmed, case
    *  ignored); undefined when there is none. */
@@ -77,6 +84,17 @@ export class SheetHeader {
       due: due === null || due === undefined ? 'n/a' : money(due),
       overdue: money(this.dueTotals.overdueByPerson().get(p.id)?.cents ?? 0),
     };
+  });
+
+  /** The due-totals of the crews the signed-in user's person leads, added up; null when that
+   *  person leads no crew (or there is no such person). */
+  protected readonly myCrewDue = computed(() => {
+    const p = this.me();
+    if (!p) return null;
+    const led = this.crews.list().filter((c) => c.lead?.personId === p.id);
+    if (led.length === 0) return null;
+    const totals = this.dueTotals.byPerson();
+    return money(led.reduce((sum, c) => sum + crewDueCents(c, totals), 0));
   });
 }
 
