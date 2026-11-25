@@ -17,9 +17,9 @@ final class Dues {
         return settled(c) || (bound(c) && c.statedDue() != null);
     }
 
-    /** True when the claim is bound by its statement: stated, and not PENDING (a pending claim shows its live figure). */
+    /** True when the claim is bound by its statement: stated (a PENDING claim is bound like any other that counts). */
     static boolean bound(Claim c) {
-        return c.stated() && !"PENDING".equals(c.status());
+        return c.stated();
     }
 
     /** The claim's figure in cents before its late charge and floor: a settled claim's frozen figure,

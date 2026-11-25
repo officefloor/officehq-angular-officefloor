@@ -146,10 +146,10 @@ export function countsAsOf(
   return !isOpen(c) || counts(c, holds, today, retired);
 }
 
-/** True when the claim is bound by its person's latest statement: stated and not PENDING (a pending
- *  claim shows and totals its live figure). */
+/** True when the claim is bound by its person's latest statement: stated (a PENDING claim is bound
+ *  like any other claim that counts, showing and totalling its bound figure). */
 export function bound(c: Claim): boolean {
-  return c.stated && c.status !== 'PENDING';
+  return c.stated;
 }
 
 export interface ClaimValues {

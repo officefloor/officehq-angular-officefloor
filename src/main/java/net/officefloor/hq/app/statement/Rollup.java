@@ -235,7 +235,7 @@ public class Rollup {
         if ("SETTLED".equals(c.status())) return true;
         if (!"OPEN".equals(c.status()) && !"PENDING".equals(c.status())) return false;
         if (c.deferredOn(today)) return false;
-        boolean bound = c.stated() && !"PENDING".equals(c.status());
+        boolean bound = Dues.bound(c);
         if (bound || p == null) return true;
         if (p.retiredOn(today)) return false;
         return !p.heldOn(c.date());
