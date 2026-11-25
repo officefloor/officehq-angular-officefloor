@@ -107,9 +107,9 @@ public class SheetAudit {
     }
 
     /**
-     * After a change's own lines: one ROLLUP line per person whose claimed or due-total moved (a person new to
-     * the sheet counts as moved), in the order they were added; then TOTALS when the sheet's claimed-total or
-     * due-total moved. {@code before} is the sheet as it was before the change (null: it did not exist).
+     * After a change's own lines: one ROLLUP line per person whose claimed, due-total or overdue-total moved (a person new to
+     * the sheet counts as moved), in the order they were added; then TOTALS when the sheet's claimed-total,
+     * due-total or overdue-total moved. {@code before} is the sheet as it was before the change (null: it did not exist).
      */
     public void rollup(String sheetId, String user, Sheet before, Sheet after) {
         if (after == null) {
@@ -121,15 +121,19 @@ public class SheetAudit {
         }
         for (Person p : after.people()) {
             Person old = was.get(p.id());
-            if (old == null || !old.claimed().equals(p.claimed()) || !old.dueTotal().equals(p.dueTotal())) {
+            if (old == null || !old.claimed().equals(p.claimed()) || !old.dueTotal().equals(p.dueTotal())
+                    || !old.overdueTotal().equals(p.overdueTotal())) {
                 record("ROLLUP", sheetId, user, "person=" + p.name() + " claimed=" + p.claimed()
-                        + " due-total=" + p.dueTotal());
+                        + " due-total=" + p.dueTotal() + " overdue-total=" + p.overdueTotal());
             }
         }
         String claimedBefore = before == null ? ZERO : before.claimedTotal();
         String dueBefore = before == null ? ZERO : before.dueTotal();
-        if (!claimedBefore.equals(after.claimedTotal()) || !dueBefore.equals(after.dueTotal())) {
-            record("TOTALS", sheetId, user, "claimed-total=" + after.claimedTotal() + " due-total=" + after.dueTotal());
+        String overdueBefore = before == null ? ZERO : before.overdueTotal();
+        if (!claimedBefore.equals(after.claimedTotal()) || !dueBefore.equals(after.dueTotal())
+                || !overdueBefore.equals(after.overdueTotal())) {
+            record("TOTALS", sheetId, user, "claimed-total=" + after.claimedTotal() + " due-total=" + after.dueTotal()
+                    + " overdue-total=" + after.overdueTotal());
         }
     }
 
