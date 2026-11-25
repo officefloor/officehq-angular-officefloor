@@ -4,6 +4,7 @@ import { Component, inject, linkedSignal, signal } from '@angular/core';
 import { errorMessage } from '../../core/session';
 import { PERM_ACTIONS, Settings } from './settings';
 import { GRADES } from '../people/people';
+import { PolicyVersions } from './policy-versions';
 
 const MONEY = /^\d+(\.\d{1,2})?$/;
 const DAYS = /^\d{1,4}$/;
@@ -22,7 +23,7 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
  *  force on the sheet's today, and the roles of user names, with a form for each. */
 @Component({
   selector: 'app-settings-panel',
-  imports: [FigPipe],
+  imports: [FigPipe, PolicyVersions],
   template: `
     <section aria-labelledby="settings-heading">
       <h2 id="settings-heading">Settings</h2>
@@ -481,6 +482,7 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
         Policy version:
         <span data-testid="policy-version">{{ settings.pending() ? '' : settings.policyVersion() }}</span>
       </p>
+      <app-policy-versions />
       <p>
         Cap in force (blank: no cap):
         <span data-testid="setting-cap-current">{{ (settings.pending() ? '' : (settings.cap() ?? '')) | fig }}</span>

@@ -65,6 +65,7 @@ public class SetSetting {
         if (store.archived(sheet)) throw new InvalidSettingException(Role.ARCHIVED_REFUSED);
         if (sheets.today(sheet) == null) throw new InvalidSettingException("Load the sheet first.");
         String fromText = request == null || request.from() == null ? "" : request.from().trim();
+        String policyValue = "";
         if ("floor".equals(key)) {
             if (!MONEY.matcher(value).matches())
                 throw new InvalidSettingException("Enter a floor of 0.00 or more, with up to two decimals.");
@@ -72,7 +73,8 @@ public class SetSetting {
             java.time.LocalDate from = from(fromText, sheets.today(sheet));
             Rollup.Snapshot before = rollup.snapshot(sheet);
             store.setDated(sheet, key, from, cents);
-            audit.change("SETTING_CHANGED", sheet, user, fields(key, SettingsStore.money(cents), fromText));
+            policyValue = SettingsStore.money(cents);
+            audit.change("SETTING_CHANGED", sheet, user, fields(key, policyValue, fromText));
             rollup.audit(sheet, user, before);
         } else if (DatedSettings.ROUNDING.equals(key)) {
             Long code = null;
@@ -84,7 +86,8 @@ public class SetSetting {
             java.time.LocalDate from = from(fromText, sheets.today(sheet));
             Rollup.Snapshot before = rollup.snapshot(sheet);
             store.setDated(sheet, key, from, code);
-            audit.change("SETTING_CHANGED", sheet, user, fields(key, code == null ? "" : value, fromText));
+            policyValue = code == null ? "" : value;
+            audit.change("SETTING_CHANGED", sheet, user, fields(key, policyValue, fromText));
             rollup.audit(sheet, user, before);
         } else if ("late-pct".equals(key)) {
             if (!MONEY.matcher(value).matches())
@@ -93,7 +96,8 @@ public class SetSetting {
             java.time.LocalDate from = from(fromText, sheets.today(sheet));
             Rollup.Snapshot before = rollup.snapshot(sheet);
             store.setDated(sheet, key, from, bp);
-            audit.change("SETTING_CHANGED", sheet, user, fields(key, SettingsStore.money(bp), fromText));
+            policyValue = SettingsStore.money(bp);
+            audit.change("SETTING_CHANGED", sheet, user, fields(key, policyValue, fromText));
             rollup.audit(sheet, user, before);
         } else if ("policy-date".equals(key)) {
             java.time.LocalDate date = null;
@@ -267,8 +271,8 @@ public class SetSetting {
             java.time.LocalDate from = from(fromText, sheets.today(sheet));
             Rollup.Snapshot before = rollup.snapshot(sheet);
             store.setDated(sheet, key, from, cents);
-            audit.change("SETTING_CHANGED", sheet, user,
-                    fields(key, cents == null ? "" : SettingsStore.money(cents), fromText));
+            policyValue = cents == null ? "" : SettingsStore.money(cents);
+            audit.change("SETTING_CHANGED", sheet, user, fields(key, policyValue, fromText));
             rollup.audit(sheet, user, before);
         } else if ("proof-threshold".equals(key)) {
             Long cents = null;
@@ -338,15 +342,16 @@ public class SetSetting {
             }
             java.time.LocalDate from = from(fromText, sheets.today(sheet));
             store.setDated(sheet, key, from, cents);
-            audit.change("SETTING_CHANGED", sheet, user,
-                    fields(key, cents == null ? "" : SettingsStore.money(cents), fromText));
+            policyValue = cents == null ? "" : SettingsStore.money(cents);
+            audit.change("SETTING_CHANGED", sheet, user, fields(key, policyValue, fromText));
         } else if ("terms".equals(key)) {
             if (!DAYS.matcher(value).matches())
                 throw new InvalidSettingException("Enter terms as a whole number of days, 0 or more.");
             int days = Integer.parseInt(value);
             java.time.LocalDate from = from(fromText, sheets.today(sheet));
             store.setDated(sheet, key, from, (long) days);
-            audit.change("SETTING_CHANGED", sheet, user, fields(key, Integer.toString(days), fromText));
+            policyValue = Integer.toString(days);
+            audit.change("SETTING_CHANGED", sheet, user, fields(key, policyValue, fromText));
         } else if (key.startsWith("terms-") && GRADES.contains(key.substring("terms-".length()))) {
             String grade = key.substring("terms-".length());
             Integer days = null;
@@ -393,7 +398,7 @@ public class SetSetting {
         }
         // every change to a policy setting is the sheet's next policy version
         if (SettingsStore.POLICY_KEYS.contains(key))
-            store.addPolicyVersion(sheet, key, from(fromText, sheets.today(sheet)), user);
+            store.addPolicyVersion(sheet, key, policyValue, from(fromText, sheets.today(sheet)), user);
         response.send(store.get(sheet));
     }
 
