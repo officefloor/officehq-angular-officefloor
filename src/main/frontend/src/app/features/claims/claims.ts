@@ -495,6 +495,25 @@ export class Claims {
     return { reassigned: r.reassigned, refused: r.refused };
   }
 
+  /** Re-date the ticked claims to one date together, in list order, by the signed-in user; how many
+   *  were re-dated and refused. */
+  async bulkRedate(date: string): Promise<{ redated: number; refused: number }> {
+    const sheet = this.requireSheet();
+    const r = await firstValueFrom(
+      this.http.post<{ redated: number; refused: number; claims: Claim[] }>(`${this.url(sheet)}/claims/redate`, {
+        claimIds: [...this.selected()],
+        date,
+        user: this.session.user() ?? '',
+      }),
+    );
+    if (this.session.sheetId() === sheet) {
+      const byId = new Map(r.claims.map((c) => [c.id, c]));
+      this.list.update((l) => l.map((x) => byId.get(x.id) ?? x));
+      this.selected.set(new Set());
+    }
+    return { redated: r.redated, refused: r.refused };
+  }
+
   /** Replace a person's claims with those the server now holds for them. */
   /** Re-read the sheet's claims without clearing the list first. */
   async refetch(sheet: string): Promise<void> {

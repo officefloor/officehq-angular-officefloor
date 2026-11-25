@@ -1,0 +1,6 @@
+# POST /api/sheets/{sheetId}/claims/redate: re-date the selected claims together, in list order.
+redate:
+  class: net.officefloor.hq.app.claim.BulkRedateClaims
+  govern: [ transaction ]
+handle:
+  class: net.officefloor.hq.app.claim.HandleInvalidClaim

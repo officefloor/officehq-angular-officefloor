@@ -476,6 +476,33 @@ import { Session, errorMessage } from '../../core/session';
           <p role="alert" data-testid="bulk-reassign-error">{{ bulkReassignError() }}</p>
         }
       </div>
+      <div class="bulk-redate">
+        <label for="bulk-redate-date">Re-date selected claims to</label>
+        <input
+          id="bulk-redate-date"
+          type="date"
+          data-testid="bulk-redate-date"
+          #bulkRedateDate
+          (input)="bulkRedateError.set('')"
+        />
+        <button
+          type="button"
+          data-testid="bulk-redate"
+          [disabled]="bulkRedating()"
+          (click)="bulkRedate(bulkRedateDate.value)"
+        >
+          Re-date selected claims
+        </button>
+        @if (bulkRedateResult(); as r) {
+          <p role="status">
+            Re-dated: <strong data-testid="bulk-redated">{{ r.redated }}</strong>
+            Refused: <strong data-testid="bulk-redate-refused">{{ r.refused }}</strong>
+          </p>
+        }
+        @if (bulkRedateError()) {
+          <p role="alert" data-testid="bulk-redate-error">{{ bulkRedateError() }}</p>
+        }
+      </div>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ total() }}</strong></p>
       <p>Due total: <strong data-testid="rollup-due-total">{{ dueRollup() }}</strong></p>
       <p>Settled total: <strong data-testid="rollup-settled-total">{{ money(splitRollup().settled) }}</strong></p>
@@ -945,6 +972,25 @@ export class PeopleList {
       this.bulkReassignError.set(errorMessage(err, 'Could not move the claims.'));
     } finally {
       this.bulkReassigning.set(false);
+    }
+  }
+  /** How many the last bulk re-date re-dated and refused; cleared while the next one runs. */
+  protected readonly bulkRedateResult = signal<{ redated: number; refused: number } | null>(null);
+  protected readonly bulkRedateError = signal('');
+  protected readonly bulkRedating = signal(false);
+
+  /** Re-date the selected claims to the entered date together; a failure of the whole request is shown as an error. */
+  protected async bulkRedate(date: string): Promise<void> {
+    if (this.bulkRedating()) return;
+    this.bulkRedateResult.set(null);
+    this.bulkRedateError.set('');
+    this.bulkRedating.set(true);
+    try {
+      this.bulkRedateResult.set(await this.claims.bulkRedate(date.trim()));
+    } catch (err) {
+      this.bulkRedateError.set(errorMessage(err, 'Could not re-date the claims.'));
+    } finally {
+      this.bulkRedating.set(false);
     }
   }
   protected readonly total = computed(() => money(this.claims.totalCents()));
