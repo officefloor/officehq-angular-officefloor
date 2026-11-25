@@ -1,0 +1,64 @@
+{
+  "checkpoint": 151,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp151_rounding-mode",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a rounding mode (settings, dated like the floor; SETTING_CHANGED key=rounding\nvalue=<half-up or half-even>; anything else is refused with an error on the settings; blank means\nnone). A claim whose date has a rounding mode in force rounds every live figure by that mode; a\nclaim with none in force on its date rounds by the policy date as before.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a rounding mode (settings, dated like the floor; SETTING_CHANGED key=rounding\nvalue=<half-up or half-even>; anything else is refused with an error on the settings; blank means\nnone). A claim whose date has a rounding mode in force rounds every live figure by that mode; a\nclaim with none in force on its date rounds by the policy date as before.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "4aa1d540e26e67718ad4b192dd7268405a689449",
+  "reset_sha": "",
+  "preagent_sha": "b9c7388d233738f973d1ae6df4573fb72d1ea6e7",
+  "prev_sha": "b9c7388d233738f973d1ae6df4573fb72d1ea6e7",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4960927999999996,
+    "input_tokens": 62,
+    "output_tokens": 14480,
+    "cache_read_tokens": 2188704,
+    "cache_creation_tokens": 96063,
+    "num_turns": 32,
+    "duration_ms": 555702,
+    "duration_api_ms": 143173,
+    "model": "claude-opus-5-5",
+    "session_id": "198f08dd-f7f5-4788-a14a-2a7ecfead541",
+    "stop_reason": "success",
+    "result_text": "The sheet now has a dated rounding mode, and all 4 tests in `bin/e2e` pass.\n\n**How it works**\n- **Saving it:** the `rounding` setting accepts `half-up` or `half-even`, from a date (blank means the sheet's today), in the same way as the floor. A blank value means \"no mode from that date\". Any other value is refused with `settings-error` and nothing is saved. A save writes `SETTING_CHANGED key=rounding value=<mode> [from=<date>]`, then the ROLLUP/TOTALS records for any figures it moved, as a floor change does.\n- **Storage:** the mode goes in the existing dated-settings table, stored as a code (1 = half-up, 2 = half-even, empty = none), so no database migration was needed.\n- **Applying it:** if a mode is in force on a claim's date, the claim's live figure and its late charges round by that mode. If none is in force, the policy date decides as before. Settled and statement-bound figures don't change. The server (`Dues.java`) and the screen (`rates.ts`) both apply this rule, so their figures stay in step.\n- **On screen:** the settings panel has a rounding field, its from-date, and the mode in force on the sheet's today.\n\n**Choice for you:** for a correction (a claim with a negative amount), I used the date of the claim it corrects, which is the date the policy-date rule already uses. If \"its date\" in the request meant the correction's own date, it's a one-line change in each of `Dues.java` and `rates.ts`. None of the tests cover this case.\n\n**Change outside the request:** scenario 1 also failed on something unrelated to rounding. When the sheet is viewed as of an earlier date, the void-reason counts still showed today's numbers. I changed the void-reasons endpoint (`ListVoidReasons.java`, plus a helper in `VoidReasonStore.java`) to count only the claims that were void on that date.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4960927999999996,
+        "num_turns": 32,
+        "duration_ms": 555702,
+        "duration_api_ms": 143173,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp151.agent.jsonl",
+  "agent_diff_file": "cp151.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
