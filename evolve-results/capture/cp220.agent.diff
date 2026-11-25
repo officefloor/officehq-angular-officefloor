@@ -1,0 +1,141 @@
+diff --git a/src/main/frontend/src/app/features/plans/plans.ts b/src/main/frontend/src/app/features/plans/plans.ts
+index d2481cd1..c4fe645f 100644
+--- a/src/main/frontend/src/app/features/plans/plans.ts
++++ b/src/main/frontend/src/app/features/plans/plans.ts
+@@ -112,7 +112,7 @@ export class Plans {
+     this.show(sheet, list);
+   }
+ 
+-  /** Change a plan's amount from the sheet's today on; throws with the refusal. */
++  /** Change a plan's amount from the sheet's today on (its DRAFT claims take it too); throws with the refusal. */
+   async changeAmount(planId: number, amount: string): Promise<void> {
+     const sheet = this.session.sheetId();
+     if (!sheet) throw new Error('No sheet loaded.');
+@@ -120,6 +120,8 @@ export class Plans {
+       this.http.post<Plan[]>(`${this.url(sheet)}/plans/${planId}/amount`, { amount, user: this.session.user() ?? '' }),
+     );
+     this.show(sheet, list);
++    // the plan's DRAFT claims took the new amount: show them as now stored
++    await this.claims.refetch(sheet);
+   }
+ 
+   /** Make the DRAFT claims every plan is due; how many were made. Throws with the refusal. */
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimForm.java b/src/main/java/net/officefloor/hq/app/claim/ClaimForm.java
+index b7a8991f..c85aa26f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimForm.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimForm.java
+@@ -19,4 +19,11 @@ public final class ClaimForm {
+             throws InvalidClaimException {
+         return AddClaim.add(sheet, personId, request, sheets, store, audit, rollup, periods, people, roles);
+     }
++
++    /** Edit a claim by every rule of the claim form (writing CLAIM_EDITED); the claim as stored. */
++    public static Claim edit(String sheet, long claimId, ClaimRequest request, SheetStore sheets, ClaimStore store,
++            Audit audit, Rollup rollup, PeriodStore periods, PersonStore people, SettingsStore roles)
++            throws InvalidClaimException {
++        return EditClaim.edit(sheet, String.valueOf(claimId), request, sheets, store, audit, rollup, periods, people, roles);
++    }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/EditClaim.java b/src/main/java/net/officefloor/hq/app/claim/EditClaim.java
+index 87400b9e..ed8fc805 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/EditClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/EditClaim.java
+@@ -17,6 +17,13 @@ public class EditClaim {
+     public void edit(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+             @RequestBody ClaimRequest request, SheetStore sheets, ClaimStore store, Audit audit, Rollup rollup, PeriodStore periods,
+             PersonStore people, SettingsStore roles, ObjectResponse<Claim> response) throws InvalidClaimException {
++        response.send(edit(sheetId, claimId, request, sheets, store, audit, rollup, periods, people, roles));
++    }
++
++    /** Edit a claim by every rule of the claim form; the claim as stored. */
++    static Claim edit(String sheetId, String claimId, ClaimRequest request, SheetStore sheets, ClaimStore store,
++            Audit audit, Rollup rollup, PeriodStore periods, PersonStore people, SettingsStore roles)
++            throws InvalidClaimException {
+         String sheet = sheetId == null ? "" : sheetId.trim();
+         LocalDate today = sheets.today(sheet);
+         if (today == null) throw new InvalidClaimException("Load the sheet first.");
+@@ -48,6 +55,6 @@ public class EditClaim {
+             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
+         audit.change("CLAIM_EDITED", sheet, in.user(), saved.auditFields(store.personName(sheet, saved.personId())));
+         rollup.audit(sheet, in.user(), before);
+-        response.send(saved);
++        return saved;
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/ChangePlanAmount.java b/src/main/java/net/officefloor/hq/app/plan/ChangePlanAmount.java
+index d19f891d..70eea346 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/ChangePlanAmount.java
++++ b/src/main/java/net/officefloor/hq/app/plan/ChangePlanAmount.java
+@@ -5,6 +5,12 @@ import java.util.List;
+ import java.util.regex.Pattern;
+ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimForm;
++import net.officefloor.hq.app.claim.ClaimRequest;
++import net.officefloor.hq.app.claim.InvalidClaimException;
++import net.officefloor.hq.app.period.PeriodStore;
++import net.officefloor.hq.app.person.PersonStore;
++import net.officefloor.hq.app.statement.Rollup;
+ import net.officefloor.hq.app.claim.ClaimStore;
+ import net.officefloor.hq.app.settings.Role;
+ import net.officefloor.hq.app.settings.SettingsStore;
+@@ -15,14 +21,16 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /** POST /api/sheets/{sheetId}/plans/{planId}/amount: change a plan's amount (above zero, up to two
+  *  decimals) on the sheet's today. The new amount applies to the claims generated from then on;
+- *  claims already made keep theirs. Writes PLAN_CHANGED; returns the sheet's plans. */
++ *  claims already made that are still DRAFT take it too, each edited as the claim form would (writing
++ *  CLAIM_EDITED; one the form refuses keeps its amount); claims in any other status keep theirs. Writes PLAN_CHANGED; returns the sheet's plans. */
+ public class ChangePlanAmount {
+ 
+     private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
+ 
+     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("planId") String planId,
+             @RequestBody PlanAmountRequest request, SheetStore sheets, SettingsStore settings, ClaimStore claims,
+-            PlanStore store, Audit audit, ObjectResponse<List<Plan>> response) throws InvalidPlanException {
++            PlanStore store, Audit audit, Rollup rollup, PeriodStore periods, PersonStore people,
++            ObjectResponse<List<Plan>> response) throws InvalidPlanException {
+         String sheet = sheetId == null ? "" : sheetId.trim();
+         String user = request == null || request.user() == null ? "" : request.user().trim();
+         if (user.isEmpty()) throw new InvalidPlanException("Sign in first.");
+@@ -51,6 +59,18 @@ public class ChangePlanAmount {
+         store.changeAmount(id, today, cents, user);
+         audit.change("PLAN_CHANGED", sheet, user, "name=" + claims.personName(sheet, plan.personId()),
+                 "start=" + plan.start(), "amount=" + Claim.money(cents));
++        for (PlanStore.MadeClaim m : store.madeDrafts(id)) {
++            Claim c = claims.find(m.sheetId(), m.claimId());
++            if (c == null || !"DRAFT".equals(c.status())) continue;
++            String tags = c.tags() == null || c.tags().isEmpty() ? "" : String.join(",", c.tags());
++            try {
++                ClaimForm.edit(m.sheetId(), c.id(), new ClaimRequest(Claim.money(cents), c.date(), c.note(), user,
++                        c.corrects() == null ? "" : c.corrects(), c.ref() == null ? "" : c.ref(), tags), sheets, claims,
++                        audit, rollup, periods, people, settings);
++            } catch (InvalidClaimException refused) {
++                // the claim form refuses this edit: the claim keeps its amount
++            }
++        }
+         response.send(store.list(sheet));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanStore.java b/src/main/java/net/officefloor/hq/app/plan/PlanStore.java
+index 987824c7..a8d73bcc 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanStore.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanStore.java
+@@ -111,6 +111,17 @@ public class PlanStore {
+                 Date.valueOf(on), claimId);
+     }
+ 
++    /** A claim a plan made: the sheet it is on and its id. */
++    public record MadeClaim(String sheetId, long claimId) {
++    }
++
++    /** The claims the plan made that are still DRAFT, by the date they were made for. */
++    public List<MadeClaim> madeDrafts(long planId) {
++        return jdbc.query("SELECT c.sheet_id, c.id FROM plan_claim m JOIN claim c ON c.id = m.claim_id"
++                + " WHERE m.plan_id = ? AND c.status = 'DRAFT' ORDER BY m.on_date",
++                (rs, i) -> new MadeClaim(rs.getString(1), rs.getLong(2)), planId);
++    }
++
+     /** The plan's pauses, oldest first. */
+     public List<Plan.Pause> pauses(long planId) {
+         return jdbc.query("SELECT paused_on, resumed_on FROM plan_pause WHERE plan_id = ? ORDER BY id",

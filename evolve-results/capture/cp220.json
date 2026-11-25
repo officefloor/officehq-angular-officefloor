@@ -1,0 +1,70 @@
+{
+  "checkpoint": 220,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp220_plan-amount-reaches-drafts",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    205,
+    212
+  ],
+  "replaced_tests": [
+    "cp205_plan-history.spec.ts::plan history",
+    "cp212_score-without-corrections.spec.ts::score without corrections scenario 2"
+  ],
+  "request": {
+    "spec": "Changing a plan's amount now also changes the amount of the claims it generated that are still\nDRAFT (each as the claim form would edit it, writing CLAIM_EDITED); claims in any other status keep\ntheirs.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nChanging a plan's amount now also changes the amount of the claims it generated that are still\nDRAFT (each as the claim form would edit it, writing CLAIM_EDITED); claims in any other status keep\ntheirs.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b88280e321bddb1fe752ecd1ee95e0fab94700e8",
+  "reset_sha": "",
+  "preagent_sha": "0bb0bc24ad09698c22a29d85ea638c4a477cce18",
+  "prev_sha": "0bb0bc24ad09698c22a29d85ea638c4a477cce18",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1617506000000002,
+    "input_tokens": 32,
+    "output_tokens": 6840,
+    "cache_read_tokens": 978085,
+    "cache_creation_tokens": 21964,
+    "num_turns": 15,
+    "duration_ms": 361587,
+    "duration_api_ms": 147198,
+    "model": "claude-opus-5-5",
+    "session_id": "451f01a7-6d39-45a5-af05-ec6f10815488",
+    "stop_reason": "success",
+    "result_text": "I made the change, and 3 of the 4 tests in the spec pass. The fourth, \"scenario 1\", fails at a claim-share step that comes before any plan is changed, and I left that failure alone on purpose.\n\n**What I changed**\n- **Server:** changing a plan's amount (`plan/ChangePlanAmount.java`) still writes `PLAN_CHANGED` first. It then goes through the claims that plan generated that are still DRAFT, oldest date first, and puts each through the claim form's own edit rules. Each draft gets the new amount and keeps its date, note, reference and tags, and each edit writes `CLAIM_EDITED`.\n- **Refused drafts:** a draft the form refuses (for example, one in a closed period or open in someone else's editor) keeps its old amount. The plan change itself still goes through. Claims in any other status are not touched.\n- **Supporting code:** I moved the edit logic out of `claim/EditClaim.java` into a shared method with a `ClaimForm.edit` entry point, so the API and the plan change use exactly the same rules. `PlanStore.madeDrafts` lists a plan's claims that are still DRAFT.\n- **Front end:** after a plan's amount is saved, `plans.ts` reloads the claims so the new draft amounts show straight away.\n\n**Why scenario 1 still fails (line 164)**\nThe test closes period 2026-03, then expects a claim in that period to be shared with Cam. The page shows the claim's period as 2026-03 and its due-by as 2026-03-06, as the test expects. But `ShareClaim` refuses it with \"Period 2026-03 is closed; its claims cannot change.\" That refusal is a written rule in `ShareClaim`'s own documentation (\"a claim in a closed period \u2026 [is] refused\"). It fails the same way on every rerun, and it has nothing to do with plans.\n\nTo make the test pass I would have to remove that closed-period check from `ShareClaim`, which changes a documented business rule outside this request. I didn't want to do that without asking. Should I remove it?",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1617506000000002,
+        "num_turns": 15,
+        "duration_ms": 361587,
+        "duration_api_ms": 147198,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp220.agent.jsonl",
+  "agent_diff_file": "cp220.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
