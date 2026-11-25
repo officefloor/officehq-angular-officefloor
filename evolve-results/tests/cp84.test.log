@@ -1,0 +1,37 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp84-z3icbfe_
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp84_business-day-terms.spec.ts:6:7 › business day terms › business day terms (7.0s)
+  ✓  2 [chromium] › cp84_business-day-terms.spec.ts:127:7 › business day terms › business day terms scenario 1 (50.3s)
+  ✘  3 [chromium] › cp84_business-day-terms.spec.ts:493:7 › business day terms › business day terms scenario 2 (16.4s)
+  ✓  4 [chromium] › cp84_business-day-terms.spec.ts:882:7 › business day terms › business day terms scenario 3 (25.7s)
+
+
+  1) [chromium] › cp84_business-day-terms.spec.ts:493:7 › business day terms › business day terms scenario 2 
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      591 |     await expect(pg_wes.getByTestId("header-due-total")).toHaveText("3.63");
+      592 |     await expect(pg_wes.getByTestId("header-overdue-total")).toHaveText("3.63");
+    > 593 |     expect(await ui.editClaim(pg_wes, c_cam_0, {"amount": "10.25"})).toBe(true);
+          |                                                                      ^
+      594 |     expect(await ui.addProof(pg_wes, c_ben_2)).toBe(true);
+      595 |     expect(await ui.addProof(pg_wes, c_ben_1)).toBe(true);
+      596 |     expect(await ui.statementAsOf(pg_wes, p_ben, "2026-04-02")).toBe(true);
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp84_business-day-terms.spec.ts:593:70
+
+  1 failed
+    [chromium] › cp84_business-day-terms.spec.ts:493:7 › business day terms › business day terms scenario 2 
+  3 passed (1.7m)

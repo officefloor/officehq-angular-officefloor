@@ -1,0 +1,66 @@
+{
+  "checkpoint": 153,
+  "checkpoint_id": "cp153_rate-versions",
+  "kind": "checkpoint",
+  "run_id": "202611221-ao",
+  "condition": "just-solve",
+  "chain": 2,
+  "branch": "evolve/202611221-ao/just-solve/chain2",
+  "commit_sha": "61e6c8f812048cf8bafd3c8cab73d2d4e6893a47",
+  "harness_sha": "562078c378de1699e96ac5567a7245af34e9051d",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3005,
+  "started_at": "2026-11-25T02:42:19",
+  "seconds": 237,
+  "build_log_file": "cp153.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp153_rate-versions.spec.ts::rate versions": true,
+      "cp153_rate-versions.spec.ts::rate versions scenario 1": true,
+      "cp153_rate-versions.spec.ts::rate versions scenario 2": false,
+      "cp153_rate-versions.spec.ts::rate versions scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp153_rate-versions.spec.ts::rate versions",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 14386,
+        "failure": ""
+      },
+      {
+        "test_id": "cp153_rate-versions.spec.ts::rate versions scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 54276,
+        "failure": ""
+      },
+      {
+        "test_id": "cp153_rate-versions.spec.ts::rate versions scenario 2",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 18938,
+        "failure": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\n  512 |     await expect(pg_uma.getByTestId(\"my-due-total\")).toHaveText(\"\");\n  513 |     await expect(pg_uma.getByTestId(\"my-overdue-total\")).toHaveText(\"\");\n> 514 |     expect(await ui.editClaim(pg_uma, c_ben_0, {\"amount\": \"0.04\"})).toBe(true);\n      |                                                                     ^\n  515 |     expect(await ui.bulkRetire(pg_uma, [p_ada, p_ben], \"2026-02-10\")).toBe(2);\n  516 |     await ui.showRetired(pg_uma, true);\n  517 |     expect(await ui.periodAction(pg_uma, \"2026-02\", \"close\")).toBe(true);\n\n    at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp153_rate-versions.spec.ts:514:69 | Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m"
+      },
+      {
+        "test_id": "cp153_rate-versions.spec.ts::rate versions scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 29906,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

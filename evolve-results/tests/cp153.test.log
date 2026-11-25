@@ -1,0 +1,37 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202611221-ao-testing-cp153-7fzufkmt
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202611221-ao/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp153_rate-versions.spec.ts:6:7 › rate versions › rate versions (14.4s)
+  ✓  2 [chromium] › cp153_rate-versions.spec.ts:101:7 › rate versions › rate versions scenario 1 (54.3s)
+  ✘  3 [chromium] › cp153_rate-versions.spec.ts:443:7 › rate versions › rate versions scenario 2 (18.9s)
+  ✓  4 [chromium] › cp153_rate-versions.spec.ts:784:7 › rate versions › rate versions scenario 3 (29.9s)
+
+
+  1) [chromium] › cp153_rate-versions.spec.ts:443:7 › rate versions › rate versions scenario 2 ─────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      512 |     await expect(pg_uma.getByTestId("my-due-total")).toHaveText("");
+      513 |     await expect(pg_uma.getByTestId("my-overdue-total")).toHaveText("");
+    > 514 |     expect(await ui.editClaim(pg_uma, c_ben_0, {"amount": "0.04"})).toBe(true);
+          |                                                                     ^
+      515 |     expect(await ui.bulkRetire(pg_uma, [p_ada, p_ben], "2026-02-10")).toBe(2);
+      516 |     await ui.showRetired(pg_uma, true);
+      517 |     expect(await ui.periodAction(pg_uma, "2026-02", "close")).toBe(true);
+
+        at /home/daniel/ui-work/runs/202611221-ao/testing/e2e/specs/cp153_rate-versions.spec.ts:514:69
+
+  1 failed
+    [chromium] › cp153_rate-versions.spec.ts:443:7 › rate versions › rate versions scenario 2 ──────
+  3 passed (2.1m)
