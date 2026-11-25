@@ -20,6 +20,7 @@ public class ApplyStatement {
             throw new PersonNotFoundException("No such person on this sheet");
         }
         repository.lockPerson(id, pid); // two statements of one person at once are taken one after the other
+        Sheet before = repository.find(id);
         LocalDate today = repository.today(id);
         Person person = repository.people(id, repository.rates(id), today).stream()
                 .filter(p -> p.id() == pid).findFirst()
@@ -35,6 +36,8 @@ public class ApplyStatement {
         }
         repository.recordStatement(id, pid, person.dueTotal(), today);
         audit.statement(id, user, person.name(), person.dueTotal(), counted);
-        sheet.set(repository.find(id));
+        Sheet after = repository.find(id);
+        audit.rollup(id, user, before, after);
+        sheet.set(after);
     }
 }

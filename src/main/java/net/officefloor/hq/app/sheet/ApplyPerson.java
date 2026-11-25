@@ -15,6 +15,7 @@ public class ApplyPerson {
             @Val PersonRequest person, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository, Out<Sheet> sheet)
             throws InvalidSheetIdException, PersonNotFoundException, InvalidPersonException, PersonConflictException {
         String id = SheetIds.valid(sheetId);
+        Sheet before = repository.find(id);
         long pid;
         try {
             pid = Long.parseLong(personId);
@@ -37,6 +38,8 @@ public class ApplyPerson {
             throw new PersonConflictException("Someone else has saved this person meanwhile; the form now shows their values");
         }
         audit.personEdited(id, user, person.name(), person.grade());
-        sheet.set(repository.find(id));
+        Sheet after = repository.find(id);
+        audit.rollup(id, user, before, after);
+        sheet.set(after);
     }
 }

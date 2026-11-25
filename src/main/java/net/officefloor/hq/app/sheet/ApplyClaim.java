@@ -12,6 +12,7 @@ public class ApplyClaim {
             @Val ValidClaim claim, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository, Out<Sheet> sheet)
             throws InvalidSheetIdException, ClaimNotFoundException {
         String id = SheetIds.valid(sheetId);
+        Sheet before = repository.find(id);
         long cid = Ids.parse(claimId);
         LocalDate today = repository.today(id);
         LocalDate date = claim.date() == null ? today : claim.date();
@@ -20,6 +21,8 @@ public class ApplyClaim {
         }
         audit.claimEdited(id, user, repository.claimPersonName(id, cid), claim.amount(), date,
                 repository.claim(id, cid).number());
-        sheet.set(repository.find(id));
+        Sheet after = repository.find(id);
+        audit.rollup(id, user, before, after);
+        sheet.set(after);
     }
 }

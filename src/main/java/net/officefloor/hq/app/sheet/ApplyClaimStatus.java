@@ -13,6 +13,7 @@ public class ApplyClaimStatus {
             SheetRepository repository, Out<Sheet> sheet)
             throws InvalidSheetIdException, ClaimNotFoundException, InvalidClaimStatusException {
         String id = SheetIds.valid(sheetId);
+        Sheet before = repository.find(id);
         long cid = Ids.parse(claimId);
         ClaimStatus current = cid < 0 ? null : repository.claimStatus(id, cid);
         if (current == null) {
@@ -43,7 +44,9 @@ public class ApplyClaimStatus {
             repository.clearClaimNumber(id, cid); // the audit still carries the number it had
         }
         audit.claimStatus(id, user, status, claim.person(), claim.amount(), claim.date(), number, due);
-        sheet.set(repository.find(id));
+        Sheet after = repository.find(id);
+        audit.rollup(id, user, before, after);
+        sheet.set(after);
     }
 
     private static String refusal(ClaimStatus current, ClaimStatus target) {

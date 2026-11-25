@@ -12,8 +12,11 @@ public class ApplyRate {
             Out<Sheet> sheet) throws InvalidSheetIdException {
         String id = SheetIds.valid(sheetId);
         repository.ensure(id);
+        Sheet before = repository.find(id);
         repository.setRate(id, rate.grade(), rate.rate(), rate.from());
         audit.rateSet(id, user, rate.grade(), rate.rate(), rate.from());
-        sheet.set(repository.find(id));
+        Sheet after = repository.find(id);
+        audit.rollup(id, user, before, after);
+        sheet.set(after);
     }
 }

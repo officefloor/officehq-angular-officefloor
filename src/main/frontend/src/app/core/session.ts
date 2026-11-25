@@ -126,7 +126,7 @@ export class Session {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) throw new Error('Enter a date as yyyy-mm-dd.');
     try {
       const updated = await firstValueFrom(
-        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/today`, { today: trimmed }),
+        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/today`, { today: trimmed }, this.byUser()),
       );
       if (this.sheet()?.id === updated.id) this.sheet.set(updated);
     } catch (e) {

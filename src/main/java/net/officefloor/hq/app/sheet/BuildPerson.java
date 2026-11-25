@@ -12,6 +12,7 @@ public class BuildPerson {
             Out<Sheet> sheet) throws InvalidSheetIdException, InvalidPersonException {
         String id = SheetIds.valid(sheetId);
         repository.ensure(id);
+        Sheet before = repository.find(id);
         if (repository.nameInUse(id, person.name(), null)) {
             throw new InvalidPersonException("That name is already in use on this sheet");
         }
@@ -21,6 +22,8 @@ public class BuildPerson {
             throw new InvalidPersonException("That name is already in use on this sheet");
         }
         audit.personAdded(id, user, person.name(), person.grade());
-        sheet.set(repository.find(id));
+        Sheet after = repository.find(id);
+        audit.rollup(id, user, before, after);
+        sheet.set(after);
     }
 }

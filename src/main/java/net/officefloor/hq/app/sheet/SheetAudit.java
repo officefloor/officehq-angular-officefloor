@@ -2,6 +2,8 @@ package net.officefloor.hq.app.sheet;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.Map;
 import net.officefloor.hq.app.Audit;
 import org.springframework.stereotype.Service;
 
@@ -64,6 +66,35 @@ public class SheetAudit {
         record(event, sheetId, user, claimFields(person, amount, date) + numberField(number)
                 + (due == null ? "" : " due=" + due));
     }
+
+    /**
+     * After a change's own lines: one ROLLUP line per person whose claimed or due-total moved (a person new to
+     * the sheet counts as moved), in the order they were added; then TOTALS when the sheet's claimed-total or
+     * due-total moved. {@code before} is the sheet as it was before the change (null: it did not exist).
+     */
+    public void rollup(String sheetId, String user, Sheet before, Sheet after) {
+        if (after == null) {
+            return;
+        }
+        Map<Long, Person> was = new HashMap<>();
+        if (before != null) {
+            before.people().forEach(p -> was.put(p.id(), p));
+        }
+        for (Person p : after.people()) {
+            Person old = was.get(p.id());
+            if (old == null || !old.claimed().equals(p.claimed()) || !old.dueTotal().equals(p.dueTotal())) {
+                record("ROLLUP", sheetId, user, "person=" + p.name() + " claimed=" + p.claimed()
+                        + " due-total=" + p.dueTotal());
+            }
+        }
+        String claimedBefore = before == null ? ZERO : before.claimedTotal();
+        String dueBefore = before == null ? ZERO : before.dueTotal();
+        if (!claimedBefore.equals(after.claimedTotal()) || !dueBefore.equals(after.dueTotal())) {
+            record("TOTALS", sheetId, user, "claimed-total=" + after.claimedTotal() + " due-total=" + after.dueTotal());
+        }
+    }
+
+    private static final String ZERO = "0.00";
 
     private static String claimFields(String person, BigDecimal amount, LocalDate date) {
         return "person=" + person + " amount=" + amount.setScale(2).toPlainString() + " date=" + date;
