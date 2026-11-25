@@ -125,7 +125,13 @@ public class SheetAudit {
 
     /** STATEMENT: the person's due-total when it was taken and how many of their claims counted then. */
     public void statement(String sheetId, String user, String name, String dueTotal, int claims) {
-        record("STATEMENT", sheetId, user, "name=" + name + " due-total=" + dueTotal + " claims=" + claims);
+        statement(sheetId, user, name, dueTotal, claims, null);
+    }
+
+    /** STATEMENT, ending with asof=&lt;date&gt; when it was taken as of a date. */
+    public void statement(String sheetId, String user, String name, String dueTotal, int claims, LocalDate asOf) {
+        record("STATEMENT", sheetId, user, "name=" + name + " due-total=" + dueTotal + " claims=" + claims
+                + (asOf == null ? "" : " asof=" + asOf));
     }
 
     /** STATEMENT_CANCELLED: the person's last statement was cancelled; due-total is the cancelled one's. */

@@ -206,6 +206,14 @@ import { Claims } from './claims';
                 <td>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="edit(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
+                  <label [attr.for]="'person-statement-asof-' + p.id">Statement as of</label>
+                  <input
+                    [id]="'person-statement-asof-' + p.id"
+                    type="date"
+                    data-testid="person-statement-asof"
+                    [value]="statementAsOfs()[p.id] ?? ''"
+                    (input)="setStatementAsOf(p.id, $any($event.target).value)"
+                  />
                   <button type="button" data-testid="person-statement" (click)="statement(p)"
                     [attr.aria-label]="'Take statement of ' + p.name">Statement</button>
                   <button type="button" data-testid="person-unstate" (click)="unstate(p)"
@@ -487,10 +495,22 @@ export class People {
     }
   }
 
+  /** The statement as-of date typed on each person's row, by person id; blank takes the statement now. */
+  protected readonly statementAsOfs = signal<Record<number, string>>({});
+
+  protected setStatementAsOf(id: number, value: string): void {
+    this.statementAsOfs.update((d) => ({ ...d, [id]: value }));
+    this.clearRowError(id);
+  }
+
   protected async statement(p: Person): Promise<void> {
     this.clearRowError(p.id);
     try {
-      await this.session.takeStatement(p.id);
+      await this.session.takeStatement(p.id, this.statementAsOfs()[p.id] ?? '');
+      this.statementAsOfs.update((d) => {
+        const { [p.id]: _, ...rest } = d;
+        return rest;
+      });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));

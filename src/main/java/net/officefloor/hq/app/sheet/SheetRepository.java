@@ -230,6 +230,8 @@ public class SheetRepository {
             jdbc.update("INSERT INTO sheet_setting (sheet_id, setting_key, from_date, setting_value) VALUES (?, ?, ?, ?)",
                     sheetId, key, Date.valueOf(from), value);
         }
+        jdbc.update("INSERT INTO setting_log (sheet_id, setting_key, from_date, setting_value, made_on) VALUES (?, ?, ?, ?,"
+                + " (SELECT today FROM sheet WHERE id = ?))", sheetId, key, Date.valueOf(from), value, sheetId);
     }
 
     /** The sheet's clerk limit in force on its today, two decimals, or null for no limit. */
@@ -440,6 +442,8 @@ public class SheetRepository {
             jdbc.update("INSERT INTO rate (sheet_id, grade, rate, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
                     sheetId, grade, rate, fromDate, toDate);
         }
+        jdbc.update("INSERT INTO rate_log (sheet_id, grade, rate, from_date, to_date, made_on) VALUES (?, ?, ?, ?, ?,"
+                + " (SELECT today FROM sheet WHERE id = ?))", sheetId, grade, rate, fromDate, toDate, sheetId);
     }
 
     /** An amount times a percent rate divided by 100, rounded to two decimals by the claim's rounding, raised to the
@@ -777,8 +781,8 @@ public class SheetRepository {
 
     /** Defer an OPEN claim of the sheet until a date (checked in the same update); false when it is not OPEN. */
     public boolean deferClaim(String sheetId, long claimId, LocalDate until) {
-        return jdbc.update("UPDATE claim SET deferred_until = ? WHERE id = ? AND sheet_id = ? AND status = 'OPEN'",
-                Date.valueOf(until), claimId, sheetId) == 1;
+        return jdbc.update("UPDATE claim SET deferred_until = ?, deferred_on = (SELECT today FROM sheet WHERE id = ?)"
+                + " WHERE id = ? AND sheet_id = ? AND status = 'OPEN'", Date.valueOf(until), sheetId, claimId, sheetId) == 1;
     }
 
     /** Raise the proofs count of a DRAFT, OPEN or PENDING claim of the sheet by one (checked in the same update); the
@@ -837,8 +841,9 @@ public class SheetRepository {
 
     /** Add a hold to a person of the sheet, from a date to an optional one. */
     public void addHold(String sheetId, long personId, LocalDate from, LocalDate to) {
-        jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)", sheetId,
-                personId, Date.valueOf(from), to == null ? null : Date.valueOf(to));
+        jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date, made_on) VALUES (?, ?, ?, ?,"
+                + " (SELECT today FROM sheet WHERE id = ?))", sheetId, personId, Date.valueOf(from),
+                to == null ? null : Date.valueOf(to), sheetId);
     }
 
     /** Whether the user (ignoring case) watches the person of the sheet. */
@@ -1198,7 +1203,8 @@ public class SheetRepository {
 
     /** Add a person with their own terms (null: none). */
     public void addPerson(String sheetId, String name, String grade, Integer terms) {
-        jdbc.update("INSERT INTO person (sheet_id, name, grade, terms) VALUES (?, ?, ?, ?)", sheetId, name, grade, terms);
+        jdbc.update("INSERT INTO person (sheet_id, name, grade, terms, added_on) VALUES (?, ?, ?, ?,"
+                + " (SELECT today FROM sheet WHERE id = ?))", sheetId, name, grade, terms, sheetId);
     }
 
     /** A person's own terms, null when they have none. */
@@ -1235,18 +1241,19 @@ public class SheetRepository {
     /** Record a person's grade from a date, replacing the one already recorded from that date. */
     public void setGrade(String sheetId, long personId, String grade, LocalDate from) {
         Date fromDate = Date.valueOf(from);
-        int updated = jdbc.update("UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ? AND from_date = ?",
-                grade, sheetId, personId, fromDate);
+        Date madeOn = Date.valueOf(today(sheetId));
+        int updated = jdbc.update("UPDATE person_grade SET grade = ?, made_on = ? WHERE sheet_id = ? AND person_id = ?"
+                + " AND from_date = ?", grade, madeOn, sheetId, personId, fromDate);
         if (updated == 0) {
-            jdbc.update("INSERT INTO person_grade (sheet_id, person_id, from_date, grade) VALUES (?, ?, ?, ?)",
-                    sheetId, personId, fromDate, grade);
+            jdbc.update("INSERT INTO person_grade (sheet_id, person_id, from_date, grade, made_on) VALUES (?, ?, ?, ?, ?)",
+                    sheetId, personId, fromDate, grade, madeOn);
         }
     }
 
     /** Retire a person of the sheet from a date. */
     public void retirePerson(String sheetId, long personId, LocalDate from) {
-        jdbc.update("UPDATE person SET retired_from = ? WHERE id = ? AND sheet_id = ?", Date.valueOf(from), personId,
-                sheetId);
+        jdbc.update("UPDATE person SET retired_from = ?, retired_on = (SELECT today FROM sheet WHERE id = ?)"
+                + " WHERE id = ? AND sheet_id = ?", Date.valueOf(from), sheetId, personId, sheetId);
     }
 
     /** The date a person of the sheet is retired from, or null when they are not retired. */
@@ -1312,9 +1319,9 @@ public class SheetRepository {
     public void recordStatement(String sheetId, long personId, String dueTotal, LocalDate date) {
         jdbc.update("UPDATE person SET statement_count = statement_count + 1, statement_total = ?, statement_date = ?"
                 + " WHERE id = ? AND sheet_id = ?", dueTotal, Date.valueOf(date), personId, sheetId);
-        jdbc.update("INSERT INTO person_statement (sheet_id, person_id, seq, due_total, statement_date)"
-                + " SELECT sheet_id, id, statement_count, statement_total, statement_date FROM person"
-                + " WHERE id = ? AND sheet_id = ?", personId, sheetId);
+        jdbc.update("INSERT INTO person_statement (sheet_id, person_id, seq, due_total, statement_date, taken_on)"
+                + " SELECT p.sheet_id, p.id, p.statement_count, p.statement_total, p.statement_date, s.today"
+                + " FROM person p JOIN sheet s ON s.id = p.sheet_id WHERE p.id = ? AND p.sheet_id = ?", personId, sheetId);
     }
 
     /** How many statements have been taken of a person of the sheet (0 with none, or no such person). */
@@ -1350,5 +1357,163 @@ public class SheetRepository {
                 (rs, n) -> new Object[] { rs.getString("due_total"), rs.getDate("statement_date") }, personId, sheetId);
         jdbc.update("UPDATE person SET statement_total = ?, statement_date = ? WHERE id = ? AND sheet_id = ?",
                 prior.isEmpty() ? null : prior.get(0)[0], prior.isEmpty() ? null : prior.get(0)[1], personId, sheetId);
+    }
+
+    // ---- statements as of a date -------------------------------------------------------------------------------
+
+    /** Whether a change made on {@code madeOn} (the sheet's today then; null: before this history began) counts as
+     *  of the end of {@code asOf}. */
+    private static boolean madeBy(Date madeOn, LocalDate asOf) {
+        return madeOn == null || !madeOn.toLocalDate().isAfter(asOf);
+    }
+
+    /** The rates as they stood at the end of a date: every rate set while the sheet's today was on or before it. */
+    public Rates ratesAsOf(String sheetId, LocalDate asOf) {
+        Rates rates = new Rates();
+        jdbc.query("SELECT grade, rate, from_date, to_date, made_on FROM rate_log WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    if (madeBy(rs.getDate("made_on"), asOf)) {
+                        Date from = rs.getDate("from_date");
+                        Date to = rs.getDate("to_date");
+                        rates.put(rs.getString("grade"), from == null ? null : from.toLocalDate(),
+                                rs.getBigDecimal("rate").setScale(2), to == null ? null : to.toLocalDate());
+                    }
+                }, sheetId);
+        return rates;
+    }
+
+    /** The dated settings as they stood at the end of a date. */
+    public DatedSettings settingsAsOf(String sheetId, LocalDate asOf) {
+        DatedSettings settings = new DatedSettings();
+        jdbc.query("SELECT setting_key, from_date, setting_value, made_on FROM setting_log WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    if (madeBy(rs.getDate("made_on"), asOf)) {
+                        settings.put(rs.getString("setting_key"), rs.getDate("from_date").toLocalDate(),
+                                rs.getBigDecimal("setting_value"));
+                    }
+                }, sheetId);
+        return settings;
+    }
+
+    /** The grades of the people as they stood at the end of a date. */
+    public Grades gradesAsOf(String sheetId, LocalDate asOf) {
+        Grades grades = new Grades();
+        jdbc.query("SELECT id, grade FROM person WHERE sheet_id = ?",
+                rs -> {
+                    grades.put(rs.getLong("id"), null, rs.getString("grade"));
+                }, sheetId);
+        jdbc.query("SELECT person_id, from_date, grade, made_on FROM person_grade WHERE sheet_id = ?",
+                rs -> {
+                    if (madeBy(rs.getDate("made_on"), asOf)) {
+                        grades.put(rs.getLong("person_id"), rs.getDate("from_date").toLocalDate(), rs.getString("grade"));
+                    }
+                }, sheetId);
+        return grades;
+    }
+
+    /** Whether a person of the sheet had been added by the end of a date. */
+    public boolean personAddedBy(String sheetId, long personId, LocalDate asOf) {
+        List<Date> on = jdbc.query("SELECT added_on FROM person WHERE id = ? AND sheet_id = ?",
+                (rs, n) -> rs.getDate("added_on"), personId, sheetId);
+        return !on.isEmpty() && madeBy(on.get(0), asOf);
+    }
+
+    /** A person's figures as they stood at the end of a date: their due-total then, and for each of their claims
+     *  that counted then the figure a statement binds (n/a: null); every other claim is absent. */
+    public record AsOf(String dueTotal, Map<Long, BigDecimal> counting) {
+    }
+
+    /**
+     * A person's figures as they stood at the end of {@code asOf}: every change made while the sheet's today was on or
+     * before it counts, every later one does not, and the date stands in for the sheet's today in every figure (the
+     * grade and rate in force, the floor, late charges, holds, retirement, deferrals, the cap).
+     */
+    public AsOf personAsOf(String sheetId, long pid, LocalDate asOf) {
+        Rates rates = ratesAsOf(sheetId, asOf);
+        DatedSettings settings = settingsAsOf(sheetId, asOf);
+        Grades grades = gradesAsOf(sheetId, asOf);
+        LocalDate policyDate = policyDate(sheetId);
+        Map<String, LocalDate> byNumber = datesByNumber(sheetId);
+        Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
+        List<Hold> holds = new ArrayList<>();
+        jdbc.query("SELECT from_date, to_date, made_on FROM person_hold WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                rs -> {
+                    if (madeBy(rs.getDate("made_on"), asOf)) {
+                        Date to = rs.getDate("to_date");
+                        holds.add(new Hold(rs.getDate("from_date").toLocalDate().toString(),
+                                to == null ? null : to.toLocalDate().toString()));
+                    }
+                }, sheetId, pid);
+        LocalDate[] retiredFrom = { null };
+        jdbc.query("SELECT retired_from, retired_on FROM person WHERE id = ? AND sheet_id = ?",
+                rs -> {
+                    Date from = rs.getDate("retired_from");
+                    if (from != null && madeBy(rs.getDate("retired_on"), asOf)) {
+                        retiredFrom[0] = from.toLocalDate();
+                    }
+                }, pid, sheetId);
+        // the claims' bindings are those of the last statement, when it was taken by the end of the date
+        List<Date> lastTaken = jdbc.query("SELECT s.taken_on FROM person_statement s JOIN person p ON p.id = s.person_id"
+                + " WHERE s.person_id = ? AND s.sheet_id = ? AND s.seq = p.statement_count",
+                (rs, n) -> rs.getDate("taken_on"), pid, sheetId);
+        boolean bindingsThen = lastTaken.isEmpty() || madeBy(lastTaken.get(0), asOf);
+        Map<Long, BigDecimal> counting = new LinkedHashMap<>();
+        BigDecimal[] dueSum = { BigDecimal.ZERO.setScale(2) };
+        boolean[] frozen = { false };
+        jdbc.query("SELECT id, amount, claim_date, settled_due, stated, stated_due, corrects, due_by, deferred_until,"
+                + " deferred_on FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
+                rs -> {
+                    long cid = rs.getLong("id");
+                    ClaimStatus status = statusOn(statusLogs.getOrDefault(cid, List.of()), asOf);
+                    if (status == null || !status.counts()) {
+                        return; // added after the date, or not counting then
+                    }
+                    BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
+                    LocalDate date = rs.getDate("claim_date").toLocalDate();
+                    String claimGrade = grades.on(pid, date);
+                    BigDecimal rate = rates.on(claimGrade, date);
+                    BigDecimal settledDue = rs.getBigDecimal("settled_due");
+                    BigDecimal fixed = status == ClaimStatus.SETTLED && settledDue != null ? settledDue.setScale(2) : null;
+                    boolean stated = bindingsThen && rs.getBoolean("stated");
+                    BigDecimal statedDue = rs.getBigDecimal("stated_due");
+                    boolean binding = stated && status != ClaimStatus.PENDING;
+                    BigDecimal bound = fixed != null ? fixed : binding && statedDue != null ? statedDue.setScale(2) : null;
+                    RoundingMode mode = rounding(roundingDate(date, rs.getString("corrects"), byNumber), policyDate, asOf);
+                    String figure = bound != null ? bound.toPlainString() : binding ? NA : figure(amount, rate, mode);
+                    Date storedDueBy = rs.getDate("due_by");
+                    LocalDate dueBy = storedDueBy != null ? storedDueBy.toLocalDate()
+                            : date.plusDays(settings.terms(date));
+                    Date storedUntil = rs.getDate("deferred_until");
+                    boolean deferred = storedUntil != null && madeBy(rs.getDate("deferred_on"), asOf)
+                            && deferred(status, storedUntil.toLocalDate(), asOf);
+                    boolean overdue = status.live() && !deferred && dueBy.isBefore(asOf);
+                    String due = figure;
+                    if (fixed == null) {
+                        BigDecimal late = overdue && !NA.equals(figure) && amount.signum() >= 0
+                                ? lateCharge(new BigDecimal(figure), settings, dueBy, asOf, mode) : null;
+                        due = liveDue(figure, amount, settings.floor(date), late);
+                    }
+                    boolean held = heldOut(holds, status, stated, date) || retiredOut(retiredFrom[0], status, stated, asOf);
+                    if (deferred || !counts(status, held)) {
+                        return;
+                    }
+                    counting.put(cid, NA.equals(figure) ? null : new BigDecimal(figure));
+                    if (!NA.equals(due)) {
+                        dueSum[0] = dueSum[0].add(new BigDecimal(due));
+                        if (bound != null || !claimGrade.equals(grades.on(pid, asOf)) || !date.isAfter(asOf)) {
+                            frozen[0] = true;
+                        }
+                    }
+                }, sheetId, pid);
+        BigDecimal cap = settings.cap(asOf);
+        String dueTotal;
+        if (rates.on(grades.on(pid, asOf), asOf) == null && !frozen[0]) {
+            dueTotal = NA;
+        } else if (cap != null && dueSum[0].compareTo(cap) > 0) {
+            dueTotal = cap.toPlainString();
+        } else {
+            dueTotal = dueSum[0].toPlainString();
+        }
+        return new AsOf(dueTotal, counting);
     }
 }

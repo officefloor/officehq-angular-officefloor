@@ -1,4 +1,5 @@
-# Take a person's statement: record their due-total and bind their counting claims to their dues. A missing
+# Take a person's statement: record their due-total and bind their counting claims to their dues — now, or as of a
+# date in the body ({"asOf": "yyyy-MM-dd"}, on or before the sheet's today; later is refused, 409). A missing
 # person is a 404.
 # A viewer may change nothing: refuse before anything is read or written.
 authorize:

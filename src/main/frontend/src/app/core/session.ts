@@ -341,11 +341,13 @@ export class Session {
     }
   }
 
-  /** Take a person's statement on the active sheet. Rejects with a message and changes nothing when refused. */
-  async takeStatement(personId: number): Promise<void> {
+  /** Take a person's statement on the active sheet, now or as of a date (yyyy-MM-dd; blank: now). Rejects with a
+   *  message and changes nothing when refused. */
+  async takeStatement(personId: number, asOf = ''): Promise<void> {
     const sheet = this.requireSheet();
     await this.putSheet(
-      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/statement`, null,
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/statement`,
+        { asOf: asOf.trim() },
         this.byUser()),
       'The statement could not be taken.',
     );
