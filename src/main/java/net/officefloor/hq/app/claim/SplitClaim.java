@@ -14,11 +14,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * POST /api/sheets/{sheetId}/claims/{claimId}/split: split an amount (more than 0.00, less than the
  * claim's amount) off an OPEN claim. The claim keeps the rest and loses any figure a statement bound
- * it to; a new OPEN claim with the split-off amount, the same date and note, the next number, opened
+ * it to; a new OPEN claim with the split-off amount, the same date and note, no number (it is numbered when settled), opened
  * by the user and with a due-by fixed now from the terms in force on its date, is listed under the
  * person, showing the original's number as split-from. A PENDING, deferred, settled or otherwise not
  * OPEN claim, one in a closed period, or a user whose role may not open a claim is refused. Writes
- * CLAIM_SPLIT (the original with its remaining amount, then into=&lt;new number&gt;), CLAIM_OPENED for
+ * CLAIM_SPLIT (the original with its remaining amount, then into= with no number, the new claim being unnumbered until settled), CLAIM_OPENED for
  * the new claim, then the figures that moved. Responds with the original and the new claim.
  */
 public class SplitClaim {
@@ -77,15 +77,15 @@ public class SplitClaim {
         if (!store.shrink(sheet, id, total, total - cents))
             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
         Claim added = store.addSplit(sheet, claim, cents, user);
-        String number = store.number(sheet, added.id(),
-                ClaimStatusChanger.numberingSequence(sheet, added, periods, settings));
+        // The new claim is OPEN: it is numbered when it is settled.
+        String number = added.number();
         Claim fresh = store.find(sheet, added.id());
         store.log(sheet, added.id(), "OPEN", user, today, rollup.dueText(sheet, fresh));
         Claim remaining = store.find(sheet, id);
         String person = store.personName(sheet, claim.personId());
         String[] base = remaining.auditFields(person);
         String[] fields = java.util.Arrays.copyOf(base, base.length + 1);
-        fields[base.length] = "into=" + number;
+        fields[base.length] = "into=" + (number == null ? "" : number);
         audit.change("CLAIM_SPLIT", sheet, user, fields);
         Claim saved = store.find(sheet, added.id());
         audit.change("CLAIM_OPENED", sheet, user, saved.auditFields(person));

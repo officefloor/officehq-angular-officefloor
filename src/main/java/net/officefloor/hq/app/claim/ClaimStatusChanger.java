@@ -221,11 +221,12 @@ final class ClaimStatusChanger {
         // the bulk settle marks the claims it settles afterwards.
         if ("settle".equals(action) || "reject".equals(action)) store.setBatch(sheet, id, null);
         if ("VOID".equals(to)) store.setVoidReason(sheet, id, reason);
-        // Opening numbers the claim; voiding keeps its number (never reused), carried on its audit line.
+        // Settling (or approving) numbers the claim, by the date that places it then; a claim numbered
+        // before keeps its number; voiding keeps its number (never reused), carried on its audit line.
         String due = "SETTLED".equals(to) ? store.find(sheet, id).due() : claim.due();
         String number = claim.number();
-        boolean numbers = ("open".equals(action) || "review".equals(action)) && "OPEN".equals(to);
-        if (numbers) number = store.number(sheet, id, numberingSequence(sheet, claim, periods, settings));
+        boolean numbers = "SETTLED".equals(to) && number == null;
+        if (numbers) number = store.number(sheet, id, numberingSequence(sheet, store.find(sheet, id), periods, settings));
         String openedBy = "open".equals(action) ? user : claim.openedBy();
         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
                 number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), claim.comments(), claim.batch(), claim.lines(), claim.added(), claim.waived(), claim.statedWhole(), claim.photoProofs(), claim.held());
@@ -252,7 +253,7 @@ final class ClaimStatusChanger {
             fields = java.util.Arrays.copyOf(fields, fields.length + 1);
             fields[fields.length - 1] = "reason=" + reason;
         }
-        // A reviewed claim is recorded as reviewed (as it stood, unnumbered) and then as opened, with its number.
+        // A reviewed claim is recorded as reviewed and then as opened.
         if ("review".equals(action))
             audit.change("CLAIM_REVIEWED", sheet, user, claim.auditFields(store.personName(sheet, saved.personId())));
         audit.change(event, sheet, user, fields);
@@ -380,7 +381,7 @@ final class ClaimStatusChanger {
         return saved;
     }
 
-    /** The sequence an opening claim is numbered in: null for the sheet-wide one (per fiscal year); while period
+    /** The sequence a settling claim is numbered in: null for the sheet-wide one (per fiscal year); while period
      *  numbering is on (its from-date set and on or before the sheet's today) the name of the period
      *  holding the claim's date, or "" when none does. */
     static String numberingSequence(String sheet, Claim claim, PeriodStore periods, SettingsStore settings) {

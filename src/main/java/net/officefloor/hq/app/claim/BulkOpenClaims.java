@@ -16,8 +16,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * POST /api/sheets/{sheetId}/claims/open: open the selected claims together. They are taken in list
- * order (people in the order they were added, each person's claims newest first), so they are
- * numbered in that order. Each one that cannot be opened is left as it is and counted as refused.
+ * order (people in the order they were added, each person's claims newest first); a claim is numbered
+ * only when it is settled. Each one that cannot be opened is left as it is and counted as refused.
  */
 public class BulkOpenClaims {
     public void open(@PathVariable("sheetId") String sheetId, @RequestBody BulkOpenRequest request, ClaimStore store,
