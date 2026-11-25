@@ -8,7 +8,7 @@ import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** POST /api/sheets/{sheetId}/pools: add a pool by name (trimmed); a blank name or one already used on
+/** POST /api/sheets/{sheetId}/pools: add a pool by name (trimmed); a blank name, a crew's name, or one already used on
  *  the sheet is refused. Writes POOL_ADDED; returns the sheet's pools. */
 public class AddPool {
     public void add(@PathVariable("sheetId") String sheetId, @RequestBody PoolRequest request, SheetStore sheets,

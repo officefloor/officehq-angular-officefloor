@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
+import { Pools } from '../pools/pools';
 
 /** A person in a crew: its lead or a member. */
 export interface CrewMember {
@@ -32,6 +33,7 @@ export class Crews {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
   private readonly reads = inject(SheetReads);
+  private readonly pools = inject(Pools);
   private seq = 0;
 
   readonly list = signal<Crew[]>([]);
@@ -82,5 +84,6 @@ export class Crews {
     const seq = ++this.seq;
     const list = await firstValueFrom(this.http.post<Crew[]>(url, { ...body, user: this.session.user() ?? '' }));
     if (seq === this.seq && this.session.sheetId() === sheet) this.list.set(list);
+    await this.pools.reload(sheet); // a crew is also a pool
   }
 }

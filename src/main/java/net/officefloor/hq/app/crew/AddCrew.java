@@ -11,7 +11,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
 /** POST /api/sheets/{sheetId}/crews: add a crew by name (trimmed) with a lead from the sheet's people;
- *  a blank name, one already used on the sheet, or no lead is refused. Writes CREW_ADDED; returns the
+ *  a blank name, one already used on the sheet, a pool's name, or no lead is refused. A crew is also
+ *  listed among the pools (see PoolStore). Writes CREW_ADDED; returns the
  *  sheet's crews. */
 public class AddCrew {
     public void add(@PathVariable("sheetId") String sheetId, @RequestBody CrewRequest request, SheetStore sheets,

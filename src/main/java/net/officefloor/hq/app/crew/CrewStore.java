@@ -48,10 +48,16 @@ public class CrewStore {
     }
 
     /** Add a crew; false when the sheet already has one by that name. */
-    public synchronized boolean add(String sheetId, String name, long leadId, String user) {
+    public synchronized boolean add(String sheetId, String name, long leadId, String user)
+            throws InvalidCrewException {
         if (find(sheetId, name) != null) return false;
-        jdbc.update("INSERT INTO crew (sheet_id, name, lead_id, added_by) VALUES (?, ?, ?, ?)", sheetId, name,
-                leadId, user);
+        synchronized (net.officefloor.hq.app.pool.PoolStore.CREW_NAMES) {
+            Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM pool WHERE sheet_id = ? AND name = ?",
+                    Integer.class, sheetId, name);
+            if (n != null && n > 0) throw new InvalidCrewException(name + " is a pool.");
+            jdbc.update("INSERT INTO crew (sheet_id, name, lead_id, added_by) VALUES (?, ?, ?, ?)", sheetId, name,
+                    leadId, user);
+        }
         return true;
     }
 

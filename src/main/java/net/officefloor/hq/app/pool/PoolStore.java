@@ -89,9 +89,64 @@ public class PoolStore {
         names.forEach((id, name) -> {
             List<PoolMember> list = resolve(id, names, members, parent, totals, sheetPot, held, split);
             boolean balanced = new BigDecimal(totals.get(id)).compareTo(HUNDRED) == 0;
-            out.add(new Pool(name, list, totals.get(id), balanced));
+            out.add(new Pool(name, list, totals.get(id), balanced, false));
+        });
+        out.addAll(crewPools(sheetId, sheetPot, held));
+        return out;
+    }
+
+    /** The sheet's crews as pools, in the order added, after the pools: the lead and the members (in
+     *  the order added) at equal shares of 100.00 (each 100.00 over their count rounded half to even,
+     *  the remainder on the lead), cut from the sheet's pot like a pool that is a member of none. */
+    private List<Pool> crewPools(String sheetId, BigDecimal sheetPot, Set<Long> held) {
+        Map<Long, String> names = new LinkedHashMap<>();
+        Map<Long, List<Object[]>> people = new LinkedHashMap<>();
+        jdbc.query("SELECT c.id, c.name, p.id, p.name, p.retired_from FROM crew c"
+                + " LEFT JOIN person p ON p.id = c.lead_id WHERE c.sheet_id = ? ORDER BY c.id", rs -> {
+                    long id = rs.getLong(1);
+                    names.put(id, rs.getString(2));
+                    List<Object[]> list = people.computeIfAbsent(id, k -> new ArrayList<>());
+                    if (rs.getString(4) != null)
+                        list.add(new Object[] { rs.getLong(3), rs.getString(4), rs.getDate(5) != null });
+                }, sheetId);
+        jdbc.query("SELECT m.crew_id, p.id, p.name, p.retired_from FROM crew_member m"
+                + " JOIN crew c ON c.id = m.crew_id JOIN person p ON p.id = m.person_id"
+                + " WHERE c.sheet_id = ? ORDER BY m.id", rs -> {
+                    List<Object[]> list = people.get(rs.getLong(1));
+                    if (list != null)
+                        list.add(new Object[] { rs.getLong(2), rs.getString(3), rs.getDate(4) != null });
+                }, sheetId);
+        List<Pool> out = new ArrayList<>();
+        names.forEach((id, name) -> {
+            List<Object[]> found = people.get(id);
+            List<PoolMember> list = new ArrayList<>();
+            int count = found.size();
+            BigDecimal total = BigDecimal.ZERO.setScale(2);
+            if (count > 0) {
+                BigDecimal each = HUNDRED.divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_EVEN);
+                BigDecimal first = HUNDRED.subtract(each.multiply(BigDecimal.valueOf(count - 1)));
+                for (int i = 0; i < count; i++) {
+                    Object[] f = found.get(i);
+                    String share = (i == 0 ? first : each).setScale(2).toPlainString();
+                    list.add(new PoolMember((Long) f[0], (String) f[1], share, (Boolean) f[2], "", null, null, null,
+                            true));
+                }
+                total = HUNDRED;
+            }
+            boolean balanced = total.compareTo(HUNDRED) == 0;
+            boolean anyActive = false;
+            for (PoolMember m : list) if (!m.retired()) anyActive = true;
+            if (balanced && sheetPot != null && anyActive) list = cuts(list, sheetPot, held);
+            out.add(new Pool(name, list, total.toPlainString(), balanced, true));
         });
         return out;
+    }
+
+    /** Whether the sheet has a crew by that name. */
+    public boolean isCrew(String sheetId, String name) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM crew WHERE sheet_id = ? AND name = ?", Integer.class,
+                sheetId, name);
+        return n != null && n > 0;
     }
 
     /** The pool's members with their cuts, resolving the pools above it first. */
@@ -186,11 +241,17 @@ public class PoolStore {
     }
 
     /** Add a pool; false when the sheet already has one by that name. */
-    public synchronized boolean add(String sheetId, String name, String user) {
+    public synchronized boolean add(String sheetId, String name, String user) throws InvalidPoolException {
         if (find(sheetId, name) != null) return false;
-        jdbc.update("INSERT INTO pool (sheet_id, name, added_by) VALUES (?, ?, ?)", sheetId, name, user);
+        synchronized (CREW_NAMES) {
+            if (isCrew(sheetId, name)) throw new InvalidPoolException(name + " is a crew.");
+            jdbc.update("INSERT INTO pool (sheet_id, name, added_by) VALUES (?, ?, ?)", sheetId, name, user);
+        }
         return true;
     }
+
+    /** Guards pool and crew names together, so a pool and a crew are never added under one name. */
+    public static final Object CREW_NAMES = new Object();
 
     /** Add a person to a pool; false when the person is already in it. */
     public synchronized boolean addMember(long poolId, long personId, BigDecimal share, java.time.LocalDate from,

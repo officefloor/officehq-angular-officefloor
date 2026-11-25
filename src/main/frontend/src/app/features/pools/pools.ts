@@ -29,6 +29,8 @@ export interface Pool {
   members: PoolMember[];
   totalShare: string;
   balanced: boolean;
+  /** A crew shown as a pool: its lead and members at equal shares, kept by the crew. */
+  crew: boolean;
 }
 
 /** The sheet's pools, in the order added; re-read on every sheet load. */

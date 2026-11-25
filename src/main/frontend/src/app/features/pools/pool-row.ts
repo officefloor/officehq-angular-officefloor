@@ -28,6 +28,9 @@ import { Pool, PoolMember, Pools } from './pools';
         </li>
       }
     </ul>
+    @if (pool().crew) {
+      <p>A crew: its lead and members share equally.</p>
+    } @else {
     <form (submit)="add($event)" [attr.aria-label]="'Add a member to ' + pool().name">
       <label [for]="'pool-member-select-' + uid">Person or pool</label>
       <select [id]="'pool-member-select-' + uid" data-testid="pool-member-select" [value]="personId()"
@@ -54,6 +57,7 @@ import { Pool, PoolMember, Pools } from './pools';
         <p role="alert" data-testid="pool-error">{{ error() }}</p>
       }
     </form>
+    }
   `,
 })
 export class PoolRow {
@@ -68,7 +72,7 @@ export class PoolRow {
   protected readonly to = signal('');
   protected readonly error = signal('');
   protected readonly busy = signal(false);
-  protected readonly otherPools = computed(() => this.pools.list().filter((p) => p.name !== this.pool().name));
+  protected readonly otherPools = computed(() => this.pools.list().filter((p) => !p.crew && p.name !== this.pool().name));
 
   /** A member's key in its data-testid: the person's id, or pool-<name> for a member pool. */
   protected memberKey(m: PoolMember): string {
