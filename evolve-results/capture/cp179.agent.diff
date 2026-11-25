@@ -1,0 +1,369 @@
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 0ff613f1..e4399c62 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -10,7 +10,7 @@ import { PasteClaims } from '../claims/paste-claims';
+ import { PersonPlans } from '../plans/person-plans';
+ import { GeneratePlans } from '../plans/generate-plans';
+ import { ImportPeople } from './import-people';
+-import { GRADES, People, Person, gradeOn } from './people';
++import { GRADES, People, Person, flagShownOn, gradeOn } from './people';
+ import { Statements } from './statements';
+ import { PeopleColumns } from './people-columns';
+ import { DueTotals } from '../summary/due-totals';
+@@ -331,6 +331,24 @@ import { Session, errorMessage } from '../../core/session';
+                 >
+                   Hold
+                 </button>
++                <span data-testid="person-flag-shown">{{ flagShown(p) }}</span>
++                <label>
++                  <span class="visually-hidden">Flag reason for {{ p.name }}</span>
++                  <input type="text" data-testid="person-flag-reason" #flagReason placeholder="Flag reason" (input)="clearRowError(p.id)" />
++                </label>
++                <label>
++                  <span class="visually-hidden">Flag {{ p.name }} until</span>
++                  <input type="date" data-testid="person-flag-until" #flagUntil (input)="clearRowError(p.id)" />
++                </label>
++                <button
++                  type="button"
++                  data-testid="person-flag"
++                  [attr.aria-label]="'Flag ' + p.name"
++                  [disabled]="flagging() === p.id"
++                  (click)="flag(p.id, flagReason.value, flagUntil.value)"
++                >
++                  Flag
++                </button>
+                 <label>
+                   <span class="visually-hidden">Patron for {{ p.name }}</span>
+                   <select data-testid="person-patron-select" #patronSelect (change)="clearPatronError(p.id)">
+@@ -599,6 +617,7 @@ export class PeopleList {
+   protected readonly merging = signal<number | null>(null);
+   protected readonly transferring = signal<number | null>(null);
+   protected readonly holding = signal<number | null>(null);
++  protected readonly flagging = signal<number | null>(null);
+   protected readonly watching = signal<number | null>(null);
+   protected readonly moving = signal<number | null>(null);
+   /** The refusal of the last patron added on a person's row, shown on that row. */
+@@ -921,6 +940,26 @@ export class PeopleList {
+     }
+   }
+ 
++  /** The reason of the person's flag while it is in force on the sheet's today; '' otherwise. */
++  protected flagShown(p: Person): string {
++    return flagShownOn(p, this.session.today());
++  }
++
++  /** Flag the person with the reason entered until the date entered; a refusal is shown on their row. */
++  protected async flag(personId: number, reason: string, until: string): Promise<void> {
++    if (this.flagging() !== null) return;
++    this.rowError.set(null);
++    this.clearPatronError(personId);
++    this.flagging.set(personId);
++    try {
++      await this.people.flag(personId, reason.trim(), until.trim());
++    } catch (err) {
++      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not flag the person.') });
++    } finally {
++      this.flagging.set(null);
++    }
++  }
++
+   /** Add a hold on the person from the dates entered (blank from: the sheet's today; blank to:
+    *  open-ended); a refusal is shown on their row. */
+   protected async hold(personId: number, from: string, to: string): Promise<void> {
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 6b7f90fd..32a97c2e 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -62,6 +62,16 @@ export interface Person {
+   retirements?: Retirement[];
+   /** The person's tags (trimmed, lower-cased, without repeats), sorted; empty when they have none. */
+   tags?: string[];
++  /** The reason of a steward's flag on the person; null when never flagged. */
++  flagReason?: string | null;
++  /** The last day (yyyy-mm-dd, inclusive) the flag is in force; null when never flagged. */
++  flagUntil?: string | null;
++}
++
++/** The reason of the person's flag when it is in force on the date (yyyy-mm-dd); '' otherwise. */
++export function flagShownOn(p: Person, date: string | null | undefined): string {
++  if (!p.flagReason || !p.flagUntil || !date) return '';
++  return date <= p.flagUntil ? p.flagReason : '';
+ }
+ 
+ /** One snapshot line of a person: the day being left (yyyy-mm-dd) and their due-total on it. */
+@@ -232,6 +242,15 @@ export class People {
+     if (this.session.sheetId() === sheet) this.replace(p);
+   }
+ 
++  /** Flag the person with a reason until a date (a steward only). */
++  async flag(id: number, reason: string, until: string): Promise<void> {
++    const sheet = this.requireSheet();
++    const p = await firstValueFrom(
++      this.http.put<Person>(`${this.url(sheet)}/${id}/flag`, { reason, until, user: this.session.user() ?? '' }),
++    );
++    if (this.session.sheetId() === sheet) this.replace(p);
++  }
++
+   /** Swap the person with the one above or below in the list; the list is then shown as stored. */
+   async move(id: number, direction: 'up' | 'down'): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+index 17eac7b2..e1c41630 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+@@ -51,6 +51,11 @@ final class ClaimStatusChanger {
+             case "open" -> {
+                 permitted(sheet, user, "open", "open a claim", settings);
+                 if (!"DRAFT".equals(from)) throw new InvalidClaimException("Only a draft claim can be opened.");
++                // While the person's flag is in force only a steward may open their claims.
++                java.time.LocalDate flagged = store.flaggedUntil(sheet, claim.personId(), store.today(sheet));
++                if (flagged != null && !Role.STEWARD.equals(settings.role(sheet, user)))
++                    throw new InvalidClaimException("This person is flagged until " + flagged
++                            + "; only a steward can open their claims.");
+                 needsNote(sheet, claim, settings, rollup);
+                 withinCap(sheet, claim, store, periods);
+                 boolean review = aboveReviewThreshold(sheet, claim, settings, rollup);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index f2b1e42f..3e7654be 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -119,6 +119,16 @@ public class ClaimStore {
+         return found.isEmpty() ? null : found.get(0).toLocalDate();
+     }
+ 
++    /** The until-date of the person's flag (the reason set) when it is in force on {@code on}: on or
++     *  before that date; null otherwise. */
++    public java.time.LocalDate flaggedUntil(String sheetId, long personId, java.time.LocalDate on) {
++        List<Date> found = jdbc.queryForList("SELECT flag_until FROM person WHERE sheet_id = ? AND id = ?"
++                + " AND flag_reason IS NOT NULL AND flag_until IS NOT NULL", Date.class, sheetId, personId);
++        if (found.isEmpty() || found.get(0) == null || on == null) return null;
++        java.time.LocalDate until = found.get(0).toLocalDate();
++        return on.isAfter(until) ? null : until;
++    }
++
+     /** The claim on the sheet; null when no such claim is on it. */
+     public Claim find(String sheetId, long id) {
+         List<Claim> found = withLogs(sheetId, jdbc.query("SELECT " + COLUMNS + " FROM claim c WHERE c.id = ? AND c.sheet_id = ?", ROW,
+diff --git a/src/main/java/net/officefloor/hq/app/person/EditPerson.java b/src/main/java/net/officefloor/hq/app/person/EditPerson.java
+index 0f7e9bc9..3ae24fcd 100644
+--- a/src/main/java/net/officefloor/hq/app/person/EditPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/EditPerson.java
+@@ -35,7 +35,9 @@ public class EditPerson {
+         java.util.List<TermsFrom> had = was == null ? null : was.termsDated();
+         java.util.List<String> fields = new java.util.ArrayList<>(
+                 java.util.List.of("name=" + saved.name(), "grade=" + saved.grade()));
+-        if (!java.util.Objects.equals(had, saved.termsDated()))
++        // terms= when the stored terms changed, or terms were entered other than those the row showed
++        boolean termsEntered = was != null && in.termsFrom() == null && !java.util.Objects.equals(in.terms(), was.terms());
++        if (!java.util.Objects.equals(had, saved.termsDated()) || termsEntered)
+             fields.add("terms=" + (saved.terms() == null ? "" : saved.terms()));
+         String hadContact = was == null ? null : was.contact();
+         if (!java.util.Objects.equals(hadContact, in.contact()))
+diff --git a/src/main/java/net/officefloor/hq/app/person/FlagPerson.java b/src/main/java/net/officefloor/hq/app/person/FlagPerson.java
+new file mode 100644
+index 00000000..54328164
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/FlagPerson.java
+@@ -0,0 +1,46 @@
++package net.officefloor.hq.app.person;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.settings.Role;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** PUT /api/sheets/{sheetId}/people/{personId}/flag: a steward flags the person with a reason until a
++ *  date (inclusive), replacing any flag they had, and returns them. While the sheet's today is on or
++ *  before that date only a steward may open a claim of theirs. Anyone else, or a blank reason, is refused. */
++public class FlagPerson {
++    public void flag(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @RequestBody FlagRequest request, PersonStore store, Audit audit, SettingsStore roles,
++            ObjectResponse<Person> response) throws InvalidPersonException {
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        String user = request == null || request.user() == null ? "" : request.user().trim();
++        String reason = request == null || request.reason() == null ? "" : request.reason().trim();
++        String rawUntil = request == null || request.until() == null ? "" : request.until().trim();
++        if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
++        if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
++        if (!Role.STEWARD.equals(roles.role(sheet, user)))
++            throw new InvalidPersonException("Only a steward can flag a person.");
++        if (reason.isEmpty()) throw new InvalidPersonException("Give a reason for the flag.");
++        if (rawUntil.isEmpty()) throw new InvalidPersonException("Enter the date the flag lasts until.");
++        LocalDate until;
++        try {
++            until = LocalDate.parse(rawUntil);
++        } catch (DateTimeParseException e) {
++            throw new InvalidPersonException("Enter a date as yyyy-mm-dd.");
++        }
++        long id;
++        try {
++            id = Long.parseLong(personId == null ? "" : personId.trim());
++        } catch (NumberFormatException e) {
++            throw new InvalidPersonException("No such person on this sheet.");
++        }
++        Person saved = store.flag(sheet, id, reason, until);
++        if (saved == null) throw new InvalidPersonException("No such person on this sheet.");
++        audit.change("PERSON_FLAGGED", sheet, user, "name=" + saved.name(), "reason=" + reason, "until=" + until);
++        response.send(saved);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/FlagRequest.java b/src/main/java/net/officefloor/hq/app/person/FlagRequest.java
+new file mode 100644
+index 00000000..ebf2bd0f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/FlagRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** The body of flagging a person: who flags them, the reason and the until-date (yyyy-mm-dd). */
++public record FlagRequest(String user, String reason, String until) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index 747629aa..9c0cc127 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -12,12 +12,13 @@ package net.officefloor.hq.app.person;
+  *  the sheet they were transferred from (null for anyone not transferred), and their past
+  *  retirements (each ended by unretiring them), oldest first, and their tags (sorted; empty when none),
+  *  and every record of their own terms with its from-date (the one from the beginning of time first,
+- *  null from-date). {@code terms} is the record in force on the sheet's today. */
++ *  null from-date). {@code terms} is the record in force on the sheet's today. And the reason and
++ *  until-date (yyyy-mm-dd) of a steward's flag on them (both null when never flagged). */
+ public record Person(long id, String name, String grade, long version, String retiredFrom, boolean held,
+         java.util.List<Long> patrons, java.util.List<GradeFrom> grades, java.util.List<Hold> holds, Integer terms,
+         String contact, java.util.List<String> aliases, boolean clashing, String origin,
+         java.util.List<Retirement> retirements, java.util.List<String> tags,
+-        java.util.List<TermsFrom> termsDated) implements java.io.Serializable {
++        java.util.List<TermsFrom> termsDated, String flagReason, String flagUntil) implements java.io.Serializable {
+ 
+     /** The grade in force on {@code date} (yyyy-mm-dd). */
+     public String gradeOn(String date) {
+@@ -30,6 +31,11 @@ public record Person(long id, String name, String grade, long version, String re
+         return termsDated == null ? terms : TermsFrom.on(termsDated, date);
+     }
+ 
++    /** True when the person's flag is in force on {@code date} (yyyy-mm-dd): on or before its until-date. */
++    public boolean flaggedOn(String date) {
++        return flagReason != null && flagUntil != null && date != null && date.compareTo(flagUntil) <= 0;
++    }
++
+     /** True when one of the person's holds covers {@code date} (yyyy-mm-dd). */
+     public boolean heldOn(String date) {
+         if (holds == null) return false;
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index 2a44fb4e..4d50299c 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -20,7 +20,7 @@ public class PersonStore {
+ 
+     public List<Person> list(String sheetId) {
+         List<Person> people = jdbc.query(
+-                "SELECT id, name, grade, version, retired_from, terms_days, contact, origin_sheet, tags FROM person WHERE sheet_id = ? ORDER BY list_pos, id",
++                "SELECT id, name, grade, version, retired_from, terms_days, contact, origin_sheet, tags, flag_reason, flag_until FROM person WHERE sheet_id = ? ORDER BY list_pos, id",
+                 PersonStore::row, sheetId);
+         java.util.Map<Long, List<Long>> patrons = new java.util.HashMap<>();
+         jdbc.query("SELECT person_id, patron_id FROM person_patron WHERE sheet_id = ? ORDER BY created_at, patron_id",
+@@ -74,7 +74,7 @@ public class PersonStore {
+         boolean clash = clashes(p.name(), p.aliases(), treeNames);
+         return new Person(p.id(), p.name(), p.grade(), p.version(), p.retiredFrom(), p.held(), p.patrons(),
+                 p.grades(), p.holds(), p.terms(), p.contact(), p.aliases(), clash, p.origin(), p.retirements(), p.tags(),
+-                p.termsDated());
++                p.termsDated(), p.flagReason(), p.flagUntil());
+     }
+ 
+     private static boolean clashes(String name, List<String> aliases, java.util.Set<String> treeNames) {
+@@ -147,7 +147,7 @@ public class PersonStore {
+         return new Person(p.id(), p.name(), shown == null ? p.grade() : shown, p.version(), p.retiredFrom(),
+                 !holds.isEmpty(), List.copyOf(patrons), all, List.copyOf(holds), TermsFrom.on(terms, today), p.contact(),
+                 List.copyOf(aliases), false, p.origin(), List.copyOf(retirements), p.tags(),
+-                java.util.Collections.unmodifiableList(terms));
++                java.util.Collections.unmodifiableList(terms), p.flagReason(), p.flagUntil());
+     }
+ 
+     private static Hold holdRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+@@ -301,7 +301,8 @@ public class PersonStore {
+                 retired == null ? null : retired.toLocalDate().toString(), false, List.of(), List.of(), List.of(),
+                 rs.getObject("terms_days") == null ? null : rs.getInt("terms_days"), rs.getString("contact"), List.of(), false,
+                 rs.getString("origin_sheet"), List.of(), net.officefloor.hq.app.claim.Claim.tagList(rs.getString("tags")),
+-                List.of());
++                List.of(), rs.getString("flag_reason"),
++                rs.getDate("flag_until") == null ? null : rs.getDate("flag_until").toLocalDate().toString());
+     }
+ 
+     /** Record that the person arrived on the sheet by transfer on {@code day} (the sheet's today then). */
+@@ -320,7 +321,7 @@ public class PersonStore {
+     /** The person as stored on the sheet; null when no such person is on it. */
+     public Person find(String sheetId, long id) {
+         List<Person> found = jdbc.query(
+-                "SELECT id, name, grade, version, retired_from, terms_days, contact, origin_sheet, tags FROM person WHERE sheet_id = ? AND id = ?",
++                "SELECT id, name, grade, version, retired_from, terms_days, contact, origin_sheet, tags, flag_reason, flag_until FROM person WHERE sheet_id = ? AND id = ?",
+                 PersonStore::row, sheetId, id);
+         return found.isEmpty() ? null : complete(sheetId, found.get(0));
+     }
+@@ -328,11 +329,11 @@ public class PersonStore {
+     /** The person on the sheet with this name or alias, ignoring case; null when there is none. */
+     public Person findByName(String sheetId, String name) {
+         List<Person> found = jdbc.query(
+-                "SELECT id, name, grade, version, retired_from, terms_days, contact, origin_sheet, tags FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
++                "SELECT id, name, grade, version, retired_from, terms_days, contact, origin_sheet, tags, flag_reason, flag_until FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
+                 PersonStore::row, sheetId, name);
+         if (found.isEmpty())
+             found = jdbc.query(
+-                    "SELECT p.id, p.name, p.grade, p.version, p.retired_from, p.terms_days, p.contact, p.origin_sheet, p.tags FROM person p"
++                    "SELECT p.id, p.name, p.grade, p.version, p.retired_from, p.terms_days, p.contact, p.origin_sheet, p.tags, p.flag_reason, p.flag_until FROM person p"
+                     + " JOIN person_alias a ON a.person_id = p.id WHERE a.sheet_id = ? AND a.alias_key = LOWER(?)",
+                     PersonStore::row, sheetId, name);
+         return found.isEmpty() ? null : complete(sheetId, found.get(0));
+@@ -484,6 +485,14 @@ public class PersonStore {
+         return find(sheetId, id);
+     }
+ 
++    /** Flag the person with {@code reason} until {@code until} (inclusive), replacing any flag they
++     *  had; null when no such person is on the sheet. */
++    public Person flag(String sheetId, long id, String reason, java.time.LocalDate until) {
++        int n = jdbc.update("UPDATE person SET flag_reason = ?, flag_until = ? WHERE id = ? AND sheet_id = ?",
++                reason, java.sql.Date.valueOf(until), id, sheetId);
++        return n == 0 ? null : find(sheetId, id);
++    }
++
+     /** The date the person is retired from; null when not retired or not on the sheet. */
+     public java.time.LocalDate retiredFrom(String sheetId, long id) {
+         Person p = find(sheetId, id);
+diff --git a/src/main/java/net/officefloor/hq/app/statement/SheetHistory.java b/src/main/java/net/officefloor/hq/app/statement/SheetHistory.java
+index 46406501..3e193438 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/SheetHistory.java
++++ b/src/main/java/net/officefloor/hq/app/statement/SheetHistory.java
+@@ -170,7 +170,7 @@ public class SheetHistory {
+         if (s == null) s = State.empty();
+         String on = date.toString();
+         List<Person> shown = s.people().stream().map(p -> new Person(p.id(), p.name(), p.gradeOn(on), p.version(),
+-                p.retiredFrom(), p.held(), p.patrons(), p.grades(), p.holds(), p.termsOn(on), p.contact(), p.aliases(), p.clashing(), p.origin(), p.retirements(), p.tags(), p.termsDated())).toList();
++                p.retiredFrom(), p.held(), p.patrons(), p.grades(), p.holds(), p.termsOn(on), p.contact(), p.aliases(), p.clashing(), p.origin(), p.retirements(), p.tags(), p.termsDated(), p.flagReason(), p.flagUntil())).toList();
+         Settings base = s.settings() != null ? s.settings()
+                 : new Settings(null, List.of(), null, 0, null, "", "", null, null, null, Map.of(), "", List.of(), "", "", "", 1, "", "", "", "");
+         DatedSettings dated = s.dated() == null ? new DatedSettings(Map.of()) : s.dated();
+diff --git a/src/main/resources/db/migration/V95__person_flag.sql b/src/main/resources/db/migration/V95__person_flag.sql
+new file mode 100644
+index 00000000..dcb4ce7a
+--- /dev/null
++++ b/src/main/resources/db/migration/V95__person_flag.sql
+@@ -0,0 +1,4 @@
++-- A steward's flag on a person: its reason and until-date (inclusive). While the sheet's today is on
++-- or before flag_until, only a steward may open a claim of the person. NULL: never flagged.
++ALTER TABLE person ADD COLUMN flag_reason VARCHAR(500);
++ALTER TABLE person ADD COLUMN flag_until DATE;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/flag.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/flag.PUT.yml
+new file mode 100644
+index 00000000..44c5c6c2
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/flag.PUT.yml
+@@ -0,0 +1,4 @@
++# PUT /api/sheets/{sheetId}/people/{personId}/flag: a steward flags the person with a reason until a date.
++flag:
++  class: net.officefloor.hq.app.person.FlagPerson
++  govern: [ transaction ]
