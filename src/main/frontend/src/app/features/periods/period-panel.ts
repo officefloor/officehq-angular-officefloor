@@ -1,3 +1,4 @@
+import { FigPipe } from '../../core/locale';
 import { Component, inject, signal } from '@angular/core';
 import { errorMessage } from '../../core/session';
 import { DueTotals } from '../summary/due-totals';
@@ -7,6 +8,7 @@ import { Periods, fiscalYearOf } from './periods';
 /** The sheet's periods with each one's due-total, and the form that adds a period. */
 @Component({
   selector: 'app-period-panel',
+  imports: [FigPipe],
   template: `
     <section aria-labelledby="periods-heading">
       <h2 id="periods-heading">Periods</h2>
@@ -62,10 +64,10 @@ import { Periods, fiscalYearOf } from './periods';
               <th scope="row" data-testid="period-name">{{ p.name }}</th>
               <td data-testid="period-from">{{ p.from }}</td>
               <td data-testid="period-to">{{ p.to }}</td>
-              <td data-testid="period-due-total">{{ dueTotals.periodShown(p) }}</td>
+              <td data-testid="period-due-total">{{ (dueTotals.periodShown(p)) | fig }}</td>
               <td data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</td>
               <td data-testid="period-fy">{{ fiscalYear(p.from) }}</td>
-              <td data-testid="period-cap">{{ p.cap ?? '' }}</td>
+              <td data-testid="period-cap">{{ (p.cap ?? '') | fig }}</td>
               <td>
                 @if (!p.closed) {
                   <button

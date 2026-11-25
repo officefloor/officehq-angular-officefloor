@@ -1,3 +1,4 @@
+import { FigPipe } from '../../core/locale';
 import { Component, inject, linkedSignal, signal } from '@angular/core';
 import { errorMessage } from '../../core/session';
 import { PERM_ACTIONS, Settings } from './settings';
@@ -19,6 +20,7 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
  *  force on the sheet's today, and the roles of user names, with a form for each. */
 @Component({
   selector: 'app-settings-panel',
+  imports: [FigPipe],
   template: `
     <section aria-labelledby="settings-heading">
       <h2 id="settings-heading">Settings</h2>
@@ -357,43 +359,33 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
       </form>
       <p>
         Clerk limit in force:
-        <span data-testid="setting-clerk-limit-current">{{
-          settings.pending() ? '' : (settings.clerkLimit() ?? '')
-        }}</span>
+        <span data-testid="setting-clerk-limit-current">{{ (settings.pending() ? '' : (settings.clerkLimit() ?? '')) | fig }}</span>
       </p>
       <p>
         Cap in force (blank: no cap):
-        <span data-testid="setting-cap-current">{{ settings.pending() ? '' : (settings.cap() ?? '') }}</span>
+        <span data-testid="setting-cap-current">{{ (settings.pending() ? '' : (settings.cap() ?? '')) | fig }}</span>
       </p>
       <p>
         Proof threshold in force (blank: none):
-        <span data-testid="setting-proof-threshold-current">{{
-          settings.pending() ? '' : (settings.proofThreshold() ?? '')
-        }}</span>
+        <span data-testid="setting-proof-threshold-current">{{ (settings.pending() ? '' : (settings.proofThreshold() ?? '')) | fig }}</span>
       </p>
       @for (g of grades; track g) {
         <p>
           Proof threshold for grade {{ g }} (blank: the sheet's):
-          <span [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{
-            settings.pending() ? '' : (settings.gradeProofThreshold()[g] ?? '')
-          }}</span>
+          <span [attr.data-testid]="'setting-proof-threshold-' + g + '-current'">{{ (settings.pending() ? '' : (settings.gradeProofThreshold()[g] ?? '')) | fig }}</span>
         </p>
       }
       <p>
         Note threshold in force (blank: none):
-        <span data-testid="setting-note-threshold-current">{{
-          settings.pending() ? '' : (settings.noteThreshold() ?? '')
-        }}</span>
+        <span data-testid="setting-note-threshold-current">{{ (settings.pending() ? '' : (settings.noteThreshold() ?? '')) | fig }}</span>
       </p>
       <p>
         Review threshold in force (blank: none):
-        <span data-testid="setting-review-threshold-current">{{
-          settings.pending() ? '' : (settings.reviewThreshold() ?? '')
-        }}</span>
+        <span data-testid="setting-review-threshold-current">{{ (settings.pending() ? '' : (settings.reviewThreshold() ?? '')) | fig }}</span>
       </p>
       <p>
         Floor in force:
-        <span data-testid="setting-floor-current">{{ settings.pending() ? '' : (settings.floor() ?? '') }}</span>
+        <span data-testid="setting-floor-current">{{ (settings.pending() ? '' : (settings.floor() ?? '')) | fig }}</span>
       </p>
 
       <p>
@@ -426,7 +418,7 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
 
       <p>
         Late percent in force:
-        <span data-testid="setting-late-pct-current">{{ settings.pending() ? '' : (settings.latePct() ?? '') }}</span>
+        <span data-testid="setting-late-pct-current">{{ (settings.pending() ? '' : (settings.latePct() ?? '')) | fig }}</span>
       </p>
 
       <p>
@@ -452,12 +444,12 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
 
       <p>
         Pot (blank: none):
-        <span data-testid="setting-pot-current">{{ settings.pending() ? '' : (settings.pot() ?? '') }}</span>
+        <span data-testid="setting-pot-current">{{ (settings.pending() ? '' : (settings.pot() ?? '')) | fig }}</span>
       </p>
 
       <p>
         Alert threshold (blank: off):
-        <span data-testid="setting-alert-threshold-current">{{ settings.pending() ? '' : (settings.alertThreshold() ?? '') }}</span>
+        <span data-testid="setting-alert-threshold-current">{{ (settings.pending() ? '' : (settings.alertThreshold() ?? '')) | fig }}</span>
       </p>
 
       <p>

@@ -1,3 +1,4 @@
+import { FigPipe } from '../../core/locale';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { errorMessage } from '../../core/session';
 import { People } from '../people/people';
@@ -7,22 +8,23 @@ import { Pool, PoolMember, Pools } from './pools';
  *  form to add a member (a person, or another pool as pool:<name>, a share, and optional from/to dates). */
 @Component({
   selector: 'app-pool-row',
+  imports: [FigPipe],
   host: { '[attr.data-testid]': "'pool-row-' + pool().name", role: 'listitem' },
   template: `
     <h3 [id]="'pool-heading-' + uid">{{ pool().name }}</h3>
     <p>
-      Total share <span data-testid="pool-total-share">{{ pool().totalShare }}</span>
+      Total share <span data-testid="pool-total-share">{{ (pool().totalShare) | fig }}</span>
       · Balanced <span data-testid="pool-balanced">{{ pool().balanced ? 'yes' : 'no' }}</span>
     </p>
     <ul [attr.aria-labelledby]="'pool-heading-' + uid">
       @for (m of pool().members; track memberKey(m)) {
         <li [attr.data-testid]="'pool-member-' + pool().name + '-' + memberKey(m)">
           @if (m.pool !== null) { Pool }
-          {{ m.name }} <span data-testid="pool-share">{{ m.share }}</span>%
+          {{ m.name }} <span data-testid="pool-share">{{ (m.share) | fig }}</span>%
           @if (m.retired) { (retired, share spread over the others) }
           @if (m.from || m.to) { · {{ m.from ?? '…' }} to {{ m.to ?? '…' }} }
           @if (!m.current) { (not current, left out) }
-          · Cut <span data-testid="pool-cut">{{ m.cut }}</span>
+          · Cut <span data-testid="pool-cut">{{ (m.cut) | fig }}</span>
         </li>
       }
     </ul>

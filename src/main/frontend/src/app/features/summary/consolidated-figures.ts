@@ -1,3 +1,4 @@
+import { FigPipe } from '../../core/locale';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
@@ -30,6 +31,7 @@ function cents(v: string): number {
  *  sheet shows them, added up. A sheet with no children shows its own figures. */
 @Component({
   selector: 'app-consolidated-figures',
+  imports: [FigPipe],
   template: `
     <section aria-label="Consolidated figures" data-testid="consolidated">
       <dl class="counters">
@@ -39,11 +41,11 @@ function cents(v: string): number {
         </div>
         <div>
           <dt>Consolidated due total</dt>
-          <dd data-testid="consolidated-due-total">{{ money(dueCents()) }}</dd>
+          <dd data-testid="consolidated-due-total">{{ (money(dueCents())) | fig }}</dd>
         </div>
         <div>
           <dt>Consolidated overdue total</dt>
-          <dd data-testid="consolidated-overdue-total">{{ money(overdueCents()) }}</dd>
+          <dd data-testid="consolidated-overdue-total">{{ (money(overdueCents())) | fig }}</dd>
         </div>
       </dl>
     </section>

@@ -1,3 +1,4 @@
+import { FigPipe } from '../../core/locale';
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Session, errorMessage } from '../../core/session';
 import { Rates, claimDueCents, lateFrom } from '../rates/rates';
@@ -22,6 +23,7 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
 /** A person's claims, newest first, and the form that adds a claim or edits the one opened. */
 @Component({
   selector: 'app-person-claims',
+  imports: [FigPipe],
   template: `
     <form
       class="claim-form"
@@ -110,9 +112,9 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
             />
             <span class="visually-hidden">Select claim of {{ c.amount }} on {{ c.date }}</span>
           </label>
-          <span data-testid="claim-amount">{{ c.amount }}</span>
+          <span data-testid="claim-amount">{{ (c.amount) | fig }}</span>
           <span data-testid="claim-date">{{ c.date }}</span>
-          <span data-testid="claim-due">{{ due(c) }}</span>
+          <span data-testid="claim-due">{{ (due(c)) | fig }}</span>
           <span data-testid="claim-due-by" [attr.aria-label]="'Due by ' + c.dueBy">{{
             c.dueBy
           }}</span>

@@ -1,3 +1,4 @@
+import { FigPipe } from '../../core/locale';
 import { Component, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
 import { money, toCents } from '../claims/claims';
@@ -12,6 +13,7 @@ import { VoidReasons } from '../settings/void-reasons';
  *  status, how many claims have it. */
 @Component({
   selector: 'app-summary-panel',
+  imports: [FigPipe],
   template: `
     <section aria-labelledby="summary-heading" data-testid="summary">
       <h2 id="summary-heading">Summary</h2>
@@ -30,7 +32,7 @@ import { VoidReasons } from '../settings/void-reasons';
             <tr>
               <th scope="row">{{ g.grade }}</th>
               <td [attr.data-testid]="'summary-grade-' + g.grade + '-count'">{{ g.count }}</td>
-              <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ money(g.cents) }}</td>
+              <td [attr.data-testid]="'summary-grade-' + g.grade + '-due-total'">{{ (money(g.cents)) | fig }}</td>
               <td [attr.data-testid]="'summary-grade-' + g.grade + '-active'">{{ g.active }}</td>
             </tr>
           }
@@ -49,8 +51,8 @@ import { VoidReasons } from '../settings/void-reasons';
           @for (p of periods.list(); track p.name) {
             <tr>
               <th scope="row">{{ p.name }}</th>
-              <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ dueTotals.periodShown(p) }}</td>
-              <td [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ periodChange().get(p.name) ?? '' }}</td>
+              <td [attr.data-testid]="'summary-period-' + p.name + '-due-total'">{{ (dueTotals.periodShown(p)) | fig }}</td>
+              <td [attr.data-testid]="'summary-period-' + p.name + '-change'">{{ (periodChange().get(p.name) ?? '') | fig }}</td>
             </tr>
           }
         </tbody>
@@ -67,7 +69,7 @@ import { VoidReasons } from '../settings/void-reasons';
           @for (t of dueTotals.byTag(); track t.tag) {
             <tr>
               <th scope="row">{{ t.tag }}</th>
-              <td [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ money(t.cents) }}</td>
+              <td [attr.data-testid]="'tag-' + t.tag + '-due-total'">{{ (money(t.cents)) | fig }}</td>
             </tr>
           }
         </tbody>
@@ -84,7 +86,7 @@ import { VoidReasons } from '../settings/void-reasons';
           @for (m of dueTotals.byMonth(); track m.month) {
             <tr>
               <th scope="row">{{ m.month }}</th>
-              <td [attr.data-testid]="'month-' + m.month + '-due-total'">{{ money(m.cents) }}</td>
+              <td [attr.data-testid]="'month-' + m.month + '-due-total'">{{ (money(m.cents)) | fig }}</td>
             </tr>
           }
         </tbody>
@@ -140,12 +142,12 @@ import { VoidReasons } from '../settings/void-reasons';
           @for (p of periods.list(); track p.name) {
             <tr>
               <th scope="row">{{ p.name }}</th>
-              <td [attr.data-testid]="'classic-period-' + p.name + '-due-total'">{{ dueTotals.periodClassicShown(p) }}</td>
+              <td [attr.data-testid]="'classic-period-' + p.name + '-due-total'">{{ (dueTotals.periodClassicShown(p)) | fig }}</td>
             </tr>
           }
         </tbody>
       </table>
-      <p>Sheet due total (not trimmed): <span data-testid="classic-due-total">{{ money(dueTotals.sheetClassicCents()) }}</span></p>
+      <p>Sheet due total (not trimmed): <span data-testid="classic-due-total">{{ (money(dueTotals.sheetClassicCents())) | fig }}</span></p>
     </section>
   `,
 })

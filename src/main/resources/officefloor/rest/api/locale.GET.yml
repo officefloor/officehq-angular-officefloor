@@ -1,0 +1,4 @@
+# GET /api/locale?user=<name>: the user's display locale (en unless chosen).
+get:
+  class: net.officefloor.hq.app.locale.GetLocale
+  govern: [ readonly-transaction ]

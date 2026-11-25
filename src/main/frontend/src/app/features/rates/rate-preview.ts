@@ -1,3 +1,4 @@
+import { FigPipe } from '../../core/locale';
 import { Component, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { Claims, money } from '../claims/claims';
@@ -12,6 +13,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
  *  date, and the sum of the differences. Nothing is saved. */
 @Component({
   selector: 'app-rate-preview',
+  imports: [FigPipe],
   template: `
     <form (submit)="submit($event)" aria-label="Preview rate">
       <label for="rate-preview-grade">Grade</label>
@@ -35,7 +37,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
       @if (result(); as r) {
         <p aria-live="polite">
           Claims changed: <span data-testid="rate-preview-count">{{ r.count }}</span>;
-          difference: <span data-testid="rate-preview-diff">{{ r.diff }}</span>
+          difference: <span data-testid="rate-preview-diff">{{ (r.diff) | fig }}</span>
         </p>
       }
     </form>

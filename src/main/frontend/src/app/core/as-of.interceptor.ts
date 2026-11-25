@@ -6,10 +6,11 @@ import { Session } from './session';
 /** The message every change is refused with while the screen shows the sheet as of a date. */
 export const AS_OF_REFUSAL = 'The sheet is shown as of a date: clear the as-of date to make changes.';
 
-/** Opening a sheet (PUT /api/sheets/{id}) and signing in are not changes to a sheet. */
+/** Opening a sheet (PUT /api/sheets/{id}), signing in and choosing a locale are not changes to a sheet. */
 function isRead(method: string, url: string): boolean {
   if (method === 'GET') return true;
   if (method === 'POST' && /^\/api\/signin\/?$/.test(url)) return true;
+  if (method === 'PUT' && /^\/api\/locale\/?$/.test(url)) return true;
   return method === 'PUT' && /^\/api\/sheets\/[^/]+$/.test(url);
 }
 

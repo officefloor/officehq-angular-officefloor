@@ -1,0 +1,4 @@
+# PUT /api/locale: save the user's display locale.
+set:
+  class: net.officefloor.hq.app.locale.SetLocale
+  govern: [ transaction ]

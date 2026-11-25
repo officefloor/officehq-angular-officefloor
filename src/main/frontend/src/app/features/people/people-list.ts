@@ -1,3 +1,4 @@
+import { FigPipe } from '../../core/locale';
 import { csvField, downloadCsv } from '../../core/csv';
 import { Component, computed, inject, signal } from '@angular/core';
 import { Claims, money, toCents } from '../claims/claims';
@@ -21,7 +22,7 @@ import { Session, errorMessage } from '../../core/session';
  *  claimed and due-total; and the sheet's claimed-total and due-total. */
 @Component({
   selector: 'app-people-list',
-  imports: [PersonForm, PersonClaims, QuickAdd, PasteClaims, ImportPeople, PersonPlans, GeneratePlans],
+  imports: [FigPipe, PersonForm, PersonClaims, QuickAdd, PasteClaims, ImportPeople, PersonPlans, GeneratePlans],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -111,20 +112,20 @@ import { Session, errorMessage } from '../../core/session';
               <td data-testid="person-terms">{{ p.terms ?? '' }}</td>
               <td data-testid="person-contact">{{ p.contact ?? '' }}</td>
               <td data-testid="person-tags">{{ (p.tags ?? []).join(', ') }}</td>
-              <td data-testid="person-claimed">{{ claimed(p.id) }}</td>
-              <td data-testid="person-due-total">{{ dueTotal(p.id) }}</td>
-              <td data-testid="person-settled-total">{{ money(splitOf(p.id).settled) }}</td>
-              <td data-testid="person-open-total">{{ money(splitOf(p.id).open) }}</td>
-              <td data-testid="person-aged-0-30">{{ money(agedOf(p.id).d30) }}</td>
-              <td data-testid="person-aged-31-60">{{ money(agedOf(p.id).d60) }}</td>
-              <td data-testid="person-aged-61">{{ money(agedOf(p.id).d61) }}</td>
+              <td data-testid="person-claimed">{{ (claimed(p.id)) | fig }}</td>
+              <td data-testid="person-due-total">{{ (dueTotal(p.id)) | fig }}</td>
+              <td data-testid="person-settled-total">{{ (money(splitOf(p.id).settled)) | fig }}</td>
+              <td data-testid="person-open-total">{{ (money(splitOf(p.id).open)) | fig }}</td>
+              <td data-testid="person-aged-0-30">{{ (money(agedOf(p.id).d30)) | fig }}</td>
+              <td data-testid="person-aged-31-60">{{ (money(agedOf(p.id).d60)) | fig }}</td>
+              <td data-testid="person-aged-61">{{ (money(agedOf(p.id).d61)) | fig }}</td>
               @for (pd of periods.list(); track pd.name) {
-                <td [attr.data-testid]="'person-period-' + pd.name + '-due-total'">{{ periodTotals.personPeriodShown(pd, p.id) }}</td>
+                <td [attr.data-testid]="'person-period-' + pd.name + '-due-total'">{{ (periodTotals.personPeriodShown(pd, p.id)) | fig }}</td>
               }
-              <td data-testid="person-excess">{{ money(excessOf(p.id)) }}</td>
-              <td data-testid="person-cut-total">{{ money(cutTotals().get(p.id) ?? 0) }}</td>
+              <td data-testid="person-excess">{{ (money(excessOf(p.id))) | fig }}</td>
+              <td data-testid="person-cut-total">{{ (money(cutTotals().get(p.id) ?? 0)) | fig }}</td>
               <td data-testid="person-statement-count">{{ statements.byPerson().get(p.id)?.count ?? 0 }}</td>
-              <td data-testid="person-stated-total">{{ statements.byPerson().get(p.id)?.dueTotal ?? '' }}</td>
+              <td data-testid="person-stated-total">{{ (statements.byPerson().get(p.id)?.dueTotal ?? '') | fig }}</td>
               <td data-testid="person-statement-date">{{ statements.byPerson().get(p.id)?.date ?? '' }}</td>
               <td>
                 <span data-testid="person-watched">{{ people.watched().has(p.id) ? 'yes' : 'no' }}</span>
@@ -171,7 +172,7 @@ import { Session, errorMessage } from '../../core/session';
                 }
               </td>
               <td data-testid="person-overdue-count">{{ overdueOf(p.id).count }}</td>
-              <td data-testid="person-overdue-total">{{ money(overdueOf(p.id).cents) }}</td>
+              <td data-testid="person-overdue-total">{{ (money(overdueOf(p.id).cents)) | fig }}</td>
               <td data-testid="person-aliases">{{ aliasNames(p) }}</td>
               <td data-testid="person-clashing">{{ p.clashing ? 'yes' : 'no' }}</td>
               <td data-testid="person-patrons">{{ patronNames(p) }}</td>
@@ -513,13 +514,13 @@ import { Session, errorMessage } from '../../core/session';
           <p role="alert" data-testid="bulk-redate-error">{{ bulkRedateError() }}</p>
         }
       </div>
-      <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ total() }}</strong></p>
-      <p>Due total: <strong data-testid="rollup-due-total">{{ dueRollup() }}</strong></p>
-      <p>Settled total: <strong data-testid="rollup-settled-total">{{ money(splitRollup().settled) }}</strong></p>
-      <p>Open total: <strong data-testid="rollup-open-total">{{ money(splitRollup().open) }}</strong></p>
+      <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ (total()) | fig }}</strong></p>
+      <p>Due total: <strong data-testid="rollup-due-total">{{ (dueRollup()) | fig }}</strong></p>
+      <p>Settled total: <strong data-testid="rollup-settled-total">{{ (money(splitRollup().settled)) | fig }}</strong></p>
+      <p>Open total: <strong data-testid="rollup-open-total">{{ (money(splitRollup().open)) | fig }}</strong></p>
       <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueRollup().count }}</strong></p>
-      <p>Overdue total: <strong data-testid="rollup-overdue-total">{{ money(overdueRollup().cents) }}</strong></p>
-      <p>Cut total: <strong data-testid="rollup-cut-total">{{ money(cutRollup()) }}</strong></p>
+      <p>Overdue total: <strong data-testid="rollup-overdue-total">{{ (money(overdueRollup().cents)) | fig }}</strong></p>
+      <p>Cut total: <strong data-testid="rollup-cut-total">{{ (money(cutRollup())) | fig }}</strong></p>
     </section>
   `,
 })

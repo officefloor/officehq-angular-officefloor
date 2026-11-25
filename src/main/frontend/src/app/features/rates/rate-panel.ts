@@ -1,3 +1,4 @@
+import { FigPipe } from '../../core/locale';
 import { Component, inject, signal } from '@angular/core';
 import { Session, errorMessage } from '../../core/session';
 import { GRADES } from '../people/people';
@@ -12,7 +13,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
  *  that sets one. */
 @Component({
   selector: 'app-rate-panel',
-  imports: [RatePreview, ImportRates],
+  imports: [FigPipe, RatePreview, ImportRates],
   template: `
     <section aria-labelledby="rates-heading">
       <h2 id="rates-heading">Rates</h2>
@@ -65,7 +66,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
           @for (g of grades; track g) {
             <tr>
               <th scope="row">{{ g }}</th>
-              <td [attr.data-testid]="'rate-current-' + g">{{ current(g) }}</td>
+              <td [attr.data-testid]="'rate-current-' + g">{{ (current(g)) | fig }}</td>
             </tr>
           }
         </tbody>
@@ -88,7 +89,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
               <th scope="row">{{ r.grade }}</th>
               <td data-testid="rate-from">{{ r.from ?? 'start' }}</td>
               <td data-testid="rate-to">{{ r.to ?? 'open' }}</td>
-              <td data-testid="rate-pct">{{ r.rate }}</td>
+              <td data-testid="rate-pct">{{ (r.rate) | fig }}</td>
               <td data-testid="rate-version">{{ r.version ?? 1 }}</td>
             </tr>
           }

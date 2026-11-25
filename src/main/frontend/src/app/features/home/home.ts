@@ -4,6 +4,7 @@ import { SheetPicker } from '../session/sheet-picker';
 import { SheetToday } from '../session/sheet-today';
 import { AsOf } from '../session/as-of';
 import { SignIn } from '../session/sign-in';
+import { LocalePicker } from '../session/locale-picker';
 import { PeopleList } from '../people/people-list';
 import { RatePanel } from '../rates/rate-panel';
 import { PeriodPanel } from '../periods/period-panel';
@@ -21,11 +22,12 @@ import { TreeSearch } from '../search/tree-search';
 // The one screen: sign in by name, then choose a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [SheetHeader, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, PeopleList, SummaryPanel, AuditPanel],
+  imports: [LocalePicker, SheetHeader, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, PeopleList, SummaryPanel, AuditPanel],
   template: `
     <app-sheet-header />
     @if (session.user(); as user) {
       <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>
+      <app-locale-picker />
       <app-sheet-picker />
       @if (session.sheetId()) {
         <app-sheet-today />

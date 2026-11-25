@@ -1,3 +1,4 @@
+import { FigPipe } from '../../core/locale';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { errorMessage } from '../../core/session';
 import { Plans } from './plans';
@@ -5,11 +6,12 @@ import { Plans } from './plans';
 /** A person's plans and the form that adds one. */
 @Component({
   selector: 'app-person-plans',
+  imports: [FigPipe],
   template: `
     <ul [attr.aria-label]="'Plans of ' + personName()">
       @for (p of plans(); track p.id) {
         <li [attr.data-testid]="'plan-row-' + p.id">
-          <span data-testid="plan-amount-shown">{{ p.amount }}</span>
+          <span data-testid="plan-amount-shown">{{ (p.amount) | fig }}</span>
           from <span data-testid="plan-start">{{ p.start }}</span>
           @if (p.day !== null) {
             monthly on day <span data-testid="plan-day">{{ p.day }}</span>

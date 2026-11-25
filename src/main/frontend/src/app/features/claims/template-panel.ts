@@ -1,3 +1,4 @@
+import { FigPipe } from '../../core/locale';
 import { Component, inject, signal } from '@angular/core';
 import { errorMessage } from '../../core/session';
 import { Templates } from './templates';
@@ -7,6 +8,7 @@ const AMOUNT = /^\d+(\.\d{1,2})?$/;
 /** The sheet's claim templates: a form that saves one (by name) and the list. */
 @Component({
   selector: 'app-template-panel',
+  imports: [FigPipe],
   template: `
     <section aria-labelledby="templates-heading">
       <h2 id="templates-heading">Claim templates</h2>
@@ -41,7 +43,7 @@ const AMOUNT = /^\d+(\.\d{1,2})?$/;
           @for (t of templates.list(); track t.name) {
             <tr [attr.data-testid]="'template-row-' + t.name">
               <td data-testid="template-name">{{ t.name }}</td>
-              <td data-testid="template-amount">{{ t.amount }}</td>
+              <td data-testid="template-amount">{{ (t.amount) | fig }}</td>
               <td data-testid="template-note">{{ t.note }}</td>
             </tr>
           }

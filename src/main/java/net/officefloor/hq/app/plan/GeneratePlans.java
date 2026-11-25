@@ -36,6 +36,19 @@ public class GeneratePlans {
         if (user.isEmpty()) throw new InvalidPlanException("Sign in first.");
         LocalDate today = sheets.today(sheet);
         if (today == null) throw new InvalidPlanException("Load the sheet first.");
+        // Nothing due to make is no change: it reports 0 for anyone, a viewer included.
+        boolean due = false;
+        for (Plan plan : store.list(sheet)) {
+            LocalDate end = LocalDate.parse(plan.end());
+            for (LocalDate d : dates(plan, end.isBefore(today) ? end : today)) {
+                if (!store.made(plan.id(), d)) { due = true; break; }
+            }
+            if (due) break;
+        }
+        if (!due) {
+            response.send(new PlansGenerated(0, List.of(), store.list(sheet)));
+            return;
+        }
         if (settings.viewer(sheet, user)) throw new InvalidPlanException(Role.VIEWER_REFUSED);
         if (settings.archived(sheet)) throw new InvalidPlanException(Role.ARCHIVED_REFUSED);
 

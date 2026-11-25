@@ -1,3 +1,4 @@
+import { FigPipe } from '../../core/locale';
 import { Component, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
 import { money } from '../claims/claims';
@@ -10,6 +11,7 @@ import { DueTotals } from './due-totals';
  *  alias, as names are compared): that person's due-total and overdue-total; nothing otherwise. */
 @Component({
   selector: 'app-sheet-header',
+  imports: [FigPipe],
   template: `
     <header aria-label="Sheet counters" data-testid="header">
       <dl class="counters">
@@ -25,19 +27,19 @@ import { DueTotals } from './due-totals';
         }
         <div>
           <dt>Due total</dt>
-          <dd data-testid="header-due-total">{{ money(dueTotals.sheetDueCents()) }}</dd>
+          <dd data-testid="header-due-total">{{ (money(dueTotals.sheetDueCents())) | fig }}</dd>
         </div>
         <div>
           <dt>Overdue total</dt>
-          <dd data-testid="header-overdue-total">{{ money(dueTotals.sheetOverdue().cents) }}</dd>
+          <dd data-testid="header-overdue-total">{{ (money(dueTotals.sheetOverdue().cents)) | fig }}</dd>
         </div>
         <div>
           <dt>My due total</dt>
-          <dd data-testid="my-due-total">{{ mine()?.due ?? '' }}</dd>
+          <dd data-testid="my-due-total">{{ (mine()?.due ?? '') | fig }}</dd>
         </div>
         <div>
           <dt>My overdue total</dt>
-          <dd data-testid="my-overdue-total">{{ mine()?.overdue ?? '' }}</dd>
+          <dd data-testid="my-overdue-total">{{ (mine()?.overdue ?? '') | fig }}</dd>
         </div>
       </dl>
     </header>
