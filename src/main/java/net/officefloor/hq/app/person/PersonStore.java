@@ -496,6 +496,15 @@ public class PersonStore {
             if (n > 0) jdbc.update("DELETE FROM pool_member WHERE id = ?", memberId);
             else jdbc.update("UPDATE pool_member SET person_id = ? WHERE id = ?", intoId, memberId);
         }
+        // crews: the other leads what they led and takes their memberships (not twice, never in a crew they lead)
+        jdbc.update("UPDATE crew SET lead_id = ? WHERE sheet_id = ? AND lead_id = ?", intoId, sheetId, fromId);
+        jdbc.update("DELETE FROM crew_member WHERE person_id = ? AND crew_id IN (SELECT id FROM crew"
+                + " WHERE sheet_id = ? AND (lead_id = ? OR id IN (SELECT crew_id FROM crew_member WHERE person_id = ?)))",
+                fromId, sheetId, intoId, intoId);
+        jdbc.update("UPDATE crew_member SET person_id = ? WHERE person_id = ?"
+                + " AND crew_id IN (SELECT id FROM crew WHERE sheet_id = ?)", intoId, fromId, sheetId);
+        jdbc.update("DELETE FROM crew_member WHERE person_id = ? AND crew_id IN (SELECT id FROM crew"
+                + " WHERE sheet_id = ? AND lead_id = ?)", intoId, sheetId, intoId);
         // plans go on for the other person
         jdbc.update("UPDATE plan SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
         // fixed period figures
@@ -739,6 +748,7 @@ public class PersonStore {
         jdbc.update("DELETE FROM claim WHERE sheet_id = ? AND person_id = ?", from, personId);
         jdbc.update("DELETE FROM person_patron WHERE person_id = ? OR patron_id = ?", personId, personId);
         jdbc.update("DELETE FROM pool_member WHERE person_id = ?", personId);
+        jdbc.update("DELETE FROM crew_member WHERE person_id = ?", personId);
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", personId);
         joinStatements(from, personId, to, newId);
         jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", from, personId);

@@ -17,12 +17,13 @@ import { ConsolidatedFigures } from '../summary/consolidated-figures';
 import { AuditPanel } from '../audit/audit-panel';
 import { TemplatePanel } from '../claims/template-panel';
 import { PoolPanel } from '../pools/pool-panel';
+import { CrewPanel } from '../crews/crew-panel';
 import { TreeSearch } from '../search/tree-search';
 
 // The one screen: sign in by name, then choose a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [LocalePicker, SheetHeader, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, PeopleList, SummaryPanel, AuditPanel],
+  imports: [LocalePicker, SheetHeader, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, CrewPanel, PeopleList, SummaryPanel, AuditPanel],
   template: `
     <app-sheet-header />
     @if (session.user(); as user) {
@@ -41,6 +42,7 @@ import { TreeSearch } from '../search/tree-search';
         <app-void-reason-panel />
         <app-template-panel />
         <app-pool-panel />
+        <app-crew-panel />
         <app-people-list />
         <app-summary-panel />
         <app-audit-panel />

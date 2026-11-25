@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/crews: add a crew (name and lead) to the sheet.
+add:
+  class: net.officefloor.hq.app.crew.AddCrew
+  govern: [ transaction ]

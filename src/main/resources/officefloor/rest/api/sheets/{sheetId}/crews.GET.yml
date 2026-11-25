@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/crews: the sheet's crews, in the order added, with lead and members.
+list:
+  class: net.officefloor.hq.app.crew.ListCrews
+  govern: [ readonly-transaction ]
