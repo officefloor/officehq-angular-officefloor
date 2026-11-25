@@ -551,6 +551,11 @@ public class SheetRepository {
     public List<Person> people(String sheetId, Rates rates, LocalDate today, List<StoredPeriod> periods) {
         Grades grades = grades(sheetId);
         Map<Long, List<Hold>> holds = holds(sheetId);
+        Map<Long, LocalDate> retirements = new LinkedHashMap<>();
+        jdbc.query("SELECT id, retired_from FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL",
+                rs -> {
+                    retirements.put(rs.getLong("id"), rs.getDate("retired_from").toLocalDate());
+                }, sheetId);
         Map<Long, List<Claim>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
         Map<Long, BigDecimal> dueSums = new LinkedHashMap<>();
@@ -617,7 +622,8 @@ public class SheetRepository {
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");
-                    boolean liveHeld = heldOut(holds.getOrDefault(pid, List.of()), status, stated, date);
+                    boolean liveHeld = heldOut(holds.getOrDefault(pid, List.of()), status, stated, date)
+                            || retiredOut(retirements.get(pid), status, stated, today);
                     String shown = due;
                     if (!deferred && !liveHeld && !NA.equals(due)) {
                         periods.stream().filter(p -> p.contains(date)).findFirst().ifPresent(p -> {
@@ -805,6 +811,15 @@ public class SheetRepository {
             return false;
         }
         return holds.stream().anyMatch(h -> h.covers(date));
+    }
+
+    /** Whether a claim is left out of the live totals by its person's retirement: OPEN (or PENDING), not bound by a
+     *  statement (a PENDING claim is never bound), and the sheet's today on or after the retirement date. */
+    public static boolean retiredOut(LocalDate retiredFrom, ClaimStatus status, boolean stated, LocalDate today) {
+        if (retiredFrom == null || today == null || today.isBefore(retiredFrom)) {
+            return false;
+        }
+        return status.live() && !(stated && status != ClaimStatus.PENDING);
     }
 
     /** The holds of the people of the sheet, by person id, each person's oldest first. */

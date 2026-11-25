@@ -12,7 +12,8 @@ import java.util.List;
  * with none); {@code retired} is whether a retirement date is set (whatever the date), {@code retiredFrom}
  * that date (null when not retired); {@code held} is whether they have any hold, {@code holds} those holds (oldest first): their OPEN
  * claims dated within a hold and not bound by a statement count in neither claimed nor due-total (nor any sheet or
- * period total); their other claims still count; {@code overdueCount}
+ * period total), and from the day their retirement date is reached (the sheet's today on or after it) neither do their
+ * OPEN and PENDING claims not bound by a statement; their other claims still count; {@code overdueCount}
  * and {@code overdueTotal} are how many of their counting claims are overdue and those claims' dues added up (n/a
  * skipped), two decimals; {@code patrons} are the names of the people they named as patrons, sorted, and
  * {@code backing} those patrons' frozen dues of their SETTLED claims dated within the 90 days up to and including the sheet's today (n/a skipped), 0.00 with none. With a cap on the sheet the
@@ -28,10 +29,12 @@ public record Person(long id, String name, String grade, String claimed, String 
         List<String> patrons, String backing, List<Hold> holds, String excess, List<PeriodDue> periodDues, Integer terms,
         boolean active) {
 
-    /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), dated within one of their holds and
-     *  not bound by a statement. */
-    public boolean holdsOut(Claim claim) {
-        return SheetRepository.heldOut(holds, ClaimStatus.valueOf(claim.status()), claim.stated(),
-                java.time.LocalDate.parse(claim.date()));
+    /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), not bound by a statement, and
+     *  dated within one of their holds or their retirement date reached on the sheet's today. */
+    public boolean holdsOut(Claim claim, java.time.LocalDate today) {
+        ClaimStatus status = ClaimStatus.valueOf(claim.status());
+        return SheetRepository.heldOut(holds, status, claim.stated(), java.time.LocalDate.parse(claim.date()))
+                || SheetRepository.retiredOut(retiredFrom == null ? null : java.time.LocalDate.parse(retiredFrom),
+                        status, claim.stated(), today);
     }
 }

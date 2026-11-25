@@ -7,8 +7,8 @@ import net.officefloor.web.HttpHeaderParameter;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /**
- * Retires a person of the sheet from the validated date (blank: the sheet's today) and publishes the sheet. Their
- * claims keep counting in every total.
+ * Retires a person of the sheet from the validated date (blank: the sheet's today) and publishes the sheet. From the
+ * day the date is reached their OPEN and PENDING claims not bound by a statement leave every live total.
  */
 public class ApplyRetire {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,

@@ -29,7 +29,7 @@ public class ApplyStatement {
         for (Claim c : person.claims()) {
             // a deferred claim is left unbound
             boolean counts = !c.deferred()
-                    && SheetRepository.counts(ClaimStatus.valueOf(c.status()), person.holdsOut(c));
+                    && SheetRepository.counts(ClaimStatus.valueOf(c.status()), person.holdsOut(c, today));
             // a statement binds the figure under the due, never the late charge
             BigDecimal due = counts && !SheetRepository.NA.equals(c.figure()) ? new BigDecimal(c.figure()) : null;
             repository.bindClaim(id, c.id(), counts, due);
