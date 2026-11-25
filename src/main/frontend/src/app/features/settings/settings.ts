@@ -124,6 +124,18 @@ export class Settings {
   /** The permission matrix entries set, by action; null until read. */
   readonly permissions = signal<Record<string, string> | null>(null);
 
+  /** Whether the signed-in user is restricted on the sheet: their role set is restricted and no
+   *  delegation of the steward role to them covers the sheet's today. Null until the settings are
+   *  read, when it is not yet known. */
+  readonly restricted = computed<boolean | null>(() => {
+    if (this.dated() === null) return null;
+    const user = this.session.user();
+    if (!user) return false;
+    if (this.roles().find((r) => r.user === user)?.role !== 'restricted') return false;
+    const today = this.session.sheetToday() ?? '';
+    return !this.delegations().some((d) => d.user === user && d.from <= today && today <= d.to);
+  });
+
   /** The value of a dated key shown for the sheet's today: the one in force, else the key's
    *  starting value (none for a key without one); null until read or when none. */
   private current(key: string): string | null {

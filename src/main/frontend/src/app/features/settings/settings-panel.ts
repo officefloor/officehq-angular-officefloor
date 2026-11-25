@@ -7,7 +7,7 @@ import { GRADES } from '../people/people';
 const MONEY = /^\d+(\.\d{1,2})?$/;
 const DAYS = /^\d{1,4}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const ROLES = ['clerk', 'steward', 'viewer'];
+const ROLES = ['clerk', 'steward', 'viewer', 'restricted'];
 /** The rounding modes a sheet may set. */
 const ROUNDING_MODES = ['half-up', 'half-even'];
 /** The roles a permission matrix entry may name: a viewer is never permitted a change. */
@@ -578,7 +578,7 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
       <form (submit)="saveRole($event)" aria-label="Set role">
         <label for="role-form-user">User name</label>
         <input id="role-form-user" data-testid="role-form-user" [value]="roleUser()" (input)="onRoleUser($event)" />
-        <label for="role-form-role">Role (clerk, steward or viewer)</label>
+        <label for="role-form-role">Role (clerk, steward, viewer or restricted)</label>
         <input
           id="role-form-role"
           data-testid="role-form-role"
@@ -1082,7 +1082,7 @@ export class SettingsPanel {
       return;
     }
     if (!ROLES.includes(role)) {
-      this.roleError.set('Choose a role: clerk, steward or viewer.');
+      this.roleError.set('Choose a role: clerk, steward, viewer or restricted.');
       return;
     }
     this.busy.set(true);

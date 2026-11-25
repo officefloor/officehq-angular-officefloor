@@ -20,6 +20,7 @@ import { Rates, claimDueCents } from '../rates/rates';
 import { Settings } from '../settings/settings';
 import { VoidReasons } from '../settings/void-reasons';
 import { Pools } from '../pools/pools';
+import { Crews } from '../crews/crews';
 import { Session, errorMessage } from '../../core/session';
 
 /** The sheet's people in the order they were added, each with an edit button, their claims and
@@ -794,9 +795,33 @@ export class PeopleList {
 
   /** The people listed: retired people only when "show retired" is on. Totals count everyone. */
   protected readonly shown = computed(() => {
-    const listed = this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retiredFrom);
+    const all = this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retiredFrom);
+    const visible = this.visibleIds();
+    const listed = visible === null ? all : all.filter((p) => visible.has(p.id));
     return sortPeople(listed, this.sortKey(), (p) => this.gradeToday(p), (id) => this.dueTotals().get(id));
   });
+
+  /** The ids a restricted user may see on the list (their own person, found by name or alias, and
+   *  the leads and members of the crews that person leads or belongs to); null when the user sees
+   *  everyone. While the user's role is not yet known no row is shown. */
+  private readonly visibleIds = computed<ReadonlySet<number> | null>(() => {
+    const restricted = this.settings.restricted();
+    if (restricted === false) return null;
+    const out = new Set<number>();
+    const user = this.session.user();
+    if (restricted === null || !user) return out;
+    const key = user.trim().toLowerCase();
+    const named = (n: string) => n.trim().toLowerCase() === key;
+    const me = this.people.list().find((p) => named(p.name) || (p.aliases ?? []).some(named));
+    if (!me) return out;
+    out.add(me.id);
+    for (const c of this.crews.list()) {
+      const ids = [...(c.lead ? [c.lead.personId] : []), ...c.members.map((m) => m.personId)];
+      if (ids.includes(me.id)) ids.forEach((id) => out.add(id));
+    }
+    return out;
+  });
+  private readonly crews = inject(Crews);
 
   /** How this user's screen orders the list; only what is shown changes, never the list order. */
   protected readonly sortKey = signal<SortKey>('added');

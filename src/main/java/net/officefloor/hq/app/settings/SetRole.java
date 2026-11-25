@@ -6,7 +6,7 @@ import net.officefloor.web.ObjectResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** PUT /api/sheets/{sheetId}/roles: give a user name a role on the sheet (clerk, steward or viewer) and
+/** PUT /api/sheets/{sheetId}/roles: give a user name a role on the sheet (clerk, steward, viewer or restricted) and
  *  return the sheet's settings. */
 public class SetRole {
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody RoleRequest request,
@@ -23,7 +23,7 @@ public class SetRole {
         if (store.viewer(sheet, user)) throw new InvalidSettingException(Role.VIEWER_REFUSED);
         if (store.archived(sheet)) throw new InvalidSettingException(Role.ARCHIVED_REFUSED);
         if (!Role.known(role))
-            throw new InvalidSettingException("Choose a role: clerk, steward or viewer.");
+            throw new InvalidSettingException("Choose a role: clerk, steward, viewer or restricted.");
         store.setRole(sheet, name, role, user);
         audit.change("ROLE_SET", sheet, user, "user=" + name, "role=" + role);
         response.send(store.get(sheet));
