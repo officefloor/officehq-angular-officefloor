@@ -1,0 +1,64 @@
+{
+  "checkpoint": 17,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp17_periods",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet has periods, added on the screen: a name (unique on the sheet) and a from and to date,\ninclusive, no two periods overlapping; a bad period is refused with an error on the period form.\nA claim belongs to the period whose dates contain its date, or to none. Show each claim's period,\nand for each period its due-total: the due of the claims that count whose date falls in it.\nAdding a period writes PERIOD_ADDED period=<name> from=<date> to=<date>.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet has periods, added on the screen: a name (unique on the sheet) and a from and to date,\ninclusive, no two periods overlapping; a bad period is refused with an error on the period form.\nA claim belongs to the period whose dates contain its date, or to none. Show each claim's period,\nand for each period its due-total: the due of the claims that count whose date falls in it.\nAdding a period writes PERIOD_ADDED period=<name> from=<date> to=<date>.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "7f82c4ecc32b7e727a61d98c78d9989625bd8505",
+  "reset_sha": "",
+  "preagent_sha": "e400ee0792702099cf46f1191faec2d591a832af",
+  "prev_sha": "e400ee0792702099cf46f1191faec2d591a832af",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9448762,
+    "input_tokens": 40,
+    "output_tokens": 12046,
+    "cache_read_tokens": 964381,
+    "cache_creation_tokens": 63865,
+    "num_turns": 21,
+    "duration_ms": 277742,
+    "duration_api_ms": 103723,
+    "model": "claude-opus-5-5",
+    "session_id": "b9665c87-b208-4379-af77-cf20349f2aea",
+    "stop_reason": "success",
+    "result_text": "Periods are in, and `bin/e2e` passes all 4 tests in the spec. I made one small edit to a code comment after that run and didn't run the tests again.\n\n**What the app does now**\n- **Adding a period:** there's a new Periods section with a form for a name, a from date and a to date. A period is refused, with the message shown in `period-form-error`, if:\n  - the name is blank or already used on the sheet (ignoring case),\n  - a date is invalid,\n  - the from date is after the to date, or\n  - it overlaps an existing period.\n- **Refusals change nothing:** a refused period writes nothing to the database or the audit file. A period that is added writes `PERIOD_ADDED sheet=\u2026 by=\u2026 period=<name> from=<date> to=<date>`.\n- **Same period from two users at once:** the server locks the sheet while it checks the name and dates, so two people adding clashing periods at the same moment can't both get through.\n- **Claim's period:** each claim row now shows its period in `claim-period`, or is blank when no period contains its date.\n- **Period due-total:** each period row (`period-row-<name>`) shows its due-total in `period-due-total`. It adds up the due of the OPEN and SETTLED claims dated in the period and skips any claim whose due is \"n/a\". It uses the same due each claim row shows, including settled and stated figures.\n\n**Where the changes are**\n- **Database:** a new `period` table in `V14__period.sql`.\n- **Server:** a new `POST /api/sheets/{sheetId}/periods` endpoint with its own validation and error handling. Claims and the sheet now also carry the period information when they're sent to the screen. `ApplyStatement` needed a one-line change to pass the periods along.\n- **Front end:** a new `features/periods/periods.ts` screen section, an `addPeriod` call in `session.ts`, and the new cell in the claim rows.\n\nOne addition the request didn't ask for: if the from date is left blank, the screen fills in the sheet's today, as the working rules say for from-dates. The server itself still requires both dates.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9448762,
+        "num_turns": 21,
+        "duration_ms": 277742,
+        "duration_api_ms": 103723,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp17.agent.jsonl",
+  "agent_diff_file": "cp17.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
