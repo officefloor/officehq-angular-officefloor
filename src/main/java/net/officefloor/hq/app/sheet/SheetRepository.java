@@ -39,8 +39,8 @@ public class SheetRepository {
         if (today == null) {
             return null;
         }
-        Map<String, BigDecimal> rates = rates(id);
-        List<Person> people = people(id, rates);
+        Rates rates = rates(id);
+        List<Person> people = people(id, rates, today);
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
         for (Person p : people) {
@@ -49,9 +49,8 @@ public class SheetRepository {
                 dueTotal = dueTotal.add(new BigDecimal(p.dueTotal()));
             }
         }
-        List<Rate> rateList = new ArrayList<>();
-        rates.forEach((grade, rate) -> rateList.add(new Rate(grade, rate.toPlainString())));
-        return new Sheet(id, today.toString(), people, total.toPlainString(), rateList, dueTotal.toPlainString());
+        return new Sheet(id, today.toString(), people, total.toPlainString(), rates.current(today),
+                dueTotal.toPlainString(), rates.all());
     }
 
     public void setToday(String id, LocalDate today) {
@@ -61,20 +60,27 @@ public class SheetRepository {
     /** Shown for a due when the grade has no rate. */
     public static final String NA = "n/a";
 
-    /** The rates set on the sheet, by grade in grade order, each a percent with two decimals. */
-    public Map<String, BigDecimal> rates(String sheetId) {
-        Map<String, BigDecimal> rates = new LinkedHashMap<>();
-        jdbc.query("SELECT grade, rate FROM rate WHERE sheet_id = ? ORDER BY grade",
+    /** The rates set on the sheet, each a percent with two decimals, by grade and from-date. */
+    public Rates rates(String sheetId) {
+        Rates rates = new Rates();
+        jdbc.query("SELECT grade, rate, from_date FROM rate WHERE sheet_id = ?",
                 rs -> {
-                    rates.put(rs.getString("grade"), rs.getBigDecimal("rate").setScale(2));
+                    Date from = rs.getDate("from_date");
+                    rates.put(rs.getString("grade"), from == null ? null : from.toLocalDate(),
+                            rs.getBigDecimal("rate").setScale(2));
                 }, sheetId);
         return rates;
     }
 
-    /** Set (or replace) the rate of a grade on the sheet. */
-    public void setRate(String sheetId, String grade, BigDecimal rate) {
-        jdbc.update("MERGE INTO rate (sheet_id, grade, rate) KEY (sheet_id, grade) VALUES (?, ?, ?)",
-                sheetId, grade, rate);
+    /** Set the rate of a grade from a date (null: from the beginning), replacing the one already set for both. */
+    public void setRate(String sheetId, String grade, BigDecimal rate, LocalDate from) {
+        Date fromDate = from == null ? null : Date.valueOf(from);
+        int updated = jdbc.update("UPDATE rate SET rate = ? WHERE sheet_id = ? AND grade = ?"
+                + " AND from_date IS NOT DISTINCT FROM ?", rate, sheetId, grade, fromDate);
+        if (updated == 0) {
+            jdbc.update("INSERT INTO rate (sheet_id, grade, rate, from_date) VALUES (?, ?, ?, ?)",
+                    sheetId, grade, rate, fromDate);
+        }
     }
 
     /** An amount times a percent rate divided by 100, rounded half up (away from zero) to two decimals; n/a without a rate. */
@@ -90,19 +96,24 @@ public class SheetRepository {
         jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?", due, claimId, sheetId);
     }
 
-    /** The current rate of the grade of the person a claim of the sheet belongs to, or null when it has none. */
+    /**
+     * The rate that applies to a claim of the sheet: its person's grade's rate in force on the claim's date, or
+     * null when none is.
+     */
     public BigDecimal claimRate(String sheetId, long claimId) {
-        List<BigDecimal> r = jdbc.queryForList("SELECT r.rate FROM claim c JOIN person p ON p.id = c.person_id"
-                + " JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = p.grade WHERE c.id = ? AND c.sheet_id = ?",
-                BigDecimal.class, claimId, sheetId);
-        return r.isEmpty() ? null : r.get(0).setScale(2);
+        List<BigDecimal> rate = jdbc.query("SELECT p.grade, c.claim_date FROM claim c"
+                + " JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ?",
+                (rs, n) -> rates(sheetId).on(rs.getString("grade"), rs.getDate("claim_date").toLocalDate()),
+                claimId, sheetId);
+        return rate.isEmpty() ? null : rate.get(0);
     }
 
     /**
      * The people of the sheet in the order they were added, each with their claims (newest first), claimed and
-     * dues. Claimed and due-total count only OPEN and SETTLED claims.
+     * dues. A claim's due uses the rate in force on its date; due-total is claimed times the rate in force on
+     * the sheet's today. Claimed and due-total count only OPEN and SETTLED claims.
      */
-    public List<Person> people(String sheetId, Map<String, BigDecimal> rates) {
+    public List<Person> people(String sheetId, Rates rates, LocalDate today) {
         Map<Long, String> grades = new LinkedHashMap<>();
         jdbc.query("SELECT id, grade FROM person WHERE sheet_id = ?",
                 rs -> {
@@ -115,12 +126,13 @@ public class SheetRepository {
                 rs -> {
                     long pid = rs.getLong("person_id");
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
-                    BigDecimal rate = rates.get(grades.get(pid));
+                    LocalDate date = rs.getDate("claim_date").toLocalDate();
+                    BigDecimal rate = rates.on(grades.get(pid), date);
                     ClaimStatus status = ClaimStatus.valueOf(rs.getString("status"));
                     BigDecimal settledDue = rs.getBigDecimal("settled_due");
                     BigDecimal fixed = status == ClaimStatus.SETTLED && settledDue != null ? settledDue.setScale(2) : null;
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
-                            amount.toPlainString(), rs.getDate("claim_date").toLocalDate().toString(),
+                            amount.toPlainString(), date.toString(),
                             rs.getString("note"), fixed != null ? fixed.toPlainString() : due(amount, rate),
                             status.name(), (Integer) rs.getObject("number")));
                     if (status.counts()) {
@@ -133,7 +145,7 @@ public class SheetRepository {
                     String grade = rs.getString("grade");
                     BigDecimal sum = claimed.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
                     return new Person(pid, rs.getString("name"), grade, sum.toPlainString(),
-                            due(sum, rates.get(grade)),
+                            due(sum, rates.on(grade, today)),
                             List.copyOf(claims.getOrDefault(pid, List.of())));
                 }, sheetId);
     }

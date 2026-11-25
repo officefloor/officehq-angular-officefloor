@@ -1,7 +1,8 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { GRADES, Session } from '../../core/session';
 
-// The sheet's rate for each grade (a percent with two decimals) and the form that sets one.
+// The sheet's rates: each grade's rate in force on the sheet's today, every rate set (by grade and from-date),
+// and the form that sets one.
 @Component({
   selector: 'app-rates',
   template: `
@@ -27,22 +28,44 @@ import { GRADES, Session } from '../../core/session';
           [value]="pct()"
           (input)="pct.set($any($event.target).value); error.set(null)"
         />
+        <label for="rate-form-from">From (blank: always)</label>
+        <input
+          id="rate-form-from"
+          type="date"
+          data-testid="rate-form-from"
+          [value]="from()"
+          (input)="from.set($any($event.target).value); error.set(null)"
+        />
         <button type="submit" data-testid="rate-form-submit">Set rate</button>
         @if (error(); as err) {
           <p role="alert" data-testid="rate-form-error">{{ err }}</p>
         }
       </form>
       <table>
+        <caption>In force today</caption>
         <thead>
           <tr><th scope="col">Grade</th><th scope="col">Rate (%)</th></tr>
         </thead>
         <tbody>
           @for (r of current(); track r.grade) {
-            <tr [attr.data-testid]="r.rate === null ? null : 'rate-row-' + r.grade + '-start'">
+            <tr>
               <th scope="row">{{ r.grade }}</th>
-              <td [attr.data-testid]="'rate-current-' + r.grade">
-                @if (r.rate === null) {n/a} @else {<span data-testid="rate-pct">{{ r.rate }}</span>}
-              </td>
+              <td [attr.data-testid]="'rate-current-' + r.grade">{{ r.rate ?? 'n/a' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <table>
+        <caption>All rates</caption>
+        <thead>
+          <tr><th scope="col">Grade</th><th scope="col">From</th><th scope="col">Rate (%)</th></tr>
+        </thead>
+        <tbody>
+          @for (r of history(); track r.grade + '-' + (r.from ?? 'start')) {
+            <tr [attr.data-testid]="'rate-row-' + r.grade + '-' + (r.from ?? 'start')">
+              <th scope="row">{{ r.grade }}</th>
+              <td data-testid="rate-from">{{ r.from ?? 'always' }}</td>
+              <td data-testid="rate-pct">{{ r.rate }}</td>
             </tr>
           }
         </tbody>
@@ -53,21 +76,25 @@ import { GRADES, Session } from '../../core/session';
 export class Rates {
   private readonly session = inject(Session);
   protected readonly grades = GRADES;
-  /** Each grade with its rate, or null when the sheet has none for it. */
+  /** Each grade with its rate in force on the sheet's today, or null when none is. */
   protected readonly current = computed(() => {
     const rates = this.session.sheet()?.rates ?? [];
     return GRADES.map((grade) => ({ grade, rate: rates.find((r) => r.grade === grade)?.rate ?? null }));
   });
+  /** Every rate set on the sheet, by grade then from-date. */
+  protected readonly history = computed(() => this.session.sheet()?.rateHistory ?? []);
   protected readonly grade = signal<string>('A');
   protected readonly pct = signal('');
+  protected readonly from = signal('');
   protected readonly error = signal<string | null>(null);
 
   protected async save(event: Event): Promise<void> {
     event.preventDefault();
     this.error.set(null);
     try {
-      await this.session.setRate(this.grade(), this.pct());
+      await this.session.setRate(this.grade(), this.pct(), this.from());
       this.pct.set('');
+      this.from.set('');
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : String(e));
     }

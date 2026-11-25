@@ -29,10 +29,12 @@ export type ClaimAction = 'open' | 'settle' | 'void';
 
 const ACTION_STATUS: Record<ClaimAction, ClaimStatus> = { open: 'OPEN', settle: 'SETTLED', void: 'VOID' };
 
-/** A grade's rate on the sheet: a percent with two decimals. */
+/** A grade's rate on the sheet: a percent with two decimals, applying from a date (null: from the beginning). */
 export interface Rate {
   grade: Grade;
   rate: string;
+  /** yyyy-MM-dd, or null for a rate that applies from the beginning of time. */
+  from: string | null;
 }
 
 export interface Person {
@@ -62,10 +64,12 @@ export interface Sheet {
   people: Person[];
   /** Everyone's claimed added up, two decimals. */
   claimedTotal: string;
-  /** The rates set on the sheet, in grade order; a grade not listed has no rate. */
+  /** The rates in force on the sheet's today, in grade order; a grade not listed has none in force. */
   rates: Rate[];
   /** Everyone's due-total added up, skipping n/a, two decimals. */
   dueTotal: string;
+  /** Every rate set on the sheet, by grade then from-date (no from-date first). */
+  rateHistory: Rate[];
 }
 
 // Who is signed in and which sheet is active. Signing in is by name only (no password).
@@ -165,17 +169,23 @@ export class Session {
     );
   }
 
-  /** Set a grade's rate on the active sheet. Rejects with a message and changes nothing when refused. */
-  async setRate(grade: string, rate: string): Promise<void> {
+  /**
+   * Set a grade's rate from a date (blank: from the beginning) on the active sheet, replacing any rate of that
+   * grade and from-date. Rejects with a message and changes nothing when refused.
+   */
+  async setRate(grade: string, rate: string, from: string): Promise<void> {
     const sheet = this.requireSheet();
     const pct = rate.trim();
+    const fromDate = from.trim();
     if (!(GRADES as readonly string[]).includes(grade)) throw new Error('Choose a grade of A, B or C.');
     if (!pct) throw new Error('Enter a rate.');
     if (!/^\d+(\.\d{1,2})?$/.test(pct) || Number(pct) > 100) {
       throw new Error('A rate must be a percent from 0.00 to 100.00 with at most two decimals.');
     }
+    if (fromDate && !/^\d{4}-\d{2}-\d{2}$/.test(fromDate)) throw new Error('Enter a from-date as yyyy-mm-dd.');
     await this.putSheet(
-      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/rates`, { grade, rate: pct }, this.byUser()),
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/rates`, { grade, rate: pct, from: fromDate },
+        this.byUser()),
       'The rate could not be set.',
     );
   }

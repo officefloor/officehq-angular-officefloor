@@ -29,8 +29,10 @@ public class SheetAudit {
         record("PERSON_EDITED", sheetId, user, "name=" + name + " grade=" + grade);
     }
 
-    public void rateSet(String sheetId, String user, String grade, BigDecimal rate) {
-        record("RATE_SET", sheetId, user, "grade=" + grade + " rate=" + rate.setScale(2).toPlainString());
+    /** RATE_SET; {@code from=} is added only when the rate has a from-date. */
+    public void rateSet(String sheetId, String user, String grade, BigDecimal rate, LocalDate from) {
+        record("RATE_SET", sheetId, user, "grade=" + grade + " rate=" + rate.setScale(2).toPlainString()
+                + (from == null ? "" : " from=" + from));
     }
 
     public void claimAdded(String sheetId, String user, String person, BigDecimal amount, LocalDate date) {
