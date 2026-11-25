@@ -538,6 +538,8 @@ public class SheetRepository {
         Set<Long> frozen = new HashSet<>();
         Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
         Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
+        Set<Long> active = new HashSet<>();
+        LocalDate activeFrom = today.minusDays(29);
         DatedSettings settings = settings(sheetId);
         BigDecimal cap = settings.cap(today);
         LocalDate policyDate = policyDate(sheetId);
@@ -606,6 +608,9 @@ public class SheetRepository {
                         });
                     }
                     if (!deferred && counts(status, liveHeld)) {
+                        if (status.live() && !date.isBefore(activeFrom) && !date.isAfter(today)) {
+                            active.add(pid); // an OPEN or PENDING counting claim dated in the last 30 days
+                        }
                         claimed.merge(pid, amount, BigDecimal::add);
                         if (!NA.equals(due)) {
                             dueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
@@ -664,7 +669,8 @@ public class SheetRepository {
                             overdueSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
                             List.of(), BigDecimal.ZERO.setScale(2).toPlainString(),
                             List.copyOf(holds.getOrDefault(pid, List.of())), excess.toPlainString(),
-                            List.copyOf(periodDues), (Integer) rs.getObject("terms", Integer.class));
+                            List.copyOf(periodDues), (Integer) rs.getObject("terms", Integer.class),
+                            active.contains(pid));
                 }, sheetId);
         return withPatrons(sheetId, people);
     }
@@ -696,7 +702,7 @@ public class SheetRepository {
             result.add(new Person(p.id(), p.name(), p.grade(), p.claimed(), p.dueTotal(), p.claims(), p.version(),
                     p.statementCount(), p.statedTotal(), p.statementDate(), p.retired(), p.retiredFrom(), p.held(),
                     p.overdueCount(), p.overdueTotal(), List.copyOf(names), backing.toPlainString(), p.holds(),
-                    p.excess(), p.periodDues(), p.terms()));
+                    p.excess(), p.periodDues(), p.terms(), p.active()));
         }
         return result;
     }

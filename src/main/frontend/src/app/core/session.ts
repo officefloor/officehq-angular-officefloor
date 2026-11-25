@@ -139,6 +139,8 @@ export interface Person {
   /** Their due-total for each period of the sheet, in period order: the dues of their counting claims dated in it
    *  (n/a skipped); for a closed period the figure fixed when it was closed (0.00 for a person added later). */
   periodDues: PeriodDue[];
+  /** Whether they have an OPEN or PENDING counting claim dated within the 30 days up to and including the sheet's today. */
+  active: boolean;
 }
 
 /** A person's due-total for one period, two decimals. */

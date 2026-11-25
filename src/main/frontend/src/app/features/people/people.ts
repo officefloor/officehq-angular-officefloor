@@ -129,7 +129,7 @@ import { Claims } from './claims';
       @if (allPeople().length) {
         <table>
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Terms</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">Active</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of people(); track p.id) {
@@ -160,6 +160,9 @@ import { Claims } from './claims';
                 <td>
                   <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>
                   <span> from <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span></span>
+                </td>
+                <td>
+                  <span data-testid="person-active">{{ p.active ? 'yes' : 'no' }}</span>
                 </td>
                 <td>
                   <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
