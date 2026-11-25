@@ -39,7 +39,7 @@ import { Session } from '../../core/session';
       <table>
         <caption>All periods</caption>
         <thead>
-          <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due-total</th></tr>
+          <tr><th scope="col">Name</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Due-total</th><th scope="col">Closed</th><th scope="col">Actions</th></tr>
         </thead>
         <tbody>
           @for (p of periods(); track p.name) {
@@ -48,6 +48,16 @@ import { Session } from '../../core/session';
               <td data-testid="period-from">{{ p.from }}</td>
               <td data-testid="period-to">{{ p.to }}</td>
               <td data-testid="period-due-total">{{ p.dueTotal }}</td>
+              <td data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</td>
+              <td>
+                @if (!p.closed) {
+                  <button type="button" data-testid="period-close" (click)="close(p.name)"
+                    [attr.aria-label]="'Close period ' + p.name">Close</button>
+                }
+                @if (rowErrors()[p.name]; as err) {
+                  <p role="alert" data-testid="period-error">{{ err }}</p>
+                }
+              </td>
             </tr>
           }
         </tbody>
@@ -64,6 +74,22 @@ export class Periods {
   protected readonly error = signal<string | null>(null);
   /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
   private busy = false;
+
+  /** The error of the last refused action on each period, by name. */
+  protected readonly rowErrors = signal<Record<string, string>>({});
+
+  protected async close(name: string): Promise<void> {
+    this.rowErrors.update((errs) => {
+      const { [name]: _, ...rest } = errs;
+      return rest;
+    });
+    try {
+      await this.session.closePeriod(name);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [name]: message }));
+    }
+  }
 
   protected async save(event: Event): Promise<void> {
     event.preventDefault();

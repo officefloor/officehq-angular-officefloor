@@ -62,14 +62,15 @@ public class SheetRepository {
                     }
                 }
             }
-            periods.add(new Period(sp.name(), sp.from().toString(), sp.to().toString(), sum.toPlainString()));
+            String due = sp.closedTotal() != null ? sp.closedTotal().setScale(2).toPlainString() : sum.toPlainString();
+            periods.add(new Period(sp.name(), sp.from().toString(), sp.to().toString(), due, sp.closed()));
         }
         return new Sheet(id, today.toString(), people, total.toPlainString(), rates.current(today),
                 dueTotal.toPlainString(), rates.all(), periods);
     }
 
     /** A period as stored. */
-    public record StoredPeriod(String name, LocalDate from, LocalDate to) {
+    public record StoredPeriod(String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal) {
         boolean contains(LocalDate date) {
             return !date.isBefore(from) && !date.isAfter(to);
         }
@@ -77,9 +78,26 @@ public class SheetRepository {
 
     /** The periods of the sheet, in from-date order. */
     public List<StoredPeriod> periods(String sheetId) {
-        return jdbc.query("SELECT name, from_date, to_date FROM period WHERE sheet_id = ? ORDER BY from_date",
+        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ?"
+                + " ORDER BY from_date",
                 (rs, n) -> new StoredPeriod(rs.getString("name"), rs.getDate("from_date").toLocalDate(),
-                        rs.getDate("to_date").toLocalDate()), sheetId);
+                        rs.getDate("to_date").toLocalDate(), rs.getBoolean("closed"), rs.getBigDecimal("closed_total")),
+                sheetId);
+    }
+
+    /** Close a period of the sheet, fixing its due-total. */
+    public void closePeriod(String sheetId, String name, BigDecimal total) {
+        jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name = ?",
+                total, sheetId, name);
+    }
+
+    /** Refuse when the date lies inside a closed period of the sheet. */
+    public void checkOpenPeriod(String sheetId, LocalDate date) throws ClosedPeriodException {
+        List<String> names = jdbc.queryForList("SELECT name FROM period WHERE sheet_id = ? AND closed"
+                + " AND from_date <= ? AND to_date >= ?", String.class, sheetId, Date.valueOf(date), Date.valueOf(date));
+        if (!names.isEmpty()) {
+            throw new ClosedPeriodException(names.get(0));
+        }
     }
 
     /** Lock the sheet's row until the transaction ends. */

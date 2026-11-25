@@ -11,7 +11,8 @@ public class ApplyClaimStatus {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @Val ClaimStatus status, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit,
             SheetRepository repository, Out<Sheet> sheet)
-            throws InvalidSheetIdException, ClaimNotFoundException, InvalidClaimStatusException {
+            throws InvalidSheetIdException, ClaimNotFoundException, InvalidClaimStatusException,
+            ClosedPeriodException {
         String id = SheetIds.valid(sheetId);
         Sheet before = repository.find(id);
         long cid = Ids.parse(claimId);
@@ -19,6 +20,7 @@ public class ApplyClaimStatus {
         if (current == null) {
             throw new ClaimNotFoundException("No such claim on this sheet");
         }
+        repository.checkOpenPeriod(id, repository.claim(id, cid).date());
         String by = user == null ? "" : user.trim();
         if (status == ClaimStatus.SETTLED && current == ClaimStatus.OPEN) {
             String openedBy = repository.claim(id, cid).openedBy();

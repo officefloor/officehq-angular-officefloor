@@ -52,6 +52,8 @@ export interface Period {
   to: string;
   /** The dues of the counting claims dated in the period added up (n/a skipped), two decimals. */
   dueTotal: string;
+  /** Closed: its due-total is fixed and no claim dated in it can be added, edited, opened, settled or voided. */
+  closed: boolean;
 }
 
 export interface Person {
@@ -258,6 +260,16 @@ export class Session {
     await this.putSheet(
       this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods`, body, this.byUser()),
       'The period could not be added.',
+    );
+  }
+
+  /** Close a period of the active sheet, fixing its due-total. Rejects with a message and changes nothing when refused. */
+  async closePeriod(name: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/close`, {},
+        this.byUser()),
+      'The period could not be closed.',
     );
   }
 

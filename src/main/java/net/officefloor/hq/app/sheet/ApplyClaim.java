@@ -10,12 +10,16 @@ import net.officefloor.web.HttpHeaderParameter;
 public class ApplyClaim {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @Val ValidClaim claim, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository, Out<Sheet> sheet)
-            throws InvalidSheetIdException, ClaimNotFoundException {
+            throws InvalidSheetIdException, ClaimNotFoundException, ClosedPeriodException {
         String id = SheetIds.valid(sheetId);
         Sheet before = repository.find(id);
         long cid = Ids.parse(claimId);
         LocalDate today = repository.today(id);
         LocalDate date = claim.date() == null ? today : claim.date();
+        if (today != null && cid >= 0 && repository.claimStatus(id, cid) != null) {
+            repository.checkOpenPeriod(id, repository.claim(id, cid).date());
+            repository.checkOpenPeriod(id, date);
+        }
         if (today == null || cid < 0 || !repository.updateClaim(id, cid, claim.amount(), date, claim.note())) {
             throw new ClaimNotFoundException("No such claim on this sheet");
         }

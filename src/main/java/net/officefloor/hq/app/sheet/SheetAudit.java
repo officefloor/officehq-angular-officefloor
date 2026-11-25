@@ -41,6 +41,10 @@ public class SheetAudit {
         record("PERIOD_ADDED", sheetId, user, "period=" + name + " from=" + from + " to=" + to);
     }
 
+    public void periodClosed(String sheetId, String user, String name, String total) {
+        record("PERIOD_CLOSED", sheetId, user, "period=" + name + " total=" + total);
+    }
+
     public void claimAdded(String sheetId, String user, String person, BigDecimal amount, LocalDate date) {
         record("CLAIM_ADDED", sheetId, user, claimFields(person, amount, date));
     }

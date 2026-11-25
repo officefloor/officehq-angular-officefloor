@@ -1,0 +1,7 @@
+# Close a period of a sheet, fixing its due-total. A missing or already closed period is a 400.
+close:
+  class: net.officefloor.hq.app.sheet.ClosePeriod
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
