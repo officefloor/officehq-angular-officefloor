@@ -1,0 +1,81 @@
+diff --git a/src/main/frontend/src/app/features/summary/due-totals.ts b/src/main/frontend/src/app/features/summary/due-totals.ts
+index 98763c34..624b23a9 100644
+--- a/src/main/frontend/src/app/features/summary/due-totals.ts
++++ b/src/main/frontend/src/app/features/summary/due-totals.ts
+@@ -153,6 +153,44 @@ export class DueTotals {
+     return money(this.byPeriodPersonLive().get(p.name)?.get(personId) ?? 0);
+   }
+ 
++  /** Each period's classic due-total in cents: the due figures (as shown now) of the claims whose
++   *  due-by falls in it and that count by their status now (OPEN, PENDING or SETTLED); a claim with
++   *  no figure adds nothing. Every period has an entry (0 with none). */
++  readonly byPeriodClassic = computed(() => {
++    const periods = this.periods.list();
++    const rates = this.rates.chain();
++    const floor = this.settings.floorOn();
++    const late = this.settings.late();
++    const people = new Map(this.people.list().map((p) => [p.id, p]));
++    const held = this.people.holdsById();
++    const retired = this.people.retiredById();
++    const today = this.session.today();
++    const out = new Map<string, number>(periods.map((p) => [p.name, 0]));
++    for (const c of this.claims.list()) {
++      const period = periodOf(periods, c.dueBy);
++      const person = people.get(c.personId);
++      if (!period || person === undefined) continue;
++      if (!counts(c, held, today, retired)) continue;
++      const cents = claimDueCents(c, gradeOn(person, c.date), rates, floor, late);
++      if (cents !== undefined) out.set(period.name, (out.get(period.name) ?? 0) + cents);
++    }
++    return out;
++  });
++
++  /** The classic due-total a period shows: the total fixed when it was closed or soft-closed, else
++   *  its classic live total. */
++  periodClassicShown(p: Period): string {
++    return fixed(p) && p.closedTotal !== null ? p.closedTotal : money(this.byPeriodClassic().get(p.name) ?? 0);
++  }
++
++  /** The sheet's classic due-total in cents: everyone's due-total added up, skipping those shown as
++   *  n/a, with no trimming. */
++  readonly sheetClassicCents = computed(() => {
++    let sum = 0;
++    for (const v of this.byPerson().values()) if (v !== null) sum += v;
++    return sum;
++  });
++
+   /** The sheet's due-total in cents: everyone's due-total added up, skipping those shown as n/a,
+    *  trimmed (see {@link trimmedSum}). */
+   readonly sheetDueCents = computed(() => {
+diff --git a/src/main/frontend/src/app/features/summary/summary-panel.ts b/src/main/frontend/src/app/features/summary/summary-panel.ts
+index 5e48b177..1f82f239 100644
+--- a/src/main/frontend/src/app/features/summary/summary-panel.ts
++++ b/src/main/frontend/src/app/features/summary/summary-panel.ts
+@@ -126,6 +126,27 @@ import { VoidReasons } from '../settings/void-reasons';
+         </table>
+       }
+     </section>
++    <section aria-labelledby="classic-summary-heading" data-testid="classic-summary">
++      <h2 id="classic-summary-heading">Classic summary</h2>
++      <table>
++        <caption>By period (claims counted by their status now)</caption>
++        <thead>
++          <tr>
++            <th scope="col">Period</th>
++            <th scope="col">Due total</th>
++          </tr>
++        </thead>
++        <tbody>
++          @for (p of periods.list(); track p.name) {
++            <tr>
++              <th scope="row">{{ p.name }}</th>
++              <td [attr.data-testid]="'classic-period-' + p.name + '-due-total'">{{ dueTotals.periodClassicShown(p) }}</td>
++            </tr>
++          }
++        </tbody>
++      </table>
++      <p>Sheet due total (not trimmed): <span data-testid="classic-due-total">{{ money(dueTotals.sheetClassicCents()) }}</span></p>
++    </section>
+   `,
+ })
+ export class SummaryPanel {
