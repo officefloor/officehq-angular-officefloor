@@ -76,7 +76,8 @@ public class Rollup {
             long overdue = 0;
             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
                 if (!counts(c, p, today)) continue;
-                claimed += Dues.cents(c.amount());
+                // claimed leaves out corrections; their due still counts
+                if (c.corrects() == null) claimed += Dues.cents(c.amount());
                 Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
                 if (cents != null && overdue(c, p.gradeOn(c.date()), dated, today)) overdue += cents;
                 if (cents == null) continue;

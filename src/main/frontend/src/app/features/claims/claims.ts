@@ -217,17 +217,17 @@ export class Claims {
     return out;
   });
 
-  /** Each person's claimed, in cents (OPEN, PENDING and SETTLED claims only). */
+  /** Each person's claimed, in cents (OPEN, PENDING and SETTLED claims only; corrections left out). */
   readonly claimedCents = computed(() => {
     const out = new Map<number, number>();
     const held = this.people.holdsById();
     const today = this.session.today();
-    for (const c of this.list()) if (counts(c, held, today, this.people.retiredById())) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
+    for (const c of this.list()) if (!c.corrects && counts(c, held, today, this.people.retiredById())) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
     return out;
   });
 
   readonly totalCents = computed(() =>
-    this.list().reduce((n, c) => (counts(c, this.people.holdsById(), this.session.today(), this.people.retiredById()) ? n + toCents(c.amount) : n), 0),
+    this.list().reduce((n, c) => (!c.corrects && counts(c, this.people.holdsById(), this.session.today(), this.people.retiredById()) ? n + toCents(c.amount) : n), 0),
   );
 
   constructor() {
