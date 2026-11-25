@@ -1,0 +1,11 @@
+# Quick-add a DRAFT claim by person name, adding the person (grade A) when not on the sheet. Validate the body
+# first; the build is one transaction, so a refused claim leaves no new person behind.
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateQuickAdd
+  next: build
+build:
+  class: net.officefloor.hq.app.sheet.BuildQuickAdd
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

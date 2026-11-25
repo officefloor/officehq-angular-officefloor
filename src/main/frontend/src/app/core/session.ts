@@ -204,6 +204,22 @@ export class Session {
     );
   }
 
+  /**
+   * Quick-add a DRAFT claim of `amount`, dated the sheet's today with an empty note, to the person named `name`,
+   * adding them with grade A when not on the sheet. One change: rejects with a message and changes nothing when
+   * refused.
+   */
+  async quickAdd(name: string, amount: string): Promise<void> {
+    const sheet = this.requireSheet();
+    checkPerson(name, 'A');
+    const body = checkClaim({ amount, date: '', note: '' });
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/quick-add`,
+        { name: name.trim(), amount: body.amount }, this.byUser()),
+      'The claim could not be added.',
+    );
+  }
+
   /** Change a claim of the active sheet. Rejects with a message and changes nothing when refused. */
   async updateClaim(claimId: number, claim: ClaimInput): Promise<void> {
     const sheet = this.requireSheet();

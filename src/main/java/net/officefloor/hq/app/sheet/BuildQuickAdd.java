@@ -1,0 +1,50 @@
+package net.officefloor.hq.app.sheet;
+
+import java.time.LocalDate;
+import net.officefloor.plugin.variable.Out;
+import net.officefloor.plugin.variable.Val;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.web.bind.annotation.PathVariable;
+import net.officefloor.web.HttpHeaderParameter;
+
+/**
+ * Adds a DRAFT claim of the validated amount, dated the sheet's today with an empty note, to the person of the sheet
+ * with the given name (ignoring case), first adding that person with grade A when the sheet has none. One change:
+ * every check is made before anything is stored, and the audit is written only once all of it is stored.
+ */
+public class BuildQuickAdd {
+    private static final String GRADE = "A";
+
+    public void build(@PathVariable("sheetId") String sheetId, @Val ValidQuickAdd quickAdd,
+            @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
+            Out<Sheet> sheet) throws InvalidSheetIdException, InvalidPersonException, ClosedPeriodException {
+        String id = SheetIds.valid(sheetId);
+        repository.ensure(id);
+        repository.lockSheet(id); // two quick-adds of one new name at once add the person once
+        Sheet before = repository.find(id);
+        LocalDate today = repository.today(id);
+        repository.checkOpenPeriod(id, today);
+        Long pid = repository.personIdByName(id, quickAdd.name());
+        Sheet mid = before;
+        boolean added = pid == null;
+        if (added) {
+            try {
+                repository.addPerson(id, quickAdd.name(), GRADE);
+            } catch (DuplicateKeyException e) {
+                throw new InvalidPersonException("That name is already in use on this sheet");
+            }
+            pid = repository.personIdByName(id, quickAdd.name());
+            mid = repository.find(id);
+        }
+        repository.addClaim(id, pid, quickAdd.amount(), today, "");
+        String name = repository.personName(id, pid);
+        Sheet after = repository.find(id);
+        if (added) {
+            audit.personAdded(id, user, name, GRADE);
+            audit.rollup(id, user, before, mid);
+        }
+        audit.claimAdded(id, user, name, quickAdd.amount(), today);
+        audit.rollup(id, user, mid, after);
+        sheet.set(after);
+    }
+}

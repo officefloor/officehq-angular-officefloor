@@ -337,6 +337,13 @@ public class SheetRepository {
         return n != null && n > 0;
     }
 
+    /** The id of the person of the sheet with this name, ignoring case; null when none has it. */
+    public Long personIdByName(String sheetId, String name) {
+        List<Long> ids = jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
+                Long.class, sheetId, name);
+        return ids.isEmpty() ? null : ids.get(0);
+    }
+
     public void addPerson(String sheetId, String name, String grade) {
         jdbc.update("INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)", sheetId, name, grade);
     }

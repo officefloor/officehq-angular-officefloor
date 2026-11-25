@@ -39,6 +39,27 @@ import { Claims } from './claims';
           <p role="alert" data-testid="person-form-error">{{ err }}</p>
         }
       </form>
+      <form (submit)="quickAdd($event)" aria-label="Quick-add a claim">
+        <label for="quick-name">Name</label>
+        <input
+          id="quick-name"
+          data-testid="quick-name"
+          [value]="quickName()"
+          (input)="quickName.set($any($event.target).value); quickError.set(null)"
+        />
+        <label for="quick-amount">Amount</label>
+        <input
+          id="quick-amount"
+          data-testid="quick-amount"
+          inputmode="decimal"
+          [value]="quickAmount()"
+          (input)="quickAmount.set($any($event.target).value); quickError.set(null)"
+        />
+        <button type="submit" data-testid="quick-submit">Quick-add claim</button>
+        @if (quickError(); as err) {
+          <p role="alert" data-testid="quick-error">{{ err }}</p>
+        }
+      </form>
       @if (people().length) {
         <table>
           <thead>
@@ -97,6 +118,28 @@ export class People {
   private version = 0;
   /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
   private busy = false;
+
+  protected readonly quickName = signal('');
+  protected readonly quickAmount = signal('');
+  protected readonly quickError = signal<string | null>(null);
+  /** A quick-add is waiting for its answer; a second submit meanwhile is ignored. */
+  private quickBusy = false;
+
+  protected async quickAdd(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.quickBusy) return;
+    this.quickBusy = true;
+    this.quickError.set(null);
+    try {
+      await this.session.quickAdd(this.quickName(), this.quickAmount());
+      this.quickName.set('');
+      this.quickAmount.set('');
+    } catch (e) {
+      this.quickError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.quickBusy = false;
+    }
+  }
 
   /** The error of the last refused action on each person's row, by person id. */
   protected readonly rowErrors = signal<Record<number, string>>({});
