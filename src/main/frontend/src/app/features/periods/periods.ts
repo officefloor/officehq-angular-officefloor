@@ -1,3 +1,4 @@
+import { SheetReads } from '../../core/sheet-reads';
 import { HttpClient } from '@angular/common/http';
 import { Injectable, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
@@ -45,6 +46,7 @@ export function fiscalYearOf(date: string, startMonth: number): string {
 export class Periods {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  private readonly reads = inject(SheetReads);
   private seq = 0;
 
   readonly list = signal<Period[]>([]);
@@ -53,7 +55,7 @@ export class Periods {
     effect(() => {
       const id = this.session.sheetId();
       this.session.loads();
-      void this.reload(id);
+      void this.reads.track(this.reload(id));
     });
   }
 

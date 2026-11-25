@@ -1,3 +1,4 @@
+import { SheetReads } from '../../core/sheet-reads';
 import { Component, inject, signal } from '@angular/core';
 import { csvField, downloadCsv } from '../../core/csv';
 import { errorMessage } from '../../core/session';
@@ -30,6 +31,7 @@ import { Pools } from './pools';
 })
 export class PoolPanel {
   protected readonly pools = inject(Pools);
+  private readonly reads = inject(SheetReads);
   protected readonly name = signal('');
   protected readonly error = signal('');
   protected readonly busy = signal(false);
@@ -40,8 +42,10 @@ export class PoolPanel {
   }
 
   /** Download the pools as CSV, re-read first so cuts are current: one line per member, pools and
-   *  members in the order added, a member pool as pool:<name>, the cut as shown (empty when none). */
+   *  members in the order added, a member pool as pool:<name>, the cut as shown (empty when none);
+   *  while an as-of date is set, the pools and cuts are those as of it. */
   protected async exportCsv(): Promise<void> {
+    await this.reads.settled();
     await this.pools.reload();
     const lines = ['pool,member,share,cut'];
     for (const p of this.pools.list()) {

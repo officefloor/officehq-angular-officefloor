@@ -1,3 +1,4 @@
+import { SheetReads } from '../../core/sheet-reads';
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
@@ -187,6 +188,7 @@ export function claimDueCents(c: Claim, grade: string, rates: RateChain, floorOn
 export class Rates {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  private readonly reads = inject(SheetReads);
   private readonly settings = inject(Settings);
   private seq = 0;
 
@@ -219,7 +221,7 @@ export class Rates {
     effect(() => {
       const id = this.session.sheetId();
       this.session.loads();
-      void this.reload(id);
+      void this.reads.track(this.reload(id));
     });
     // The ancestors' rates are re-read on every load and whenever the parent sheet changes.
     effect(() => {
@@ -232,7 +234,7 @@ export class Rates {
         this.inherited.set([]);
         return;
       }
-      void this.reloadInherited(id);
+      void this.reads.track(this.reloadInherited(id));
     });
   }
 

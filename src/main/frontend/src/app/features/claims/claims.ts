@@ -1,3 +1,4 @@
+import { SheetReads } from '../../core/sheet-reads';
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
@@ -192,6 +193,7 @@ export function money(cents: number): string {
 export class Claims {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  private readonly reads = inject(SheetReads);
   private readonly people = inject(People);
   private seq = 0;
 
@@ -237,7 +239,7 @@ export class Claims {
     effect(() => {
       const id = this.session.sheetId();
       this.session.loads();
-      void this.reload(id);
+      void this.reads.track(this.reload(id));
     });
   }
 

@@ -1,3 +1,4 @@
+import { SheetReads } from '../../core/sheet-reads';
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
@@ -102,6 +103,7 @@ function cents(two: string): number {
 export class Settings {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  private readonly reads = inject(SheetReads);
   private seq = 0;
 
   /** Every value recorded per dated key; null until read. */
@@ -237,7 +239,7 @@ export class Settings {
     effect(() => {
       const id = this.session.sheetId();
       this.session.loads();
-      void this.reload(id);
+      void this.reads.track(this.reload(id));
     });
   }
 

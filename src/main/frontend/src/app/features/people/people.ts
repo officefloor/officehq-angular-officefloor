@@ -1,3 +1,4 @@
+import { SheetReads } from '../../core/sheet-reads';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
@@ -100,6 +101,7 @@ export class PersonConflict extends Error {
 export class People {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  private readonly reads = inject(SheetReads);
   private seq = 0;
 
   readonly list = signal<Person[]>([]);
@@ -121,7 +123,7 @@ export class People {
     effect(() => {
       const id = this.session.sheetId();
       this.session.loads();
-      void this.reload(id);
+      void this.reads.track(this.reload(id));
     });
   }
 

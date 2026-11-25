@@ -35,6 +35,12 @@ public class PoolStore {
     /** The sheet's pools as {@link #list(String)}, with membership dates and holds judged on
      *  {@code on} (the as-of date shown) instead of the sheet's today; null for the sheet's today. */
     public List<Pool> list(String sheetId, java.time.LocalDate on) {
+        return list(sheetId, on, pot(sheetId));
+    }
+
+    /** The sheet's pools as {@link #list(String, java.time.LocalDate)}, split from {@code sheetPot}
+     *  (two decimals; null for none) in place of the pot set now: the pot as it stood on the as-of date. */
+    public List<Pool> list(String sheetId, java.time.LocalDate on, BigDecimal sheetPot) {
         Map<Long, String> names = new LinkedHashMap<>();
         jdbc.query("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id",
                 rs -> {
@@ -69,7 +75,6 @@ public class PoolStore {
                     }
                     members.computeIfAbsent(poolId, k -> new ArrayList<>()).add(m);
                 }, sheetId);
-        BigDecimal sheetPot = pot(sheetId);
         Set<Long> held = held(sheetId, today);
         Map<Long, String> totals = new HashMap<>();
         Map<Long, List<PoolMember>> split = new HashMap<>();

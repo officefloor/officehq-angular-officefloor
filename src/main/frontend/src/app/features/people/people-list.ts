@@ -1,3 +1,4 @@
+import { SheetReads } from '../../core/sheet-reads';
 import { FigPipe } from '../../core/locale';
 import { csvField, downloadCsv } from '../../core/csv';
 import { Component, computed, inject, signal } from '@angular/core';
@@ -1105,8 +1106,10 @@ export class PeopleList {
   }
 
   /** Download everyone (retired included), in list order, as CSV: name, grade in force today,
-   *  retired-from date or nothing, and due-total as shown. */
-  protected exportCsv(): void {
+   *  retired-from date or nothing, and due-total as shown; taken once the sheet's reads have
+   *  settled, so while an as-of date is set the figures are the as-of ones. */
+  protected async exportCsv(): Promise<void> {
+    await this.reads.settled();
     const lines = ['name,grade,retired-from,due-total'];
     for (const p of this.people.list()) {
       lines.push([p.name, this.gradeToday(p), p.retiredFrom ?? '', this.dueTotal(p.id)].map(csvField).join(','));
@@ -1116,10 +1119,13 @@ export class PeopleList {
 
   private readonly rates = inject(Rates);
   private readonly settings = inject(Settings);
+  private readonly reads = inject(SheetReads);
 
   /** Download every claim as CSV: people in list order (retired included), each person's claims
-   *  oldest first, with number, date, amount, due, status and period as the screen shows them. */
-  protected exportClaims(): void {
+   *  oldest first, with number, date, amount, due, status and period as the screen shows them;
+   *  taken once the sheet's reads have settled, so while an as-of date is set they are as of it. */
+  protected async exportClaims(): Promise<void> {
+    await this.reads.settled();
     const lines = ['person,number,date,amount,due,status,period'];
     const byPerson = this.claims.byPerson();
     const chain = this.rates.chain();

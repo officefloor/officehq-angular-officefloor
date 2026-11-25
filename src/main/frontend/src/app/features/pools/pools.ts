@@ -1,3 +1,4 @@
+import { SheetReads } from '../../core/sheet-reads';
 import { HttpClient } from '@angular/common/http';
 import { Injectable, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
@@ -35,6 +36,7 @@ export interface Pool {
 export class Pools {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  private readonly reads = inject(SheetReads);
   private seq = 0;
 
   readonly list = signal<Pool[]>([]);
@@ -44,7 +46,7 @@ export class Pools {
       const id = this.session.sheetId();
       this.session.loads();
       this.list.set([]);
-      void this.reload(id);
+      void this.reads.track(this.reload(id));
     });
   }
 
