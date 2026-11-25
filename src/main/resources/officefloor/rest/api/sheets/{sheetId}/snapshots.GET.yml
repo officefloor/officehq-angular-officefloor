@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/snapshots: every person's snapshot lines, oldest first.
+list:
+  class: net.officefloor.hq.app.snapshot.ListSnapshots
+  govern: [ readonly-transaction ]

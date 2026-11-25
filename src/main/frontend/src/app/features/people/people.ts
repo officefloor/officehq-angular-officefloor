@@ -61,6 +61,13 @@ export interface Person {
   tags?: string[];
 }
 
+/** One snapshot line of a person: the day being left (yyyy-mm-dd) and their due-total on it. */
+export interface PersonSnapshot {
+  personId: number;
+  day: string;
+  dueTotal: string;
+}
+
 /** A past retirement: from the date retired from to the day unretired (yyyy-mm-dd). */
 export interface Retirement {
   from: string;
@@ -101,6 +108,8 @@ export class People {
   /** Each person's retirement date (yyyy-mm-dd; null when not retired), by id: from the day the sheet's
    *  today reaches it, their OPEN and PENDING claims, unless bound by a statement, count in no live total. */
   readonly retiredById = computed(() => new Map(this.list().map((p) => [p.id, p.retiredFrom] as const)));
+  /** Each person's snapshot lines, oldest first, by person id. */
+  readonly snapshots = signal<ReadonlyMap<number, PersonSnapshot[]>>(new Map());
   /** The ids of the people the signed-in user watches on the active sheet. */
   readonly watched = signal<ReadonlySet<number>>(new Set());
   /** Whether retired people are listed; off when the screen opens, kept across sheet loads. */
@@ -124,20 +133,23 @@ export class People {
     const seq = ++this.seq;
     this.list.set([]);
     this.watched.set(new Set());
+    this.snapshots.set(new Map());
     this.selected.set(new Set());
     if (!sheet) return;
     try {
-      const [people, watched] = await Promise.all([
+      const [people, watched, snapshots] = await Promise.all([
         firstValueFrom(this.http.get<Person[]>(this.url(sheet))),
         firstValueFrom(
           this.http.get<number[]>(`/api/sheets/${encodeURIComponent(sheet)}/watches`, {
             params: { user: this.session.user() ?? '' },
           }),
         ),
+        this.fetchSnapshots(sheet),
       ]);
       if (seq === this.seq) {
         this.list.set(people);
         this.watched.set(new Set(watched));
+        this.snapshots.set(snapshots);
       }
     } catch {
       /* the list stays empty; the next load tries again */
@@ -268,13 +280,31 @@ export class People {
   /** Re-read the sheet's people without clearing the list first. */
   async refetch(sheet: string): Promise<void> {
     const seq = ++this.seq;
-    const people = await firstValueFrom(this.http.get<Person[]>(this.url(sheet)));
+    const [people, snapshots] = await Promise.all([
+      firstValueFrom(this.http.get<Person[]>(this.url(sheet))),
+      this.fetchSnapshots(sheet),
+    ]);
     if (seq === this.seq && this.session.sheetId() === sheet) {
       this.list.set(people);
+      this.snapshots.set(snapshots);
       const ids = new Set(people.map((p) => p.id));
       this.watched.update((w) => new Set([...w].filter((id) => ids.has(id))));
       this.selected.update((w) => new Set([...w].filter((id) => ids.has(id))));
     }
+  }
+
+  /** The sheet's snapshot lines, oldest first, grouped by person id. */
+  private async fetchSnapshots(sheet: string): Promise<Map<number, PersonSnapshot[]>> {
+    const lines = await firstValueFrom(
+      this.http.get<PersonSnapshot[]>(`/api/sheets/${encodeURIComponent(sheet)}/snapshots`),
+    );
+    const byPerson = new Map<number, PersonSnapshot[]>();
+    for (const s of lines) {
+      const list = byPerson.get(s.personId) ?? [];
+      list.push(s);
+      byPerson.set(s.personId, list);
+    }
+    return byPerson;
   }
 
   /** Add an alias to the person. */

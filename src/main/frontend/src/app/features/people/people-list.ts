@@ -80,6 +80,7 @@ import { Session, errorMessage } from '../../core/session';
             <th scope="col">Retired</th>
             <th scope="col">Retired from</th>
             <th scope="col">Past retirements</th>
+            <th scope="col">Snapshots</th>
             <th scope="col">On hold</th>
             <th scope="col">Overdue</th>
             <th scope="col">Overdue total</th>
@@ -146,6 +147,15 @@ import { Session, errorMessage } from '../../core/session';
                   <ul class="retirements">
                     @for (r of p.retirements; track $index) {
                       <li data-testid="person-retirement-line">{{ r.from }} to {{ r.to }}</li>
+                    }
+                  </ul>
+                }
+              </td>
+              <td>
+                @if (people.snapshots().get(p.id); as lines) {
+                  <ul class="snapshots">
+                    @for (s of lines; track $index) {
+                      <li data-testid="person-snapshot-line">{{ s.day }} {{ s.dueTotal }}</li>
                     }
                   </ul>
                 }

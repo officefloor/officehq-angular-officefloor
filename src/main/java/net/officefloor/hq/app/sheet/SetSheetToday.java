@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class SetSheetToday {
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SheetTodayRequest request,
             SheetStore store, Rollup rollup, SettingsStore roles, PeriodCloser closer, ClaimStore claims, Audit audit,
+            net.officefloor.hq.app.snapshot.SnapshotStore snapshots,
             ObjectResponse<Sheet> response) throws InvalidSheetException {
         String id = sheetId == null ? "" : sheetId.trim();
         String by = request == null || request.user() == null ? "" : request.user().trim();
@@ -37,8 +38,11 @@ public class SetSheetToday {
         // One SNAPSHOT per person, in list order, of the due-total on the day being left; written while
         // the sheet is still on that day, so a delegation covering it is carried (for=) on each line.
         if (!date.equals(was))
-            for (Rollup.Figures f : before.people().values())
+            for (java.util.Map.Entry<Long, Rollup.Figures> e : before.people().entrySet()) {
+                Rollup.Figures f = e.getValue();
                 audit.change("SNAPSHOT", id, by, "name=" + f.name(), "due-total=" + f.dueTotal());
+                snapshots.add(id, e.getKey(), was, f.dueTotal(), by);
+            }
         Sheet sheet = store.setToday(id, date);
         if (sheet == null) throw new InvalidSheetException("Load the sheet first.");
         // A changed today releases every claim editor's lock on the sheet.

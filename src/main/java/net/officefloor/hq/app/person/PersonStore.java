@@ -511,6 +511,7 @@ public class PersonStore {
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", fromId);
         joinStatements(sheetId, fromId, sheetId, intoId);
         // dropped with the merged person
+        jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", sheetId, fromId);
@@ -737,6 +738,7 @@ public class PersonStore {
         jdbc.update("DELETE FROM pool_member WHERE person_id = ?", personId);
         jdbc.update("DELETE FROM period_person_total WHERE person_id = ?", personId);
         joinStatements(from, personId, to, newId);
+        jdbc.update("DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?", from, personId);
         jdbc.update("DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?", from, personId);
         jdbc.update("DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?", from, personId);
         jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?", from, personId);
