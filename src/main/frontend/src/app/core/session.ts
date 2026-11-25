@@ -173,7 +173,7 @@ export interface Sheet {
   claimedTotal: string;
   /** The rates in force on the sheet's today, in grade order; a grade not listed has none in force. */
   rates: Rate[];
-  /** Everyone's due-total added up, skipping n/a, two decimals. */
+  /** Everyone's due-total added up, skipping n/a, two decimals; with three or more figures the highest and lowest are left out. */
   dueTotal: string;
   /** Every rate set on the sheet, by grade then from-date (no from-date first). */
   rateHistory: Rate[];
@@ -193,7 +193,7 @@ export interface Sheet {
   gradeTerms: Partial<Record<Grade, number>>;
   /** Everyone's overdue count added up. */
   overdueCount: number;
-  /** Everyone's overdue-total added up, two decimals. */
+  /** Everyone's overdue-total added up, two decimals; with three or more people the highest and lowest are left out. */
   overdueTotal: string;
   /** The late percent, two decimals (0.00 unless changed): an overdue claim's due gains it of its figure every full 30 days. */
   latePct: string;

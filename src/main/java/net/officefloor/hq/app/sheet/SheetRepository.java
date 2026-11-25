@@ -35,6 +35,23 @@ public class SheetRepository {
         return dates.isEmpty() ? null : dates.get(0).toLocalDate();
     }
 
+    /**
+     * The figures added up, two decimals; with three or more figures the single highest and the single lowest
+     * are left out.
+     */
+    static BigDecimal trimmedSum(List<BigDecimal> figures) {
+        BigDecimal sum = BigDecimal.ZERO.setScale(2);
+        for (BigDecimal f : figures) {
+            sum = sum.add(f);
+        }
+        if (figures.size() >= 3) {
+            BigDecimal max = figures.stream().max(BigDecimal::compareTo).orElseThrow();
+            BigDecimal min = figures.stream().min(BigDecimal::compareTo).orElseThrow();
+            sum = sum.subtract(max).subtract(min);
+        }
+        return sum.setScale(2);
+    }
+
     /** Load the sheet as stored, or null when it does not exist. */
     public Sheet find(String id) {
         LocalDate today = today(id);
@@ -45,17 +62,19 @@ public class SheetRepository {
         List<StoredPeriod> stored = periods(id);
         List<Person> people = people(id, rates, today, stored);
         BigDecimal total = BigDecimal.ZERO.setScale(2);
-        BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
         int overdueCount = 0;
-        BigDecimal overdueTotal = BigDecimal.ZERO.setScale(2);
+        List<BigDecimal> dueFigures = new ArrayList<>();
+        List<BigDecimal> overdueFigures = new ArrayList<>();
         for (Person p : people) {
             overdueCount += p.overdueCount();
-            overdueTotal = overdueTotal.add(new BigDecimal(p.overdueTotal()));
+            overdueFigures.add(new BigDecimal(p.overdueTotal()));
             total = total.add(new BigDecimal(p.claimed()));
             if (!NA.equals(p.dueTotal())) {
-                dueTotal = dueTotal.add(new BigDecimal(p.dueTotal()));
+                dueFigures.add(new BigDecimal(p.dueTotal()));
             }
         }
+        BigDecimal dueTotal = trimmedSum(dueFigures);
+        BigDecimal overdueTotal = trimmedSum(overdueFigures);
         List<Period> periods = new ArrayList<>();
         for (StoredPeriod sp : stored) {
             // the period's due-total is always the sum of the people's figures for it

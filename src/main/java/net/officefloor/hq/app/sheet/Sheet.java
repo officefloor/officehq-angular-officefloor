@@ -7,14 +7,15 @@ import java.util.List;
  * {@code people} are listed in the order they were added; {@code claimedTotal} is everyone's
  * claimed added up, with two decimals; {@code rates} are the grades' rates in force on the sheet's
  * today (grade order; a grade with none is left out); {@code dueTotal} is everyone's due-total added up,
- * skipping n/a, with two decimals; {@code rateHistory} is every rate set on the sheet, by grade then from-date
+ * skipping n/a, with two decimals, leaving out the single highest and single lowest when three or more have a figure; {@code rateHistory} is every rate set on the sheet, by grade then from-date
  * (a rate with no from-date first); {@code periods} are the sheet's periods in from-date order, each with its due-total;
  * {@code roles} are the roles assigned on the sheet, by user name (a name not listed is a clerk); the dated settings
  * (clerk limit, floor, terms, grades' terms, late percent, cap) are those in force on the sheet's today; {@code clerkLimit}
  * is the most a clerk may settle a claim's due at, two decimals, null for no limit; {@code floor} is the least a claim's live due
  * is, two decimals; {@code terms} is the number of days after its date a claim is due by (14 unless changed);
  * {@code gradeTerms} are the terms set for grades, by grade (a grade without its own uses {@code terms});
- * {@code overdueCount} and {@code overdueTotal} are everyone's overdue count and overdue-total added up;
+ * {@code overdueCount} and {@code overdueTotal} are everyone's overdue count and overdue-total added up (the
+ * overdue-total leaving out the single highest and single lowest figure when there are three or more people);
  * {@code latePct} is the late percent, two decimals (0.00 unless changed); {@code policyDate} is the policy date
  * (yyyy-MM-dd), null when blank (the sheet's today); {@code periodNumberingFrom} is the date (yyyy-MM-dd) from which
  * claims opened are numbered within their period, null when off; {@code cap} is the most a person's due-total is,
