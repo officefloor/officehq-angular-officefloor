@@ -129,7 +129,7 @@ public class ClaimStore {
     /** The sheet's today. */
     public java.time.LocalDate today(String sheetId) {
         List<Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId);
-        return found.isEmpty() ? null : found.get(0).toLocalDate();
+        return found.isEmpty() ? null : net.officefloor.hq.app.preview.PreviewDate.or(found.get(0).toLocalDate());
     }
 
     /** The user name of the person's approver; null when they have none. */

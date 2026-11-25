@@ -110,7 +110,7 @@ public class SettingsStore {
 
     private LocalDate today(String sheetId) {
         List<java.sql.Date> found = jdbc.query("SELECT today FROM sheet WHERE id = ?", (rs, i) -> rs.getDate("today"), sheetId);
-        return found.isEmpty() || found.get(0) == null ? null : found.get(0).toLocalDate();
+        return found.isEmpty() || found.get(0) == null ? null : net.officefloor.hq.app.preview.PreviewDate.or(found.get(0).toLocalDate());
     }
 
     /** The sheet's dated settings: every value recorded, by key, in from-date order. */
@@ -179,8 +179,9 @@ public class SettingsStore {
 
     /** The policy date in force: the one set, else the sheet's today; null when the sheet was never loaded. */
     public LocalDate policyDate(String sheetId) {
-        List<LocalDate> found = jdbc.query("SELECT COALESCE(policy_date, today) AS d FROM sheet WHERE id = ?",
-                (rs, i) -> rs.getDate("d") == null ? null : rs.getDate("d").toLocalDate(), sheetId);
+        List<LocalDate> found = jdbc.query("SELECT policy_date, today FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getDate("policy_date") != null ? rs.getDate("policy_date").toLocalDate()
+                        : rs.getDate("today") == null ? null : net.officefloor.hq.app.preview.PreviewDate.or(rs.getDate("today").toLocalDate()), sheetId);
         return found.isEmpty() ? null : found.get(0);
     }
 

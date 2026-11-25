@@ -223,7 +223,7 @@ public class PersonStore {
     /** The sheet's today (yyyy-mm-dd); null when the sheet was never loaded. */
     private String today(String sheetId) {
         List<java.sql.Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", java.sql.Date.class, sheetId);
-        return found.isEmpty() || found.get(0) == null ? null : found.get(0).toLocalDate().toString();
+        return found.isEmpty() || found.get(0) == null ? null : net.officefloor.hq.app.preview.PreviewDate.or(found.get(0).toLocalDate()).toString();
     }
 
     private Person complete(String sheetId, Person p) {

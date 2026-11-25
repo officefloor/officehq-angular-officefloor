@@ -74,6 +74,9 @@ public class TakeStatement {
             LocalDate on = asOf == null ? today : asOf;
             Person person = current;
             List<Claim> theirs = claims.listOf(sheet, id);
+            // the sheet's people and claims the figures go by: for the parts of others' shared claims held
+            List<Claim> all;
+            java.util.function.LongFunction<Person> owner;
             RateChain rateList;
             DatedSettings dated;
             LocalDate policy;
@@ -83,12 +86,16 @@ public class TakeStatement {
                 rateList = rates.chain(sheet);
                 dated = settings.dated(sheet);
                 policy = settings.policyDate(sheet);
+                all = claims.list(sheet);
+                owner = pid -> people.find(sheet, pid);
             } else {
                 SheetHistory.State then = history.asOf(sheet, asOf);
                 person = then == null ? null : then.person(id);
                 if (person == null)
                     throw new InvalidPersonException("This person was not on the sheet on " + asOf + ".");
                 theirs = then.claimsOf(id);
+                all = then.claims();
+                owner = then::person;
                 final LocalDate thenOn = asOf;
                 rateList = rates.chain(sheet, then.rates(), ancestor -> history.view(ancestor, thenOn).rates());
                 dated = then.dated();
@@ -109,10 +116,26 @@ public class TakeStatement {
                 // earlier statement binds shows its bound figure, so it stays as it is).
                 Long cents = Dues.total(c, person.gradeOn(c.date()), rateList, dated, on, policy);
                 if (cents != null) {
-                    sum += cents;
+                    // the parts its holders hold of a shared claim count in theirs, not here
+                    sum += Rollup.ownPart(c, cents);
                     figured = true;
                 }
                 bound.put(c.id(), cents);
+            }
+            // the parts held of others' shared claims count in the due-total, as the rollup counts them
+            for (Claim c : all) {
+                if (c.personId() == id || c.shares() == null || c.shares().isEmpty()) continue;
+                long part = 0;
+                boolean holds = false;
+                for (var sh : c.shares()) holds |= sh.personId() == id;
+                if (!holds) continue;
+                Person p = owner.apply(c.personId());
+                if (p == null || !Rollup.counts(c, p, on)) continue;
+                Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, on, policy);
+                if (cents == null) continue;
+                for (var sh : c.shares()) if (sh.personId() == id) part += sh.partOf(cents);
+                sum += part;
+                figured = true;
             }
             for (Claim c : claims.listOf(sheet, id)) {
                 if (bound.containsKey(c.id())) claims.bind(sheet, c.id(), true, bound.get(c.id()));

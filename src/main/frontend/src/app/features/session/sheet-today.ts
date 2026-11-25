@@ -7,7 +7,7 @@ import { Settings } from '../settings/settings';
 @Component({
   selector: 'app-sheet-today',
   template: `
-    <p>Today: <strong data-testid="sheet-today">{{ session.today() ?? '' }}</strong></p>
+    <p>Today: <strong data-testid="sheet-today">{{ session.realToday() ?? '' }}</strong></p>
     <form (submit)="submit($event)" aria-label="Change the sheet's today">
       <label for="sheet-today-input">Sheet today</label>
       <input

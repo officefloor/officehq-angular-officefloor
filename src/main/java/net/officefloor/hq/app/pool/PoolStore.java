@@ -63,7 +63,7 @@ public class PoolStore {
     public List<Pool> list(String sheetId, java.time.LocalDate on, BigDecimal sheetPot) {
         List<java.time.LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?",
                 (rs, i) -> rs.getObject(1, java.time.LocalDate.class), sheetId);
-        java.time.LocalDate today = on != null ? on : todays.isEmpty() ? null : todays.get(0);
+        java.time.LocalDate today = on != null ? on : todays.isEmpty() ? null : net.officefloor.hq.app.preview.PreviewDate.or(todays.get(0));
         return compute(data(sheetId), today, sheetPot, held(sheetId, today));
     }
 

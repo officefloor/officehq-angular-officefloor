@@ -34,7 +34,7 @@ public class SheetStore {
     /** The sheet's today, or null when the sheet was never loaded. */
     public LocalDate today(String id) {
         List<Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, id);
-        return found.isEmpty() ? null : found.get(0).toLocalDate();
+        return found.isEmpty() ? null : net.officefloor.hq.app.preview.PreviewDate.or(found.get(0).toLocalDate());
     }
 
     /** Change the sheet's today; null when the sheet was never loaded. */

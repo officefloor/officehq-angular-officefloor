@@ -13,9 +13,14 @@ export class Session {
   readonly sheetToday = signal<string | null>(null);
   /** The as-of date this user's screen shows the sheet as of (yyyy-mm-dd); null for the sheet as it is. */
   readonly asOf = signal<string | null>(null);
-  /** The date every figure goes by (yyyy-mm-dd): the as-of date while one is set, else the sheet's
-   *  today — never the real clock. */
-  readonly today = computed(() => this.asOf() ?? this.sheetToday());
+  /** The preview date this user's screen works every figure out as of (yyyy-mm-dd), over the sheet's
+   *  current records; null for none. Changes still go by the sheet's real today. */
+  readonly preview = signal<string | null>(null);
+  /** The date every figure goes by (yyyy-mm-dd): the as-of date while one is set, else the preview
+   *  date while one is set, else the sheet's today — never the real clock. */
+  readonly today = computed(() => this.asOf() ?? this.preview() ?? this.sheetToday());
+  /** The sheet's today as changes go by it (the as-of date while one is set): never the preview date. */
+  readonly realToday = computed(() => this.asOf() ?? this.sheetToday());
   /** Whether the active sheet is archived: everything stays visible and every change is refused. */
   readonly archived = signal(false);
   /** Bumped on every sheet load, so per-sheet data is re-read even when the same id is loaded. */
@@ -63,6 +68,20 @@ export class Session {
       await this.loadSheet(id);
     } catch (e) {
       this.asOf.set(was);
+      throw e;
+    }
+  }
+
+  /** Preview every figure as if the sheet's today were a date (null: clear it); every panel re-reads. */
+  async setPreview(date: string | null): Promise<void> {
+    const id = this.sheetId();
+    const was = this.preview();
+    this.preview.set(date);
+    if (!id) return;
+    try {
+      await this.loadSheet(id);
+    } catch (e) {
+      this.preview.set(was);
       throw e;
     }
   }

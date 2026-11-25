@@ -1,4 +1,4 @@
-import { HttpErrorResponse, HttpInterceptorFn, HttpParams } from '@angular/common/http';
+import { HttpErrorResponse, HttpHandlerFn, HttpInterceptorFn, HttpParams, HttpRequest } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { throwError } from 'rxjs';
 import { Session } from './session';
@@ -20,8 +20,10 @@ function isRead(method: string, url: string): boolean {
  * action shows for any refusal.
  */
 export const asOfInterceptor: HttpInterceptorFn = (req, next) => {
-  const asOf = inject(Session).asOf();
-  if (!asOf || !req.url.startsWith('/api/')) return next(req);
+  const session = inject(Session);
+  const asOf = session.asOf();
+  if (!asOf) return previewRead(req, next, session.preview());
+  if (!req.url.startsWith('/api/')) return next(req);
   const path = req.url.split('?')[0];
   if (!isRead(req.method, path)) {
     return throwError(() => new HttpErrorResponse({
@@ -35,3 +37,10 @@ export const asOfInterceptor: HttpInterceptorFn = (req, next) => {
   const params: HttpParams = req.params.set('asOf', asOf);
   return next(req.clone({ params }));
 };
+
+/** While this user previews a date, every read of a sheet asks for its figures as if the sheet's today
+ *  were that date (`preview`); changes go through as they are, by the sheet's real today. */
+function previewRead(req: HttpRequest<unknown>, next: HttpHandlerFn, preview: string | null) {
+  if (!preview || req.method !== 'GET' || !req.url.startsWith('/api/sheets/')) return next(req);
+  return next(req.clone({ params: req.params.set('preview', preview) }));
+}

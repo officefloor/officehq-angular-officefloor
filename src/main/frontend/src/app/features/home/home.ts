@@ -4,6 +4,7 @@ import { Session } from '../../core/session';
 import { SheetPicker } from '../session/sheet-picker';
 import { SheetToday } from '../session/sheet-today';
 import { AsOf } from '../session/as-of';
+import { PreviewDate } from '../session/preview-date';
 import { SignIn } from '../session/sign-in';
 import { LocalePicker } from '../session/locale-picker';
 import { PeopleList } from '../people/people-list';
@@ -29,7 +30,7 @@ import { DuplicateClaims } from '../claims/duplicate-claims';
 // The one screen: sign in by name, then choose a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [LocalePicker, SheetHeader, StewardDashboard, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, GradePanel, TemplatePanel, PoolPanel, CrewPanel, NotePanel, PeopleList, DuplicateClaims, SummaryPanel, SheetCompare, AuditPanel, ActivityPanel],
+  imports: [LocalePicker, SheetHeader, StewardDashboard, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, PreviewDate, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, GradePanel, TemplatePanel, PoolPanel, CrewPanel, NotePanel, PeopleList, DuplicateClaims, SummaryPanel, SheetCompare, AuditPanel, ActivityPanel],
   template: `
     <app-sheet-header />
     <app-steward-dashboard />
@@ -42,6 +43,7 @@ import { DuplicateClaims } from '../claims/duplicate-claims';
         <app-consolidated-figures />
         <app-tree-search />
         <app-as-of />
+        <app-preview-date />
         <app-rate-panel />
         <app-period-panel />
         <app-settings-panel />

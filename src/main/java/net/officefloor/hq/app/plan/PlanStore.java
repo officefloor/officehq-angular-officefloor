@@ -24,7 +24,7 @@ public class PlanStore {
     /** The sheet's plans, in the order they were added. */
     public List<Plan> list(String sheetId) {
         List<Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId);
-        LocalDate today = found.isEmpty() ? null : found.get(0).toLocalDate();
+        LocalDate today = found.isEmpty() ? null : net.officefloor.hq.app.preview.PreviewDate.or(found.get(0).toLocalDate());
         List<Plan> plans = jdbc.query(SELECT + " WHERE p.sheet_id = ? ORDER BY p.id",
                 (rs, i) -> new Plan(rs.getLong(1), rs.getLong(2), Claim.money(rs.getLong(3)),
                         rs.getDate(4).toLocalDate().toString(), (Integer) rs.getObject(5, Integer.class),

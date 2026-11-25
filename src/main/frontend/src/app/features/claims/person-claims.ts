@@ -1181,7 +1181,7 @@ export class PersonClaims {
     });
     // A changed today releases every lock on the sheet, so an editor open here closes.
     effect(() => {
-      const today = this.session.today();
+      const today = this.session.realToday();
       untracked(() => {
         if (this.seenToday !== undefined && this.seenToday !== today && this.editing() !== null && this.lockPending === null) {
           this.reset();
