@@ -7,7 +7,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 /** GET /api/sheets/{sheetId}/rates/inherited: the rates of the sheet's parent, its parent's parent and
  *  so on (nearest first, at most three levels up), each by grade then from-date; empty with no parent.
  *  With an as-of date each ancestor's rates are those it had as of that date; an ancestor with nothing
- *  recorded by then (its own today runs on its own clock, later than the date) shows its rates as they are. */
+ *  recorded by then (its own today runs on its own clock, later than the date) shows its rates as they are.
+ *  As of a date before the sheet's own first change the sheet stood empty and inherits nothing. */
 public class ListInheritedRates {
     public void list(@PathVariable("sheetId") String sheetId,
             @org.springframework.web.bind.annotation.RequestParam(value = "asOf", required = false) String asOf,
@@ -17,6 +18,11 @@ public class ListInheritedRates {
         java.time.LocalDate on = net.officefloor.hq.app.statement.SheetHistory.asOfParam(asOf);
         if (on == null) {
             response.send(store.ancestors(sheet));
+            return;
+        }
+        // before the sheet's first change it stood empty: nothing to inherit from
+        if (history.asOf(sheet, on) == null) {
+            response.send(List.of());
             return;
         }
         response.send(store.ancestorIds(sheet).stream().map(id -> {

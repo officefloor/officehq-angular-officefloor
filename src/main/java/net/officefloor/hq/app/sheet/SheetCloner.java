@@ -85,6 +85,9 @@ public class SheetCloner {
             jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date, set_by, set_at)"
                     + " SELECT ?, ?, grade, from_date, set_by, set_at FROM person_grade WHERE person_id = ?",
                     to, newId, oldId);
+            jdbc.update("INSERT INTO person_terms_from (sheet_id, person_id, terms_days, from_date, set_by, set_at)"
+                    + " SELECT ?, ?, terms_days, from_date, set_by, set_at FROM person_terms_from WHERE person_id = ?",
+                    to, newId, oldId);
             jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias, created_by, created_at)"
                     + " SELECT ?, ?, alias, created_by, created_at FROM person_alias WHERE sheet_id = ? AND person_id = ?"
                     + " ORDER BY id", to, newId, from, oldId);

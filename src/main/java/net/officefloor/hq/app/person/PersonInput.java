@@ -4,9 +4,14 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.Set;
 
-/** A validated person body: trimmed name, grade, user and the grade's from-date (null when blank) own terms in days (null when blank) and contact (trimmed, lower-cased; null when blank) and tags (trimmed, lower-cased, without repeats, sorted and comma joined; null when none). */
+/** A validated person body: trimmed name, grade, user and the grade's from-date (null when blank) own terms in days (null when blank) and contact (trimmed, lower-cased; null when blank) and the terms' from-date (null when blank: from the beginning of time) and tags (trimmed, lower-cased, without repeats, sorted and comma joined; null when none). */
 public record PersonInput(String name, String grade, String user, LocalDate gradeFrom, Integer terms, String contact,
-        String tags) {
+        String tags, LocalDate termsFrom) {
+
+    public PersonInput(String name, String grade, String user, LocalDate gradeFrom, Integer terms, String contact,
+            String tags) {
+        this(name, grade, user, gradeFrom, terms, contact, tags, null);
+    }
 
     private static final Set<String> GRADES = Set.of("A", "B", "C");
 
@@ -35,11 +40,20 @@ public record PersonInput(String name, String grade, String user, LocalDate grad
             if (!t.matches("\\d{1,5}")) throw new InvalidPersonException("Enter the terms as a whole number of days.");
             terms = Integer.valueOf(t);
         }
+        String tf = request == null || request.termsFrom() == null ? "" : request.termsFrom().trim();
+        LocalDate termsFrom = null;
+        if (!tf.isEmpty()) {
+            try {
+                termsFrom = LocalDate.parse(tf);
+            } catch (DateTimeParseException e) {
+                throw new InvalidPersonException("Enter the terms' from-date as yyyy-mm-dd.");
+            }
+        }
         String c = request == null || request.contact() == null ? "" : request.contact().trim().toLowerCase(java.util.Locale.ROOT);
         if (c.length() > 200) throw new InvalidPersonException("The contact is too long.");
         String tags = tags(request == null ? null : request.tags());
         if (tags != null && tags.length() > 1000) throw new InvalidPersonException("The tags are too long.");
-        return new PersonInput(name, grade, user, gradeFrom, terms, c.isEmpty() ? null : c, tags);
+        return new PersonInput(name, grade, user, gradeFrom, terms, c.isEmpty() ? null : c, tags, termsFrom);
     }
 
     /** Comma separated tags, each trimmed and lower-cased, repeats and blanks dropped, sorted and

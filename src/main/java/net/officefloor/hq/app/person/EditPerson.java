@@ -32,10 +32,10 @@ public class EditPerson {
         Person was = store.find(sheet, id);
         Person saved = store.update(sheet, id, request.version(), in, today, true);
         if (saved == null) throw new InvalidPersonException("No such person on this sheet.");
-        Integer had = was == null ? null : was.terms();
+        java.util.List<TermsFrom> had = was == null ? null : was.termsDated();
         java.util.List<String> fields = new java.util.ArrayList<>(
                 java.util.List.of("name=" + saved.name(), "grade=" + saved.grade()));
-        if (!java.util.Objects.equals(had, saved.terms()))
+        if (!java.util.Objects.equals(had, saved.termsDated()))
             fields.add("terms=" + (saved.terms() == null ? "" : saved.terms()));
         String hadContact = was == null ? null : was.contact();
         if (!java.util.Objects.equals(hadContact, in.contact()))

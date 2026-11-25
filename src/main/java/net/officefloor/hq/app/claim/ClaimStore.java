@@ -356,11 +356,20 @@ public class ClaimStore {
     }
 
     /**
-     * The terms in days for the person's claim dated {@code date}: the person's own terms when they
-     * have them, else the terms of their grade in force on that date: the grade's own terms in
+     * The terms in days for the person's claim dated {@code date}: the person's own terms in force
+     * on that date (the latest recorded from a date on or before it, else those from the beginning of
+     * time) when they have them, else the terms of their grade in force on that date: the grade's own terms in
      * force on that date when recorded, else the sheet's terms in force on it (14 before any).
      */
     public int termsFor(String sheetId, long personId, java.time.LocalDate date) {
+        List<java.util.Map<String, Object>> dated = jdbc.queryForList("SELECT terms_days FROM person_terms_from"
+                + " WHERE sheet_id = ? AND person_id = ? AND from_date <= ? ORDER BY from_date DESC FETCH FIRST 1 ROW ONLY",
+                sheetId, personId, Date.valueOf(date));
+        if (!dated.isEmpty()) {
+            Object t = dated.get(0).get("TERMS_DAYS");
+            if (t != null) return ((Number) t).intValue();
+            return termsForGrade(sheetId, gradeOn(sheetId, personId, date), date);
+        }
         List<Integer> mine = jdbc.queryForList("SELECT terms_days FROM person WHERE sheet_id = ? AND id = ?",
                 Integer.class, sheetId, personId);
         if (!mine.isEmpty() && mine.get(0) != null) return mine.get(0);
