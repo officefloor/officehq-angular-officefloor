@@ -25,7 +25,7 @@ public class AddPoolMember {
 
     public void add(@PathVariable("sheetId") String sheetId, @PathVariable("name") String name,
             @RequestBody PoolMemberRequest request, SheetStore sheets, SettingsStore settings, PersonStore people,
-            PoolStore store, Audit audit, ObjectResponse<List<Pool>> response) throws InvalidPoolException {
+            PoolStore store, PoolCuts cuts, Audit audit, ObjectResponse<List<Pool>> response) throws InvalidPoolException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String pool = name == null ? "" : name.trim();
         String user = request == null || request.user() == null ? "" : request.user().trim();
@@ -74,6 +74,6 @@ public class AddPoolMember {
         if (from != null) fields.add("from=" + from);
         if (to != null) fields.add("to=" + to);
         audit.change("POOL_MEMBER_ADDED", sheet, user, fields.toArray(new String[0]));
-        response.send(store.list(sheet));
+        response.send(cuts.list(sheet));
     }
 }

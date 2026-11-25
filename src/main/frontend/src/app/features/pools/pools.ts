@@ -20,6 +20,15 @@ export interface PoolMember {
   to: string | null;
   /** Whether the dates include the sheet's today; a member that is not current is left out of the pool. */
   current: boolean;
+  /** For every period whose to-date is on or before the sheet's today, the member's cut as it stood at
+   *  the end of that period (two decimals; '' when there was none). */
+  periodCuts: PeriodCut[];
+}
+
+/** A member's cut as it stood at the end of a period. */
+export interface PeriodCut {
+  period: string;
+  cut: string;
 }
 
 /** A pool: its name, members in the order added, the total of their shares, and whether that total

@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  the sheet is refused. Writes POOL_ADDED; returns the sheet's pools. */
 public class AddPool {
     public void add(@PathVariable("sheetId") String sheetId, @RequestBody PoolRequest request, SheetStore sheets,
-            SettingsStore settings, PoolStore store, Audit audit, ObjectResponse<List<Pool>> response)
+            SettingsStore settings, PoolStore store, PoolCuts cuts, Audit audit, ObjectResponse<List<Pool>> response)
             throws InvalidPoolException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String name = request == null || request.name() == null ? "" : request.name().trim();
@@ -22,6 +22,6 @@ public class AddPool {
         if (name.length() > 200) throw new InvalidPoolException("A pool name is at most 200 characters.");
         if (!store.add(sheet, name, user)) throw new InvalidPoolException(name + " is already a pool.");
         audit.change("POOL_ADDED", sheet, user, "name=" + name);
-        response.send(store.list(sheet));
+        response.send(cuts.list(sheet));
     }
 }

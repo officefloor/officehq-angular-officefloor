@@ -38,87 +38,129 @@ public class PoolStore {
         return list(sheetId, on, pot(sheetId));
     }
 
+    /** A pool's member as stored: the pool's name, the person (id, name, whether retired) or the member
+     *  pool's name, the share (two decimals) and the membership's dates (yyyy-mm-dd; null when open). */
+    public record MemberData(String pool, long personId, String name, boolean retired, String memberPool,
+            String share, String from, String to) implements java.io.Serializable {
+    }
+
+    /** A crew as stored: its name and its people (lead first, then members in the order added), each
+     *  as {id, name, retired}. */
+    public record CrewData(String name, List<MemberData> people) implements java.io.Serializable {
+    }
+
+    /** The sheet's pools and crews as stored, without cuts: what the sheet's history keeps. */
+    public record PoolData(List<String> pools, List<MemberData> members, List<CrewData> crews)
+            implements java.io.Serializable {
+
+        public static PoolData empty() {
+            return new PoolData(List.of(), List.of(), List.of());
+        }
+    }
+
     /** The sheet's pools as {@link #list(String, java.time.LocalDate)}, split from {@code sheetPot}
      *  (two decimals; null for none) in place of the pot set now: the pot as it stood on the as-of date. */
     public List<Pool> list(String sheetId, java.time.LocalDate on, BigDecimal sheetPot) {
-        Map<Long, String> names = new LinkedHashMap<>();
-        jdbc.query("SELECT id, name FROM pool WHERE sheet_id = ? ORDER BY id",
-                rs -> {
-                    names.put(rs.getLong(1), rs.getString(2));
-                }, sheetId);
-        Map<Long, List<PoolMember>> members = new LinkedHashMap<>();
-        Map<Long, Long> parent = new HashMap<>();
         List<java.time.LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?",
                 (rs, i) -> rs.getObject(1, java.time.LocalDate.class), sheetId);
         java.time.LocalDate today = on != null ? on : todays.isEmpty() ? null : todays.get(0);
-        jdbc.query("SELECT m.pool_id, p.id, p.name, m.share, p.retired_from, m.member_pool_id, s.name,"
-                + " m.from_date, m.to_date"
+        return compute(data(sheetId), today, sheetPot, held(sheetId, today));
+    }
+
+    /** The sheet's pools and crews as stored now. */
+    public PoolData data(String sheetId) {
+        List<String> names = jdbc.queryForList("SELECT name FROM pool WHERE sheet_id = ? ORDER BY id", String.class,
+                sheetId);
+        List<MemberData> members = new ArrayList<>();
+        jdbc.query("SELECT o.name, p.id, p.name, m.share, p.retired_from, s.name, m.from_date, m.to_date"
                 + " FROM pool_member m JOIN pool o ON o.id = m.pool_id"
                 + " LEFT JOIN person p ON p.id = m.person_id LEFT JOIN pool s ON s.id = m.member_pool_id"
                 + " WHERE o.sheet_id = ? ORDER BY m.id", rs -> {
-                    long poolId = rs.getLong(1);
                     String share = rs.getBigDecimal(4).setScale(2, RoundingMode.UNNECESSARY).toPlainString();
-                    java.time.LocalDate from = rs.getObject(8, java.time.LocalDate.class);
-                    java.time.LocalDate to = rs.getObject(9, java.time.LocalDate.class);
-                    boolean current = today == null
-                            || ((from == null || !from.isAfter(today)) && (to == null || !to.isBefore(today)));
+                    java.time.LocalDate from = rs.getObject(7, java.time.LocalDate.class);
+                    java.time.LocalDate to = rs.getObject(8, java.time.LocalDate.class);
                     String f = from == null ? null : from.toString();
                     String t = to == null ? null : to.toString();
-                    long sub = rs.getLong(6);
-                    PoolMember m;
-                    if (rs.wasNull()) {
-                        m = new PoolMember(rs.getLong(2), rs.getString(3), share, rs.getDate(5) != null, "", null,
-                                f, t, current);
+                    String sub = rs.getString(6);
+                    if (sub == null) {
+                        members.add(new MemberData(rs.getString(1), rs.getLong(2), rs.getString(3),
+                                rs.getDate(5) != null, null, share, f, t));
                     } else {
-                        parent.put(sub, poolId);
-                        m = new PoolMember(0, rs.getString(7), share, false, "", rs.getString(7), f, t, current);
+                        members.add(new MemberData(rs.getString(1), 0, sub, false, sub, share, f, t));
                     }
-                    members.computeIfAbsent(poolId, k -> new ArrayList<>()).add(m);
                 }, sheetId);
-        Set<Long> held = held(sheetId, today);
-        Map<Long, String> totals = new HashMap<>();
-        Map<Long, List<PoolMember>> split = new HashMap<>();
-        for (Long id : names.keySet()) {
+        Map<Long, String> crewNames = new LinkedHashMap<>();
+        Map<Long, List<MemberData>> people = new LinkedHashMap<>();
+        jdbc.query("SELECT c.id, c.name, p.id, p.name, p.retired_from FROM crew c"
+                + " LEFT JOIN person p ON p.id = c.lead_id WHERE c.sheet_id = ? ORDER BY c.id", rs -> {
+                    long id = rs.getLong(1);
+                    crewNames.put(id, rs.getString(2));
+                    List<MemberData> list = people.computeIfAbsent(id, k -> new ArrayList<>());
+                    if (rs.getString(4) != null)
+                        list.add(new MemberData(rs.getString(2), rs.getLong(3), rs.getString(4), rs.getDate(5) != null,
+                                null, null, null, null));
+                }, sheetId);
+        jdbc.query("SELECT m.crew_id, p.id, p.name, p.retired_from FROM crew_member m"
+                + " JOIN crew c ON c.id = m.crew_id JOIN person p ON p.id = m.person_id"
+                + " WHERE c.sheet_id = ? ORDER BY m.id", rs -> {
+                    List<MemberData> list = people.get(rs.getLong(1));
+                    if (list != null)
+                        list.add(new MemberData(crewNames.get(rs.getLong(1)), rs.getLong(2), rs.getString(3),
+                                rs.getDate(4) != null, null, null, null, null));
+                }, sheetId);
+        List<CrewData> crews = new ArrayList<>();
+        crewNames.forEach((id, name) -> crews.add(new CrewData(name, List.copyOf(people.get(id)))));
+        return new PoolData(List.copyOf(names), List.copyOf(members), List.copyOf(crews));
+    }
+
+    /** The pools and crews of {@code data} with their cuts, judged on {@code today} (null: every member
+     *  current), split from {@code sheetPot} (null for none), {@code held} the people on a hold then. */
+    public static List<Pool> compute(PoolData data, java.time.LocalDate today, BigDecimal sheetPot,
+            Set<Long> held) {
+        Map<String, List<PoolMember>> members = new LinkedHashMap<>();
+        Map<String, String> parent = new HashMap<>();
+        for (MemberData d : data.members()) {
+            java.time.LocalDate from = d.from() == null ? null : java.time.LocalDate.parse(d.from());
+            java.time.LocalDate to = d.to() == null ? null : java.time.LocalDate.parse(d.to());
+            boolean current = today == null
+                    || ((from == null || !from.isAfter(today)) && (to == null || !to.isBefore(today)));
+            PoolMember m;
+            if (d.memberPool() == null) {
+                m = new PoolMember(d.personId(), d.name(), d.share(), d.retired(), "", null, d.from(), d.to(),
+                        current);
+            } else {
+                parent.put(d.memberPool(), d.pool());
+                m = new PoolMember(0, d.memberPool(), d.share(), false, "", d.memberPool(), d.from(), d.to(),
+                        current);
+            }
+            members.computeIfAbsent(d.pool(), k -> new ArrayList<>()).add(m);
+        }
+        Map<String, String> totals = new HashMap<>();
+        Map<String, List<PoolMember>> split = new HashMap<>();
+        for (String name : data.pools()) {
             BigDecimal total = BigDecimal.ZERO.setScale(2);
-            for (PoolMember m : members.getOrDefault(id, List.of())) {
+            for (PoolMember m : members.getOrDefault(name, List.of())) {
                 if (m.current()) total = total.add(new BigDecimal(m.share()));
             }
-            totals.put(id, total.toPlainString());
+            totals.put(name, total.toPlainString());
         }
         List<Pool> out = new ArrayList<>();
-        names.forEach((id, name) -> {
-            List<PoolMember> list = resolve(id, names, members, parent, totals, sheetPot, held, split);
-            boolean balanced = new BigDecimal(totals.get(id)).compareTo(HUNDRED) == 0;
-            out.add(new Pool(name, list, totals.get(id), balanced, false));
-        });
-        out.addAll(crewPools(sheetId, sheetPot, held));
+        for (String name : data.pools()) {
+            List<PoolMember> list = resolve(name, members, parent, totals, sheetPot, held, split);
+            boolean balanced = new BigDecimal(totals.get(name)).compareTo(HUNDRED) == 0;
+            out.add(new Pool(name, list, totals.get(name), balanced, false));
+        }
+        out.addAll(crewPools(data.crews(), sheetPot, held));
         return out;
     }
 
     /** The sheet's crews as pools, in the order added, after the pools: the lead and the members (in
      *  the order added) at equal shares of 100.00 (each 100.00 over their count rounded half to even,
      *  the remainder on the lead), cut from the sheet's pot like a pool that is a member of none. */
-    private List<Pool> crewPools(String sheetId, BigDecimal sheetPot, Set<Long> held) {
-        Map<Long, String> names = new LinkedHashMap<>();
-        Map<Long, List<Object[]>> people = new LinkedHashMap<>();
-        jdbc.query("SELECT c.id, c.name, p.id, p.name, p.retired_from FROM crew c"
-                + " LEFT JOIN person p ON p.id = c.lead_id WHERE c.sheet_id = ? ORDER BY c.id", rs -> {
-                    long id = rs.getLong(1);
-                    names.put(id, rs.getString(2));
-                    List<Object[]> list = people.computeIfAbsent(id, k -> new ArrayList<>());
-                    if (rs.getString(4) != null)
-                        list.add(new Object[] { rs.getLong(3), rs.getString(4), rs.getDate(5) != null });
-                }, sheetId);
-        jdbc.query("SELECT m.crew_id, p.id, p.name, p.retired_from FROM crew_member m"
-                + " JOIN crew c ON c.id = m.crew_id JOIN person p ON p.id = m.person_id"
-                + " WHERE c.sheet_id = ? ORDER BY m.id", rs -> {
-                    List<Object[]> list = people.get(rs.getLong(1));
-                    if (list != null)
-                        list.add(new Object[] { rs.getLong(2), rs.getString(3), rs.getDate(4) != null });
-                }, sheetId);
+    private static List<Pool> crewPools(List<CrewData> crews, BigDecimal sheetPot, Set<Long> held) {
         List<Pool> out = new ArrayList<>();
-        names.forEach((id, name) -> {
-            List<Object[]> found = people.get(id);
+        for (CrewData crew : crews) {
+            List<MemberData> found = crew.people();
             List<PoolMember> list = new ArrayList<>();
             int count = found.size();
             BigDecimal total = BigDecimal.ZERO.setScale(2);
@@ -126,10 +168,9 @@ public class PoolStore {
                 BigDecimal each = HUNDRED.divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_EVEN);
                 BigDecimal first = HUNDRED.subtract(each.multiply(BigDecimal.valueOf(count - 1)));
                 for (int i = 0; i < count; i++) {
-                    Object[] f = found.get(i);
+                    MemberData f = found.get(i);
                     String share = (i == 0 ? first : each).setScale(2).toPlainString();
-                    list.add(new PoolMember((Long) f[0], (String) f[1], share, (Boolean) f[2], "", null, null, null,
-                            true));
+                    list.add(new PoolMember(f.personId(), f.name(), share, f.retired(), "", null, null, null, true));
                 }
                 total = HUNDRED;
             }
@@ -137,8 +178,8 @@ public class PoolStore {
             boolean anyActive = false;
             for (PoolMember m : list) if (!m.retired()) anyActive = true;
             if (balanced && sheetPot != null && anyActive) list = cuts(list, sheetPot, held);
-            out.add(new Pool(name, list, total.toPlainString(), balanced, true));
-        });
+            out.add(new Pool(crew.name(), list, total.toPlainString(), balanced, true));
+        }
         return out;
     }
 
@@ -150,20 +191,19 @@ public class PoolStore {
     }
 
     /** The pool's members with their cuts, resolving the pools above it first. */
-    private static List<PoolMember> resolve(long id, Map<Long, String> names, Map<Long, List<PoolMember>> members,
-            Map<Long, Long> parent, Map<Long, String> totals, BigDecimal sheetPot, Set<Long> held,
-            Map<Long, List<PoolMember>> split) {
+    private static List<PoolMember> resolve(String id, Map<String, List<PoolMember>> members,
+            Map<String, String> parent, Map<String, String> totals, BigDecimal sheetPot, Set<Long> held,
+            Map<String, List<PoolMember>> split) {
         List<PoolMember> done = split.get(id);
         if (done != null) return done;
         List<PoolMember> list = members.getOrDefault(id, List.of());
         split.put(id, list); // guards against a stored cycle
         BigDecimal pot = sheetPot;
-        Long above = parent.get(id);
-        if (above != null) {
+        String above = parent.get(id);
+        if (above != null && totals.containsKey(above)) {
             pot = null;
-            String name = names.get(id);
-            for (PoolMember m : resolve(above, names, members, parent, totals, sheetPot, held, split)) {
-                if (name.equals(m.pool()) && !m.cut().isEmpty()) pot = new BigDecimal(m.cut());
+            for (PoolMember m : resolve(above, members, parent, totals, sheetPot, held, split)) {
+                if (id.equals(m.pool()) && !m.cut().isEmpty()) pot = new BigDecimal(m.cut());
             }
         }
         boolean balanced = new BigDecimal(totals.get(id)).compareTo(HUNDRED) == 0;

@@ -25,6 +25,9 @@ import { Pool, PoolMember, Pools } from './pools';
           @if (m.from || m.to) { · {{ m.from ?? '…' }} to {{ m.to ?? '…' }} }
           @if (!m.current) { (not current, left out) }
           · Cut <span data-testid="pool-cut">{{ (m.cut) | fig }}</span>
+          @for (pc of m.periodCuts ?? []; track pc.period) {
+            · {{ pc.period }} <span [attr.data-testid]="'pool-cut-' + pc.period">{{ (pc.cut) | fig }}</span>
+          }
         </li>
       }
     </ul>

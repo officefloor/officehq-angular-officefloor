@@ -40,15 +40,18 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class SheetHistory {
 
     /** The sheet as it stood: its people (with their grades, holds and retirement), its claims (with
-     *  their status, figures and bindings), its rates, its dated settings and its policy date. */
+     *  their status, figures and bindings), its rates, its dated settings and its policy date, and its
+     *  pools and crews as stored (null in a record made before they were kept). */
     public record State(List<Person> people, List<Claim> claims, List<Rate> rates, DatedSettings dated,
             String policy, List<Period> periods, Settings settings, List<StatementSummary> statements,
-            Map<String, List<Long>> watches, boolean archived) implements Serializable {
+            Map<String, List<Long>> watches, boolean archived,
+            net.officefloor.hq.app.pool.PoolStore.PoolData pools) implements Serializable {
 
         /** A sheet with nothing on it: how every sheet stood before its first change. */
         public static State empty() {
             return new State(List.of(), List.of(), List.of(), new DatedSettings(Map.of()), null, List.of(),
-                    null, List.of(), Map.of(), false);
+                    null, List.of(), Map.of(), false,
+                    net.officefloor.hq.app.pool.PoolStore.PoolData.empty());
         }
 
         /** The ids of the people the user watched. */
@@ -82,10 +85,12 @@ public class SheetHistory {
     private final PeriodStore periods;
     private final StatementStore statements;
     private final WatchStore watches;
+    private final net.officefloor.hq.app.pool.PoolStore pools;
 
     public SheetHistory(JdbcTemplate jdbc, SheetStore sheets, PersonStore people, ClaimStore claims,
             RateStore rates, SettingsStore settings, PeriodStore periods, StatementStore statements,
-            WatchStore watches) {
+            WatchStore watches, net.officefloor.hq.app.pool.PoolStore pools) {
+        this.pools = pools;
         this.periods = periods;
         this.statements = statements;
         this.watches = watches;
@@ -133,7 +138,7 @@ public class SheetHistory {
         State state = new State(List.copyOf(people.list(sheetId)), List.copyOf(claims.list(sheetId)),
                 List.copyOf(rates.list(sheetId)), settings.dated(sheetId), setPolicy,
                 List.copyOf(periods.list(sheetId)), settings.get(sheetId), List.copyOf(statements.list(sheetId)),
-                new java.util.TreeMap<>(watches.all(sheetId)), sheets.archived(sheetId));
+                new java.util.TreeMap<>(watches.all(sheetId)), sheets.archived(sheetId), pools.data(sheetId));
         byte[] bytes = write(state);
         int n = jdbc.update("UPDATE sheet_as_of SET state = ? WHERE sheet_id = ? AND made_on = ?", bytes, sheetId,
                 Date.valueOf(today));
@@ -175,7 +180,7 @@ public class SheetHistory {
                 : new Settings(null, List.of(), null, 0, null, "", "", null, null, null, Map.of(), "", List.of(), "", "", "", 1, "", "", "", "");
         DatedSettings dated = s.dated() == null ? new DatedSettings(Map.of()) : s.dated();
         return new State(shown, s.claims(), s.rates(), dated, s.policy(), s.periods(),
-                SettingsStore.on(base, dated, date), s.statements(), s.watches(), s.archived());
+                SettingsStore.on(base, dated, date), s.statements(), s.watches(), s.archived(), s.pools());
     }
 
     private static byte[] write(State state) {
