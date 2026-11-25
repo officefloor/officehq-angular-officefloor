@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Component, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session, errorMessage } from '../../core/session';
+import { People } from '../people/people';
 
 /** A grade of the sheet and whether it is retired. */
 interface Grade {
@@ -26,6 +27,24 @@ interface Grade {
         <button type="submit" data-testid="grade-retire" [disabled]="busy()">Retire grade</button>
         @if (error()) {
           <p role="alert" data-testid="grade-error">{{ error() }}</p>
+        }
+      </form>
+      <form (submit)="merge($event)" aria-label="Merge a grade into another">
+        <label for="grade-merge-from">Merge grade</label>
+        <select id="grade-merge-from" data-testid="grade-merge-from" (change)="onMergeFrom($event)">
+          @for (g of grades(); track g.grade) {
+            <option [value]="g.grade" [selected]="g.grade === mergeFrom()">{{ g.grade }}</option>
+          }
+        </select>
+        <label for="grade-merge-into">into</label>
+        <select id="grade-merge-into" data-testid="grade-merge-into" (change)="onMergeInto($event)">
+          @for (g of grades(); track g.grade) {
+            <option [value]="g.grade" [selected]="g.grade === mergeInto()">{{ g.grade }}</option>
+          }
+        </select>
+        <button type="submit" data-testid="grade-merge" [disabled]="busy()">Merge grade</button>
+        @if (merged() !== null) {
+          <p role="status">People changed: <strong data-testid="grade-merged">{{ merged() }}</strong></p>
         }
       </form>
       <table aria-labelledby="grades-heading">
@@ -53,6 +72,11 @@ export class GradePanel {
   protected readonly chosen = signal('A');
   protected readonly error = signal('');
   protected readonly busy = signal(false);
+  protected readonly mergeFrom = signal('A');
+  protected readonly mergeInto = signal('B');
+  /** How many people the last merge changed; null while none has been done (or one is running). */
+  protected readonly merged = signal<number | null>(null);
+  private readonly people = inject(People);
 
   constructor() {
     effect(() => {
@@ -60,6 +84,7 @@ export class GradePanel {
       this.session.loads();
       this.grades.set([]);
       this.error.set('');
+      this.merged.set(null);
       void this.reload(id);
     });
   }
@@ -99,6 +124,34 @@ export class GradePanel {
       if (seq === this.seq && this.session.sheetId() === sheet) this.grades.set(list);
     } catch (err) {
       this.error.set(errorMessage(err, 'Could not retire the grade.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected onMergeFrom(e: Event): void {
+    this.mergeFrom.set((e.target as HTMLSelectElement).value);
+    this.error.set('');
+  }
+
+  protected onMergeInto(e: Event): void {
+    this.mergeInto.set((e.target as HTMLSelectElement).value);
+    this.error.set('');
+  }
+
+  protected async merge(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy()) return;
+    this.error.set('');
+    this.merged.set(null);
+    const sheet = this.session.sheetId();
+    if (!sheet) return;
+    this.busy.set(true);
+    try {
+      const n = await this.people.mergeGrade(this.mergeFrom(), this.mergeInto());
+      if (this.session.sheetId() === sheet) this.merged.set(n);
+    } catch (err) {
+      this.error.set(errorMessage(err, 'Could not merge the grade.'));
     } finally {
       this.busy.set(false);
     }

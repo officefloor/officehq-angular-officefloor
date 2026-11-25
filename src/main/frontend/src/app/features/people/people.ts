@@ -399,6 +399,20 @@ export class People {
     return r.changed;
   }
 
+  /** A steward merges grade {@code from} into {@code into}: everyone whose grade in force today is
+   *  {@code from} is given {@code into} from the sheet's today; how many were changed. */
+  async mergeGrade(from: string, into: string): Promise<number> {
+    const sheet = this.requireSheet();
+    const r = await firstValueFrom(
+      this.http.post<{ changed: number; people: Person[] }>(
+        `/api/sheets/${encodeURIComponent(sheet)}/grades/merge`,
+        { from, into, user: this.session.user() ?? '' },
+      ),
+    );
+    if (this.session.sheetId() === sheet) for (const p of r.people) this.replace(p);
+    return r.changed;
+  }
+
   /** Retire the ticked people from a date (blank: the sheet's today) together, in list order,
    *  as each row's retire would; how many were retired. */
   async bulkRetire(date: string): Promise<number> {

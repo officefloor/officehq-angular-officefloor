@@ -71,7 +71,7 @@ public record PersonInput(String name, String grade, String user, LocalDate grad
     }
 
     /** The tags as stored ("a,b"; null for none). */
-    static String stored(java.util.List<String> tags) {
+    public static String stored(java.util.List<String> tags) {
         return tags == null || tags.isEmpty() ? null : String.join(",", tags);
     }
 }

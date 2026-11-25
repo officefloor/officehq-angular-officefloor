@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/grades/merge: a steward merges one grade into another.
+merge:
+  class: net.officefloor.hq.app.settings.MergeGrade
+  govern: [ transaction ]
