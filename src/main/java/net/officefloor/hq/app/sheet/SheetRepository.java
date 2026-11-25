@@ -367,7 +367,7 @@ public class SheetRepository {
         Map<String, LocalDate> byNumber = datesByNumber(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
                 + " stated_due, corrects FROM claim"
-                + " WHERE sheet_id = ? ORDER BY id DESC",
+                + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
@@ -530,8 +530,35 @@ public class SheetRepository {
 
     /** Add a claim; {@code corrects} is the number of the SETTLED claim a correction corrects (null for none). */
     public void addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects) {
-        jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
-                sheetId, personId, amount, Date.valueOf(date), note, corrects);
+        jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, listed)"
+                + " VALUES (?, ?, ?, ?, ?, ?, (" + NEXT_LISTED + "))",
+                sheetId, personId, amount, Date.valueOf(date), note, corrects, sheetId);
+    }
+
+    /** The sheet's next place in the claim lists: after every claim of the sheet listed so far. */
+    private static final String NEXT_LISTED =
+            "SELECT COALESCE(MAX(COALESCE(listed, id)), 0) + 1 FROM claim WHERE sheet_id = ?";
+
+    /**
+     * Move a claim of the sheet from one person to another, only while it is still theirs and in one of
+     * {@code allowed} (checked in the same update): it is unbound from any statement and listed as the new person's
+     * newest claim. False when not moved.
+     */
+    public boolean reassignClaim(String sheetId, long claimId, long fromId, long toId, Set<ClaimStatus> allowed) {
+        List<String> from = allowed.stream().map(Enum::name).toList();
+        String in = String.join(", ", java.util.Collections.nCopies(from.size(), "?"));
+        List<Object> args = new ArrayList<>(List.of(toId, sheetId, claimId, sheetId, fromId));
+        args.addAll(from);
+        return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL,"
+                + " listed = (" + NEXT_LISTED + ")"
+                + " WHERE id = ? AND sheet_id = ? AND person_id = ? AND status IN (" + in + ")", args.toArray()) == 1;
+    }
+
+    /** The number of the claim a claim of the sheet corrects, or null when it is no correction. */
+    public String claimCorrects(String sheetId, long claimId) {
+        List<String> c = jdbc.queryForList("SELECT corrects FROM claim WHERE id = ? AND sheet_id = ?", String.class,
+                claimId, sheetId);
+        return c.isEmpty() ? null : c.get(0);
     }
 
     /** Refuse a correction unless the person of the sheet has a SETTLED claim with the number it corrects. */

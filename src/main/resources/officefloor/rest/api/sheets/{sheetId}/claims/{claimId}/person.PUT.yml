@@ -1,0 +1,11 @@
+# Move (reassign) a claim to another person of the sheet. Validate the body first so a bad body is a 400;
+# a move not allowed (not a steward, a settled or voided claim, the same person) is a 409, a missing claim a 404.
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateReassign
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyReassign
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

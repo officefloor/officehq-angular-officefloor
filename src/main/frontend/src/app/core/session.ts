@@ -368,6 +368,18 @@ export class Session {
     );
   }
 
+  /** Move a DRAFT, OPEN or PENDING claim of the active sheet to another person of it (a steward only). Rejects with a
+   *  message and changes nothing when refused. */
+  async reassignClaim(claimId: number, personId: number | null): Promise<void> {
+    const sheet = this.requireSheet();
+    if (personId === null) throw new Error('Choose the person to move the claim to.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/person`,
+        { personId }, this.byUser()),
+      'The claim could not be moved.',
+    );
+  }
+
   /**
    * Set a grade's rate from a date (blank: from the beginning) on the active sheet, replacing any rate of that
    * grade and from-date. Rejects with a message and changes nothing when refused.

@@ -1,4 +1,4 @@
-import { Component, inject, input, signal } from '@angular/core';
+import { Component, computed, inject, input, signal } from '@angular/core';
 import { Claim, ClaimAction, Person, Session } from '../../core/session';
 
 // A person's claims, newest first, and the one form that adds a claim to them or, once a claim's
@@ -77,6 +77,16 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               [attr.aria-label]="'Reason to reject claim of ' + c.amount + ' on ' + c.date" />
             <button type="button" data-testid="claim-reject" (click)="act(c, 'reject')"
               [attr.aria-label]="'Reject claim of ' + c.amount + ' on ' + c.date">Reject</button>
+            <label [for]="'claim-reassign-to-' + c.id">Move to</label>
+            <select [id]="'claim-reassign-to-' + c.id" data-testid="claim-reassign-to"
+              (change)="setTarget(c.id, $any($event.target).value)">
+              <option value="" [selected]="!targets()[c.id]">Choose a person</option>
+              @for (o of others(); track o.id) {
+                <option [value]="o.id" [selected]="targets()[c.id] === o.id">{{ o.name }}</option>
+              }
+            </select>
+            <button type="button" data-testid="claim-reassign" (click)="reassign(c)"
+              [attr.aria-label]="'Move claim of ' + c.amount + ' on ' + c.date + ' to another person'">Move</button>
             <button type="button" data-testid="claim-edit" (click)="edit(c)"
               [attr.aria-label]="'Edit claim of ' + c.amount + ' on ' + c.date">Edit</button>
             @if (editingId() === c.id) {
@@ -105,6 +115,11 @@ export class Claims {
   protected readonly rowErrors = signal<Record<number, string>>({});
   /** The reason typed to reject each claim, by claim id. */
   protected readonly reasons = signal<Record<number, string>>({});
+  /** The person chosen to move each claim to, by claim id. */
+  protected readonly targets = signal<Record<number, number>>({});
+  /** The other people of the sheet a claim of this person can be moved to. */
+  protected readonly others = computed(() =>
+    (this.session.sheet()?.people ?? []).filter((p) => p.id !== this.person().id));
   /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
   private busy = false;
 
@@ -113,6 +128,25 @@ export class Claims {
     try {
       await this.session.changeClaimStatus(c.id, action, action === 'reject' ? (this.reasons()[c.id] ?? '') : '');
       if (action === 'reject') this.setReason(c.id, '');
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
+    }
+  }
+
+  protected setTarget(id: number, value: string): void {
+    this.clearRowError(id);
+    this.targets.update((t) => {
+      const { [id]: _, ...rest } = t;
+      return value ? { ...rest, [id]: Number(value) } : rest;
+    });
+  }
+
+  protected async reassign(c: Claim): Promise<void> {
+    this.clearRowError(c.id);
+    try {
+      await this.session.reassignClaim(c.id, this.targets()[c.id] ?? null);
+      this.setTarget(c.id, '');
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
