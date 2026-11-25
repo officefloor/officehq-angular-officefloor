@@ -1,0 +1,6 @@
+# POST /api/sheets/{sheetId}/plans/{planId}/pause: pause (paused=true) or resume (paused=false) a plan.
+pause:
+  class: net.officefloor.hq.app.plan.PausePlan
+  govern: [ transaction ]
+handle:
+  class: net.officefloor.hq.app.plan.HandleInvalidPlan

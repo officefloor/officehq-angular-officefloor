@@ -20,7 +20,13 @@ import { Plans } from './plans';
           }
           to <span data-testid="plan-end">{{ p.end }}</span>;
           made <span data-testid="plan-generated">{{ p.generated }}</span>;
-          next <span data-testid="plan-next-dates">{{ p.nextDates }}</span>
+          next <span data-testid="plan-next-dates">{{ p.nextDates }}</span>;
+          paused <span data-testid="plan-paused">{{ p.paused ? 'yes' : 'no' }}</span>
+          <button type="button" data-testid="plan-pause" [disabled]="busy()" (click)="pause(p.id, true)">Pause</button>
+          <button type="button" data-testid="plan-resume" [disabled]="busy()" (click)="pause(p.id, false)">Resume</button>
+          @if (error() && errorPlan() === p.id) {
+            <p role="alert" data-testid="plan-error">{{ error() }}</p>
+          }
         </li>
       }
     </ul>
@@ -31,7 +37,7 @@ import { Plans } from './plans';
       <label>Or day of month <input data-testid="plan-form-day" inputmode="numeric" [value]="day()" (input)="day.set(v($event)); error.set('')" /></label>
       <label>End <input data-testid="plan-form-end" type="date" [value]="end()" (input)="end.set(v($event)); error.set('')" /></label>
       <button type="submit" data-testid="plan-form-submit" [disabled]="busy()">Add plan</button>
-      @if (error()) {
+      @if (error() && errorPlan() === null) {
         <p role="alert" data-testid="plan-error">{{ error() }}</p>
       }
     </form>
@@ -48,6 +54,8 @@ export class PersonPlans {
   protected readonly day = signal('');
   protected readonly end = signal('');
   protected readonly error = signal('');
+  /** The plan whose pause or resume the error belongs to; null for the add form. */
+  protected readonly errorPlan = signal<number | null>(null);
   protected readonly busy = signal(false);
 
   protected v(e: Event): string {
@@ -58,6 +66,7 @@ export class PersonPlans {
     e.preventDefault();
     if (this.busy()) return;
     this.error.set('');
+    this.errorPlan.set(null);
     this.busy.set(true);
     try {
       await this.store.add(this.personId(), {
@@ -74,6 +83,20 @@ export class PersonPlans {
       this.end.set('');
     } catch (err) {
       this.error.set(errorMessage(err, 'Could not add the plan.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected async pause(planId: number, paused: boolean): Promise<void> {
+    if (this.busy()) return;
+    this.error.set('');
+    this.errorPlan.set(planId);
+    this.busy.set(true);
+    try {
+      await this.store.pause(planId, paused);
+    } catch (err) {
+      this.error.set(errorMessage(err, paused ? 'Could not pause the plan.' : 'Could not resume the plan.'));
     } finally {
       this.busy.set(false);
     }

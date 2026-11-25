@@ -25,7 +25,8 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  or the plan's day in every month from the start's month, on or after the start)
  *  up to the end and the sheet's today that it has not made one for yet, dated that day with an
  *  empty note, by the claim form's rules: a date the form refuses is skipped (and tried again next
- *  time). Returns how many were made, the claims made and the sheet's plans. */
+ *  time); a date a pause skips (on or after the day the plan was paused and before the day it was
+ *  resumed) is never made. Returns how many were made, the claims made and the sheet's plans. */
 public class GeneratePlans {
     public void generate(@PathVariable("sheetId") String sheetId, @RequestBody GenerateRequest request,
             SheetStore sheets, SettingsStore settings, ClaimStore claims, PlanStore store, Audit audit,
@@ -40,24 +41,26 @@ public class GeneratePlans {
         boolean due = false;
         for (Plan plan : store.list(sheet)) {
             LocalDate end = LocalDate.parse(plan.end());
+            List<Plan.Pause> pauses = store.pauses(plan.id());
             for (LocalDate d : dates(plan, end.isBefore(today) ? end : today)) {
-                if (!store.made(plan.id(), d)) { due = true; break; }
+                if (!Plan.skipped(pauses, d) && !store.made(plan.id(), d)) { due = true; break; }
             }
             if (due) break;
         }
-        if (!due) {
+        // A viewer's claim form refuses every date, so each is skipped: nothing is made, reported as 0.
+        if (!due || settings.viewer(sheet, user)) {
             response.send(new PlansGenerated(0, List.of(), store.list(sheet)));
             return;
         }
-        if (settings.viewer(sheet, user)) throw new InvalidPlanException(Role.VIEWER_REFUSED);
         if (settings.archived(sheet)) throw new InvalidPlanException(Role.ARCHIVED_REFUSED);
 
         List<Claim> made = new ArrayList<>();
         for (Plan plan : store.list(sheet)) {
             LocalDate end = LocalDate.parse(plan.end());
             LocalDate last = end.isBefore(today) ? end : today;
+            List<Plan.Pause> pauses = store.pauses(plan.id());
             for (LocalDate d : dates(plan, last)) {
-                if (store.made(plan.id(), d)) continue;
+                if (Plan.skipped(pauses, d) || store.made(plan.id(), d)) continue;
                 try {
                     Claim c = ClaimForm.add(sheet, String.valueOf(plan.personId()),
                             new ClaimRequest(plan.amount(), d.toString(), "", user, "", "", null), sheets, claims,

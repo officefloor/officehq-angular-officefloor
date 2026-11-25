@@ -29,14 +29,19 @@ public class PlanStore {
                 (rs, i) -> new Plan(rs.getLong(1), rs.getLong(2), Claim.money(rs.getLong(3)),
                         rs.getDate(4).toLocalDate().toString(), (Integer) rs.getObject(5, Integer.class),
                         (Integer) rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(),
-                        rs.getInt(8), ""),
+                        rs.getInt(8), "", false),
                 sheetId);
-        return plans.stream().map(p -> new Plan(p.id(), p.personId(), p.amount(), p.start(), p.every(), p.day(),
-                p.end(), p.generated(), today == null ? "" : nextDates(p, today))).toList();
+        return plans.stream().map(p -> {
+            List<Plan.Pause> pauses = pauses(p.id());
+            boolean paused = pauses.stream().anyMatch(x -> x.to() == null);
+            return new Plan(p.id(), p.personId(), p.amount(), p.start(), p.every(), p.day(), p.end(),
+                    p.generated(), today == null ? "" : nextDates(p, today, pauses), paused);
+        }).toList();
     }
 
-    /** The first five plan dates after today and on or before the plan's end, comma and space separated. */
-    static String nextDates(Plan plan, LocalDate today) {
+    /** The first five plan dates after today and on or before the plan's end that no pause skips,
+     *  comma and space separated. */
+    static String nextDates(Plan plan, LocalDate today, List<Plan.Pause> pauses) {
         LocalDate end = LocalDate.parse(plan.end());
         List<String> out = new java.util.ArrayList<>();
         if (plan.day() != null) {
@@ -44,7 +49,7 @@ public class PlanStore {
             YearMonth m = YearMonth.from(start.isAfter(today) ? start : today);
             for (; out.size() < 5 && !m.atDay(1).isAfter(end); m = m.plusMonths(1)) {
                 LocalDate d = m.atDay(Math.min(plan.day(), m.lengthOfMonth()));
-                if (d.isBefore(start) || !d.isAfter(today) || d.isAfter(end)) continue;
+                if (d.isBefore(start) || !d.isAfter(today) || d.isAfter(end) || Plan.skipped(pauses, d)) continue;
                 out.add(d.toString());
             }
         } else if (plan.every() != null && plan.every() > 0) {
@@ -53,7 +58,8 @@ public class PlanStore {
                 long steps = java.time.temporal.ChronoUnit.DAYS.between(d, today) / plan.every() + 1;
                 d = d.plusDays(steps * plan.every());
             }
-            for (; out.size() < 5 && !d.isAfter(end); d = d.plusDays(plan.every())) out.add(d.toString());
+            for (; out.size() < 5 && !d.isAfter(end); d = d.plusDays(plan.every()))
+                if (!Plan.skipped(pauses, d)) out.add(d.toString());
         }
         return String.join(", ", out);
     }
@@ -78,5 +84,30 @@ public class PlanStore {
     public void recordMade(long planId, LocalDate on, long claimId) {
         jdbc.update("INSERT INTO plan_claim (plan_id, on_date, claim_id) VALUES (?, ?, ?)", planId,
                 Date.valueOf(on), claimId);
+    }
+
+    /** The plan's pauses, oldest first. */
+    public List<Plan.Pause> pauses(long planId) {
+        return jdbc.query("SELECT paused_on, resumed_on FROM plan_pause WHERE plan_id = ? ORDER BY id",
+                (rs, i) -> new Plan.Pause(rs.getDate(1).toLocalDate(),
+                        rs.getDate(2) == null ? null : rs.getDate(2).toLocalDate()),
+                planId);
+    }
+
+    /** The sheet's plan with the id: its person, start; null when there is none. */
+    public Plan find(String sheetId, long planId) {
+        return list(sheetId).stream().filter(p -> p.id() == planId).findFirst().orElse(null);
+    }
+
+    /** Pause the plan from the day. */
+    public void pause(long planId, LocalDate on, String user) {
+        jdbc.update("INSERT INTO plan_pause (plan_id, paused_on, paused_by) VALUES (?, ?, ?)", planId,
+                Date.valueOf(on), user);
+    }
+
+    /** Resume the plan's open pause on the day. */
+    public void resume(long planId, LocalDate on, String user) {
+        jdbc.update("UPDATE plan_pause SET resumed_on = ?, resumed_by = ? WHERE plan_id = ? AND resumed_on IS NULL",
+                Date.valueOf(on), user, planId);
     }
 }

@@ -17,6 +17,8 @@ export interface Plan {
   generated: number;
   /** The first five plan dates after the sheet's today, on or before the end, comma and space separated. */
   nextDates: string;
+  /** Whether the plan is paused now. */
+  paused: boolean;
 }
 
 /** The values of the plan form, as typed. */
@@ -90,6 +92,16 @@ export class Plans {
     if (!sheet) throw new Error('No sheet loaded.');
     const list = await firstValueFrom(
       this.http.post<Plan[]>(`${this.url(sheet)}/people/${personId}/plans`, { ...v, user: this.session.user() ?? '' }),
+    );
+    this.show(sheet, list);
+  }
+
+  /** Pause (true) or resume (false) a plan; throws with the refusal. */
+  async pause(planId: number, paused: boolean): Promise<void> {
+    const sheet = this.session.sheetId();
+    if (!sheet) throw new Error('No sheet loaded.');
+    const list = await firstValueFrom(
+      this.http.post<Plan[]>(`${this.url(sheet)}/plans/${planId}/pause`, { paused, user: this.session.user() ?? '' }),
     );
     this.show(sheet, list);
   }
