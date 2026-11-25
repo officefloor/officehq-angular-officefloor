@@ -1,0 +1,45 @@
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index adf549e9..48de125e 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -232,6 +232,14 @@ public class PersonStore {
+                 treeNames(sheetId));
+     }
+ 
++    /** A retroactive grade merge: every grade record of the person on {@code from}, whatever its
++     *  date, becomes {@code into} (and the first grade they were given too); returns how many changed. */
++    public int regradeAll(String sheetId, long id, String from, String into, String user) {
++        jdbc.update("UPDATE person SET grade = ? WHERE sheet_id = ? AND id = ? AND grade = ?", into, sheetId, id, from);
++        return jdbc.update("UPDATE person_grade SET grade = ?, set_by = ?, set_at = CURRENT_TIMESTAMP"
++                + " WHERE sheet_id = ? AND person_id = ? AND grade = ?", into, user, sheetId, id, from);
++    }
++
+     /** Record the person's grade from {@code from} (null: from the beginning of time), replacing the
+      *  one recorded from the same date. */
+     private void recordGrade(String sheetId, long id, String grade, java.time.LocalDate from, String user) {
+diff --git a/src/main/java/net/officefloor/hq/app/settings/MergeGrade.java b/src/main/java/net/officefloor/hq/app/settings/MergeGrade.java
+index b6d9742a..7248694c 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/MergeGrade.java
++++ b/src/main/java/net/officefloor/hq/app/settings/MergeGrade.java
+@@ -18,8 +18,9 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+  * POST /api/sheets/{sheetId}/grades/merge: a steward merges one grade into another. Every person whose grade in force on
+- * the sheet's today is the merged grade is given the other from the sheet's today, in list order, each exactly as the
+- * person form would edit them (PERSON_EDITED and the rollup lines). The same grade twice, an unknown grade, or a user
++ * the sheet's today is the merged grade is given the other from the sheet's today, in list order,
++ * each exactly as the person form would edit them (PERSON_EDITED and the rollup lines); then, the merge being
++ * retroactive, every grade record of theirs on the merged grade, whatever its date, becomes the other. The same grade twice, an unknown grade, or a user
+  * who is not a steward is refused, writing nothing. Writes GRADE_MERGED first, and after the people's lines the
+  * rollup lines of the merge as a whole.
+  */
+@@ -57,6 +58,9 @@ public class MergeGrade {
+                 rollup.audit(sheet, user, before);
+                 changed.add(saved);
+             }
++            // the merge is retroactive: every grade record of a moved person on the merged grade
++            // becomes the other, so all their claims, whatever their date, use the other grade
++            for (Person p : changed) people.regradeAll(sheet, p.id(), from, into, user);
+             // then the figures the merge as a whole moved
+             rollup.audit(sheet, user, beforeMerge);
+             response.send(new GradeMerged(changed.size(), changed));
