@@ -399,6 +399,15 @@ import { Session, errorMessage } from '../../core/session';
                 >
                   Transfer
                 </button>
+                <button
+                  type="button"
+                  data-testid="person-transfer-undo"
+                  [attr.aria-label]="'Undo the transfer of ' + p.name + ' to this sheet'"
+                  [disabled]="transferring() === p.id"
+                  (click)="transferUndo(p.id)"
+                >
+                  Undo transfer
+                </button>
                 @if (patronError()?.id === p.id) {
                   <p role="alert" data-testid="person-patron-error">{{ patronError()?.message }}</p>
                 }
@@ -859,6 +868,33 @@ export class PeopleList {
     try {
       if (sheet) {
         // the person left with their claims, patron links and pool memberships
+        await Promise.all([this.claims.refetch(sheet), this.pools.reload(sheet)]);
+        this.statements.drop(personId);
+        await this.people.refetch(sheet);
+      }
+    } catch {
+      this.session.loads.update((n) => n + 1);
+    } finally {
+      this.transferring.set(null);
+    }
+  }
+
+  /** Undo the transfer that brought the person here; a refusal is shown on the row. */
+  protected async transferUndo(personId: number): Promise<void> {
+    if (this.transferring() !== null) return;
+    this.rowError.set(null);
+    this.clearPatronError(personId);
+    this.transferring.set(personId);
+    const sheet = this.session.sheetId();
+    try {
+      await this.people.transferUndo(personId);
+    } catch (err) {
+      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not undo the transfer.') });
+      this.transferring.set(null);
+      return;
+    }
+    try {
+      if (sheet) {
         await Promise.all([this.claims.refetch(sheet), this.pools.reload(sheet)]);
         this.statements.drop(personId);
         await this.people.refetch(sheet);

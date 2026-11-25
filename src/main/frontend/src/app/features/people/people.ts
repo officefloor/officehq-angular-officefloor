@@ -282,6 +282,15 @@ export class People {
     );
   }
 
+  /** Undo the transfer that brought the person to this sheet (a steward, on the day they arrived):
+   *  they go back to the sheet they came from. As with {@link transfer}, the caller re-reads. */
+  async transferUndo(id: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await firstValueFrom(
+      this.http.post<Person>(`${this.url(sheet)}/${id}/transfer-undo`, { user: this.session.user() ?? '' }),
+    );
+  }
+
   /** Re-read the sheet's people without clearing the list first. */
   async refetch(sheet: string): Promise<void> {
     const seq = ++this.seq;

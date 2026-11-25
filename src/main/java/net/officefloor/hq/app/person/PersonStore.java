@@ -304,6 +304,19 @@ public class PersonStore {
                 List.of());
     }
 
+    /** Record that the person arrived on the sheet by transfer on {@code day} (the sheet's today then). */
+    public void arrivedOn(String sheetId, long id, java.time.LocalDate day) {
+        jdbc.update("UPDATE person SET arrived_on = ? WHERE sheet_id = ? AND id = ?",
+                day == null ? null : java.sql.Date.valueOf(day), sheetId, id);
+    }
+
+    /** The sheet-today on which the person arrived on the sheet by transfer; null when they did not. */
+    public java.time.LocalDate arrivedOn(String sheetId, long id) {
+        List<java.sql.Date> found = jdbc.queryForList("SELECT arrived_on FROM person WHERE sheet_id = ? AND id = ?",
+                java.sql.Date.class, sheetId, id);
+        return found.isEmpty() || found.get(0) == null ? null : found.get(0).toLocalDate();
+    }
+
     /** The person as stored on the sheet; null when no such person is on it. */
     public Person find(String sheetId, long id) {
         List<Person> found = jdbc.query(

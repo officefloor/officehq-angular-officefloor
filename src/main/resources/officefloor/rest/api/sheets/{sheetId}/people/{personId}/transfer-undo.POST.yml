@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/people/{personId}/transfer-undo: a steward undoes a same-day transfer in.
+undo:
+  class: net.officefloor.hq.app.person.UndoTransfer
+  govern: [ transaction ]

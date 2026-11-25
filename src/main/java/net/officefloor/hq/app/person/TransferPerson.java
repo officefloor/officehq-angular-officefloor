@@ -1,11 +1,6 @@
 package net.officefloor.hq.app.person;
 
-import java.time.LocalDate;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 import net.officefloor.hq.app.Audit;
-import net.officefloor.hq.app.claim.Claim;
 import net.officefloor.hq.app.claim.ClaimStore;
 import net.officefloor.hq.app.period.PeriodStore;
 import net.officefloor.hq.app.settings.Role;
@@ -44,46 +39,7 @@ public class TransferPerson {
         if (person == null) throw new InvalidPersonException("No such person on this sheet.");
         if (person.retiredFrom() != null) throw new InvalidPersonException("A retired person cannot be transferred.");
         if (to.isEmpty()) throw new InvalidPersonException("Enter the id of the sheet to transfer to.");
-        if (to.equals(sheet)) throw new InvalidPersonException("Choose another sheet than this one.");
-        // a sheet id never used starts an empty sheet, as loading it would
-        sheets.open(to, user);
-        if (roles.archived(to)) throw new InvalidPersonException("The other sheet is archived; nothing on it can change.");
-        // arriving where someone already goes by the name or an alias, the person is merged into them
-        List<Long> matches = store.transferMatches(to, person);
-        Person into = null;
-        if (matches.size() > 1)
-            throw new InvalidPersonException("The person's names match more than one person on the other sheet.");
-        if (matches.size() == 1) {
-            into = store.find(to, matches.get(0));
-            if (into.retiredFrom() != null)
-                throw new InvalidPersonException("The person would merge into a retired person on the other sheet.");
-        } else {
-            String conflict = store.transferConflict(to, person);
-            if (conflict != null) throw new InvalidPersonException(conflict);
-        }
-
-        Rollup.Snapshot beforeHere = rollup.snapshot(sheet);
-        Rollup.Snapshot beforeThere = rollup.snapshot(to);
-        PersonStore.Transferred moved = store.transfer(sheet, id, to, user, into == null ? null : into.id());
-        boolean byPeriod = roles.periodNumberingOn(to);
-        Map<String, String> numbers = new HashMap<>();
-        for (int i = 0; i < moved.toNumber().size(); i++) {
-            long claimId = moved.toNumber().get(i);
-            String sequence = null;
-            if (byPeriod) {
-                Claim c = claims.find(to, claimId);
-                String period = periods.nameOn(to, LocalDate.parse(c.dueBy()));
-                sequence = period == null ? "" : period;
-            }
-            numbers.put(moved.oldNumbers().get(i), claims.number(to, claimId, sequence));
-        }
-        store.renumberLinks(to, moved, numbers);
-
-        audit.change("PERSON_TRANSFERRED", sheet, user, "name=" + person.name(), "to=" + to);
-        rollup.audit(sheet, user, beforeHere);
-        audit.change("PERSON_TRANSFERRED", to, user, "name=" + person.name(), "from=" + sheet);
-        if (into != null) audit.change("PERSON_MERGED", to, user, "from=" + person.name(), "into=" + into.name());
-        rollup.audit(to, user, beforeThere);
+        Transfer.Result moved = Transfer.move(sheet, person, to, user, sheets, store, claims, periods, audit, roles, rollup);
         response.send(store.find(to, moved.id()));
     }
 }
