@@ -73,7 +73,7 @@ public class SheetRepository {
         return new Sheet(id, today.toString(), people, total.toPlainString(), rates.current(today),
                 dueTotal.toPlainString(), rates.all(), periods, roles(id),
                 clerkLimit(id) == null ? null : clerkLimit(id).toPlainString(), floor(id).toPlainString(),
-                terms(id), overdueCount, overdueTotal.toPlainString());
+                terms(id), overdueCount, overdueTotal.toPlainString(), latePct(id).toPlainString());
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -117,6 +117,29 @@ public class SheetRepository {
     }
 
     public static final int DEFAULT_TERMS = 14;
+
+    /** The sheet's late percent, two decimals (0.00 unless changed). */
+    public BigDecimal latePct(String sheetId) {
+        List<BigDecimal> l = jdbc.queryForList("SELECT late_pct FROM sheet WHERE id = ?", BigDecimal.class, sheetId);
+        return l.isEmpty() || l.get(0) == null ? BigDecimal.ZERO.setScale(2) : l.get(0).setScale(2);
+    }
+
+    public void setLatePct(String sheetId, BigDecimal pct) {
+        jdbc.update("UPDATE sheet SET late_pct = ? WHERE id = ?", pct, sheetId);
+    }
+
+    /**
+     * The late charge on a figure overdue by {@code days}: the late percent of the figure for every full 30 days,
+     * rounded half to even to two decimals.
+     */
+    static BigDecimal lateCharge(BigDecimal figure, BigDecimal latePct, long days) {
+        long periods = days / 30;
+        if (periods <= 0 || latePct.signum() == 0) {
+            return BigDecimal.ZERO.setScale(2);
+        }
+        return figure.multiply(latePct).multiply(BigDecimal.valueOf(periods)).divide(BigDecimal.valueOf(100))
+                .setScale(2, RoundingMode.HALF_EVEN);
+    }
 
     public void setTerms(String sheetId, int terms) {
         jdbc.update("UPDATE sheet SET terms = ? WHERE id = ?", terms, sheetId);
@@ -227,6 +250,22 @@ public class SheetRepository {
         return (floor != null && due.compareTo(floor) < 0 ? floor.setScale(2) : due).toPlainString();
     }
 
+    /** The due a claim of the sheet shows now (its figure plus any late charge), or n/a; null when no such claim. */
+    public String currentDue(String sheetId, long claimId) {
+        LocalDate today = today(sheetId);
+        if (today == null) {
+            return null;
+        }
+        for (Person p : people(sheetId, rates(sheetId), today, periods(sheetId))) {
+            for (Claim c : p.claims()) {
+                if (c.id() == claimId) {
+                    return c.due();
+                }
+            }
+        }
+        return null;
+    }
+
     /** Fix the due of a just-settled claim of the sheet (null when its grade has no rate: it stays live). */
     public void setSettledDue(String sheetId, long claimId, BigDecimal due) {
         jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?", due, claimId, sheetId);
@@ -269,6 +308,7 @@ public class SheetRepository {
         Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
         BigDecimal floor = floor(sheetId);
         int terms = terms(sheetId);
+        BigDecimal latePct = latePct(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
                 + " stated_due FROM claim"
                 + " WHERE sheet_id = ? ORDER BY id DESC",
@@ -283,15 +323,21 @@ public class SheetRepository {
                     boolean stated = rs.getBoolean("stated");
                     BigDecimal statedDue = rs.getBigDecimal("stated_due");
                     BigDecimal bound = fixed != null ? fixed : stated && statedDue != null ? statedDue.setScale(2) : null;
-                    String due = bound != null ? bound.toPlainString() : stated ? NA : due(amount, rate, floor);
+                    String figure = bound != null ? bound.toPlainString() : stated ? NA : due(amount, rate, floor);
                     LocalDate dueBy = date.plusDays(terms);
                     boolean overdue = status == ClaimStatus.OPEN && dueBy.isBefore(today);
+                    String due = figure;
+                    if (overdue && fixed == null && !NA.equals(figure)) {
+                        // the late charge is never bound: it follows the sheet's today until settling freezes it in
+                        due = new BigDecimal(figure).add(lateCharge(new BigDecimal(figure), latePct,
+                                java.time.temporal.ChronoUnit.DAYS.between(dueBy, today))).toPlainString();
+                    }
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due,
                             status.name(), (Integer) rs.getObject("number"), rs.getString("opened_by"), stated,
                             periods.stream().filter(p -> p.contains(date)).map(StoredPeriod::name).findFirst()
-                                    .orElse(null), dueBy.toString(), overdue));
+                                    .orElse(null), dueBy.toString(), overdue, figure));
                     if (counts(status, held.contains(pid))) {
                         claimed.merge(pid, amount, BigDecimal::add);
                         if (!NA.equals(due)) {

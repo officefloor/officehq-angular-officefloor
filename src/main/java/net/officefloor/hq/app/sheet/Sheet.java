@@ -12,10 +12,11 @@ import java.util.List;
  * {@code roles} are the roles assigned on the sheet, by user name (a name not listed is a clerk); {@code clerkLimit}
  * is the most a clerk may settle a claim's due at, two decimals, null for no limit; {@code floor} is the least a claim's live due
  * is, two decimals; {@code terms} is the number of days after its date a claim is due by (14 unless changed);
- * {@code overdueCount} and {@code overdueTotal} are everyone's overdue count and overdue-total added up.
+ * {@code overdueCount} and {@code overdueTotal} are everyone's overdue count and overdue-total added up;
+ * {@code latePct} is the late percent, two decimals (0.00 unless changed).
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
         String dueTotal, List<Rate> rateHistory, List<Period> periods,
         List<Role> roles, String clerkLimit, String floor,
-        int terms, int overdueCount, String overdueTotal) {
+        int terms, int overdueCount, String overdueTotal, String latePct) {
 }

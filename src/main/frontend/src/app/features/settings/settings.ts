@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 
-// The sheet's settings: the clerk limit, the floor, the terms, and the roles assigned to user names (clerk by default, or steward).
+// The sheet's settings: the clerk limit, the floor, the terms, the late percent, and the roles assigned to user names (clerk by default, or steward).
 @Component({
   selector: 'app-settings',
   template: `
@@ -32,6 +32,14 @@ import { Session } from '../../core/session';
           [value]="termsInput()"
           (input)="termsInput.set($any($event.target).value); termsDirty = true; settingsError.set(null)"
         />
+        <label for="setting-late-pct">Late percent (per full 30 days overdue)</label>
+        <input
+          id="setting-late-pct"
+          data-testid="setting-late-pct"
+          inputmode="decimal"
+          [value]="latePctInput()"
+          (input)="latePctInput.set($any($event.target).value); latePctDirty = true; settingsError.set(null)"
+        />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -40,6 +48,7 @@ import { Session } from '../../core/session';
       <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{{ clerkLimit() }}</strong></p>
       <p>Floor in force: <strong data-testid="setting-floor-current">{{ floor() }}</strong></p>
       <p>Terms in force: <strong data-testid="setting-terms-current">{{ terms() }}</strong></p>
+      <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ latePct() }}</strong></p>
 
       <h3>Roles</h3>
       <form (submit)="saveRole($event)" aria-label="Set role">
@@ -92,6 +101,9 @@ export class Settings {
   protected readonly terms = computed(() => this.session.sheet()?.terms?.toString() ?? '');
   protected readonly termsInput = signal('');
   protected termsDirty = false;
+  protected readonly latePct = computed(() => this.session.sheet()?.latePct ?? '');
+  protected readonly latePctInput = signal('');
+  protected latePctDirty = false;
   protected readonly limit = signal('');
   protected readonly floorInput = signal('');
   /** Which settings were edited since the last save: only those are saved. */
@@ -113,7 +125,8 @@ export class Settings {
       // only the settings edited since the last save are saved; with none edited, the clerk limit is
       const saveFloor = this.floorDirty;
       const saveTerms = this.termsDirty;
-      const saveLimit = this.limitDirty || (!saveFloor && !saveTerms);
+      const saveLatePct = this.latePctDirty;
+      const saveLimit = this.limitDirty || (!saveFloor && !saveTerms && !saveLatePct);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit());
         this.limitDirty = false;
@@ -125,6 +138,10 @@ export class Settings {
       if (saveTerms) {
         await this.session.setTerms(this.termsInput());
         this.termsDirty = false;
+      }
+      if (saveLatePct) {
+        await this.session.setLatePct(this.latePctInput());
+        this.latePctDirty = false;
       }
     } catch (e) {
       this.settingsError.set(e instanceof Error ? e.message : String(e));

@@ -28,7 +28,8 @@ public class ApplyStatement {
         int counted = 0;
         for (Claim c : person.claims()) {
             boolean counts = SheetRepository.counts(ClaimStatus.valueOf(c.status()), person.held());
-            BigDecimal due = counts && !SheetRepository.NA.equals(c.due()) ? new BigDecimal(c.due()) : null;
+            // a statement binds the figure under the due, never the late charge
+            BigDecimal due = counts && !SheetRepository.NA.equals(c.figure()) ? new BigDecimal(c.figure()) : null;
             repository.bindClaim(id, c.id(), counts, due);
             if (counts) {
                 counted++;

@@ -30,6 +30,8 @@ export interface Claim {
   dueBy: string;
   /** OPEN with its due-by before the sheet's today. */
   overdue: boolean;
+  /** The figure under the due (bound by a statement, else live; n/a): the due less any late charge. */
+  figure: string;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -134,6 +136,8 @@ export interface Sheet {
   overdueCount: number;
   /** Everyone's overdue-total added up, two decimals. */
   overdueTotal: string;
+  /** The late percent, two decimals (0.00 unless changed): an overdue claim's due gains it of its figure every full 30 days. */
+  latePct: string;
 }
 
 // Who is signed in and which sheet is active. Signing in is by name only (no password).
@@ -388,6 +392,18 @@ export class Session {
     if (!/^\d{1,4}$/.test(v)) throw new Error('Terms must be a whole number of days, 0 to 9999.');
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'terms', value: v },
+        this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set the active sheet's late percent. Rejects with a message when refused. */
+  async setLatePct(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(v)) throw new Error('A late percent must be 0.00 or more with at most two decimals.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'late-pct', value: v },
         this.byUser()),
       'The setting could not be saved.',
     );

@@ -7,12 +7,13 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * Validates a setting change: the key is clerk-limit, its value blank (no limit) or 0 or more with at most two
  * decimals; or floor, its value 0 or more with at most two decimals (never blank); or terms, a whole number of days
- * (0 to 9999, never blank).
+ * (0 to 9999, never blank); or late-pct, a percent 0 or more with at most two decimals (never blank).
  */
 public class ValidateSetting {
     public static final String CLERK_LIMIT = "clerk-limit";
     public static final String FLOOR = "floor";
     public static final String TERMS = "terms";
+    public static final String LATE_PCT = "late-pct";
 
     public void validate(@RequestBody SettingRequest request, Out<ValidSetting> setting)
             throws InvalidSettingException {
@@ -23,6 +24,13 @@ public class ValidateSetting {
                 throw new InvalidSettingException("Terms must be a whole number of days, 0 to 9999");
             }
             setting.set(new ValidSetting(key, new BigDecimal(Integer.parseInt(text))));
+            return;
+        }
+        if (LATE_PCT.equals(key)) {
+            if (!text.matches("\\d{1,15}(\\.\\d{1,2})?")) {
+                throw new InvalidSettingException("A late percent must be 0.00 or more with at most two decimals");
+            }
+            setting.set(new ValidSetting(key, new BigDecimal(text).setScale(2)));
             return;
         }
         if (FLOOR.equals(key)) {

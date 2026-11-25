@@ -36,6 +36,7 @@ public class ApplyClaimStatus {
                 }
             }
         }
+        String settling = status == ClaimStatus.SETTLED ? settleDue(repository, id, cid) : null;
         if (!repository.moveClaim(id, cid, status)) {
             throw new InvalidClaimStatusException(refusal(current, status), true);
         }
@@ -43,7 +44,7 @@ public class ApplyClaimStatus {
         Integer number = claim.number();
         String due = null;
         if (status == ClaimStatus.SETTLED) {
-            due = settleDue(repository, id, cid);
+            due = settling;
             repository.setSettledDue(id, cid, SheetRepository.NA.equals(due) ? null : new BigDecimal(due));
         }
         if (status == ClaimStatus.OPEN) {
@@ -56,12 +57,16 @@ public class ApplyClaimStatus {
         sheet.set(after);
     }
 
-    /** The due a claim of the sheet settles at: the figure a statement bound it to, else its live due (or n/a). */
+    /** The due a claim of the sheet settles at: the due it shows now — its figure (bound by a statement, else
+     *  live) plus any late charge — or n/a. Read before the claim moves, while it is still OPEN. */
     private static String settleDue(SheetRepository repository, String id, long cid) {
-        BigDecimal bound = repository.statedDue(id, cid);
-        return bound != null ? bound.toPlainString()
-                : SheetRepository.due(repository.claim(id, cid).amount(), repository.claimRate(id, cid),
-                        repository.floor(id));
+        String due = repository.currentDue(id, cid);
+        if (due != null && !SheetRepository.NA.equals(due)) {
+            return due;
+        }
+        // shown n/a (bound to n/a or no rate): settles at its live due, as before
+        return SheetRepository.due(repository.claim(id, cid).amount(), repository.claimRate(id, cid),
+                repository.floor(id));
     }
 
     private static String refusal(ClaimStatus current, ClaimStatus target) {

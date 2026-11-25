@@ -9,8 +9,10 @@ package net.officefloor.hq.app.sheet;
  * opened it, null when it was never opened (or opened before this was recorded); stated: bound by the person's last
  * statement to the due it had then (shown and totalled instead of the live due; a settled claim's fixed due wins);
  * period: the name of the sheet's period whose dates contain the claim's date, null when none does; dueBy: its date
- * plus the sheet's terms (yyyy-MM-dd); overdue: OPEN with its due-by before the sheet's today.
+ * plus the sheet's terms (yyyy-MM-dd); overdue: OPEN with its due-by before the sheet's today. The due of an overdue
+ * claim (not settled) adds a late charge on its figure: the bound figure when a statement binds it, else the live due —
+ * the figure is what a statement binds; the charge is never bound.
  */
 public record Claim(long id, String amount, String date, String note, String due, String status, Integer number, String openedBy,
-        boolean stated, String period, String dueBy, boolean overdue) {
+        boolean stated, String period, String dueBy, boolean overdue, String figure) {
 }
