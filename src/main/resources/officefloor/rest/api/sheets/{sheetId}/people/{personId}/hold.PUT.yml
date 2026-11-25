@@ -1,4 +1,4 @@
-# Put a person of a sheet on hold, or take them off it. Validate the body first so a bad body is a 400 before a
+# Add a hold (from-date, optional to-date) to a person of a sheet. Validate the body first so a bad body is a 400 before a
 # missing person's 404.
 validate:
   class: net.officefloor.hq.app.sheet.ValidateHold

@@ -116,7 +116,16 @@ import { Claims } from './claims';
                   <span data-testid="person-retired">{{ p.retired ? 'yes' : 'no' }}</span>
                   <span> from <span data-testid="person-retired-from">{{ p.retiredFrom ?? '' }}</span></span>
                 </td>
-                <td data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</td>
+                <td>
+                  <span data-testid="person-hold">{{ p.held ? 'yes' : 'no' }}</span>
+                  @if (p.holds.length) {
+                    <ul>
+                      @for (h of p.holds; track $index) {
+                        <li data-testid="person-hold-line">from {{ h.from }}{{ h.to ? ' to ' + h.to : '' }}</li>
+                      }
+                    </ul>
+                  }
+                </td>
                 <td>
                   <span data-testid="person-patrons">{{ p.patrons.join(', ') }}</span>
                   <span> backing <span data-testid="person-backing">{{ p.backing }}</span></span>
@@ -153,8 +162,24 @@ import { Claims } from './claims';
                   />
                   <button type="button" data-testid="person-retire" (click)="retire(p)"
                     [attr.aria-label]="'Retire ' + p.name">Retire</button>
+                  <label [attr.for]="'person-hold-from-' + p.id">Hold from</label>
+                  <input
+                    [id]="'person-hold-from-' + p.id"
+                    type="date"
+                    data-testid="person-hold-from"
+                    [value]="holdFroms()[p.id] ?? ''"
+                    (input)="setHoldFrom(p.id, $any($event.target).value)"
+                  />
+                  <label [attr.for]="'person-hold-to-' + p.id">to</label>
+                  <input
+                    [id]="'person-hold-to-' + p.id"
+                    type="date"
+                    data-testid="person-hold-to"
+                    [value]="holdTos()[p.id] ?? ''"
+                    (input)="setHoldTo(p.id, $any($event.target).value)"
+                  />
                   <button type="button" data-testid="person-hold-toggle" (click)="hold(p)"
-                    [attr.aria-label]="(p.held ? 'Release ' : 'Hold ') + p.name">{{ p.held ? 'Release' : 'Hold' }}</button>
+                    [attr.aria-label]="'Hold ' + p.name">Hold</button>
                   @if (rowErrors()[p.id]; as err) {
                     <p role="alert" data-testid="person-error">{{ err }}</p>
                   }
@@ -271,6 +296,20 @@ export class People {
     this.clearRowError(id);
   }
 
+  /** The hold from- and to-dates typed on each person's row, by person id. */
+  protected readonly holdFroms = signal<Record<number, string>>({});
+  protected readonly holdTos = signal<Record<number, string>>({});
+
+  protected setHoldFrom(id: number, value: string): void {
+    this.holdFroms.update((d) => ({ ...d, [id]: value }));
+    this.clearRowError(id);
+  }
+
+  protected setHoldTo(id: number, value: string): void {
+    this.holdTos.update((d) => ({ ...d, [id]: value }));
+    this.clearRowError(id);
+  }
+
   /** The patron chosen on each person's row (a person id as text), by person id. */
   protected readonly patronChoices = signal<Record<number, string>>({});
   /** The error of the last refused patron on each person's row, by person id. */
@@ -325,7 +364,13 @@ export class People {
   protected async hold(p: Person): Promise<void> {
     this.clearRowError(p.id);
     try {
-      await this.session.holdPerson(p.id, !p.held);
+      await this.session.holdPerson(p.id, this.holdFroms()[p.id] ?? '', this.holdTos()[p.id] ?? '');
+      const drop = (d: Record<number, string>) => {
+        const { [p.id]: _, ...rest } = d;
+        return rest;
+      };
+      this.holdFroms.update(drop);
+      this.holdTos.update(drop);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));

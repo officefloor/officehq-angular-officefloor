@@ -61,7 +61,7 @@ public class SheetRepository {
             BigDecimal sum = BigDecimal.ZERO.setScale(2);
             for (Person p : people) {
                 for (Claim c : p.claims()) {
-                    if (sp.name().equals(c.period()) && counts(ClaimStatus.valueOf(c.status()), p.held())
+                    if (sp.name().equals(c.period()) && counts(ClaimStatus.valueOf(c.status()), p.holdsOut(c))
                             && !NA.equals(c.due())) {
                         sum = sum.add(new BigDecimal(c.due()));
                     }
@@ -377,13 +377,7 @@ public class SheetRepository {
      */
     public List<Person> people(String sheetId, Rates rates, LocalDate today, List<StoredPeriod> periods) {
         Grades grades = grades(sheetId);
-        Set<Long> held = new HashSet<>();
-        jdbc.query("SELECT id, held FROM person WHERE sheet_id = ?",
-                rs -> {
-                    if (rs.getBoolean("held")) {
-                        held.add(rs.getLong("id"));
-                    }
-                }, sheetId);
+        Map<Long, List<Hold>> holds = holds(sheetId);
         Map<Long, List<Claim>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
         Map<Long, BigDecimal> dueSums = new LinkedHashMap<>();
@@ -433,7 +427,7 @@ public class SheetRepository {
                             periods.stream().filter(p -> p.contains(date)).map(StoredPeriod::name).findFirst()
                                     .orElse(null), dueBy.toString(), overdue, figure,
                             rs.getString("corrects"), List.copyOf(logs.getOrDefault(rs.getLong("id"), List.of()))));
-                    if (counts(status, held.contains(pid))) {
+                    if (counts(status, heldOut(holds.getOrDefault(pid, List.of()), status, stated, date))) {
                         claimed.merge(pid, amount, BigDecimal::add);
                         if (!NA.equals(due)) {
                             dueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
@@ -453,7 +447,7 @@ public class SheetRepository {
                     }
                 }, sheetId);
         List<Person> people = jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
-                + " retired_from, held FROM person WHERE sheet_id = ? ORDER BY id",
+                + " retired_from FROM person WHERE sheet_id = ? ORDER BY id",
                 (rs, n) -> {
                     long pid = rs.getLong("id");
                     String grade = grades.on(pid, today);
@@ -467,9 +461,10 @@ public class SheetRepository {
                             rs.getInt("statement_count"), rs.getString("statement_total"),
                             statementDate == null ? null : statementDate.toLocalDate().toString(),
                             retiredFrom != null, retiredFrom == null ? null : retiredFrom.toLocalDate().toString(),
-                            rs.getBoolean("held"), overdueCounts.getOrDefault(pid, 0),
+                            holds.containsKey(pid), overdueCounts.getOrDefault(pid, 0),
                             overdueSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
-                            List.of(), BigDecimal.ZERO.setScale(2).toPlainString());
+                            List.of(), BigDecimal.ZERO.setScale(2).toPlainString(),
+                            List.copyOf(holds.getOrDefault(pid, List.of())));
                 }, sheetId);
         return withPatrons(sheetId, people);
     }
@@ -500,7 +495,7 @@ public class SheetRepository {
             names.sort(String.CASE_INSENSITIVE_ORDER.thenComparing(java.util.Comparator.naturalOrder()));
             result.add(new Person(p.id(), p.name(), p.grade(), p.claimed(), p.dueTotal(), p.claims(), p.version(),
                     p.statementCount(), p.statedTotal(), p.statementDate(), p.retired(), p.retiredFrom(), p.held(),
-                    p.overdueCount(), p.overdueTotal(), List.copyOf(names), backing.toPlainString()));
+                    p.overdueCount(), p.overdueTotal(), List.copyOf(names), backing.toPlainString(), p.holds()));
         }
         return result;
     }
@@ -519,22 +514,38 @@ public class SheetRepository {
                 patronId);
     }
 
-    /** Whether a claim in this status counts in the live totals, its person being held or not: a held person's
-     *  OPEN claims do not count. */
-    public static boolean counts(ClaimStatus status, boolean held) {
-        return status.counts() && !(held && status.live());
+    /** Whether a claim in this status counts in the live totals, given whether a hold of its person leaves it out:
+     *  a held-out claim does not count. */
+    public static boolean counts(ClaimStatus status, boolean heldOut) {
+        return status.counts() && !heldOut;
     }
 
-    /** Whether a person of the sheet is on hold. */
-    public boolean held(String sheetId, long personId) {
-        Boolean h = jdbc.queryForObject("SELECT held FROM person WHERE id = ? AND sheet_id = ?", Boolean.class,
-                personId, sheetId);
-        return Boolean.TRUE.equals(h);
+    /** Whether a claim is held out of the live totals: OPEN (or PENDING), dated within one of the person's holds,
+     *  and not bound by a statement (a PENDING claim is never bound). */
+    public static boolean heldOut(List<Hold> holds, ClaimStatus status, boolean stated, LocalDate date) {
+        if (!status.live() || (stated && status != ClaimStatus.PENDING)) {
+            return false;
+        }
+        return holds.stream().anyMatch(h -> h.covers(date));
     }
 
-    /** Put a person of the sheet on hold, or take them off it. */
-    public void setHeld(String sheetId, long personId, boolean held) {
-        jdbc.update("UPDATE person SET held = ? WHERE id = ? AND sheet_id = ?", held, personId, sheetId);
+    /** The holds of the people of the sheet, by person id, each person's oldest first. */
+    public Map<Long, List<Hold>> holds(String sheetId) {
+        Map<Long, List<Hold>> holds = new LinkedHashMap<>();
+        jdbc.query("SELECT person_id, from_date, to_date FROM person_hold WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    Date to = rs.getDate("to_date");
+                    holds.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>()).add(new Hold(
+                            rs.getDate("from_date").toLocalDate().toString(),
+                            to == null ? null : to.toLocalDate().toString()));
+                }, sheetId);
+        return holds;
+    }
+
+    /** Add a hold to a person of the sheet, from a date to an optional one. */
+    public void addHold(String sheetId, long personId, LocalDate from, LocalDate to) {
+        jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)", sheetId,
+                personId, Date.valueOf(from), to == null ? null : Date.valueOf(to));
     }
 
     public boolean personExists(String sheetId, long personId) {

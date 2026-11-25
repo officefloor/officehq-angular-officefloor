@@ -100,8 +100,11 @@ export interface Person {
   retired: boolean;
   /** The date the person is retired from (yyyy-MM-dd); null when not retired. No claim may be dated after it. */
   retiredFrom: string | null;
-  /** On hold: their OPEN claims count in no live total (claimed, due-total, the sheet's or a period's); SETTLED ones still do. */
+  /** Whether the person has any hold. */
   held: boolean;
+  /** Their holds, oldest first: their OPEN claims dated within one (and not bound by a statement) count in no live
+   *  total (claimed, due-total, the sheet's or a period's); their other claims still do. */
+  holds: Hold[];
   /** How many of the person's counting claims are overdue. */
   overdueCount: number;
   /** The dues of those overdue claims added up (n/a skipped), two decimals. */
@@ -110,6 +113,12 @@ export interface Person {
   patrons: string[];
   /** Their patrons' due-totals added up (n/a skipped), two decimals; 0.00 with no patrons. */
   backing: string;
+}
+
+/** A hold of a person: from a date to an optional one (both inclusive, yyyy-MM-dd; `to` null: no end). */
+export interface Hold {
+  from: string;
+  to: string | null;
 }
 
 /** A save refused because someone else saved the same record meanwhile; the active sheet has been re-read. */
@@ -273,13 +282,16 @@ export class Session {
     );
   }
 
-  /** Put a person of the active sheet on hold (`held` true) or take them off it. Rejects with a message when refused. */
-  async holdPerson(personId: number, held: boolean): Promise<void> {
+  /** Add a hold to a person of the active sheet: from `from` (blank: the sheet's today) to `to` (blank: no end).
+   *  Rejects with a message when refused. */
+  async holdPerson(personId: number, from: string, to: string): Promise<void> {
     const sheet = this.requireSheet();
+    if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new Error("Enter a hold's from-date as yyyy-mm-dd.");
+    if (to && !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error("Enter a hold's to-date as yyyy-mm-dd.");
     await this.putSheet(
-      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/hold`, { held },
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/hold`, { from, to },
         this.byUser()),
-      held ? 'The person could not be put on hold.' : 'The person could not be taken off hold.',
+      'The person could not be put on hold.',
     );
   }
 

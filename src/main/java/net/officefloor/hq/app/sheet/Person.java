@@ -10,8 +10,9 @@ import java.util.List;
  * are listed newest first; {@code version} moves on with every edit of the person; {@code statementCount} is how
  * many statements were taken, {@code statedTotal} and {@code statementDate} the last one's due-total and date (null
  * with none); {@code retired} is whether a retirement date is set (whatever the date), {@code retiredFrom}
- * that date (null when not retired); {@code held} is whether they are on hold: while held, their OPEN claims count in
- * neither claimed nor due-total (nor any sheet or period total); their SETTLED claims still count; {@code overdueCount}
+ * that date (null when not retired); {@code held} is whether they have any hold, {@code holds} those holds (oldest first): their OPEN
+ * claims dated within a hold and not bound by a statement count in neither claimed nor due-total (nor any sheet or
+ * period total); their other claims still count; {@code overdueCount}
  * and {@code overdueTotal} are how many of their counting claims are overdue and those claims' dues added up (n/a
  * skipped), two decimals; {@code patrons} are the names of the people they named as patrons, sorted, and
  * {@code backing} those patrons' due-totals added up (n/a skipped), 0.00 with none.
@@ -19,5 +20,12 @@ import java.util.List;
 public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
         int statementCount, String statedTotal, String statementDate,
         boolean retired, String retiredFrom, boolean held, int overdueCount, String overdueTotal,
-        List<String> patrons, String backing) {
+        List<String> patrons, String backing, List<Hold> holds) {
+
+    /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), dated within one of their holds and
+     *  not bound by a statement. */
+    public boolean holdsOut(Claim claim) {
+        return SheetRepository.heldOut(holds, ClaimStatus.valueOf(claim.status()), claim.stated(),
+                java.time.LocalDate.parse(claim.date()));
+    }
 }

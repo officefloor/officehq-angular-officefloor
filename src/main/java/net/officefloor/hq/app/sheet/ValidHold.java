@@ -1,5 +1,7 @@
 package net.officefloor.hq.app.sheet;
 
-/** A validated hold change: whether the person is to be on hold. */
-public record ValidHold(boolean held) {
+import java.time.LocalDate;
+
+/** A validated hold: the from-date (null for the sheet's today) and the to-date (null for no end). */
+public record ValidHold(LocalDate from, LocalDate to) {
 }

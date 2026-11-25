@@ -1,13 +1,15 @@
 package net.officefloor.hq.app.sheet;
 
+import java.time.LocalDate;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import net.officefloor.web.HttpHeaderParameter;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /**
- * Puts a person of the sheet on hold, or takes them off it, and publishes the sheet. Refused when they already are
- * as asked (someone else changed it meanwhile). While held, their OPEN claims count in no live total.
+ * Adds a hold to a person of the sheet, from the validated date (blank: the sheet's today) to the optional to-date,
+ * and publishes the sheet. Refused when the to-date is before the from-date. Their OPEN claims dated within the hold
+ * (and not bound by a statement) count in no live total.
  */
 public class ApplyHold {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
@@ -16,22 +18,18 @@ public class ApplyHold {
             InvalidPersonException {
         String id = SheetIds.valid(sheetId);
         long pid = Ids.parse(personId);
-        if (pid < 0 || !repository.personExists(id, pid)) {
+        LocalDate today = repository.today(id);
+        if (today == null || pid < 0 || !repository.personExists(id, pid)) {
             throw new PersonNotFoundException("No such person on this sheet");
         }
+        LocalDate from = hold.from() == null ? today : hold.from();
+        if (hold.to() != null && hold.to().isBefore(from)) {
+            throw new InvalidPersonException("A hold's to-date cannot be before its from-date");
+        }
         repository.lockPerson(id, pid);
-        if (repository.held(id, pid) == hold.held()) {
-            throw new InvalidPersonException(hold.held() ? "This person is already on hold"
-                    : "This person is not on hold");
-        }
         Sheet before = repository.find(id);
-        repository.setHeld(id, pid, hold.held());
-        String name = repository.personName(id, pid);
-        if (hold.held()) {
-            audit.personHeld(id, user, name);
-        } else {
-            audit.personReleased(id, user, name);
-        }
+        repository.addHold(id, pid, from, hold.to());
+        audit.personHeld(id, user, repository.personName(id, pid), from);
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
         sheet.set(after);

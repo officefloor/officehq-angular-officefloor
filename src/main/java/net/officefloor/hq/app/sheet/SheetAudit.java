@@ -39,12 +39,8 @@ public class SheetAudit {
         record("PATRON_ADDED", sheetId, user, "name=" + name + " patron=" + patron);
     }
 
-    public void personHeld(String sheetId, String user, String name) {
-        record("PERSON_HELD", sheetId, user, "name=" + name);
-    }
-
-    public void personReleased(String sheetId, String user, String name) {
-        record("PERSON_RELEASED", sheetId, user, "name=" + name);
+    public void personHeld(String sheetId, String user, String name, LocalDate from) {
+        record("PERSON_HELD", sheetId, user, "name=" + name + " from=" + from);
     }
 
     /** RATE_SET; {@code from=} is added only when the rate has a from-date. */
