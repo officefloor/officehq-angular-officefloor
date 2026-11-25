@@ -7,7 +7,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 /**
  * Validates a setting change: the key is clerk-limit, its value blank (no limit) or 0 or more with at most two
  * decimals; or floor, its value 0 or more with at most two decimals (never blank); or terms, a whole number of days
- * (0 to 9999, never blank); or late-pct, a percent 0 or more with at most two decimals (never blank).
+ * (0 to 9999, never blank); or late-pct, a percent 0 or more with at most two decimals (never blank); or policy-date or
+ * period-numbering-from, blank or a date (yyyy-mm-dd).
  */
 public class ValidateSetting {
     public static final String CLERK_LIMIT = "clerk-limit";
@@ -15,6 +16,7 @@ public class ValidateSetting {
     public static final String TERMS = "terms";
     public static final String LATE_PCT = "late-pct";
     public static final String POLICY_DATE = "policy-date";
+    public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
 
     public void validate(@RequestBody SettingRequest request, Out<ValidSetting> setting)
             throws InvalidSettingException {
@@ -27,7 +29,7 @@ public class ValidateSetting {
             setting.set(new ValidSetting(key, new BigDecimal(Integer.parseInt(text))));
             return;
         }
-        if (POLICY_DATE.equals(key)) {
+        if (POLICY_DATE.equals(key) || PERIOD_NUMBERING_FROM.equals(key)) {
             if (text.isEmpty()) {
                 setting.set(new ValidSetting(key, null, null));
                 return;
@@ -38,7 +40,8 @@ public class ValidateSetting {
                 }
                 setting.set(new ValidSetting(key, null, java.time.LocalDate.parse(text)));
             } catch (java.time.format.DateTimeParseException e) {
-                throw new InvalidSettingException("A policy date must be blank or a date (yyyy-mm-dd)");
+                throw new InvalidSettingException((POLICY_DATE.equals(key) ? "A policy date" : "Period numbering from")
+                        + " must be blank or a date (yyyy-mm-dd)");
             }
             return;
         }

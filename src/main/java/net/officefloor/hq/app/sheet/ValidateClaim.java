@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public class ValidateClaim {
     private static final Pattern AMOUNT = Pattern.compile("-?\\d{1,12}(\\.\\d{1,2})?");
-    private static final Pattern NUMBER = Pattern.compile("[1-9]\\d{0,8}");
+    private static final Pattern NUMBER = Pattern.compile("[1-9]\\d{0,8}|\\S.{0,199}-[1-9]\\d{0,8}");
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
             .withResolverStyle(ResolverStyle.STRICT);
 
@@ -43,12 +43,12 @@ public class ValidateClaim {
         }
         String corrects = request == null || request.corrects() == null ? "" : request.corrects().trim();
         BigDecimal value = new BigDecimal(amount).setScale(2);
-        Integer number = null;
+        String number = null;
         if (!corrects.isEmpty()) {
             if (!NUMBER.matcher(corrects).matches()) {
-                throw new InvalidClaimException("Enter the number of the claim corrected as a whole number");
+                throw new InvalidClaimException("Enter the number of the claim corrected: a whole number, or a period number such as P1-2");
             }
-            number = Integer.valueOf(corrects);
+            number = corrects;
         }
         if (value.signum() < 0 && number == null) {
             throw new InvalidClaimException("A negative amount is a correction: name the number of the SETTLED claim it corrects");

@@ -14,7 +14,7 @@ package net.officefloor.hq.app.sheet;
  * the figure is what a statement binds; the charge is never bound. corrects: for a correction (a negative amount), the
  * number of the SETTLED claim of the same person it corrects, else null; a correction's due has no floor and no late charge.
  */
-public record Claim(long id, String amount, String date, String note, String due, String status, Integer number, String openedBy,
+public record Claim(long id, String amount, String date, String note, String due, String status, String number, String openedBy,
         boolean stated, String period, String dueBy, boolean overdue, String figure,
-        Integer corrects) {
+        String corrects) {
 }

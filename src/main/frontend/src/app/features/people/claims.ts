@@ -34,7 +34,6 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
       <input
         [id]="'claim-corrects-' + person().id"
         data-testid="claim-form-corrects"
-        inputmode="numeric"
         [value]="corrects()"
         (input)="corrects.set($any($event.target).value); error.set(null)"
       />

@@ -78,7 +78,7 @@ public class SheetAudit {
     }
 
     public void claimEdited(String sheetId, String user, String person, BigDecimal amount, LocalDate date,
-            Integer number) {
+            String number) {
         record("CLAIM_EDITED", sheetId, user, claimFields(person, amount, date) + numberField(number));
     }
 
@@ -92,7 +92,7 @@ public class SheetAudit {
      * voided: the one it had); due (CLAIM_SETTLED only, else null) is the due fixed on settling, or n/a.
      */
     public void claimStatus(String sheetId, String user, ClaimStatus status, String person, BigDecimal amount,
-            LocalDate date, Integer number, String due) {
+            LocalDate date, String number, String due) {
         String event = switch (status) {
             case OPEN -> "CLAIM_OPENED";
             case SETTLED -> "CLAIM_SETTLED";
@@ -137,7 +137,7 @@ public class SheetAudit {
     }
 
     /** " number=<n>" at the end of a line about a claim that has (or, when voided, had) a number. */
-    private static String numberField(Integer number) {
+    private static String numberField(String number) {
         return number == null ? "" : " number=" + number;
     }
 

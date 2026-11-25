@@ -1,7 +1,7 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { Session } from '../../core/session';
 
-// The sheet's settings: the clerk limit, the floor, the terms, the late percent, the policy date, and the roles assigned to user names (clerk by default, or steward).
+// The sheet's settings: the clerk limit, the floor, the terms, the late percent, the policy date, period numbering from, and the roles assigned to user names (clerk by default, or steward).
 @Component({
   selector: 'app-settings',
   template: `
@@ -48,6 +48,14 @@ import { Session } from '../../core/session';
           [value]="policyDateInput()"
           (input)="policyDateInput.set($any($event.target).value); policyDateDirty = true; settingsError.set(null)"
         />
+        <label for="setting-period-numbering-from">Period numbering from (blank: off; claims opened from then are numbered within their period)</label>
+        <input
+          id="setting-period-numbering-from"
+          data-testid="setting-period-numbering-from"
+          placeholder="yyyy-mm-dd"
+          [value]="periodNumberingFromInput()"
+          (input)="periodNumberingFromInput.set($any($event.target).value); periodNumberingFromDirty = true; settingsError.set(null)"
+        />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -58,6 +66,7 @@ import { Session } from '../../core/session';
       <p>Terms in force: <strong data-testid="setting-terms-current">{{ terms() }}</strong></p>
       <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ latePct() }}</strong></p>
       <p>Policy date in force (blank: today): <strong data-testid="setting-policy-date-current">{{ policyDate() }}</strong></p>
+      <p>Period numbering from (blank: off): <strong data-testid="setting-period-numbering-from-current">{{ periodNumberingFrom() }}</strong></p>
 
       <h3>Roles</h3>
       <form (submit)="saveRole($event)" aria-label="Set role">
@@ -117,6 +126,10 @@ export class Settings {
   /** Starts at the policy date in force, so clearing it is an edit. */
   protected readonly policyDateInput = linkedSignal(() => this.policyDate());
   protected policyDateDirty = false;
+  protected readonly periodNumberingFrom = computed(() => this.session.sheet()?.periodNumberingFrom ?? '');
+  /** Starts at the date in force, so clearing it is an edit. */
+  protected readonly periodNumberingFromInput = linkedSignal(() => this.periodNumberingFrom());
+  protected periodNumberingFromDirty = false;
   protected readonly limit = signal('');
   protected readonly floorInput = signal('');
   /** Which settings were edited since the last save: only those are saved. */
@@ -140,7 +153,9 @@ export class Settings {
       const saveTerms = this.termsDirty;
       const saveLatePct = this.latePctDirty;
       const savePolicyDate = this.policyDateDirty;
-      const saveLimit = this.limitDirty || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate);
+      const savePeriodNumbering = this.periodNumberingFromDirty;
+      const saveLimit = this.limitDirty
+        || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !savePeriodNumbering);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit());
         this.limitDirty = false;
@@ -160,6 +175,10 @@ export class Settings {
       if (savePolicyDate) {
         await this.session.setPolicyDate(this.policyDateInput());
         this.policyDateDirty = false;
+      }
+      if (savePeriodNumbering) {
+        await this.session.setPeriodNumberingFrom(this.periodNumberingFromInput());
+        this.periodNumberingFromDirty = false;
       }
     } catch (e) {
       this.settingsError.set(e instanceof Error ? e.message : String(e));

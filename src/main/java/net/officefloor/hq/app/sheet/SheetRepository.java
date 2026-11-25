@@ -74,7 +74,8 @@ public class SheetRepository {
                 dueTotal.toPlainString(), rates.all(), periods, roles(id),
                 clerkLimit(id) == null ? null : clerkLimit(id).toPlainString(), floor(id).toPlainString(),
                 terms(id), overdueCount, overdueTotal.toPlainString(), latePct(id).toPlainString(),
-                policyDate(id) == null ? null : policyDate(id).toString());
+                policyDate(id) == null ? null : policyDate(id).toString(),
+                periodNumberingFrom(id) == null ? null : periodNumberingFrom(id).toString());
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -160,26 +161,26 @@ public class SheetRepository {
     }
 
     /** The claim dates of the sheet by claim number: a correction rounds by the date of the claim it corrects. */
-    private Map<Integer, LocalDate> datesByNumber(String sheetId) {
-        Map<Integer, LocalDate> dates = new java.util.HashMap<>();
+    private Map<String, LocalDate> datesByNumber(String sheetId) {
+        Map<String, LocalDate> dates = new java.util.HashMap<>();
         jdbc.query("SELECT number, claim_date FROM claim WHERE sheet_id = ? AND number IS NOT NULL",
                 rs -> {
-                    dates.put(rs.getInt("number"), rs.getDate("claim_date").toLocalDate());
+                    dates.put(rs.getString("number"), rs.getDate("claim_date").toLocalDate());
                 }, sheetId);
         return dates;
     }
 
     /** The date a claim rounds by: the date of the claim it corrects, else its own. */
-    private static LocalDate roundingDate(LocalDate date, Integer corrects, Map<Integer, LocalDate> byNumber) {
+    private static LocalDate roundingDate(LocalDate date, String corrects, Map<String, LocalDate> byNumber) {
         return corrects != null && byNumber.containsKey(corrects) ? byNumber.get(corrects) : date;
     }
 
     /** The rounding of a claim of the sheet's live figures. */
     public RoundingMode claimRounding(String sheetId, long claimId) {
         LocalDate today = today(sheetId);
-        Map<Integer, LocalDate> byNumber = datesByNumber(sheetId);
+        Map<String, LocalDate> byNumber = datesByNumber(sheetId);
         List<LocalDate> d = jdbc.query("SELECT claim_date, corrects FROM claim WHERE id = ? AND sheet_id = ?",
-                (rs, n) -> roundingDate(rs.getDate("claim_date").toLocalDate(), (Integer) rs.getObject("corrects"),
+                (rs, n) -> roundingDate(rs.getDate("claim_date").toLocalDate(), rs.getString("corrects"),
                         byNumber), claimId, sheetId);
         return d.isEmpty() || today == null ? RoundingMode.HALF_EVEN : rounding(d.get(0), policyDate(sheetId), today);
     }
@@ -363,7 +364,7 @@ public class SheetRepository {
         int terms = terms(sheetId);
         BigDecimal latePct = latePct(sheetId);
         LocalDate policyDate = policyDate(sheetId);
-        Map<Integer, LocalDate> byNumber = datesByNumber(sheetId);
+        Map<String, LocalDate> byNumber = datesByNumber(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
                 + " stated_due, corrects FROM claim"
                 + " WHERE sheet_id = ? ORDER BY id DESC",
@@ -379,7 +380,7 @@ public class SheetRepository {
                     boolean stated = rs.getBoolean("stated");
                     BigDecimal statedDue = rs.getBigDecimal("stated_due");
                     BigDecimal bound = fixed != null ? fixed : stated && statedDue != null ? statedDue.setScale(2) : null;
-                    RoundingMode mode = rounding(roundingDate(date, (Integer) rs.getObject("corrects"), byNumber),
+                    RoundingMode mode = rounding(roundingDate(date, rs.getString("corrects"), byNumber),
                             policyDate, today);
                     String figure = bound != null ? bound.toPlainString() : stated ? NA : due(amount, rate, floor, mode);
                     LocalDate dueBy = date.plusDays(terms);
@@ -394,10 +395,10 @@ public class SheetRepository {
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due,
-                            status.name(), (Integer) rs.getObject("number"), rs.getString("opened_by"), stated,
+                            status.name(), rs.getString("number"), rs.getString("opened_by"), stated,
                             periods.stream().filter(p -> p.contains(date)).map(StoredPeriod::name).findFirst()
                                     .orElse(null), dueBy.toString(), overdue, figure,
-                            (Integer) rs.getObject("corrects")));
+                            rs.getString("corrects")));
                     if (counts(status, held.contains(pid))) {
                         claimed.merge(pid, amount, BigDecimal::add);
                         if (!NA.equals(due)) {
@@ -526,13 +527,13 @@ public class SheetRepository {
     }
 
     /** Add a claim; {@code corrects} is the number of the SETTLED claim a correction corrects (null for none). */
-    public void addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, Integer corrects) {
+    public void addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects) {
         jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects) VALUES (?, ?, ?, ?, ?, ?)",
                 sheetId, personId, amount, Date.valueOf(date), note, corrects);
     }
 
     /** Refuse a correction unless the person of the sheet has a SETTLED claim with the number it corrects. */
-    public void checkCorrects(String sheetId, long personId, Integer corrects) throws InvalidClaimException {
+    public void checkCorrects(String sheetId, long personId, String corrects) throws InvalidClaimException {
         if (corrects == null) {
             return;
         }
@@ -557,7 +558,7 @@ public class SheetRepository {
                         + " WHERE c.id = ? AND c.sheet_id = ?",
                 (rs, n) -> new StoredClaim(rs.getString("name"), rs.getBigDecimal("amount").setScale(2),
                         rs.getDate("claim_date").toLocalDate(), ClaimStatus.valueOf(rs.getString("status")),
-                        (Integer) rs.getObject("number"), rs.getString("opened_by")),
+                        rs.getString("number"), rs.getString("opened_by")),
                 claimId, sheetId);
     }
 
@@ -577,14 +578,51 @@ public class SheetRepository {
                 args.toArray()) == 1;
     }
 
+    /** The date period numbering starts from, or null when it is off. */
+    public LocalDate periodNumberingFrom(String sheetId) {
+        List<Date> d = jdbc.queryForList("SELECT period_numbering_from FROM sheet WHERE id = ?", Date.class, sheetId);
+        return d.isEmpty() || d.get(0) == null ? null : d.get(0).toLocalDate();
+    }
+
+    public void setPeriodNumberingFrom(String sheetId, LocalDate date) {
+        jdbc.update("UPDATE sheet SET period_numbering_from = ? WHERE id = ?", date == null ? null : Date.valueOf(date),
+                sheetId);
+    }
+
     /**
-     * Give a just-opened claim of the sheet the sheet's next number. The counter is taken and bumped in one
-     * statement (and its row stays locked until the transaction ends), so two claims opened at once get
+     * Give a just-opened claim of the sheet its number. While period numbering is on (its date set and the sheet's
+     * today on or after it) that is the next number in the claim's period, {@code <period>-<n>}, or {@code X-<n>} in
+     * its own sequence for a claim in no period; otherwise the sheet's next number. A counter is taken and bumped in
+     * one statement (and its row stays locked until the transaction ends), so two claims opened at once get
      * different numbers, with no gaps.
      */
-    public int numberClaim(String sheetId, long claimId) {
-        Integer number = jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE"
-                + " (UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Integer.class, sheetId);
+    public String numberClaim(String sheetId, long claimId) {
+        LocalDate from = periodNumberingFrom(sheetId);
+        LocalDate today = today(sheetId);
+        String number;
+        if (from != null && today != null && !today.isBefore(from)) {
+            LocalDate date = claim(sheetId, claimId).date();
+            String period = periods(sheetId).stream().filter(p -> p.contains(date)).map(StoredPeriod::name)
+                    .findFirst().orElse(null);
+            String key = period == null ? "" : period.toLowerCase();
+            List<Integer> bumped = jdbc.queryForList("SELECT last_number FROM FINAL TABLE (UPDATE claim_number_seq"
+                    + " SET last_number = last_number + 1 WHERE sheet_id = ? AND seq_key = ?)", Integer.class,
+                    sheetId, key);
+            int n;
+            if (bumped.isEmpty()) {
+                jdbc.update("INSERT INTO claim_number_seq (sheet_id, seq_key, last_number) VALUES (?, ?, 1)",
+                        sheetId, key);
+                n = 1;
+            } else {
+                n = bumped.get(0);
+            }
+            number = (period == null ? "X" : period) + "-" + n;
+        } else {
+            Integer n = jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE"
+                    + " (UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Integer.class,
+                    sheetId);
+            number = String.valueOf(n);
+        }
         jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, claimId, sheetId);
         return number;
     }
@@ -596,7 +634,7 @@ public class SheetRepository {
 
     /** Change a DRAFT claim of the sheet; false when the sheet has no such DRAFT claim. */
     public boolean updateClaim(String sheetId, long claimId, BigDecimal amount, LocalDate date, String note,
-            Integer corrects) {
+            String corrects) {
         return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ?, corrects = ? WHERE id = ? AND sheet_id = ?"
                 + " AND status = 'DRAFT'",
                 amount, Date.valueOf(date), note, corrects, claimId, sheetId) == 1;

@@ -48,7 +48,7 @@ public class ApplyClaimStatus {
             throw new InvalidClaimStatusException(refusal(current, status), true);
         }
         StoredClaim claim = repository.claim(id, cid);
-        Integer number = claim.number();
+        String number = claim.number();
         String due = null;
         if (status == ClaimStatus.SETTLED) {
             due = settling;

@@ -14,10 +14,12 @@ import java.util.List;
  * is, two decimals; {@code terms} is the number of days after its date a claim is due by (14 unless changed);
  * {@code overdueCount} and {@code overdueTotal} are everyone's overdue count and overdue-total added up;
  * {@code latePct} is the late percent, two decimals (0.00 unless changed); {@code policyDate} is the policy date
- * (yyyy-MM-dd), null when blank (the sheet's today).
+ * (yyyy-MM-dd), null when blank (the sheet's today); {@code periodNumberingFrom} is the date (yyyy-MM-dd) from which
+ * claims opened are numbered within their period, null when off.
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
         String dueTotal, List<Rate> rateHistory, List<Period> periods,
         List<Role> roles, String clerkLimit, String floor,
-        int terms, int overdueCount, String overdueTotal, String latePct, String policyDate) {
+        int terms, int overdueCount, String overdueTotal, String latePct, String policyDate,
+        String periodNumberingFrom) {
 }

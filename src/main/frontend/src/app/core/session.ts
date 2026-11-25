@@ -18,8 +18,9 @@ export interface Claim {
   due: string;
   /** DRAFT when added; only OPEN and SETTLED claims count toward claimed, due-total and the totals. */
   status: ClaimStatus;
-  /** Given when the claim is opened (1, 2, ... per sheet); null for a draft or a voided claim. */
-  number: number | null;
+  /** Given when the claim is opened: 1, 2, ... per sheet, or <period>-<n> / X-<n> while period numbering is on;
+   *  null for a draft (a voided claim keeps the one it had). */
+  number: string | null;
   /** The user who opened the claim; null when never opened. That user cannot settle it. */
   openedBy: string | null;
   /** Bound by the person's last statement to the due it had then (shown and totalled instead of the live due). */
@@ -33,7 +34,7 @@ export interface Claim {
   /** The figure under the due (bound by a statement, else live; n/a): the due less any late charge. */
   figure: string;
   /** A correction (negative amount): the number of the SETTLED claim of the same person it corrects; else null. */
-  corrects: number | null;
+  corrects: string | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -149,6 +150,8 @@ export interface Sheet {
   /** The policy date (yyyy-mm-dd), null when blank (the sheet's today): a claim dated before it rounds half up,
    *  one dated on or after it half to even. */
   policyDate: string | null;
+  /** The date (yyyy-mm-dd) from which claims opened are numbered within their period; null when off. */
+  periodNumberingFrom: string | null;
 }
 
 // Who is signed in and which sheet is active. Signing in is by name only (no password).
@@ -478,6 +481,18 @@ export class Session {
     );
   }
 
+  /** Set the date period numbering starts from (blank: off). Rejects with a message when refused. */
+  async setPeriodNumberingFrom(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (v !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error('Period numbering from must be blank or a date (yyyy-mm-dd).');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
+        { key: 'period-numbering-from', value: v }, this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
   /** Set the active sheet's late percent. Rejects with a message when refused. */
   async setLatePct(value: string): Promise<void> {
     const sheet = this.requireSheet();
@@ -523,7 +538,9 @@ function checkClaim(claim: ClaimInput): ClaimInput {
   const corrects = claim.corrects.trim();
   if (!/^-?\d+(\.\d{1,2})?$/.test(amount)) throw new Error('An amount must be a number with at most two decimals.');
   if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Enter a date as yyyy-mm-dd.');
-  if (corrects && !/^[1-9]\d*$/.test(corrects)) throw new Error('Enter the number of the claim corrected as a whole number.');
+  if (corrects && !/^([1-9]\d*|\S.*-[1-9]\d*)$/.test(corrects)) {
+    throw new Error('Enter the number of the claim corrected: a whole number, or a period number such as P1-2.');
+  }
   if (amount.startsWith('-') && Number(amount) < 0 && !corrects) {
     throw new Error('A negative amount is a correction: name the number of the SETTLED claim it corrects.');
   }

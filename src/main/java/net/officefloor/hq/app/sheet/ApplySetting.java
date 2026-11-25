@@ -14,7 +14,9 @@ public class ApplySetting {
         String id = SheetIds.valid(sheetId);
         repository.ensure(id);
         Sheet before = repository.find(id);
-        if (ValidateSetting.POLICY_DATE.equals(setting.key())) {
+        if (ValidateSetting.PERIOD_NUMBERING_FROM.equals(setting.key())) {
+            repository.setPeriodNumberingFrom(id, setting.date());
+        } else if (ValidateSetting.POLICY_DATE.equals(setting.key())) {
             repository.setPolicyDate(id, setting.date());
         } else if (ValidateSetting.FLOOR.equals(setting.key())) {
             repository.setFloor(id, setting.value());
