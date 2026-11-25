@@ -24,7 +24,7 @@ public class SettingsStore {
         Settings base = new Settings(null, roles, null, 0, null, policyDateSet(sheetId), periodNumberingFromSet(sheetId),
                 null, null, null, permissions(sheetId), graceDaysSet(sheetId), delegations(sheetId),
                 entryDateSet(sheetId), potSet(sheetId), parentSet(sheetId), fiscalStartMonth(sheetId), alertThresholdSet(sheetId),
-                escalateAfterSet(sheetId), reviewSlaSet(sheetId), String.join(",", proofKinds(sheetId)));
+                escalateAfterSet(sheetId), reviewSlaSet(sheetId), String.join(",", proofKinds(sheetId)), defaultGradeSet(sheetId));
         return on(base, dated, today);
     }
 
@@ -56,7 +56,8 @@ public class SettingsStore {
                 base.alertThreshold() == null ? "" : base.alertThreshold(),
                 base.escalateAfter() == null ? "" : base.escalateAfter(),
                 base.reviewSla() == null ? "" : base.reviewSla(),
-                base.proofKinds() == null ? "" : base.proofKinds());
+                base.proofKinds() == null ? "" : base.proofKinds(),
+                base.defaultGrade() == null ? "" : base.defaultGrade());
     }
 
     /** The actions the permission matrix covers, and the roles allowed each when its entry is blank. */
@@ -247,6 +248,23 @@ public class SettingsStore {
         List<String> found = jdbc.query("SELECT proof_kinds FROM sheet WHERE id = ?", (rs, i) -> rs.getString("proof_kinds"), sheetId);
         String v = found.isEmpty() || found.get(0) == null ? "" : found.get(0);
         return v.isBlank() ? List.of() : List.of(v.split(","));
+    }
+
+    /** The default grade as set (A, B or C), blank when unset. */
+    private String defaultGradeSet(String sheetId) {
+        List<String> found = jdbc.query("SELECT default_grade FROM sheet WHERE id = ?", (rs, i) -> rs.getString("default_grade"), sheetId);
+        return found.isEmpty() || found.get(0) == null ? "" : found.get(0);
+    }
+
+    /** The grade a new person takes when none is given: the default grade set, else A. */
+    public String defaultGrade(String sheetId) {
+        String g = defaultGradeSet(sheetId);
+        return g.isEmpty() ? "A" : g;
+    }
+
+    /** Set the default grade; null for unset (A). */
+    public void setDefaultGrade(String sheetId, String grade) {
+        jdbc.update("UPDATE sheet SET default_grade = ? WHERE id = ?", grade, sheetId);
     }
 
     /** Set the proof kinds (comma separated); null for none. */

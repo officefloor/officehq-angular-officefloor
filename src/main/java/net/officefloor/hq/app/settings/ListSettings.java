@@ -22,6 +22,6 @@ public class ListSettings {
                 s.periodNumberingFrom(), s.gradeTerms(), s.cap(), s.dated(), s.permissions(), s.graceDays(),
                 s.delegations(), s.entryDate(), s.pot(), parent == null ? "" : parent, store.fiscalStartMonth(sheet),
                 store.get(sheet).alertThreshold(), store.get(sheet).escalateAfter(), store.get(sheet).reviewSla(),
-                store.get(sheet).proofKinds()));
+                store.get(sheet).proofKinds(), store.get(sheet).defaultGrade()));
     }
 }

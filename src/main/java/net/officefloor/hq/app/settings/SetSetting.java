@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  in force on a date here; not this sheet, nor one with this sheet as an ancestor, and a sheet that has been loaded (not dated);
  *  alert-threshold: an amount with up to two decimals, blank for off, above which a person whose due-total crosses it is alerted (not dated);
  *  proof-kinds: a comma separated list of proof kinds (receipt, photo), blank for none, each of which a claim above the proof threshold needs a proof of (not dated);
+ *  default-grade: A, B or C, blank for A, the grade quick-add gives a new person and an imported line with a blank grade takes (not dated);
  *  review-sla: a whole number of days, blank for none, a REVIEW claim's allowance before it is review-late (not dated);
  *  escalate-after: a whole number of days, blank for off, the gap since a claim's previous reminder at which reminding it escalates it (not dated);
  *  fiscal-start-month: a whole number from 1 to 12, the month a fiscal year starts (not dated);
@@ -182,6 +183,11 @@ public class SetSetting {
             String list = String.join(",", kinds);
             store.setProofKinds(sheet, list.isEmpty() ? null : list);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + list);
+        } else if ("default-grade".equals(key)) {
+            if (!value.isEmpty() && !GRADES.contains(value))
+                throw new InvalidSettingException("Choose a default grade: A, B or C, or leave it blank for A.");
+            store.setDefaultGrade(sheet, value.isEmpty() ? null : value);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + value);
         } else if ("review-sla".equals(key)) {
             Integer days = null;
             if (!value.isEmpty()) {

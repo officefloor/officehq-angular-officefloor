@@ -72,6 +72,7 @@ export interface SheetSettings {
   /** The proof kinds (comma separated: receipt, photo), blank when none (not dated): while set, a
    *  claim above the proof threshold needs a proof of each listed kind. */
   proofKinds: string;
+  defaultGrade: string;
 }
 
 /** The actions the permission matrix covers. */
@@ -220,6 +221,7 @@ export class Settings {
   readonly reviewSla = signal<string | null>(null);
   /** The proof kinds as set; '' when none, null until read. */
   readonly proofKinds = signal<string | null>(null);
+  readonly defaultGrade = signal<string | null>(null);
   /** The parent sheet's id as set; '' when none, null until read. */
   readonly parent = signal<string | null>(null);
   /** The month (1 to 12) a fiscal year starts; null until read. */
@@ -276,6 +278,7 @@ export class Settings {
     this.escalateAfter.set(s.escalateAfter ?? '');
     this.reviewSla.set(s.reviewSla ?? '');
     this.proofKinds.set(s.proofKinds ?? '');
+    this.defaultGrade.set(s.defaultGrade ?? '');
     this.parent.set(s.parent ?? '');
     this.fiscalStartMonth.set(s.fiscalStartMonth || 1);
   }
@@ -295,6 +298,7 @@ export class Settings {
     this.escalateAfter.set(null);
     this.reviewSla.set(null);
     this.proofKinds.set(null);
+    this.defaultGrade.set(null);
     this.parent.set(null);
     this.fiscalStartMonth.set(null);
     if (!sheet) return;

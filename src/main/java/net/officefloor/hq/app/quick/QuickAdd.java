@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * POST /api/sheets/{sheetId}/quick-add: add a DRAFT claim of the amount, dated the entry date while set, else the sheet's today,
- * with an empty note, to the named person, first adding them with grade A when the name is not on
+ * with an empty note, to the named person, first adding them with the sheet's default grade (A unless set) when the name is not on
  * the sheet. One change: every rule of the person and claim forms is checked before anything is
  * written, and a refusal (rolled back with the transaction) leaves no person behind.
  */
@@ -39,12 +39,13 @@ public class QuickAdd {
         String user = request == null ? null : request.user();
         if (roles.viewer(sheet, (user == null ? "" : user.trim()))) throw new InvalidPersonException(Role.VIEWER_REFUSED);
         if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
-        PersonInput person = PersonInput.of(new PersonRequest(name, "A", user, null, null, null, null, null));
+        String defaultGrade = roles.defaultGrade(sheet);
+        PersonInput person = PersonInput.of(new PersonRequest(name, defaultGrade, user, null, null, null, null, null));
         ClaimInput claim = ClaimInput.of(new ClaimRequest(amount, "", "", user, null, null, null), roles.claimDefaultDate(sheet, today));
         Person p = people.findByName(sheet, person.name());
         // the claim's period is the one containing the due-by it would be fixed with
         LocalDate dueBy = p != null ? claims.dueByFor(sheet, p.id(), claim.date())
-                : claims.businessDaysAfter(sheet, claim.date(), claims.termsForGrade(sheet, "A", today));
+                : claims.businessDaysAfter(sheet, claim.date(), claims.termsForGrade(sheet, defaultGrade, today));
         String closed = periods.closedOn(sheet, dueBy);
         if (closed != null)
             throw new InvalidClaimException("Period " + closed + " is closed; its claims cannot change.");

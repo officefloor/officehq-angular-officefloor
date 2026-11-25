@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * POST /api/sheets/{sheetId}/people/import: lines of name,grade,terms,contact (terms and contact
- * may be absent or blank; blank lines are skipped), in order. A line whose name matches a person on
+ * may be absent or blank; a blank or absent grade is the sheet's default grade; blank lines are skipped), in order. A line whose name matches a person on
  * the sheet (by name or alias, ignoring case) updates that person as the person form would: their
  * grade is recorded from the sheet's today, and their terms and contact are set when the line gives
  * them (kept when blank), writing PERSON_EDITED. Any other line adds a person as the person form
@@ -48,13 +48,15 @@ public class ImportPeople {
         Set<String> names = new HashSet<>();
         Set<Long> ids = new HashSet<>();
         Set<String> contacts = new HashSet<>();
+        String defaultGrade = roles.defaultGrade(sheet);
         String[] raw = text.split("\\r?\\n|\\r");
         for (int i = 0; i < raw.length; i++) {
             if (raw[i].isBlank()) continue;
             String[] f = raw[i].split(",", -1);
             try {
                 if (f.length > 4) throw new InvalidPersonException("Give at most name,grade,terms,contact.");
-                PersonInput in = PersonInput.of(new PersonRequest(f[0], f.length > 1 ? f[1] : "", user, null, null,
+                PersonInput in = PersonInput.of(new PersonRequest(f[0],
+                        f.length > 1 && !f[1].isBlank() ? f[1] : defaultGrade, user, null, null,
                         f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "", null));
                 if (!names.add(in.name().toLowerCase(Locale.ROOT)))
                     throw new InvalidPersonException("The name " + in.name() + " is repeated in the paste.");
