@@ -366,6 +366,16 @@ export class Session {
     );
   }
 
+  /** Reopen a closed period of the active sheet (stewards only). Rejects with a message and changes nothing when refused. */
+  async reopenPeriod(name: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/reopen`, {},
+        this.byUser()),
+      'The period could not be reopened.',
+    );
+  }
+
   /** Assign a role (clerk or steward) to a user name on the active sheet. Rejects with a message when refused. */
   async setRole(user: string, role: string): Promise<void> {
     const sheet = this.requireSheet();

@@ -54,6 +54,8 @@ import { Session } from '../../core/session';
                   <button type="button" data-testid="period-close" (click)="close(p.name)"
                     [attr.aria-label]="'Close period ' + p.name">Close</button>
                 }
+                <button type="button" data-testid="period-reopen" (click)="reopen(p.name)"
+                  [attr.aria-label]="'Reopen period ' + p.name">Reopen</button>
                 @if (rowErrors()[p.name]; as err) {
                   <p role="alert" data-testid="period-error">{{ err }}</p>
                 }
@@ -78,13 +80,21 @@ export class Periods {
   /** The error of the last refused action on each period, by name. */
   protected readonly rowErrors = signal<Record<string, string>>({});
 
-  protected async close(name: string): Promise<void> {
+  protected close(name: string): Promise<void> {
+    return this.act(name, () => this.session.closePeriod(name));
+  }
+
+  protected reopen(name: string): Promise<void> {
+    return this.act(name, () => this.session.reopenPeriod(name));
+  }
+
+  private async act(name: string, action: () => Promise<void>): Promise<void> {
     this.rowErrors.update((errs) => {
       const { [name]: _, ...rest } = errs;
       return rest;
     });
     try {
-      await this.session.closePeriod(name);
+      await action();
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [name]: message }));

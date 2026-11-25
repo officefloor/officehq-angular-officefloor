@@ -1,0 +1,8 @@
+# Reopen a closed period of a sheet, making its due-total live again. Only a steward may; a missing or open
+# period, or a user who is not a steward, is a 400.
+reopen:
+  class: net.officefloor.hq.app.sheet.ReopenPeriod
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

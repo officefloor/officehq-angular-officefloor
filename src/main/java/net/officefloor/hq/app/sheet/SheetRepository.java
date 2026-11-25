@@ -177,6 +177,12 @@ public class SheetRepository {
                 total, sheetId, name);
     }
 
+    /** Reopen a closed period of the sheet, so its due-total is live again. */
+    public void reopenPeriod(String sheetId, String name) {
+        jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?",
+                sheetId, name);
+    }
+
     /** Refuse when the date lies inside a closed period of the sheet. */
     public void checkOpenPeriod(String sheetId, LocalDate date) throws ClosedPeriodException {
         List<String> names = jdbc.queryForList("SELECT name FROM period WHERE sheet_id = ? AND closed"
