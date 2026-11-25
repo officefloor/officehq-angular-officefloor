@@ -38,7 +38,7 @@ public class MergePerson {
         if (from.retiredFrom() != null || into.retiredFrom() != null)
             throw new InvalidPersonException("A retired person cannot be merged.");
         Rollup.Snapshot before = rollup.snapshot(sheet);
-        store.merge(sheet, from.id(), into.id(), user);
+        store.merge(sheet, from.id(), into.id(), user, sheets.today(sheet));
         audit.change("PERSON_MERGED", sheet, user, "from=" + from.name(), "into=" + into.name());
         rollup.audit(sheet, user, before);
         response.send(store.find(sheet, into.id()));

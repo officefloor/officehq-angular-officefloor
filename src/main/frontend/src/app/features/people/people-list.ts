@@ -434,6 +434,15 @@ import { Session, errorMessage } from '../../core/session';
                 >
                   Merge
                 </button>
+                <button
+                  type="button"
+                  data-testid="person-merge-undo"
+                  [attr.aria-label]="'Undo the last merge into ' + p.name"
+                  [disabled]="merging() === p.id"
+                  (click)="mergeUndo(p.id)"
+                >
+                  Undo merge
+                </button>
                 <label>
                   <span class="visually-hidden">Transfer {{ p.name }} to sheet</span>
                   <input
@@ -973,6 +982,34 @@ export class PeopleList {
       }
     } catch {
       // could not re-read: load the whole sheet again
+      this.session.loads.update((n) => n + 1);
+    } finally {
+      this.merging.set(null);
+    }
+  }
+
+  /** Undo the last merge into the person; a refusal is shown on the row. */
+  protected async mergeUndo(personId: number): Promise<void> {
+    if (this.merging() !== null) return;
+    this.rowError.set(null);
+    this.clearPatronError(personId);
+    this.merging.set(personId);
+    const sheet = this.session.sheetId();
+    try {
+      await this.people.mergeUndo(personId);
+    } catch (err) {
+      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not undo the merge.') });
+      this.merging.set(null);
+      return;
+    }
+    try {
+      if (sheet) {
+        // the claims that came from the merged person are theirs again; they are back at the end
+        await Promise.all([this.claims.refetch(sheet), this.pools.reload(sheet)]);
+        this.statements.drop(personId);
+        await this.people.refetch(sheet);
+      }
+    } catch {
       this.session.loads.update((n) => n + 1);
     } finally {
       this.merging.set(null);

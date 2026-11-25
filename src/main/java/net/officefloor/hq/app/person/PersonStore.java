@@ -540,9 +540,14 @@ public class PersonStore {
      * the other's. Their statements join the other's (see {@link #joinStatements}). Their holds,
      * watchers, grades and contact are dropped with them.
      */
-    public void merge(String sheetId, long fromId, long intoId, String user) {
+    public void merge(String sheetId, long fromId, long intoId, String user, java.time.LocalDate day) {
         Person from = find(sheetId, fromId);
         if (from == null) return;
+        long mergeId = recordMerge(sheetId, fromId, intoId, user, day);
+        jdbc.update("INSERT INTO person_merge_item (merge_id, kind, item_id)"
+                + " SELECT ?, 'CLAIM', id FROM claim WHERE sheet_id = ? AND person_id = ?", mergeId, sheetId, fromId);
+        jdbc.update("INSERT INTO person_merge_item (merge_id, kind, item_id)"
+                + " SELECT ?, 'ALIAS', id FROM person_alias WHERE sheet_id = ? AND person_id = ?", mergeId, sheetId, fromId);
         // claims: listed after the other's as if added since, in the order they were added
         List<Long> claims = jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id",
                 Long.class, sheetId, fromId);
@@ -554,8 +559,19 @@ public class PersonStore {
                     + " WHERE id = ? AND sheet_id = ?", intoId, seq, claimId, sheetId);
         }
         // name and aliases
-        jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias, created_by) VALUES (?, ?, ?, ?)",
-                sheetId, intoId, from.name(), user);
+        GeneratedKeyHolder aliasKey = new GeneratedKeyHolder();
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    "INSERT INTO person_alias (sheet_id, person_id, alias, created_by) VALUES (?, ?, ?, ?)",
+                    new String[] {"ID"});
+            ps.setString(1, sheetId);
+            ps.setLong(2, intoId);
+            ps.setString(3, from.name());
+            ps.setString(4, user);
+            return ps;
+        }, aliasKey);
+        jdbc.update("UPDATE person_merge SET name_alias_id = ? WHERE id = ?",
+                Objects.requireNonNull(aliasKey.getKey()).longValue(), mergeId);
         jdbc.update("UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ?",
                 intoId, sheetId, fromId);
         // the merged person's patrons join the other's
@@ -626,6 +642,101 @@ public class PersonStore {
         jdbc.update("DELETE FROM person_grade WHERE person_id = ?", fromId);
         jdbc.update("DELETE FROM person_terms_from WHERE person_id = ?", fromId);
         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, fromId);
+    }
+
+    /** Keep the merged person's own row, dated grades and terms so the merge can be undone; the id of the record. */
+    private long recordMerge(String sheetId, long fromId, long intoId, String user, java.time.LocalDate day) {
+        GeneratedKeyHolder keys = new GeneratedKeyHolder();
+        java.sql.Date on = java.sql.Date.valueOf(day == null ? java.time.LocalDate.now() : day);
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    "INSERT INTO person_merge (sheet_id, from_id, into_id, merged_by, merged_on, name, grade, version,"
+                    + " created_by, terms_days, contact, origin_sheet, tags, flag_reason, flag_until, approver, arrived_on)"
+                    + " SELECT sheet_id, id, ?, ?, ?, name, grade, version, created_by, terms_days, contact, origin_sheet,"
+                    + " tags, flag_reason, flag_until, approver, arrived_on FROM person WHERE sheet_id = ? AND id = ?",
+                    new String[] {"ID"});
+            ps.setLong(1, intoId);
+            ps.setString(2, user);
+            ps.setDate(3, on);
+            ps.setString(4, sheetId);
+            ps.setLong(5, fromId);
+            return ps;
+        }, keys);
+        long mergeId = Objects.requireNonNull(keys.getKey()).longValue();
+        jdbc.update("INSERT INTO person_merge_grade (merge_id, grade, from_date, set_by)"
+                + " SELECT ?, grade, from_date, set_by FROM person_grade WHERE sheet_id = ? AND person_id = ?",
+                mergeId, sheetId, fromId);
+        jdbc.update("INSERT INTO person_merge_terms (merge_id, terms_days, from_date, set_by)"
+                + " SELECT ?, terms_days, from_date, set_by FROM person_terms_from WHERE sheet_id = ? AND person_id = ?",
+                mergeId, sheetId, fromId);
+        return mergeId;
+    }
+
+    /** The last merge into a person on the sheet. */
+    public record LastMerge(long id, long fromId, String fromName, String mergedBy, java.time.LocalDate mergedOn,
+            boolean undone) {
+    }
+
+    /** The last merge into the person on the sheet (undone or not); null when none was made. */
+    public LastMerge lastMergeInto(String sheetId, long intoId) {
+        List<LastMerge> found = jdbc.query("SELECT id, from_id, name, merged_by, merged_on, undone FROM person_merge"
+                + " WHERE sheet_id = ? AND into_id = ? ORDER BY id DESC LIMIT 1",
+                (rs, i) -> new LastMerge(rs.getLong("id"), rs.getLong("from_id"), rs.getString("name"),
+                        rs.getString("merged_by"), rs.getDate("merged_on").toLocalDate(), rs.getBoolean("undone")),
+                sheetId, intoId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Whether a person on the sheet has this name, or anyone has it as an
+     *  alias other than the alias {@code exceptAliasId}. */
+    public boolean nameTaken(String sheetId, String name, long exceptAliasId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = ?",
+                Integer.class, sheetId, key(name));
+        Integer a = jdbc.queryForObject("SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND alias_key = ? AND id <> ?",
+                Integer.class, sheetId, key(name), exceptAliasId);
+        return (n != null && n > 0) || (a != null && a > 0);
+    }
+
+    /** The alias the merge gave the other person for the merged person's name; -1 when none. */
+    public long mergeNameAlias(long mergeId) {
+        Long id = jdbc.queryForObject("SELECT name_alias_id FROM person_merge WHERE id = ?", Long.class, mergeId);
+        return id == null ? -1 : id;
+    }
+
+    /**
+     * Undo merge {@code mergeId}: the merged person is back on the sheet, as the same person, at the end
+     * of the list, with their own row, dated grades and terms as they were when merged; the claims that
+     * came from them and are still the other's go back to them (as they are now), as do their own
+     * aliases; the alias the merge made of their name is dropped. Patron, pool, crew, plan and period
+     * changes stay as they are.
+     */
+    public void undoMerge(String sheetId, long mergeId) {
+        java.util.Map<String, Object> m = jdbc.queryForMap("SELECT * FROM person_merge WHERE id = ?", mergeId);
+        long fromId = ((Number) m.get("FROM_ID")).longValue();
+        long intoId = ((Number) m.get("INTO_ID")).longValue();
+        Long pos = jdbc.queryForObject("SELECT MAX(list_pos) FROM person WHERE sheet_id = ?", Long.class, sheetId);
+        jdbc.update("INSERT INTO person (id, sheet_id, name, grade, version, created_by, terms_days, contact, origin_sheet,"
+                + " tags, flag_reason, flag_until, approver, arrived_on, list_pos)"
+                + " SELECT from_id, sheet_id, name, grade, version + 1, created_by, terms_days, contact, origin_sheet,"
+                + " tags, flag_reason, flag_until, approver, arrived_on, ? FROM person_merge WHERE id = ?",
+                pos == null ? 0 : pos + 1, mergeId);
+        jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date, set_by)"
+                + " SELECT ?, ?, grade, from_date, set_by FROM person_merge_grade WHERE merge_id = ?",
+                sheetId, fromId, mergeId);
+        jdbc.update("INSERT INTO person_terms_from (sheet_id, person_id, terms_days, from_date, set_by)"
+                + " SELECT ?, ?, terms_days, from_date, set_by FROM person_merge_terms WHERE merge_id = ?",
+                sheetId, fromId, mergeId);
+        Object nameAlias = m.get("NAME_ALIAS_ID");
+        if (nameAlias != null)
+            jdbc.update("DELETE FROM person_alias WHERE id = ? AND sheet_id = ? AND person_id = ?",
+                    ((Number) nameAlias).longValue(), sheetId, intoId);
+        jdbc.update("UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ? AND id IN"
+                + " (SELECT item_id FROM person_merge_item WHERE merge_id = ? AND kind = 'ALIAS')",
+                fromId, sheetId, intoId, mergeId);
+        jdbc.update("UPDATE claim SET person_id = ? WHERE sheet_id = ? AND person_id = ? AND id IN"
+                + " (SELECT item_id FROM person_merge_item WHERE merge_id = ? AND kind = 'CLAIM')",
+                fromId, sheetId, intoId, mergeId);
+        jdbc.update("UPDATE person_merge SET undone = TRUE WHERE id = ?", mergeId);
     }
 
     /** Why the person cannot arrive on sheet {@code to}: their name, an alias or their contact is

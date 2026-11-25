@@ -309,6 +309,16 @@ export class People {
     );
   }
 
+  /** Undo the last merge into the person (the steward who made it, on the same sheet-today): the
+   *  merged person is back with the claims and aliases that came from them. As with {@link merge},
+   *  the caller re-reads. */
+  async mergeUndo(id: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await firstValueFrom(
+      this.http.post<Person>(`${this.url(sheet)}/${id}/merge-undo`, { user: this.session.user() ?? '' }),
+    );
+  }
+
   /** Transfer the person to another sheet by id (a steward only). The list is not changed here:
    *  the person leaves with their claims, patron links and pool memberships, so the caller re-reads
    *  those and then the people ({@link refetch}). */

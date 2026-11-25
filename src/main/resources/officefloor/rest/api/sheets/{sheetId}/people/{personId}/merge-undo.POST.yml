@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/people/{personId}/merge-undo: the steward who merged undoes a same-day merge.
+undo:
+  class: net.officefloor.hq.app.person.UndoMerge
+  govern: [ transaction ]
