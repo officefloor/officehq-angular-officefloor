@@ -1141,10 +1141,11 @@ export class PersonClaims {
   }
 
   /** True when the claim was last deferred until a date after the sheet's today (whatever its
-   *  status now); only an OPEN one is held out of the totals (see `deferred` in claims.ts). */
+   *  status now) and no statement binds it (the deferral takes effect once the binding ends); only
+   *  an OPEN one is held out of the totals (see `deferred` in claims.ts). */
   protected isDeferred(c: Claim): boolean {
     const today = this.session.today();
-    return c.deferredUntil !== null && today !== null && today < c.deferredUntil;
+    return !c.stated && c.deferredUntil !== null && today !== null && today < c.deferredUntil;
   }
 
   protected readonly voidReasons = inject(VoidReasons);

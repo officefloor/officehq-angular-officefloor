@@ -137,9 +137,11 @@ export function isOpen(c: Claim): boolean {
 }
 
 /** True when the claim is OPEN and deferred until a date after the sheet's today: it then counts in
- *  no total, is not overdue and cannot be settled. */
+ *  no total, is not overdue and cannot be settled. A claim a statement binds is not deferred while
+ *  bound: it counts and can be settled; the deferral takes effect only once the binding ends,
+ *  when it holds the claim (OPEN, PENDING or SETTLED) out of every total until its date. */
 export function deferred(c: Claim, today: string | null): boolean {
-  return c.status === 'OPEN' && c.deferredUntil !== null && today !== null && today < c.deferredUntil;
+  return (c.status === 'OPEN' || c.status === 'PENDING' || c.status === 'SETTLED') && !c.stated && c.deferredUntil !== null && today !== null && today < c.deferredUntil;
 }
 
 /** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; a deferred
@@ -152,9 +154,9 @@ export function counts(
   today: string | null,
   retired: ReadonlyMap<number, string | null> = new Map(),
 ): boolean {
+  if (deferred(c, today)) return false;
   if (c.status === 'SETTLED') return true;
   if (!isOpen(c)) return false;
-  if (deferred(c, today)) return false;
   if (bound(c)) return true;
   return !retiredOn(retired.get(c.personId), today);
 }
@@ -167,9 +169,9 @@ export function countsClaimed(
   today: string | null,
   retired: ReadonlyMap<number, string | null> = new Map(),
 ): boolean {
+  if (deferred(c, today)) return false;
   if (c.status === 'SETTLED') return true;
   if (!isOpen(c)) return false;
-  if (deferred(c, today)) return false;
   if (bound(c)) return true;
   return !retiredOn(retired.get(c.personId), today);
 }
@@ -196,6 +198,7 @@ export function countsAsOf(
 ): boolean {
   const status = statusAsOf(c, end);
   if (status !== 'OPEN' && status !== 'PENDING' && status !== 'SETTLED') return false;
+  if (deferred(c, today)) return false;
   return !isOpen(c) || counts(c, holds, today, retired);
 }
 

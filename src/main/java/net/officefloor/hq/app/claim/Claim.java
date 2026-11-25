@@ -82,9 +82,13 @@ public record Claim(long id, long personId, String amount, String date, String n
     }
 
     /** True when the claim is OPEN and deferred until a date after {@code today}: it then counts in no
-     *  total, is not overdue, cannot be settled and is left unbound by a statement. */
+     *  total, is not overdue, cannot be settled and is left unbound by a statement. A claim a statement
+     *  binds is not deferred while bound: it counts and can be settled (or sent on to PENDING); the
+     *  deferral takes effect only once the binding ends, when it holds that claim (OPEN, PENDING or
+     *  SETTLED) out of every total until its date. */
     public boolean deferredOn(java.time.LocalDate today) {
-        return "OPEN".equals(status) && deferredUntil != null && today != null
+        return ("OPEN".equals(status) || "PENDING".equals(status) || "SETTLED".equals(status))
+                && !stated && deferredUntil != null && today != null
                 && java.time.LocalDate.parse(deferredUntil).isAfter(today);
     }
 

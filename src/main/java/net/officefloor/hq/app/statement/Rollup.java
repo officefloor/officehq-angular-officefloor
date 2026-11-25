@@ -284,6 +284,7 @@ public class Rollup {
             // the live rules for deferred and held claims leave out only a claim OPEN or PENDING now
             String asOf = c.statusAsOf(to);
             if (!"OPEN".equals(asOf) && !"PENDING".equals(asOf) && !"SETTLED".equals(asOf)) continue;
+            if (c.deferredOn(today)) continue;
             boolean openNow = "OPEN".equals(c.status()) || "PENDING".equals(c.status());
             if (openNow && !counts(c, p, today)) continue;
             Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
@@ -316,6 +317,7 @@ public class Rollup {
             if (!home) continue;
             String asOf = c.statusAsOf(end);
             if (!"OPEN".equals(asOf) && !"PENDING".equals(asOf)) continue;
+            if (c.deferredOn(today)) continue;
             boolean openNow = "OPEN".equals(c.status()) || "PENDING".equals(c.status());
             if (openNow && !counts(c, p, today)) continue;
             Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
@@ -349,6 +351,7 @@ public class Rollup {
             if (home == null || home.to().compareTo(period.from()) >= 0) continue;
             String asOf = c.statusAsOf(period.to());
             if (!"OPEN".equals(asOf) && !"PENDING".equals(asOf)) continue;
+            if (c.deferredOn(today)) continue;
             boolean openNow = "OPEN".equals(c.status()) || "PENDING".equals(c.status());
             if (openNow && !counts(c, p, today)) continue;
             Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
@@ -404,9 +407,9 @@ public class Rollup {
      *  {@code today}, unless a statement binds it. A hold (the claim's own or its person's) takes it out of no
      *  total; holds only matter to pool cuts. */
     static boolean counts(Claim c, Person p, LocalDate today) {
+        if (c.deferredOn(today)) return false;
         if ("SETTLED".equals(c.status())) return true;
         if (!"OPEN".equals(c.status()) && !"PENDING".equals(c.status())) return false;
-        if (c.deferredOn(today)) return false;
         boolean bound = Dues.bound(c);
         if (bound) return true;
         if (p == null) return true;
@@ -416,9 +419,9 @@ public class Rollup {
     /** True when the claim counts toward claimed and the claimed-total: as {@link #counts}, but a hold
      *  (the claim's own or its person's) does not take it out. */
     static boolean countsClaimed(Claim c, Person p, LocalDate today) {
+        if (c.deferredOn(today)) return false;
         if ("SETTLED".equals(c.status())) return true;
         if (!"OPEN".equals(c.status()) && !"PENDING".equals(c.status())) return false;
-        if (c.deferredOn(today)) return false;
         if (Dues.bound(c)) return true;
         return p == null || !p.retiredOn(today);
     }
