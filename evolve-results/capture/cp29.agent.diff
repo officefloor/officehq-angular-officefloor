@@ -1,0 +1,141 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 900c9492..3724e77d 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -366,6 +366,16 @@ export class Session {
+     );
+   }
+ 
++  /** Reopen a closed period of the active sheet (stewards only). Rejects with a message and changes nothing when refused. */
++  async reopenPeriod(name: string): Promise<void> {
++    const sheet = this.requireSheet();
++    await this.putSheet(
++      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/reopen`, {},
++        this.byUser()),
++      'The period could not be reopened.',
++    );
++  }
++
+   /** Assign a role (clerk or steward) to a user name on the active sheet. Rejects with a message when refused. */
+   async setRole(user: string, role: string): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index 02a6b5a1..beebab71 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -54,6 +54,8 @@ import { Session } from '../../core/session';
+                   <button type="button" data-testid="period-close" (click)="close(p.name)"
+                     [attr.aria-label]="'Close period ' + p.name">Close</button>
+                 }
++                <button type="button" data-testid="period-reopen" (click)="reopen(p.name)"
++                  [attr.aria-label]="'Reopen period ' + p.name">Reopen</button>
+                 @if (rowErrors()[p.name]; as err) {
+                   <p role="alert" data-testid="period-error">{{ err }}</p>
+                 }
+@@ -78,13 +80,21 @@ export class Periods {
+   /** The error of the last refused action on each period, by name. */
+   protected readonly rowErrors = signal<Record<string, string>>({});
+ 
+-  protected async close(name: string): Promise<void> {
++  protected close(name: string): Promise<void> {
++    return this.act(name, () => this.session.closePeriod(name));
++  }
++
++  protected reopen(name: string): Promise<void> {
++    return this.act(name, () => this.session.reopenPeriod(name));
++  }
++
++  private async act(name: string, action: () => Promise<void>): Promise<void> {
+     this.rowErrors.update((errs) => {
+       const { [name]: _, ...rest } = errs;
+       return rest;
+     });
+     try {
+-      await this.session.closePeriod(name);
++      await action();
+     } catch (e) {
+       const message = e instanceof Error ? e.message : String(e);
+       this.rowErrors.update((errs) => ({ ...errs, [name]: message }));
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ReopenPeriod.java b/src/main/java/net/officefloor/hq/app/sheet/ReopenPeriod.java
+new file mode 100644
+index 00000000..5331af09
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ReopenPeriod.java
+@@ -0,0 +1,31 @@
++package net.officefloor.hq.app.sheet;
++
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.web.HttpHeaderParameter;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * Reopens a closed period of the sheet, making its due-total live again, and publishes the sheet; refused when the
++ * user is not a steward of the sheet, the sheet has no such period, or it is not closed. The sheet's row is locked
++ * first, so two users reopening at once cannot both reopen it.
++ */
++public class ReopenPeriod {
++    public void reopen(@PathVariable("sheetId") String sheetId, @PathVariable("periodName") String periodName,
++            @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
++            Out<Sheet> sheet) throws InvalidSheetIdException, InvalidPeriodException {
++        String id = SheetIds.valid(sheetId);
++        repository.ensure(id);
++        repository.lockSheet(id);
++        Period period = repository.find(id).periods().stream().filter(p -> p.name().equals(periodName)).findFirst()
++                .orElseThrow(() -> new InvalidPeriodException("No period named " + periodName + " on this sheet"));
++        if (!"steward".equals(repository.role(id, user))) {
++            throw new InvalidPeriodException("Only a steward can reopen a period");
++        }
++        if (!period.closed()) {
++            throw new InvalidPeriodException("Period " + period.name() + " is not closed");
++        }
++        repository.reopenPeriod(id, period.name());
++        audit.periodReopened(id, user, period.name());
++        sheet.set(repository.find(id));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+index 1bc70a9b..d33e6e97 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+@@ -69,6 +69,10 @@ public class SheetAudit {
+         record("PERIOD_CLOSED", sheetId, user, "period=" + name + " total=" + total);
+     }
+ 
++    public void periodReopened(String sheetId, String user, String name) {
++        record("PERIOD_REOPENED", sheetId, user, "period=" + name);
++    }
++
+     public void claimAdded(String sheetId, String user, String person, BigDecimal amount, LocalDate date) {
+         record("CLAIM_ADDED", sheetId, user, claimFields(person, amount, date));
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 32e6fe68..e05d6079 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -177,6 +177,12 @@ public class SheetRepository {
+                 total, sheetId, name);
+     }
+ 
++    /** Reopen a closed period of the sheet, so its due-total is live again. */
++    public void reopenPeriod(String sheetId, String name) {
++        jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?",
++                sheetId, name);
++    }
++
+     /** Refuse when the date lies inside a closed period of the sheet. */
+     public void checkOpenPeriod(String sheetId, LocalDate date) throws ClosedPeriodException {
+         List<String> names = jdbc.queryForList("SELECT name FROM period WHERE sheet_id = ? AND closed"
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodName}/reopen.PUT.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodName}/reopen.PUT.yml
+new file mode 100644
+index 00000000..1eb93c8e
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/{periodName}/reopen.PUT.yml
+@@ -0,0 +1,8 @@
++# Reopen a closed period of a sheet, making its due-total live again. Only a steward may; a missing or open
++# period, or a user who is not a steward, is a 400.
++reopen:
++  class: net.officefloor.hq.app.sheet.ReopenPeriod
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
