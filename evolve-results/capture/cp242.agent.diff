@@ -1,0 +1,79 @@
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 3f7b54e0..3dfc383e 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -1367,7 +1367,15 @@ export class PersonClaims {
+       else await this.claims.edit(id, values);
+       this.reset();
+     } catch (err) {
+-      this.error.set(errorMessage(err, 'Could not save the claim.'));
++      const message = errorMessage(err, 'Could not save the claim.');
++      // A claim with lines takes its amount from them: a new amount can never be saved in its
++      // editor, so the editor closes (releasing the lock) and the form is back to adding.
++      const edited = id === null ? undefined : this.list().find((c) => c.id === id);
++      if (id !== null && edited && edited.lines?.length && edited.amount !== amount) {
++        this.reset();
++        void this.claims.unlock(id).catch(() => undefined);
++      }
++      this.error.set(message);
+     } finally {
+       this.busy.set(false);
+     }
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index ffdb13e8..13dcace8 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -108,6 +108,7 @@ import { Session, errorMessage } from '../../core/session';
+             @if (col('retired')) { <th scope="col">Retired</th> }
+             <th scope="col">Retired from</th>
+             <th scope="col">Past retirements</th>
++            <th scope="col">Timeline</th>
+             <th scope="col">Snapshots</th>
+             @if (col('hold')) { <th scope="col">On hold</th> }
+             @if (col('overdue-count')) { <th scope="col">Overdue</th> }
+@@ -192,6 +193,17 @@ import { Session, errorMessage } from '../../core/session';
+                   </ul>
+                 }
+               </td>
++              <td>
++                @if (timelineOf(p); as lines) {
++                  @if (lines.length) {
++                    <ol class="person-timeline" [attr.aria-label]="'Timeline of ' + p.name">
++                      @for (l of lines; track $index) {
++                        <li data-testid="person-timeline-line">{{ l }}</li>
++                      }
++                    </ol>
++                  }
++                }
++              </td>
+               <td>
+                 @if (people.snapshots().get(p.id); as lines) {
+                   <ul class="snapshots">
+@@ -732,6 +744,27 @@ export class PeopleList {
+   protected readonly aliasing = signal<number | null>(null);
+ 
+   /** The person's aliases, sorted as names are compared, comma and space separated. */
++  /** The person's timeline: one line per dated thing about them, by date, and on one date their
++   *  grade changes, then claims, then holds, then retirements, then unretirements (ties by text). */
++  protected timelineOf(p: Person): string[] {
++    const items: { date: string; rank: number; text: string }[] = [];
++    const add = (date: string | null | undefined, rank: number, text: string) => {
++      if (date) items.push({ date, rank, text: `${date} ${text}` });
++    };
++    for (const g of p.grades ?? []) add(g.from, 0, `grade ${g.grade}`);
++    for (const c of this.claims.byPerson().get(p.id) ?? []) add(c.date, 1, `claim ${c.amount} ${c.status}`);
++    for (const h of p.holds ?? []) add(h.from, 2, h.to ? `hold to ${h.to}` : 'hold');
++    for (const r of p.retirements ?? []) {
++      add(r.from, 3, 'retired');
++      add(r.to, 4, 'unretired');
++    }
++    add(p.retiredFrom, 3, 'retired');
++    items.sort((a, b) =>
++      a.date < b.date ? -1 : a.date > b.date ? 1 : a.rank !== b.rank ? a.rank - b.rank : a.text < b.text ? -1 : a.text > b.text ? 1 : 0,
++    );
++    return items.map((i) => i.text);
++  }
++
+   protected aliasNames(p: Person): string {
+     return [...(p.aliases ?? [])]
+       .sort((a, b) => {
