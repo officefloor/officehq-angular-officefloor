@@ -1,7 +1,7 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { GRADES, Grade, Session } from '../../core/session';
 
-// The sheet's settings: the clerk limit, the floor, the terms (and each grade's own terms), the late percent, the policy date, period numbering from, and the roles assigned to user names (clerk by default, or steward).
+// The sheet's settings: the clerk limit, the floor, the terms (and each grade's own terms), the late percent, the policy date, period numbering from, the cap, and the roles assigned to user names (clerk by default, or steward).
 @Component({
   selector: 'app-settings',
   template: `
@@ -68,6 +68,15 @@ import { GRADES, Grade, Session } from '../../core/session';
           (focus)="periodNumberingFromDirty = true"
           (input)="periodNumberingFromInput.set($any($event.target).value); periodNumberingFromDirty = true; settingsError.set(null)"
         />
+        <label for="setting-cap">Cap (most a person's due-total is; blank: none)</label>
+        <input
+          id="setting-cap"
+          data-testid="setting-cap"
+          inputmode="decimal"
+          [value]="capInput()"
+          (focus)="capDirty = true"
+          (input)="capInput.set($any($event.target).value); capDirty = true; settingsError.set(null)"
+        />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -83,6 +92,8 @@ import { GRADES, Grade, Session } from '../../core/session';
       <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ latePct() }}</strong></p>
       <p>Policy date in force (blank: today): <strong data-testid="setting-policy-date-current">{{ policyDate() }}</strong></p>
       <p>Period numbering from (blank: off): <strong data-testid="setting-period-numbering-from-current">{{ periodNumberingFrom() }}</strong></p>
+
+      <p>Cap in force (blank: none): <strong data-testid="setting-cap-current">{{ cap() }}</strong></p>
 
       <h3>Roles</h3>
       <form (submit)="saveRole($event)" aria-label="Set role">
@@ -163,6 +174,10 @@ export class Settings {
   /** Starts at the date in force, so clearing it is an edit. */
   protected readonly periodNumberingFromInput = linkedSignal(() => this.periodNumberingFrom());
   protected periodNumberingFromDirty = false;
+  protected readonly cap = computed(() => this.session.sheet()?.cap ?? '');
+  /** Starts at the cap in force, so clearing it is an edit; focusing it marks it to be saved. */
+  protected readonly capInput = linkedSignal(() => this.cap());
+  protected capDirty = false;
   protected readonly limit = signal('');
   protected readonly floorInput = signal('');
   /** Which settings were edited since the last save: only those are saved. */
@@ -187,9 +202,10 @@ export class Settings {
       const saveLatePct = this.latePctDirty;
       const savePolicyDate = this.policyDateDirty;
       const savePeriodNumbering = this.periodNumberingFromDirty;
+      const saveCap = this.capDirty;
       const saveGradeTerms = GRADES.filter((g) => this.gradeTermsDirty.has(g));
       const saveLimit = this.limitDirty
-        || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !savePeriodNumbering
+        || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !savePeriodNumbering && !saveCap
           && saveGradeTerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit());
@@ -218,6 +234,10 @@ export class Settings {
       if (savePeriodNumbering) {
         await this.session.setPeriodNumberingFrom(this.periodNumberingFromInput());
         this.periodNumberingFromDirty = false;
+      }
+      if (saveCap) {
+        await this.session.setCap(this.capInput());
+        this.capDirty = false;
       }
     } catch (e) {
       this.settingsError.set(e instanceof Error ? e.message : String(e));

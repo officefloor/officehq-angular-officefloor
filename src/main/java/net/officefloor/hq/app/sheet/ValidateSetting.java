@@ -9,10 +9,11 @@ import org.springframework.web.bind.annotation.RequestBody;
  * decimals; or floor, its value 0 or more with at most two decimals (never blank); or terms, a whole number of days
  * (0 to 9999, never blank); or terms-A, terms-B or terms-C, a grade's own terms (0 to 9999 days; blank clears them,
  * so the grade uses the sheet's terms); or late-pct, a percent 0 or more with at most two decimals (never blank); or policy-date or
- * period-numbering-from, blank or a date (yyyy-mm-dd).
+ * period-numbering-from, blank or a date (yyyy-mm-dd); or cap, blank (no cap) or 0 or more with at most two decimals.
  */
 public class ValidateSetting {
     public static final String CLERK_LIMIT = "clerk-limit";
+    public static final String CAP = "cap";
     public static final String FLOOR = "floor";
     public static final String TERMS = "terms";
     public static final String LATE_PCT = "late-pct";
@@ -60,6 +61,17 @@ public class ValidateSetting {
         if (LATE_PCT.equals(key)) {
             if (!text.matches("\\d{1,15}(\\.\\d{1,2})?")) {
                 throw new InvalidSettingException("A late percent must be 0.00 or more with at most two decimals");
+            }
+            setting.set(new ValidSetting(key, new BigDecimal(text).setScale(2)));
+            return;
+        }
+        if (CAP.equals(key)) {
+            if (text.isEmpty()) {
+                setting.set(new ValidSetting(key, null));
+                return;
+            }
+            if (!text.matches("\\d{1,15}(\\.\\d{1,2})?")) {
+                throw new InvalidSettingException("A cap must be blank or 0.00 or more with at most two decimals");
             }
             setting.set(new ValidSetting(key, new BigDecimal(text).setScale(2)));
             return;

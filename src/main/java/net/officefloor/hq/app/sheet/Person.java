@@ -15,12 +15,14 @@ import java.util.List;
  * period total); their other claims still count; {@code overdueCount}
  * and {@code overdueTotal} are how many of their counting claims are overdue and those claims' dues added up (n/a
  * skipped), two decimals; {@code patrons} are the names of the people they named as patrons, sorted, and
- * {@code backing} those patrons' due-totals added up (n/a skipped), 0.00 with none.
+ * {@code backing} those patrons' due-totals added up (n/a skipped), 0.00 with none. With a cap on the sheet the
+ * due-total is at most the cap and {@code excess} is what the sum of their dues is above it (0.00 otherwise, and with
+ * a due-total of n/a, which is not capped).
  */
 public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
         int statementCount, String statedTotal, String statementDate,
         boolean retired, String retiredFrom, boolean held, int overdueCount, String overdueTotal,
-        List<String> patrons, String backing, List<Hold> holds) {
+        List<String> patrons, String backing, List<Hold> holds, String excess) {
 
     /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), dated within one of their holds and
      *  not bound by a statement. */

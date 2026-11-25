@@ -75,7 +75,8 @@ public class SheetRepository {
                 clerkLimit(id) == null ? null : clerkLimit(id).toPlainString(), floor(id).toPlainString(),
                 terms(id), gradeTerms(id), overdueCount, overdueTotal.toPlainString(), latePct(id).toPlainString(),
                 policyDate(id) == null ? null : policyDate(id).toString(),
-                periodNumberingFrom(id) == null ? null : periodNumberingFrom(id).toString());
+                periodNumberingFrom(id) == null ? null : periodNumberingFrom(id).toString(),
+                cap(id) == null ? null : cap(id).toPlainString());
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -223,6 +224,16 @@ public class SheetRepository {
 
     public void setFloor(String sheetId, BigDecimal floor) {
         jdbc.update("UPDATE sheet SET floor = ? WHERE id = ?", floor, sheetId);
+    }
+
+    /** The sheet's cap, two decimals, or null for no cap: a person's due-total is at most it. */
+    public BigDecimal cap(String sheetId) {
+        List<BigDecimal> l = jdbc.queryForList("SELECT cap FROM sheet WHERE id = ?", BigDecimal.class, sheetId);
+        return l.isEmpty() || l.get(0) == null ? null : l.get(0).setScale(2);
+    }
+
+    public void setCap(String sheetId, BigDecimal cap) {
+        jdbc.update("UPDATE sheet SET cap = ? WHERE id = ?", cap, sheetId);
     }
 
     public void setClerkLimit(String sheetId, BigDecimal limit) {
@@ -390,6 +401,7 @@ public class SheetRepository {
         BigDecimal floor = floor(sheetId);
         int terms = terms(sheetId);
         BigDecimal latePct = latePct(sheetId);
+        BigDecimal cap = cap(sheetId);
         LocalDate policyDate = policyDate(sheetId);
         Map<String, LocalDate> byNumber = datesByNumber(sheetId);
         Map<Long, List<String>> logs = claimLogs(sheetId);
@@ -460,8 +472,17 @@ public class SheetRepository {
                     Date statementDate = rs.getDate("statement_date");
                     Date retiredFrom = rs.getDate("retired_from");
                     BigDecimal sum = claimed.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
-                    String dueTotal = rates.on(grade, today) == null && !frozen.contains(pid) ? NA
-                            : dueSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString();
+                    BigDecimal dueSum = dueSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
+                    BigDecimal excess = BigDecimal.ZERO.setScale(2);
+                    String dueTotal;
+                    if (rates.on(grade, today) == null && !frozen.contains(pid)) {
+                        dueTotal = NA; // n/a is not capped
+                    } else if (cap != null && dueSum.compareTo(cap) > 0) {
+                        excess = dueSum.subtract(cap).setScale(2);
+                        dueTotal = cap.toPlainString();
+                    } else {
+                        dueTotal = dueSum.toPlainString();
+                    }
                     return new Person(pid, rs.getString("name"), grade, sum.toPlainString(), dueTotal,
                             List.copyOf(claims.getOrDefault(pid, List.of())), rs.getInt("version"),
                             rs.getInt("statement_count"), rs.getString("statement_total"),
@@ -470,7 +491,7 @@ public class SheetRepository {
                             holds.containsKey(pid), overdueCounts.getOrDefault(pid, 0),
                             overdueSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
                             List.of(), BigDecimal.ZERO.setScale(2).toPlainString(),
-                            List.copyOf(holds.getOrDefault(pid, List.of())));
+                            List.copyOf(holds.getOrDefault(pid, List.of())), excess.toPlainString());
                 }, sheetId);
         return withPatrons(sheetId, people);
     }
@@ -501,7 +522,8 @@ public class SheetRepository {
             names.sort(String.CASE_INSENSITIVE_ORDER.thenComparing(java.util.Comparator.naturalOrder()));
             result.add(new Person(p.id(), p.name(), p.grade(), p.claimed(), p.dueTotal(), p.claims(), p.version(),
                     p.statementCount(), p.statedTotal(), p.statementDate(), p.retired(), p.retiredFrom(), p.held(),
-                    p.overdueCount(), p.overdueTotal(), List.copyOf(names), backing.toPlainString(), p.holds()));
+                    p.overdueCount(), p.overdueTotal(), List.copyOf(names), backing.toPlainString(), p.holds(),
+                    p.excess()));
         }
         return result;
     }

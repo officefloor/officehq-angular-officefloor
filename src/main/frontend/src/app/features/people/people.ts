@@ -102,7 +102,10 @@ import { Claims } from './claims';
                 <td data-testid="person-name">{{ p.name }}</td>
                 <td data-testid="person-grade">{{ p.grade }}</td>
                 <td data-testid="person-claimed">{{ p.claimed }}</td>
-                <td data-testid="person-due-total">{{ p.dueTotal }}</td>
+                <td>
+                  <span data-testid="person-due-total">{{ p.dueTotal }}</span>
+                  <span> excess <span data-testid="person-excess">{{ p.excess }}</span></span>
+                </td>
                 <td>
                   <span data-testid="person-overdue-count">{{ p.overdueCount }}</span>
                   <span> totalling <span data-testid="person-overdue-total">{{ p.overdueTotal }}</span></span>

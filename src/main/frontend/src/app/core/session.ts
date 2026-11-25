@@ -124,6 +124,8 @@ export interface Person {
   patrons: string[];
   /** Their patrons' due-totals added up (n/a skipped), two decimals; 0.00 with no patrons. */
   backing: string;
+  /** How far the sum of their dues is above the sheet's cap, two decimals; 0.00 when not above it (or n/a). */
+  excess: string;
 }
 
 /** A hold of a person: from a date to an optional one (both inclusive, yyyy-MM-dd; `to` null: no end). */
@@ -181,6 +183,8 @@ export interface Sheet {
   policyDate: string | null;
   /** The date (yyyy-mm-dd) from which claims opened are numbered within their period; null when off. */
   periodNumberingFrom: string | null;
+  /** The most a person's due-total is, two decimals; null for no cap. */
+  cap: string | null;
 }
 
 // Who is signed in and which sheet is active. Signing in is by name only (no password).
@@ -489,6 +493,18 @@ export class Session {
     if (v && !/^\d+(\.\d{1,2})?$/.test(v)) throw new Error('A clerk limit must be 0.00 or more with at most two decimals.');
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'clerk-limit', value: v },
+        this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set the active sheet's cap (blank: no cap). Rejects with a message when refused. */
+  async setCap(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (v && !/^\d+(\.\d{1,2})?$/.test(v)) throw new Error('A cap must be blank or 0.00 or more with at most two decimals.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'cap', value: v },
         this.byUser()),
       'The setting could not be saved.',
     );

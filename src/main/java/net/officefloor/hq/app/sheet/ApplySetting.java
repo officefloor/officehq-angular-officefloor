@@ -18,6 +18,8 @@ public class ApplySetting {
             repository.setPeriodNumberingFrom(id, setting.date());
         } else if (ValidateSetting.POLICY_DATE.equals(setting.key())) {
             repository.setPolicyDate(id, setting.date());
+        } else if (ValidateSetting.CAP.equals(setting.key())) {
+            repository.setCap(id, setting.value());
         } else if (ValidateSetting.FLOOR.equals(setting.key())) {
             repository.setFloor(id, setting.value());
         } else if (ValidateSetting.LATE_PCT.equals(setting.key())) {
