@@ -109,11 +109,11 @@ final class ClaimStatusChanger {
                         throw new InvalidClaimException("You last edited this claim; someone else must settle it.");
                     needsProof(sheet, claim, store, settings, rollup);
                 }
-                // A clerk settles only within the sheet's clerk limit; a due of n/a is within any limit.
+                // A clerk settles only within the clerk limit (the person's grade's on today, else the sheet's); a due of n/a is within any limit.
                 // Above it the claim goes PENDING, for a steward to approve or reject.
                 boolean pending = false;
                 if (!Role.STEWARD.equals(settings.role(sheet, user))) {
-                    Long limit = settings.clerkLimit(sheet);
+                    Long limit = settings.clerkLimitFor(sheet, store.gradeOn(sheet, claim.personId(), store.today(sheet)));
                     Long due = limit == null ? null : rollup.settleCents(sheet, claim);
                     pending = due != null && due > limit;
                 }

@@ -134,6 +134,11 @@ public class SettingsStore {
         return dated(sheetId).clerkLimitOn(today(sheetId));
     }
 
+    /** The clerk limit in cents for a grade on the sheet's today: the grade's own when set, else the sheet's. */
+    public Long clerkLimitFor(String sheetId, String grade) {
+        return dated(sheetId).clerkLimitFor(grade, today(sheetId));
+    }
+
     /** The proof threshold in cents in force on the date; null when there is none. */
     public Long proofThresholdOn(String sheetId, LocalDate date) {
         return dated(sheetId).proofThresholdOn(date);

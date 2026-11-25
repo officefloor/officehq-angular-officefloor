@@ -41,7 +41,7 @@ export interface SheetSettings {
   /** The cap with two decimals: the most a person's due-total can be; null when there is no cap. */
   cap: string | null;
   /** Every value recorded for each dated key (floor, rounding (half-up or half-even), late-pct, terms, terms-<grade>, clerk-limit,
-   *  cap, proof-threshold, proof-threshold-<grade>, note-threshold, review-threshold), in from-date order: two decimals, or days for terms; null for none. */
+   *  clerk-limit-<grade>, cap, proof-threshold, proof-threshold-<grade>, note-threshold, review-threshold), in from-date order: two decimals, or days for terms; null for none. */
   dated: Record<string, DatedValue[]>;
   /** The permission matrix: per action, the comma separated roles that may take it; an action not
    *  listed keeps the standing rule. */
@@ -180,6 +180,16 @@ export class Settings {
   readonly cap = computed(() => this.current('cap'));
   /** The proof threshold in force on the sheet's today (two decimals); null when there is none (or until read). */
   readonly proofThreshold = computed(() => this.current('proof-threshold'));
+  /** The clerk limit in force on the sheet's today set for grades, by grade (two decimals); a grade not
+   *  listed uses the sheet's clerk limit. */
+  readonly gradeClerkLimit = computed(() => {
+    const out: Record<string, string> = {};
+    for (const g of GRADES) {
+      const v = this.current('clerk-limit-' + g);
+      if (v !== null) out[g] = v;
+    }
+    return out;
+  });
   /** The proof threshold in force on the sheet's today set for grades, by grade (two decimals); a
    *  grade not listed uses the sheet's proof threshold. */
   readonly gradeProofThreshold = computed(() => {

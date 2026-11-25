@@ -14,7 +14,7 @@ const ROUNDING_MODES = ['half-up', 'half-even'];
 const PERM_ROLES = ['clerk', 'steward'];
 const PROOF_KINDS = ['receipt', 'photo'];
 /** The settings saved from a from-date. */
-const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct'];
+const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), ...GRADES.map((g) => 'clerk-limit-' + g), 'late-pct'];
 
 /** The sheet's settings (the clerk limit, the cap, the proof threshold, the floor, the terms, the late percent, each saved
  *  from a from-date, the policy date and the period numbering from-date) with the value of each in
@@ -45,6 +45,27 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
           [value]="fromOf('clerk-limit')"
           (input)="onFrom('clerk-limit', $event)"
         />
+        @for (g of grades; track g) {
+          <label [for]="'setting-clerk-limit-' + g">Clerk limit for grade {{ g }} (blank: the sheet's clerk limit)</label>
+          <input
+            [id]="'setting-clerk-limit-' + g"
+            [attr.data-testid]="'setting-clerk-limit-' + g"
+            (focus)="focused = 'clerk-limit-' + g"
+            inputmode="decimal"
+            [value]="gradeLimit()[g] ?? ''"
+            (input)="onGradeLimit(g, $event)"
+          />
+          <label [for]="'setting-clerk-limit-' + g + '-from'">From (yyyy-mm-dd; blank: the sheet's today)</label>
+          <input
+            [id]="'setting-clerk-limit-' + g + '-from'"
+            [attr.data-testid]="'setting-clerk-limit-' + g + '-from'"
+            (focus)="focused = 'clerk-limit-' + g"
+            type="text"
+            placeholder="yyyy-mm-dd"
+            [value]="fromOf('clerk-limit-' + g)"
+            (input)="onFrom('clerk-limit-' + g, $event)"
+          />
+        }
         <label for="setting-cap">Cap (the most a person's due-total can be; blank: no cap)</label>
         <input
           id="setting-cap"
@@ -400,6 +421,12 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
         Clerk limit in force:
         <span data-testid="setting-clerk-limit-current">{{ (settings.pending() ? '' : (settings.clerkLimit() ?? '')) | fig }}</span>
       </p>
+      @for (g of grades; track g) {
+        <p>
+          Clerk limit for grade {{ g }} (blank: the sheet's):
+          <span [attr.data-testid]="'setting-clerk-limit-' + g + '-current'">{{ (settings.pending() ? '' : (settings.gradeClerkLimit()[g] ?? '')) | fig }}</span>
+        </p>
+      }
       <p>
         Cap in force (blank: no cap):
         <span data-testid="setting-cap-current">{{ (settings.pending() ? '' : (settings.cap() ?? '')) | fig }}</span>
@@ -626,6 +653,7 @@ export class SettingsPanel {
   protected readonly gradeGrace = signal<Record<string, string>>({});
   /** The proof threshold typed per grade. */
   protected readonly gradeProof = signal<Record<string, string>>({});
+  protected readonly gradeLimit = signal<Record<string, string>>({});
   protected readonly latePct = signal('');
   protected readonly permActions = PERM_ACTIONS;
   protected readonly standing: Record<string, string> = {
@@ -731,6 +759,13 @@ export class SettingsPanel {
     const value = (e.target as HTMLInputElement).value;
     this.gradeGrace.update((t) => ({ ...t, [grade]: value }));
     this.edited.add('grace-' + grade);
+    this.settingsError.set('');
+  }
+
+  protected onGradeLimit(grade: string, e: Event): void {
+    const value = (e.target as HTMLInputElement).value;
+    this.gradeLimit.update((t) => ({ ...t, [grade]: value }));
+    this.edited.add('clerk-limit-' + grade);
     this.settingsError.set('');
   }
 
@@ -852,7 +887,7 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'alert-threshold', 'parent', 'fiscal-start-month', 'grace-days', 'escalate-after', 'review-sla', 'proof-kinds', 'default-grade', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), ...GRADES.map((g) => 'clerk-limit-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'alert-threshold', 'parent', 'fiscal-start-month', 'grace-days', 'escalate-after', 'review-sla', 'proof-kinds', 'default-grade', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const cap = this.cap().trim();
@@ -911,6 +946,13 @@ export class SettingsPanel {
       const t = (this.gradeGrace()[g] ?? '').trim();
       if (keys.includes('grace-' + g) && t && !DAYS.test(t)) {
         this.settingsError.set(`Enter grace days for grade ${g} as a whole number of days, 0 or more, or leave them blank.`);
+        return;
+      }
+    }
+    for (const g of GRADES) {
+      const t = (this.gradeLimit()[g] ?? '').trim();
+      if (keys.includes('clerk-limit-' + g) && t && !MONEY.test(t)) {
+        this.settingsError.set(`Enter a clerk limit for grade ${g} of 0.00 or more, with up to two decimals, or leave it blank.`);
         return;
       }
     }
@@ -1014,6 +1056,7 @@ export class SettingsPanel {
     for (const g of GRADES) values['terms-' + g] = (this.gradeTerms()[g] ?? '').trim();
     for (const g of GRADES) values['grace-' + g] = (this.gradeGrace()[g] ?? '').trim();
     for (const g of GRADES) values['proof-threshold-' + g] = (this.gradeProof()[g] ?? '').trim();
+    for (const g of GRADES) values['clerk-limit-' + g] = (this.gradeLimit()[g] ?? '').trim();
     for (const a of PERM_ACTIONS) values['perm-' + a] = (this.perms()[a] ?? '').trim();
     this.busy.set(true);
     try {

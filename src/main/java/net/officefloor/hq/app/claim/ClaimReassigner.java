@@ -36,8 +36,6 @@ final class ClaimReassigner {
         Person to = people.find(sheet, personId);
         if (to == null) throw new InvalidClaimException("Choose a person on this sheet.");
         if (!sameAllowed && to.id() == claim.personId()) throw new InvalidClaimException("The claim is already this person's.");
-        if (claim.corrects() != null)
-            throw new InvalidClaimException("A correction stays with the person whose claim it corrects.");
         LocalDate date = LocalDate.parse(claim.date());
         ClaimGuard.notClosed(periods, sheet, claim);
         ClaimGuard.notAfterRetirement(people, sheet, to.id(), date);

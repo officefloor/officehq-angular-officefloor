@@ -101,6 +101,12 @@ public record DatedSettings(Map<String, List<DatedValue>> values) implements jav
         return amountOn(CLERK_LIMIT, date == null ? null : date.toString());
     }
 
+    /** The clerk limit in cents for a grade on the date: the grade's own when in force, else the sheet's. */
+    public Long clerkLimitFor(String grade, LocalDate date) {
+        Long own = grade == null ? null : amountOn(CLERK_LIMIT + "-" + grade, date == null ? null : date.toString());
+        return own != null ? own : clerkLimitOn(date);
+    }
+
     /** The proof threshold in cents in force on the date; null for none. */
     public Long proofThresholdOn(LocalDate date) {
         return amountOn(PROOF_THRESHOLD, date == null ? null : date.toString());
