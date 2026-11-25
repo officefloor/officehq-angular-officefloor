@@ -1,0 +1,688 @@
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 52ce9969..3400268d 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -4,6 +4,8 @@ import { PersonClaims } from '../claims/person-claims';
+ import { PersonForm } from './person-form';
+ import { QuickAdd } from './quick-add';
+ import { PasteClaims } from '../claims/paste-claims';
++import { PersonPlans } from '../plans/person-plans';
++import { GeneratePlans } from '../plans/generate-plans';
+ import { ImportPeople } from './import-people';
+ import { GRADES, People, Person, gradeOn } from './people';
+ import { Statements } from './statements';
+@@ -18,7 +20,7 @@ import { Session, errorMessage } from '../../core/session';
+  *  claimed and due-total; and the sheet's claimed-total and due-total. */
+ @Component({
+   selector: 'app-people-list',
+-  imports: [PersonForm, PersonClaims, QuickAdd, PasteClaims, ImportPeople],
++  imports: [PersonForm, PersonClaims, QuickAdd, PasteClaims, ImportPeople, PersonPlans, GeneratePlans],
+   template: `
+     <section aria-labelledby="people-heading">
+       <h2 id="people-heading">People</h2>
+@@ -26,6 +28,7 @@ import { Session, errorMessage } from '../../core/session';
+       <app-quick-add />
+       <app-import-people />
+       <app-paste-claims />
++      <app-generate-plans />
+       <label>
+         <input
+           type="checkbox"
+@@ -74,6 +77,7 @@ import { Session, errorMessage } from '../../core/session';
+             <th scope="col">Patrons</th>
+             <th scope="col">Backing</th>
+             <th scope="col">Claims</th>
++            <th scope="col">Plans</th>
+             <th scope="col"><span class="visually-hidden">Actions</span></th>
+           </tr>
+         </thead>
+@@ -151,6 +155,7 @@ import { Session, errorMessage } from '../../core/session';
+               <td data-testid="person-patrons">{{ patronNames(p) }}</td>
+               <td data-testid="person-backing">{{ backing(p) }}</td>
+               <td><app-person-claims [personId]="p.id" [personName]="p.name" [person]="p" /></td>
++              <td><app-person-plans [personId]="p.id" [personName]="p.name" /></td>
+               <td>
+                 <button
+                   type="button"
+diff --git a/src/main/frontend/src/app/features/plans/generate-plans.ts b/src/main/frontend/src/app/features/plans/generate-plans.ts
+new file mode 100644
+index 00000000..8ea1482e
+--- /dev/null
++++ b/src/main/frontend/src/app/features/plans/generate-plans.ts
+@@ -0,0 +1,39 @@
++import { Component, inject, signal } from '@angular/core';
++import { errorMessage } from '../../core/session';
++import { Plans } from './plans';
++
++/** The generate button: makes every plan's due DRAFT claims and shows how many were made. */
++@Component({
++  selector: 'app-generate-plans',
++  template: `
++    <div>
++      <button type="button" data-testid="plan-generate" [disabled]="busy()" (click)="generate()">Generate plan claims</button>
++      @if (made() !== null) {
++        <p aria-live="polite">Made: <span data-testid="plan-generated-count">{{ made() }}</span></p>
++      }
++      @if (error()) {
++        <p role="alert" data-testid="plan-generate-error">{{ error() }}</p>
++      }
++    </div>
++  `,
++})
++export class GeneratePlans {
++  private readonly plans = inject(Plans);
++  protected readonly made = signal<number | null>(null);
++  protected readonly error = signal('');
++  protected readonly busy = signal(false);
++
++  protected async generate(): Promise<void> {
++    if (this.busy()) return;
++    this.error.set('');
++    this.made.set(null);
++    this.busy.set(true);
++    try {
++      this.made.set(await this.plans.generate());
++    } catch (err) {
++      this.error.set(errorMessage(err, 'Could not generate the plans’ claims.'));
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/plans/person-plans.ts b/src/main/frontend/src/app/features/plans/person-plans.ts
+new file mode 100644
+index 00000000..c7fe1040
+--- /dev/null
++++ b/src/main/frontend/src/app/features/plans/person-plans.ts
+@@ -0,0 +1,70 @@
++import { Component, computed, inject, input, signal } from '@angular/core';
++import { errorMessage } from '../../core/session';
++import { Plans } from './plans';
++
++/** A person's plans and the form that adds one. */
++@Component({
++  selector: 'app-person-plans',
++  template: `
++    <ul [attr.aria-label]="'Plans of ' + personName()">
++      @for (p of plans(); track p.id) {
++        <li [attr.data-testid]="'plan-row-' + p.id">
++          <span data-testid="plan-amount-shown">{{ p.amount }}</span>
++          from <span data-testid="plan-start">{{ p.start }}</span>
++          every <span data-testid="plan-every">{{ p.every }}</span> days
++          to <span data-testid="plan-end">{{ p.end }}</span>;
++          made <span data-testid="plan-generated">{{ p.generated }}</span>
++        </li>
++      }
++    </ul>
++    <form (submit)="submit($event)" [attr.aria-label]="'Add a plan for ' + personName()">
++      <label>Amount <input data-testid="plan-form-amount" inputmode="decimal" [value]="amount()" (input)="amount.set(v($event)); error.set('')" /></label>
++      <label>Start <input data-testid="plan-form-start" type="date" [value]="start()" (input)="start.set(v($event)); error.set('')" /></label>
++      <label>Every (days) <input data-testid="plan-form-every" inputmode="numeric" [value]="every()" (input)="every.set(v($event)); error.set('')" /></label>
++      <label>End <input data-testid="plan-form-end" type="date" [value]="end()" (input)="end.set(v($event)); error.set('')" /></label>
++      <button type="submit" data-testid="plan-form-submit" [disabled]="busy()">Add plan</button>
++      @if (error()) {
++        <p role="alert" data-testid="plan-error">{{ error() }}</p>
++      }
++    </form>
++  `,
++})
++export class PersonPlans {
++  readonly personId = input.required<number>();
++  readonly personName = input<string>('');
++  private readonly store = inject(Plans);
++  protected readonly plans = computed(() => this.store.byPerson().get(this.personId()) ?? []);
++  protected readonly amount = signal('');
++  protected readonly start = signal('');
++  protected readonly every = signal('');
++  protected readonly end = signal('');
++  protected readonly error = signal('');
++  protected readonly busy = signal(false);
++
++  protected v(e: Event): string {
++    return (e.target as HTMLInputElement).value;
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy()) return;
++    this.error.set('');
++    this.busy.set(true);
++    try {
++      await this.store.add(this.personId(), {
++        amount: this.amount().trim(),
++        start: this.start().trim(),
++        every: this.every().trim(),
++        end: this.end().trim(),
++      });
++      this.amount.set('');
++      this.start.set('');
++      this.every.set('');
++      this.end.set('');
++    } catch (err) {
++      this.error.set(errorMessage(err, 'Could not add the plan.'));
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/plans/plans.ts b/src/main/frontend/src/app/features/plans/plans.ts
+new file mode 100644
+index 00000000..e5f92655
+--- /dev/null
++++ b/src/main/frontend/src/app/features/plans/plans.ts
+@@ -0,0 +1,99 @@
++import { HttpClient } from '@angular/common/http';
++import { Injectable, computed, effect, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session } from '../../core/session';
++import { Claim, Claims } from '../claims/claims';
++
++/** A person's plan: an amount, a start, every N days, an end and how many claims it has made. */
++export interface Plan {
++  id: number;
++  personId: number;
++  amount: string;
++  start: string;
++  every: number;
++  end: string;
++  generated: number;
++}
++
++/** The values of the plan form, as typed. */
++export interface PlanValues {
++  amount: string;
++  start: string;
++  every: string;
++  end: string;
++}
++
++/** The active sheet's plans, in the order they were added; re-read on every sheet load. */
++@Injectable({ providedIn: 'root' })
++export class Plans {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++  private readonly claims = inject(Claims);
++  private seq = 0;
++
++  readonly list = signal<Plan[]>([]);
++
++  /** Each person's plans, in the order they were added. */
++  readonly byPerson = computed(() => {
++    const out = new Map<number, Plan[]>();
++    for (const p of this.list()) {
++      const l = out.get(p.personId);
++      if (l) l.push(p);
++      else out.set(p.personId, [p]);
++    }
++    return out;
++  });
++
++  constructor() {
++    effect(() => {
++      const id = this.session.sheetId();
++      this.session.loads();
++      this.list.set([]);
++      void this.reload(id);
++    });
++  }
++
++  private url(sheet: string): string {
++    return `/api/sheets/${encodeURIComponent(sheet)}`;
++  }
++
++  private async reload(sheet: string | null): Promise<void> {
++    const seq = ++this.seq;
++    if (!sheet) return;
++    try {
++      const list = await firstValueFrom(this.http.get<Plan[]>(`${this.url(sheet)}/plans`));
++      if (seq === this.seq && this.session.sheetId() === sheet) this.list.set(list);
++    } catch {
++      /* stays as it was; the next load tries again */
++    }
++  }
++
++  private show(sheet: string, list: Plan[]): void {
++    ++this.seq;
++    if (this.session.sheetId() === sheet) this.list.set(list);
++  }
++
++  /** Add a plan to a person; throws with the refusal. */
++  async add(personId: number, v: PlanValues): Promise<void> {
++    const sheet = this.session.sheetId();
++    if (!sheet) throw new Error('No sheet loaded.');
++    const list = await firstValueFrom(
++      this.http.post<Plan[]>(`${this.url(sheet)}/people/${personId}/plans`, { ...v, user: this.session.user() ?? '' }),
++    );
++    this.show(sheet, list);
++  }
++
++  /** Make the DRAFT claims every plan is due; how many were made. Throws with the refusal. */
++  async generate(): Promise<number> {
++    const sheet = this.session.sheetId();
++    if (!sheet) throw new Error('No sheet loaded.');
++    const r = await firstValueFrom(
++      this.http.post<{ made: number; claims: Claim[]; plans: Plan[] }>(`${this.url(sheet)}/plans/generate`, {
++        user: this.session.user() ?? '',
++      }),
++    );
++    for (const c of r.claims) this.claims.added(sheet, c);
++    this.show(sheet, r.plans);
++    return r.made;
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index a77ae13d..2062a057 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -59,7 +59,7 @@ public record Claim(long id, long personId, String amount, String date, String n
+                 && java.time.LocalDate.parse(deferredUntil).isAfter(today);
+     }
+ 
+-    static String money(long cents) {
++    public static String money(long cents) {
+         long a = Math.abs(cents);
+         return (cents < 0 ? "-" : "") + String.format("%d.%02d", a / 100, a % 100);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimForm.java b/src/main/java/net/officefloor/hq/app/claim/ClaimForm.java
+new file mode 100644
+index 00000000..b7a8991f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimForm.java
+@@ -0,0 +1,22 @@
++package net.officefloor.hq.app.claim;
++
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.period.PeriodStore;
++import net.officefloor.hq.app.person.PersonStore;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.SheetStore;
++import net.officefloor.hq.app.statement.Rollup;
++
++/** The claim form's add, for other features that add claims by its rules (not a REST step). */
++public final class ClaimForm {
++
++    private ClaimForm() {
++    }
++
++    /** Add a claim to a person by every rule of the claim form; the claim as stored. */
++    public static Claim add(String sheet, String personId, ClaimRequest request, SheetStore sheets, ClaimStore store,
++            Audit audit, Rollup rollup, PeriodStore periods, PersonStore people, SettingsStore roles)
++            throws InvalidClaimException {
++        return AddClaim.add(sheet, personId, request, sheets, store, audit, rollup, periods, people, roles);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/AddPlan.java b/src/main/java/net/officefloor/hq/app/plan/AddPlan.java
+new file mode 100644
+index 00000000..a5779f8e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/AddPlan.java
+@@ -0,0 +1,80 @@
++package net.officefloor.hq.app.plan;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import java.util.List;
++import java.util.regex.Pattern;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimStore;
++import net.officefloor.hq.app.settings.Role;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.SheetStore;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** POST /api/sheets/{sheetId}/people/{personId}/plans: add a plan to a person: an amount (up to two
++ *  decimals), a start date (blank = the sheet's today), every N days (a whole number, at least 1) and
++ *  an end date on or after the start. Writes PLAN_ADDED; returns the sheet's plans. */
++public class AddPlan {
++
++    private static final Pattern AMOUNT = Pattern.compile("\\d{1,10}(\\.\\d{1,2})?");
++
++    public void add(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @RequestBody PlanRequest request, SheetStore sheets, SettingsStore settings, ClaimStore claims,
++            PlanStore store, Audit audit, ObjectResponse<List<Plan>> response) throws InvalidPlanException {
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        String user = trim(request == null ? null : request.user());
++        if (user.isEmpty()) throw new InvalidPlanException("Sign in first.");
++        LocalDate today = sheets.today(sheet);
++        if (today == null) throw new InvalidPlanException("Load the sheet first.");
++        if (settings.viewer(sheet, user)) throw new InvalidPlanException(Role.VIEWER_REFUSED);
++        if (settings.archived(sheet)) throw new InvalidPlanException(Role.ARCHIVED_REFUSED);
++        long person;
++        try {
++            person = Long.parseLong(trim(personId));
++        } catch (NumberFormatException e) {
++            throw new InvalidPlanException("No such person on this sheet.");
++        }
++        if (!claims.personOnSheet(sheet, person)) throw new InvalidPlanException("No such person on this sheet.");
++
++        String amount = trim(request.amount());
++        if (amount.isEmpty()) throw new InvalidPlanException("Enter an amount.");
++        if (!AMOUNT.matcher(amount).matches())
++            throw new InvalidPlanException("Enter an amount above zero with up to two decimals.");
++        String[] parts = amount.split("\\.");
++        long cents = Long.parseLong(parts[0]) * 100;
++        if (parts.length > 1) cents += Long.parseLong(parts[1].length() == 1 ? parts[1] + "0" : parts[1]);
++        if (cents <= 0) throw new InvalidPlanException("Enter an amount above zero with up to two decimals.");
++
++        String startText = trim(request.start());
++        LocalDate start = startText.isEmpty() ? today : date(startText, "start");
++        String everyText = trim(request.every());
++        int every;
++        if (!everyText.matches("\\d{1,6}")) throw new InvalidPlanException("Every must be a whole number of days, at least 1.");
++        every = Integer.parseInt(everyText);
++        if (every < 1) throw new InvalidPlanException("Every must be a whole number of days, at least 1.");
++        String endText = trim(request.end());
++        if (endText.isEmpty()) throw new InvalidPlanException("Enter an end date.");
++        LocalDate end = date(endText, "end");
++        if (end.isBefore(start)) throw new InvalidPlanException("The end date cannot be before the start.");
++
++        store.add(sheet, person, cents, start, every, end, user);
++        audit.change("PLAN_ADDED", sheet, user, "name=" + claims.personName(sheet, person),
++                "amount=" + Claim.money(cents), "start=" + start, "every=" + every, "end=" + end);
++        response.send(store.list(sheet));
++    }
++
++    private static LocalDate date(String text, String what) throws InvalidPlanException {
++        try {
++            return LocalDate.parse(text);
++        } catch (DateTimeParseException e) {
++            throw new InvalidPlanException("Enter the " + what + " date as yyyy-mm-dd.");
++        }
++    }
++
++    private static String trim(String s) {
++        return s == null ? "" : s.trim();
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/GeneratePlans.java b/src/main/java/net/officefloor/hq/app/plan/GeneratePlans.java
+new file mode 100644
+index 00000000..621f3d23
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/GeneratePlans.java
+@@ -0,0 +1,59 @@
++package net.officefloor.hq.app.plan;
++
++import java.time.LocalDate;
++import java.util.ArrayList;
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.ClaimForm;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimRequest;
++import net.officefloor.hq.app.claim.ClaimStore;
++import net.officefloor.hq.app.claim.InvalidClaimException;
++import net.officefloor.hq.app.period.PeriodStore;
++import net.officefloor.hq.app.person.PersonStore;
++import net.officefloor.hq.app.settings.Role;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.SheetStore;
++import net.officefloor.hq.app.statement.Rollup;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** POST /api/sheets/{sheetId}/plans/generate: for every plan on the sheet, in the order they were
++ *  added, add a DRAFT claim with the plan's amount for every plan date (the start, then every N days)
++ *  up to the end and the sheet's today that it has not made one for yet, dated that day with an
++ *  empty note, by the claim form's rules: a date the form refuses is skipped (and tried again next
++ *  time). Returns how many were made, the claims made and the sheet's plans. */
++public class GeneratePlans {
++    public void generate(@PathVariable("sheetId") String sheetId, @RequestBody GenerateRequest request,
++            SheetStore sheets, SettingsStore settings, ClaimStore claims, PlanStore store, Audit audit,
++            Rollup rollup, PeriodStore periods, PersonStore people, ObjectResponse<PlansGenerated> response)
++            throws InvalidPlanException {
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        String user = request == null || request.user() == null ? "" : request.user().trim();
++        if (user.isEmpty()) throw new InvalidPlanException("Sign in first.");
++        LocalDate today = sheets.today(sheet);
++        if (today == null) throw new InvalidPlanException("Load the sheet first.");
++        if (settings.viewer(sheet, user)) throw new InvalidPlanException(Role.VIEWER_REFUSED);
++        if (settings.archived(sheet)) throw new InvalidPlanException(Role.ARCHIVED_REFUSED);
++
++        List<Claim> made = new ArrayList<>();
++        for (Plan plan : store.list(sheet)) {
++            LocalDate end = LocalDate.parse(plan.end());
++            LocalDate last = end.isBefore(today) ? end : today;
++            for (LocalDate d = LocalDate.parse(plan.start()); !d.isAfter(last); d = d.plusDays(plan.every())) {
++                if (store.made(plan.id(), d)) continue;
++                try {
++                    Claim c = ClaimForm.add(sheet, String.valueOf(plan.personId()),
++                            new ClaimRequest(plan.amount(), d.toString(), "", user, "", "", null), sheets, claims,
++                            audit, rollup, periods, people, settings);
++                    store.recordMade(plan.id(), d, c.id());
++                    made.add(c);
++                } catch (InvalidClaimException refused) {
++                    // the claim form refuses this date: skipped, and tried again next time
++                }
++            }
++        }
++        response.send(new PlansGenerated(made.size(), made, store.list(sheet)));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/GenerateRequest.java b/src/main/java/net/officefloor/hq/app/plan/GenerateRequest.java
+new file mode 100644
+index 00000000..3cf9f7ea
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/GenerateRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.plan;
++
++/** The body of a generate: the user. */
++public record GenerateRequest(String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/HandleInvalidPlan.java b/src/main/java/net/officefloor/hq/app/plan/HandleInvalidPlan.java
+new file mode 100644
+index 00000000..4a88eba1
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/HandleInvalidPlan.java
+@@ -0,0 +1,15 @@
++package net.officefloor.hq.app.plan;
++
++import java.util.Map;
++import net.officefloor.plugin.section.clazz.Parameter;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.http.HttpStatus;
++import org.springframework.http.ResponseEntity;
++
++/** Responds 400 with the message for a refused plan add or generate. */
++public class HandleInvalidPlan {
++    public void handle(@Parameter InvalidPlanException ex,
++            ObjectResponse<ResponseEntity<Map<String, String>>> response) {
++        response.send(new ResponseEntity<>(Map.of("error", ex.getMessage()), HttpStatus.BAD_REQUEST));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/InvalidPlanException.java b/src/main/java/net/officefloor/hq/app/plan/InvalidPlanException.java
+new file mode 100644
+index 00000000..29aa42be
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/InvalidPlanException.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.plan;
++
++/** A plan add or a generate that is refused; nothing is written. */
++public class InvalidPlanException extends Exception {
++    public InvalidPlanException(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/ListPlans.java b/src/main/java/net/officefloor/hq/app/plan/ListPlans.java
+new file mode 100644
+index 00000000..b5e22a1e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/ListPlans.java
+@@ -0,0 +1,12 @@
++package net.officefloor.hq.app.plan;
++
++import java.util.List;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/** GET /api/sheets/{sheetId}/plans: the sheet's plans, in the order they were added. */
++public class ListPlans {
++    public void list(@PathVariable("sheetId") String sheetId, PlanStore store, ObjectResponse<List<Plan>> response) {
++        response.send(store.list(sheetId == null ? "" : sheetId.trim()));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/Plan.java b/src/main/java/net/officefloor/hq/app/plan/Plan.java
+new file mode 100644
+index 00000000..7f99649f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/Plan.java
+@@ -0,0 +1,6 @@
++package net.officefloor.hq.app.plan;
++
++/** A plan as the screen shows it: its id, its person, amount (two decimals), start (ISO), every N
++ *  days, end (ISO) and how many claims it has made so far. */
++public record Plan(long id, long personId, String amount, String start, int every, String end, int generated) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanRequest.java b/src/main/java/net/officefloor/hq/app/plan/PlanRequest.java
+new file mode 100644
+index 00000000..d6aa2cdf
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.plan;
++
++/** The body of a plan add: amount, start date, every N days, end date and the user. */
++public record PlanRequest(String amount, String start, String every, String end, String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanStore.java b/src/main/java/net/officefloor/hq/app/plan/PlanStore.java
+new file mode 100644
+index 00000000..46f00861
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanStore.java
+@@ -0,0 +1,53 @@
++package net.officefloor.hq.app.plan;
++
++import java.sql.Date;
++import java.time.LocalDate;
++import java.util.List;
++import net.officefloor.hq.app.claim.Claim;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.stereotype.Repository;
++
++/** Persists each sheet's plans and the dates each plan has made its claim for. */
++@Repository
++public class PlanStore {
++
++    private static final String SELECT = "SELECT p.id, p.person_id, p.cents, p.start_on, p.every_days, p.end_on,"
++            + " (SELECT COUNT(*) FROM plan_claim c WHERE c.plan_id = p.id) FROM plan p";
++
++    private final JdbcTemplate jdbc;
++
++    public PlanStore(JdbcTemplate jdbc) {
++        this.jdbc = jdbc;
++    }
++
++    /** The sheet's plans, in the order they were added. */
++    public List<Plan> list(String sheetId) {
++        return jdbc.query(SELECT + " WHERE p.sheet_id = ? ORDER BY p.id",
++                (rs, i) -> new Plan(rs.getLong(1), rs.getLong(2), Claim.money(rs.getLong(3)),
++                        rs.getDate(4).toLocalDate().toString(), rs.getInt(5), rs.getDate(6).toLocalDate().toString(),
++                        rs.getInt(7)),
++                sheetId);
++    }
++
++    /** Add a plan; its id. */
++    public synchronized long add(String sheetId, long personId, long cents, LocalDate start, int every, LocalDate end,
++            String user) {
++        jdbc.update("INSERT INTO plan (sheet_id, person_id, cents, start_on, every_days, end_on, created_by)"
++                + " VALUES (?, ?, ?, ?, ?, ?, ?)", sheetId, personId, cents, Date.valueOf(start), every,
++                Date.valueOf(end), user);
++        return jdbc.queryForObject("SELECT MAX(id) FROM plan WHERE sheet_id = ?", Long.class, sheetId);
++    }
++
++    /** Whether the plan has made its claim for the date. */
++    public boolean made(long planId, LocalDate on) {
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM plan_claim WHERE plan_id = ? AND on_date = ?",
++                Integer.class, planId, Date.valueOf(on));
++        return n != null && n > 0;
++    }
++
++    /** Record the claim the plan made for the date. */
++    public void recordMade(long planId, LocalDate on, long claimId) {
++        jdbc.update("INSERT INTO plan_claim (plan_id, on_date, claim_id) VALUES (?, ?, ?)", planId,
++                Date.valueOf(on), claimId);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlansGenerated.java b/src/main/java/net/officefloor/hq/app/plan/PlansGenerated.java
+new file mode 100644
+index 00000000..e08edc2a
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/plan/PlansGenerated.java
+@@ -0,0 +1,8 @@
++package net.officefloor.hq.app.plan;
++
++import java.util.List;
++import net.officefloor.hq.app.claim.Claim;
++
++/** What a generate made: how many claims, the claims (in the order made) and the sheet's plans. */
++public record PlansGenerated(int made, List<Claim> claims, List<Plan> plans) {
++}
+diff --git a/src/main/resources/db/migration/V73__plan.sql b/src/main/resources/db/migration/V73__plan.sql
+new file mode 100644
+index 00000000..9019e778
+--- /dev/null
++++ b/src/main/resources/db/migration/V73__plan.sql
+@@ -0,0 +1,20 @@
++-- A person's plans: an amount, a start date, every N days and an end date. Generating makes a DRAFT
++-- claim for each plan date (the start, then every N days) up to the end and the sheet's today;
++-- plan_claim records each date a plan has made its claim for, so a date is made only once.
++CREATE TABLE plan (
++  id         BIGINT AUTO_INCREMENT PRIMARY KEY,
++  sheet_id   VARCHAR(200) NOT NULL REFERENCES sheet (id),
++  person_id  BIGINT       NOT NULL REFERENCES person (id),
++  cents      BIGINT       NOT NULL,
++  start_on   DATE         NOT NULL,
++  every_days INT          NOT NULL,
++  end_on     DATE         NOT NULL,
++  created_by VARCHAR(200) NOT NULL
++);
++CREATE INDEX plan_sheet ON plan (sheet_id, id);
++CREATE TABLE plan_claim (
++  plan_id  BIGINT NOT NULL REFERENCES plan (id),
++  on_date  DATE   NOT NULL,
++  claim_id BIGINT NOT NULL,
++  PRIMARY KEY (plan_id, on_date)
++);
+diff --git a/src/main/resources/officefloor/escalation/net.officefloor.hq.app.plan.InvalidPlanException.yml b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.plan.InvalidPlanException.yml
+new file mode 100644
+index 00000000..5860866d
+--- /dev/null
++++ b/src/main/resources/officefloor/escalation/net.officefloor.hq.app.plan.InvalidPlanException.yml
+@@ -0,0 +1,2 @@
++handle:
++  class: net.officefloor.hq.app.plan.HandleInvalidPlan
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/plans.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/plans.POST.yml
+new file mode 100644
+index 00000000..086e1581
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/plans.POST.yml
+@@ -0,0 +1,4 @@
++# POST /api/sheets/{sheetId}/people/{personId}/plans: add a plan to a person.
++add:
++  class: net.officefloor.hq.app.plan.AddPlan
++  govern: [ transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans.GET.yml
+new file mode 100644
+index 00000000..78bf920e
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans.GET.yml
+@@ -0,0 +1,4 @@
++# GET /api/sheets/{sheetId}/plans: the sheet's plans, in the order they were added.
++list:
++  class: net.officefloor.hq.app.plan.ListPlans
++  govern: [ readonly-transaction ]
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/generate.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/generate.POST.yml
+new file mode 100644
+index 00000000..1ea4764d
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/plans/generate.POST.yml
+@@ -0,0 +1,4 @@
++# POST /api/sheets/{sheetId}/plans/generate: make the DRAFT claims every plan is due.
++generate:
++  class: net.officefloor.hq.app.plan.GeneratePlans
++  govern: [ transaction ]

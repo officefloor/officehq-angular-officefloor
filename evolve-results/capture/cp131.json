@@ -1,0 +1,64 @@
+{
+  "checkpoint": 131,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp131_plans",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A person can have plans: an amount, a start date, every N days (a whole number, at least 1) and an\nend date, from a form on the row (PLAN_ADDED name=<name> amount=<amount> start=<date>\nevery=<n> end=<date>; an end before the start or a bad amount or interval is refused with an error\non the row). A generate button on the screen makes, for every plan on the sheet in the order they\nwere added, a DRAFT claim with the plan's amount for every plan date (the start, then every N days)\nup to the end and the sheet's today that has none yet, dated that day with an empty note, by the\nclaim form's rules (a date the form refuses is skipped and tried again next time). Show how many\nwere made, and on each plan how many claims it has made so far.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA person can have plans: an amount, a start date, every N days (a whole number, at least 1) and an\nend date, from a form on the row (PLAN_ADDED name=<name> amount=<amount> start=<date>\nevery=<n> end=<date>; an end before the start or a bad amount or interval is refused with an error\non the row). A generate button on the screen makes, for every plan on the sheet in the order they\nwere added, a DRAFT claim with the plan's amount for every plan date (the start, then every N days)\nup to the end and the sheet's today that has none yet, dated that day with an empty note, by the\nclaim form's rules (a date the form refuses is skipped and tried again next time). Show how many\nwere made, and on each plan how many claims it has made so far.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "ce9c390d02bfd41501445323be216248161118e1",
+  "reset_sha": "",
+  "preagent_sha": "d9ee5600930ed301defda673b4fef4c2f64c1c36",
+  "prev_sha": "d9ee5600930ed301defda673b4fef4c2f64c1c36",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.4484713999999996,
+    "input_tokens": 50,
+    "output_tokens": 18704,
+    "cache_read_tokens": 1694157,
+    "cache_creation_tokens": 91920,
+    "num_turns": 26,
+    "duration_ms": 465397,
+    "duration_api_ms": 166429,
+    "model": "claude-opus-5-5",
+    "session_id": "eb29d4c9-8757-408e-b5e9-efce6fb3727e",
+    "stop_reason": "success",
+    "result_text": "Plans are in and working: `bin/e2e` passes all 4 tests in the spec (the main \"plans\" test plus scenarios 1\u20133).\n\n**What it does**\n- **Adding a plan:** each person's row has a new Plans column with a form for amount, start, every N days and end. The add is refused, with an error on the row, when:\n  - the amount has more than two decimals, isn't a number, or isn't above zero;\n  - \"every\" isn't a whole number of at least 1;\n  - the end is before the start;\n  - the user is a viewer or the sheet is archived.\n\n  A successful add writes `PLAN_ADDED name=\u2026 amount=\u2026 start=\u2026 every=\u2026 end=\u2026`. Each plan is listed on the row with how many claims it has made so far.\n- **Generating claims:** a \"Generate plan claims\" button sits next to the paste box. It goes through the sheet's plans in the order they were added. For each plan date (the start, then every N days, up to the end or the sheet's today, whichever is earlier) that the plan hasn't made a claim for yet, it adds a DRAFT claim with an empty note. Each claim goes through the same code and checks as the claim form, so it writes the usual `CLAIM_ADDED` record. If the form would refuse a date (for example, one after the person's retirement), that date is skipped and tried again on the next generate. The screen shows how many claims were made, and the new claims and per-plan counts update straight away.\n\n**Changes**\n- **Database:** a new migration, `V73__plan.sql`, adds a `plan` table and a `plan_claim` table. `plan_claim` records which dates each plan has already made a claim for.\n- **Server:** a new `plan` package with three endpoints:\n  - `GET /api/sheets/{sheetId}/plans`\n  - `POST \u2026/people/{personId}/plans`\n  - `POST \u2026/plans/generate`\n\n  It also has its own refusal type and error handler.\n- **Reusing the claim form's add:** I first made `AddClaim.add` public, but the app failed to start: OfficeFloor refuses a step class with more than one public method. So I left `AddClaim` as it was and added a small helper class, `claim/ClaimForm.java`, that generate calls instead. I also made `Claim.money` public so the plan code can format amounts.\n- **Front end:** a `Plans` service, a `PersonPlans` component for the row, and a `GeneratePlans` component for the button.\n\n**Things to know**\n- \"Has none yet\" means the plan hasn't made a claim for that date before. If a claim a plan made is later deleted, generate won't make it again.\n- The plan form only has an \"every\" field. The test helper also mentions optional `plan-form-day` and `plan-form-sheet` fields, but only fills them in if they exist on the page. Pause, resume and changing a plan's amount aren't built either, since this request doesn't ask for them.\n- Cloning a sheet doesn't copy its plans.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.4484713999999996,
+        "num_turns": 26,
+        "duration_ms": 465397,
+        "duration_api_ms": 166429,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp131.agent.jsonl",
+  "agent_diff_file": "cp131.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
