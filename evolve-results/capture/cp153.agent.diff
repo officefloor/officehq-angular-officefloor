@@ -1,0 +1,149 @@
+diff --git a/src/main/frontend/src/app/features/rates/rate-panel.ts b/src/main/frontend/src/app/features/rates/rate-panel.ts
+index df014083..34a16c14 100644
+--- a/src/main/frontend/src/app/features/rates/rate-panel.ts
++++ b/src/main/frontend/src/app/features/rates/rate-panel.ts
+@@ -8,7 +8,7 @@ import { ImportRates } from './import-rates';
+ 
+ const RATE = /^\d+(\.\d{1,2})?$/;
+ 
+-/** Each grade's rate in force on the sheet's today, every rate with its from-date and to-date, and the form
++/** Each grade's rate in force on the sheet's today, every rate with its from-date, to-date and version count, and the form
+  *  that sets one. */
+ @Component({
+   selector: 'app-rate-panel',
+@@ -79,6 +79,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
+             <th scope="col">From</th>
+             <th scope="col">To</th>
+             <th scope="col">Rate (%)</th>
++            <th scope="col">Versions</th>
+           </tr>
+         </thead>
+         <tbody>
+@@ -88,6 +89,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
+               <td data-testid="rate-from">{{ r.from ?? 'start' }}</td>
+               <td data-testid="rate-to">{{ r.to ?? 'open' }}</td>
+               <td data-testid="rate-pct">{{ r.rate }}</td>
++              <td data-testid="rate-version">{{ r.version ?? 1 }}</td>
+             </tr>
+           }
+         </tbody>
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 672192d3..4c279184 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -13,6 +13,8 @@ export interface Rate {
+   from: string | null;
+   /** The date it applies through (yyyy-mm-dd); null when it is open-ended. */
+   to: string | null;
++  /** How many versions the rate has; the one in force is the newest. Absent on a what-if. */
++  version?: number;
+ }
+ 
+ /** The rate (in hundredths of a percent) of a grade in force on a date: the one whose from-date is
+diff --git a/src/main/java/net/officefloor/hq/app/rate/Rate.java b/src/main/java/net/officefloor/hq/app/rate/Rate.java
+index c947208b..f08fbe5d 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/Rate.java
++++ b/src/main/java/net/officefloor/hq/app/rate/Rate.java
+@@ -2,8 +2,9 @@ package net.officefloor.hq.app.rate;
+ 
+ /** A grade's rate on a sheet, as the screen shows it: the grade, the percent (two decimals) and the
+  *  date it applies from (yyyy-mm-dd; null when it applies from the beginning of time)
+- *  and the date it applies through (null when it is open-ended). */
+-public record Rate(String grade, String rate, String from, String to) implements java.io.Serializable {
++ *  and the date it applies through (null when it is open-ended), and how many versions it has
++ *  (the one in force being the newest). */
++public record Rate(String grade, String rate, String from, String to, int version) implements java.io.Serializable {
+ 
+     /** Hundredths of a percent as a percent with two decimals. */
+     static String percent(long bp) {
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateStore.java b/src/main/java/net/officefloor/hq/app/rate/RateStore.java
+index e802c553..f00c1bc9 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateStore.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateStore.java
+@@ -17,31 +17,39 @@ public class RateStore {
+     }
+ 
+     public List<Rate> list(String sheetId) {
+-        return jdbc.query("SELECT grade, rate_bp, from_date, to_date FROM rate WHERE sheet_id = ?"
++        return jdbc.query("SELECT grade, rate_bp, from_date, to_date, version FROM rate WHERE sheet_id = ?"
+                 + " ORDER BY grade, from_date NULLS FIRST",
+                 (rs, i) -> {
+                     Date from = rs.getDate("from_date");
+                     Date to = rs.getDate("to_date");
+                     return new Rate(rs.getString("grade"), Rate.percent(rs.getLong("rate_bp")),
+                             from == null ? null : from.toLocalDate().toString(),
+-                            to == null ? null : to.toLocalDate().toString());
++                            to == null ? null : to.toLocalDate().toString(), rs.getInt("version"));
+                 }, sheetId);
+     }
+ 
+-    /** Set the grade's rate from the date on the sheet, replacing one with the same grade and from-date. */
++    /** Set the grade's rate from the date on the sheet. When the grade already has a rate from that
++     *  date, the value it replaces is kept as an older version and the new value is the next one. */
+     public synchronized Rate set(String sheetId, RateInput in) {
+         Date from = in.from() == null ? null : Date.valueOf(in.from());
+         Date to = in.to() == null ? null : Date.valueOf(in.to());
+-        int n = jdbc.update("UPDATE rate SET rate_bp = ?, to_date = ?, set_by = ?, set_at = CURRENT_TIMESTAMP"
+-                + " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?",
++        String where = " WHERE sheet_id = ? AND grade = ? AND from_date IS NOT DISTINCT FROM ?";
++        jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, rate_bp, to_date, set_by, set_at)"
++                + " SELECT sheet_id, grade, from_date, version, rate_bp, to_date, set_by, set_at FROM rate" + where,
++                sheetId, in.grade(), from);
++        int n = jdbc.update("UPDATE rate SET rate_bp = ?, to_date = ?, set_by = ?, set_at = CURRENT_TIMESTAMP,"
++                + " version = version + 1" + where,
+                 in.bp(), to, in.user(), sheetId, in.grade(), from);
++        int version = 1;
+         if (n == 0) {
+-            jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, set_by, set_at, from_date, to_date)"
+-                    + " VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?)", sheetId, in.grade(), in.bp(), in.user(), from, to);
++            jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, set_by, set_at, from_date, to_date, version)"
++                    + " VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, 1)", sheetId, in.grade(), in.bp(), in.user(), from, to);
++        } else {
++            version = jdbc.queryForObject("SELECT version FROM rate" + where, Integer.class, sheetId, in.grade(), from);
+         }
+         LocalDate f = in.from();
+         return new Rate(in.grade(), Rate.percent(in.bp()), f == null ? null : f.toString(),
+-                in.to() == null ? null : in.to().toString());
++                in.to() == null ? null : in.to().toString(), version);
+     }
+ 
+     /** The rates the sheet's figures go by: its own, then its ancestors' (see {@link #ancestors}). */
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+index abbe2a3c..fc27b6ae 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+@@ -50,8 +50,11 @@ public class SheetCloner {
+         jdbc.update("INSERT INTO sheet_delegation (sheet_id, user_name, from_date, to_date, delegated_by, set_at)"
+                 + " SELECT ?, user_name, from_date, to_date, delegated_by, set_at FROM sheet_delegation"
+                 + " WHERE sheet_id = ? ORDER BY id", to, from);
+-        jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, set_by, set_at, from_date, to_date)"
+-                + " SELECT ?, grade, rate_bp, set_by, set_at, from_date, to_date FROM rate WHERE sheet_id = ?", to, from);
++        jdbc.update("INSERT INTO rate (sheet_id, grade, rate_bp, set_by, set_at, from_date, to_date, version)"
++                + " SELECT ?, grade, rate_bp, set_by, set_at, from_date, to_date, version FROM rate WHERE sheet_id = ?", to, from);
++        jdbc.update("INSERT INTO rate_version (sheet_id, grade, from_date, version, rate_bp, to_date, set_by, set_at)"
++                + " SELECT ?, grade, from_date, version, rate_bp, to_date, set_by, set_at FROM rate_version WHERE sheet_id = ?",
++                to, from);
+         jdbc.update("INSERT INTO sheet_holiday (sheet_id, holiday_date, added_by)"
+                 + " SELECT ?, holiday_date, added_by FROM sheet_holiday WHERE sheet_id = ?", to, from);
+         jdbc.update("INSERT INTO sheet_void_reason (sheet_id, reason, added_by)"
+diff --git a/src/main/resources/db/migration/V81__rate_version.sql b/src/main/resources/db/migration/V81__rate_version.sql
+new file mode 100644
+index 00000000..f4c2c125
+--- /dev/null
++++ b/src/main/resources/db/migration/V81__rate_version.sql
+@@ -0,0 +1,15 @@
++-- A rate is kept as versions: setting a rate for a grade and from-date that already have one keeps
++-- the value it replaces in rate_version and makes the new value the next version. The rate row
++-- holds the newest version (the one in force) and its number; a rate first set is version 1.
++ALTER TABLE rate ADD COLUMN version INT NOT NULL DEFAULT 1;
++CREATE TABLE rate_version (
++  sheet_id   VARCHAR(200) NOT NULL REFERENCES sheet (id),
++  grade      VARCHAR(1)   NOT NULL,
++  from_date  DATE,
++  version    INT          NOT NULL,
++  rate_bp    BIGINT       NOT NULL,
++  to_date    DATE,
++  set_by     VARCHAR(200) NOT NULL,
++  set_at     TIMESTAMP    NOT NULL,
++  CONSTRAINT rate_version_key UNIQUE NULLS NOT DISTINCT (sheet_id, grade, from_date, version)
++);
