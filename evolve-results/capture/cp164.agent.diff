@@ -1,0 +1,76 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimGuard.java b/src/main/java/net/officefloor/hq/app/claim/ClaimGuard.java
+index 099739ca..4a4dcb14 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimGuard.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimGuard.java
+@@ -30,8 +30,21 @@ final class ClaimGuard {
+ 
+     /** A correction must name a SETTLED claim of the same person by its number. */
+     static void corrects(ClaimStore store, String sheetId, long personId, ClaimInput in) throws InvalidClaimException {
+-        if (in.corrects() != null && !store.settledOf(sheetId, personId, in.corrects()))
++        corrects(store, sheetId, personId, in, null);
++    }
++
++    /** As {@link #corrects(ClaimStore, String, long, ClaimInput)}, and a correction may not exceed what remains of the
++     *  claim it corrects (the corrections already made against it, not VOID or DELETED and not {@code exceptId}). */
++    static void corrects(ClaimStore store, String sheetId, long personId, ClaimInput in, Long exceptId)
++            throws InvalidClaimException {
++        if (in.corrects() == null)
++            return;
++        if (!store.settledOf(sheetId, personId, in.corrects()))
+             throw new InvalidClaimException("Claim " + in.corrects() + " is not a settled claim of this person.");
++        long remaining = store.remainingOf(sheetId, personId, in.corrects(), exceptId);
++        if (-in.cents() > remaining)
++            throw new InvalidClaimException("A correction of claim " + in.corrects() + " may not exceed what remains of it ("
++                    + java.math.BigDecimal.valueOf(Math.max(remaining, 0), 2).toPlainString() + ").");
+     }
+ 
+     static void notAfterRetirement(PersonStore people, String sheetId, long personId, LocalDate date)
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index 3071bb5a..ec7355a5 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -313,7 +313,17 @@ public class ClaimStore {
+         return n != null && n > 0;
+     }
+ 
+-    /** True when the person is on the sheet. */
++    /** What remains of the person's settled claim {@code number} in cents: its amount plus the (negative) amounts of the
++     *  corrections made against it, VOID and DELETED ones and {@code exceptId} left out. */
++    public long remainingOf(String sheetId, long personId, String number, Long exceptId) {
++        Long target = jdbc.queryForObject("SELECT COALESCE(SUM(amount_cents), 0) FROM claim WHERE sheet_id = ? AND person_id = ?"
++                + " AND number = ? AND status = 'SETTLED'", Long.class, sheetId, personId, number);
++        Long made = jdbc.queryForObject("SELECT COALESCE(SUM(amount_cents), 0) FROM claim WHERE sheet_id = ? AND person_id = ?"
++                + " AND corrects_number = ? AND status NOT IN ('VOID', 'DELETED') AND (CAST(? AS BIGINT) IS NULL OR id <> ?)",
++                Long.class, sheetId, personId, number, exceptId, exceptId);
++        return (target == null ? 0 : target) + (made == null ? 0 : made);
++    }
++
+     /** True when another claim on the sheet (not {@code exceptId}) carries {@code ref}, without regard to case. */
+     public boolean refTaken(String sheetId, String ref, Long exceptId) {
+         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND LOWER(ref) = LOWER(?)"
+diff --git a/src/main/java/net/officefloor/hq/app/claim/EditClaim.java b/src/main/java/net/officefloor/hq/app/claim/EditClaim.java
+index 88aa3fe8..87400b9e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/EditClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/EditClaim.java
+@@ -40,7 +40,7 @@ public class EditClaim {
+             throw new InvalidClaimException("This claim's amount is the total of its lines (" + was.amount() + "); add a line instead.");
+         // an edit may not leave the claim dated after its person's retirement
+         ClaimGuard.notAfterRetirement(people, sheet, was.personId(), in.date());
+-        ClaimGuard.corrects(store, sheet, was.personId(), in);
++        ClaimGuard.corrects(store, sheet, was.personId(), in, id);
+         ClaimGuard.refFree(store, sheet, in, id);
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+         Claim saved = store.update(sheet, id, in);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java b/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
+index d889ae15..b6ca99e6 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/PasteClaims.java
+@@ -205,7 +205,7 @@ public class PasteClaims {
+                 if (!draft.lines().isEmpty() && in.cents() != ClaimLines.total(draft.lines()))
+                     throw new InvalidClaimException("This claim's amount is the total of its lines (" + draft.amount()
+                             + "); add a line instead.");
+-                ClaimGuard.corrects(store, sheet, p.id(), in);
++                ClaimGuard.corrects(store, sheet, p.id(), in, draft.id());
+                 ClaimGuard.refFree(store, sheet, in, draft.id());
+             }
+             return new Line(number, p, in, draft);
