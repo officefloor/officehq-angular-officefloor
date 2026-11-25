@@ -1,0 +1,868 @@
+diff --git a/src/main/frontend/src/app/features/grades/grades.ts b/src/main/frontend/src/app/features/grades/grades.ts
+new file mode 100644
+index 00000000..b3a48c8a
+--- /dev/null
++++ b/src/main/frontend/src/app/features/grades/grades.ts
+@@ -0,0 +1,70 @@
++import { HttpClient } from '@angular/common/http';
++import { Injectable, computed, effect, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { Session } from '../../core/session';
++
++/** A grade of the sheet and whether it is retired. */
++export interface GradeRow {
++  grade: string;
++  retired: boolean;
++}
++
++/** The grades every sheet starts with. */
++export const BASE_GRADES: readonly string[] = ['A', 'B', 'C'];
++
++/** The loaded sheet's grades: A, B and C, then those added on the sheet in the order they were added.
++ *  Re-read from the store each time the sheet is loaded. */
++@Injectable({ providedIn: 'root' })
++export class Grades {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++  private seq = 0;
++
++  /** The sheet's grades, each with whether it is retired. */
++  readonly list = signal<GradeRow[]>([]);
++  /** The sheet's grade codes, in order; A, B and C until the sheet's grades are read. */
++  readonly codes = computed<readonly string[]>(() => {
++    const l = this.list();
++    return l.length ? l.map((g) => g.grade) : BASE_GRADES;
++  });
++
++  constructor() {
++    effect(() => {
++      const id = this.session.sheetId();
++      this.session.loads();
++      this.list.set([]);
++      void this.reload(id);
++    });
++  }
++
++  url(sheet: string): string {
++    return `/api/sheets/${encodeURIComponent(sheet)}/grades`;
++  }
++
++  async reload(sheet: string | null = this.session.sheetId()): Promise<void> {
++    const seq = ++this.seq;
++    if (!sheet) return;
++    try {
++      const list = await firstValueFrom(this.http.get<GradeRow[]>(this.url(sheet)));
++      if (seq === this.seq && this.session.sheetId() === sheet) this.list.set(list);
++    } catch {
++      /* stays as it was; the next load tries again */
++    }
++  }
++
++  /** Show the grades the server returned after a change on the sheet. */
++  set(sheet: string, list: GradeRow[]): void {
++    ++this.seq;
++    if (this.session.sheetId() === sheet) this.list.set(list);
++  }
++
++  /** Add a grade to the sheet; throws when the server refuses it. */
++  async add(code: string): Promise<void> {
++    const sheet = this.session.sheetId();
++    if (!sheet) throw new Error('Load the sheet first.');
++    const list = await firstValueFrom(
++      this.http.post<GradeRow[]>(this.url(sheet), { grade: code, user: this.session.user() ?? '' }),
++    );
++    this.set(sheet, list);
++  }
++}
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index e3dc1a38..d94d0c59 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -1,3 +1,4 @@
++import { Grades } from '../grades/grades';
+ import { SheetReads } from '../../core/sheet-reads';
+ import { FigPipe } from '../../core/locale';
+ import { csvField, downloadCsv } from '../../core/csv';
+@@ -10,7 +11,7 @@ import { PasteClaims } from '../claims/paste-claims';
+ import { PersonPlans } from '../plans/person-plans';
+ import { GeneratePlans } from '../plans/generate-plans';
+ import { ImportPeople } from './import-people';
+-import { GRADES, People, Person, flagShownOn, gradeOn } from './people';
++import { People, Person, flagShownOn, gradeOn } from './people';
+ import { Statements } from './statements';
+ import { PeopleColumns } from './people-columns';
+ import { SnapshotCompare } from './snapshot-compare';
+@@ -255,7 +256,7 @@ import { Session, errorMessage } from '../../core/session';
+                     [value]="gradeToday(p)"
+                     (change)="clearRowError(p.id)"
+                   >
+-                    @for (g of grades; track g) {
++                    @for (g of grades(); track g) {
+                       <option [value]="g" [selected]="g === gradeToday(p)">{{ g }}</option>
+                     }
+                   </select>
+@@ -471,7 +472,7 @@ import { Session, errorMessage } from '../../core/session';
+       <div class="bulk-grade">
+         <label for="bulk-grade">Grade</label>
+         <select id="bulk-grade" data-testid="bulk-grade" #bulkGradeSel (change)="bulkGradeError.set('')">
+-          @for (g of grades; track g) {
++          @for (g of grades(); track g) {
+             <option [value]="g">{{ g }}</option>
+           }
+         </select>
+@@ -1125,7 +1126,7 @@ export class PeopleList {
+   protected readonly bulkSettling = signal(false);
+ 
+   /** Settle the selected claims together; a failure of the whole request is shown as an error. */
+-  protected readonly grades = GRADES;
++  protected readonly grades = inject(Grades).codes;
+   /** How many people the last bulk grade changed; null while it runs or before the first. */
+   protected readonly bulkGraded = signal<number | null>(null);
+   protected readonly bulkGradeError = signal('');
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index e00727bb..83bfd3cf 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -4,7 +4,9 @@ import { Injectable, computed, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+ 
+-export type Grade = 'A' | 'B' | 'C';
++/** A grade code: A, B, C or one added on the sheet (one to three capital letters). */
++export type Grade = string;
++/** The grades every sheet starts with; the sheet's own list is in {@link Grades}. */
+ export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
+ 
+ /** A grade recorded for a person from a date (yyyy-mm-dd); null for the first grade they were
+diff --git a/src/main/frontend/src/app/features/people/person-form.ts b/src/main/frontend/src/app/features/people/person-form.ts
+index d7587d74..5ed30357 100644
+--- a/src/main/frontend/src/app/features/people/person-form.ts
++++ b/src/main/frontend/src/app/features/people/person-form.ts
+@@ -1,6 +1,7 @@
++import { Grades } from '../grades/grades';
+ import { Component, inject, signal } from '@angular/core';
+ import { Session, errorMessage } from '../../core/session';
+-import { GRADES, People, Person, PersonConflict, gradeOn } from './people';
++import { People, Person, PersonConflict, gradeOn } from './people';
+ 
+ /** Adds a person, or edits the one whose editor was opened (the form is filled with their values). */
+ @Component({
+@@ -21,7 +22,7 @@ import { GRADES, People, Person, PersonConflict, gradeOn } from './people';
+         [value]="grade()"
+         (change)="onGrade($event)"
+       >
+-        @for (g of grades; track g) {
++        @for (g of grades(); track g) {
+           <option [value]="g" [selected]="g === grade()">{{ g }}</option>
+         }
+       </select>
+@@ -78,7 +79,7 @@ import { GRADES, People, Person, PersonConflict, gradeOn } from './people';
+ export class PersonForm {
+   private readonly people = inject(People);
+   private readonly session = inject(Session);
+-  protected readonly grades = GRADES;
++  protected readonly grades = inject(Grades).codes;
+   protected readonly name = signal('');
+   protected readonly grade = signal<string>('A');
+   /** The date the grade is recorded from; blank for the sheet's today. */
+diff --git a/src/main/frontend/src/app/features/rates/rate-panel.ts b/src/main/frontend/src/app/features/rates/rate-panel.ts
+index 7c043cb4..09a6dc41 100644
+--- a/src/main/frontend/src/app/features/rates/rate-panel.ts
++++ b/src/main/frontend/src/app/features/rates/rate-panel.ts
+@@ -1,7 +1,7 @@
++import { Grades } from '../grades/grades';
+ import { FigPipe } from '../../core/locale';
+ import { Component, computed, inject, signal } from '@angular/core';
+ import { Session, errorMessage } from '../../core/session';
+-import { GRADES } from '../people/people';
+ import { money } from '../claims/claims';
+ import { Rates } from './rates';
+ import { RatePreview } from './rate-preview';
+@@ -20,7 +20,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
+       <form (submit)="submit($event)" aria-label="Set rate">
+         <label for="rate-form-grade">Grade</label>
+         <select id="rate-form-grade" data-testid="rate-form-grade" (change)="onGrade($event)">
+-          @for (g of grades; track g) {
++          @for (g of grades(); track g) {
+             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
+           }
+         </select>
+@@ -63,7 +63,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
+           </tr>
+         </thead>
+         <tbody>
+-          @for (g of grades; track g) {
++          @for (g of grades(); track g) {
+             <tr>
+               <th scope="row">{{ g }}</th>
+               <td [attr.data-testid]="'rate-current-' + g">{{ (current(g)) | fig }}</td>
+@@ -83,7 +83,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
+             </tr>
+           </thead>
+           <tbody>
+-            @for (g of grades; track g) {
++            @for (g of grades(); track g) {
+               <tr>
+                 <th scope="row">{{ g }}</th>
+                 @for (m of months(); track m) {
+@@ -124,7 +124,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
+ export class RatePanel {
+   protected readonly rates = inject(Rates);
+   protected readonly today = inject(Session).today;
+-  protected readonly grades = GRADES;
++  protected readonly grades = inject(Grades).codes;
+   protected readonly grade = signal<string>('A');
+   protected readonly pct = signal('');
+   protected readonly from = signal('');
+diff --git a/src/main/frontend/src/app/features/rates/rate-preview.ts b/src/main/frontend/src/app/features/rates/rate-preview.ts
+index 577589af..b416c8b5 100644
+--- a/src/main/frontend/src/app/features/rates/rate-preview.ts
++++ b/src/main/frontend/src/app/features/rates/rate-preview.ts
+@@ -1,8 +1,9 @@
++import { Grades } from '../grades/grades';
+ import { FigPipe } from '../../core/locale';
+ import { Component, effect, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { Claims, money } from '../claims/claims';
+-import { GRADES, People, gradeOn } from '../people/people';
++import { People, gradeOn } from '../people/people';
+ import { Settings } from '../settings/settings';
+ import { RateChain, Rates, claimDueCents } from './rates';
+ 
+@@ -18,7 +19,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
+     <form (submit)="submit($event)" aria-label="Preview rate">
+       <label for="rate-preview-grade">Grade</label>
+       <select id="rate-preview-grade" data-testid="rate-preview-grade" (change)="onGrade($event)" (input)="onGrade($event)">
+-        @for (g of grades; track g) {
++        @for (g of grades(); track g) {
+           <option [value]="g" [selected]="g === grade()">{{ g }}</option>
+         }
+       </select>
+@@ -49,7 +50,7 @@ export class RatePreview {
+   private readonly people = inject(People);
+   private readonly claims = inject(Claims);
+   private readonly settings = inject(Settings);
+-  protected readonly grades = GRADES;
++  protected readonly grades = inject(Grades).codes;
+   protected readonly grade = signal<string>('A');
+   protected readonly pct = signal('');
+   protected readonly error = signal('');
+diff --git a/src/main/frontend/src/app/features/settings/grade-panel.ts b/src/main/frontend/src/app/features/settings/grade-panel.ts
+index 3ea6c351..7e9e74d8 100644
+--- a/src/main/frontend/src/app/features/settings/grade-panel.ts
++++ b/src/main/frontend/src/app/features/settings/grade-panel.ts
+@@ -3,12 +3,7 @@ import { Component, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session, errorMessage } from '../../core/session';
+ import { People } from '../people/people';
+-
+-/** A grade of the sheet and whether it is retired. */
+-interface Grade {
+-  grade: string;
+-  retired: boolean;
+-}
++import { GradeRow as Grade, Grades } from '../grades/grades';
+ 
+ /** The sheet's grades, each shown retired or not, with a select and a button to retire one. A retired
+  *  grade cannot be chosen for a new person or in an edit; people already on it keep it. */
+@@ -17,6 +12,11 @@ interface Grade {
+   template: `
+     <section aria-labelledby="grades-heading">
+       <h2 id="grades-heading">Grades</h2>
++      <form (submit)="add($event)" aria-label="Add a grade">
++        <label for="grade-add-code">New grade (one to three capital letters)</label>
++        <input id="grade-add-code" data-testid="grade-add-code" [value]="code()" (input)="onCode($event)" />
++        <button type="submit" data-testid="grade-add" [disabled]="busy()">Add grade</button>
++      </form>
+       <form (submit)="retire($event)" aria-label="Retire a grade">
+         <label for="grade-retire-select">Grade</label>
+         <select id="grade-retire-select" data-testid="grade-retire-select" (change)="onSelect($event)">
+@@ -66,9 +66,10 @@ interface Grade {
+ export class GradePanel {
+   private readonly http = inject(HttpClient);
+   private readonly session = inject(Session);
+-  private seq = 0;
++  private readonly store = inject(Grades);
+ 
+-  protected readonly grades = signal<Grade[]>([]);
++  protected readonly grades = this.store.list;
++  protected readonly code = signal('');
+   protected readonly chosen = signal('A');
+   protected readonly error = signal('');
+   protected readonly busy = signal(false);
+@@ -80,27 +81,29 @@ export class GradePanel {
+ 
+   constructor() {
+     effect(() => {
+-      const id = this.session.sheetId();
++      this.session.sheetId();
+       this.session.loads();
+-      this.grades.set([]);
+       this.error.set('');
+       this.merged.set(null);
+-      void this.reload(id);
+     });
+   }
+ 
+-  private url(sheet: string): string {
+-    return `/api/sheets/${encodeURIComponent(sheet)}/grades`;
++  protected onCode(e: Event): void {
++    this.code.set((e.target as HTMLInputElement).value);
++    this.error.set('');
+   }
+ 
+-  private async reload(sheet: string | null): Promise<void> {
+-    const seq = ++this.seq;
+-    if (!sheet) return;
++  protected async add(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy()) return;
++    this.error.set('');
++    this.busy.set(true);
+     try {
+-      const list = await firstValueFrom(this.http.get<Grade[]>(this.url(sheet)));
+-      if (seq === this.seq && this.session.sheetId() === sheet) this.grades.set(list);
+-    } catch {
+-      /* stays as it was; the next load tries again */
++      await this.store.add(this.code());
++    } catch (err) {
++      this.error.set(errorMessage(err, 'Could not add the grade.'));
++    } finally {
++      this.busy.set(false);
+     }
+   }
+ 
+@@ -116,12 +119,11 @@ export class GradePanel {
+     const sheet = this.session.sheetId();
+     if (!sheet) return;
+     this.busy.set(true);
+-    const seq = ++this.seq;
+     try {
+       const list = await firstValueFrom(
+-        this.http.post<Grade[]>(`${this.url(sheet)}/retire`, { grade: this.chosen(), user: this.session.user() ?? '' }),
++        this.http.post<Grade[]>(`${this.store.url(sheet)}/retire`, { grade: this.chosen(), user: this.session.user() ?? '' }),
+       );
+-      if (seq === this.seq && this.session.sheetId() === sheet) this.grades.set(list);
++      this.store.set(sheet, list);
+     } catch (err) {
+       this.error.set(errorMessage(err, 'Could not retire the grade.'));
+     } finally {
+diff --git a/src/main/frontend/src/app/features/settings/settings-panel.ts b/src/main/frontend/src/app/features/settings/settings-panel.ts
+index 006440ed..de8a4b41 100644
+--- a/src/main/frontend/src/app/features/settings/settings-panel.ts
++++ b/src/main/frontend/src/app/features/settings/settings-panel.ts
+@@ -1,3 +1,4 @@
++import { Grades } from '../grades/grades';
+ import { FigPipe } from '../../core/locale';
+ import { Component, inject, linkedSignal, signal } from '@angular/core';
+ import { errorMessage } from '../../core/session';
+@@ -714,6 +715,7 @@ export class SettingsPanel {
+   protected readonly reviewThreshold = signal('');
+   protected readonly terms = signal('');
+   protected readonly grades = GRADES;
++  private readonly sheetGrades = inject(Grades);
+   /** The terms typed per grade. */
+   protected readonly gradeTerms = signal<Record<string, string>>({});
+   /** The grace days typed per grade. */
+@@ -1118,8 +1120,8 @@ export class SettingsPanel {
+       return;
+     }
+     const defaultGrade = this.defaultGrade().trim();
+-    if (keys.includes('default-grade') && defaultGrade && !(GRADES as readonly string[]).includes(defaultGrade)) {
+-      this.settingsError.set('Choose a default grade: A, B or C, or leave it blank for A.');
++    if (keys.includes('default-grade') && defaultGrade && !this.sheetGrades.codes().includes(defaultGrade)) {
++      this.settingsError.set("Choose a default grade from the sheet's grades, or leave it blank for A.");
+       return;
+     }
+     if (keys.includes('grace-days') && graceDays && !DAYS.test(graceDays)) {
+diff --git a/src/main/frontend/src/app/features/summary/consolidated-figures.ts b/src/main/frontend/src/app/features/summary/consolidated-figures.ts
+index 9d2b6698..a07aec9e 100644
+--- a/src/main/frontend/src/app/features/summary/consolidated-figures.ts
++++ b/src/main/frontend/src/app/features/summary/consolidated-figures.ts
+@@ -1,10 +1,11 @@
++import { Grades } from '../grades/grades';
+ import { FigPipe } from '../../core/locale';
+ import { HttpClient } from '@angular/common/http';
+ import { Component, computed, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+ import { money } from '../claims/claims';
+-import { GRADES, People } from '../people/people';
++import { People } from '../people/people';
+ import { DueTotals, trimmedSum } from './due-totals';
+ 
+ /** The figures of the sheet's descendants added up, as the server reports them. */
+@@ -130,6 +131,7 @@ export class ConsolidatedFigures {
+   private readonly http = inject(HttpClient);
+   private readonly session = inject(Session);
+   private readonly people = inject(People);
++  private readonly grades = inject(Grades);
+   private readonly dueTotals = inject(DueTotals);
+   protected readonly money = money;
+   private seq = 0;
+@@ -143,7 +145,9 @@ export class ConsolidatedFigures {
+ 
+   protected readonly byGrade = computed(() => {
+     const g = this.tree().grades;
+-    return GRADES.map((grade) => ({ grade, cents: g[grade] ? cents(g[grade]) : 0 }));
++    const codes = [...this.grades.codes()];
++    for (const k of Object.keys(g)) if (!codes.includes(k)) codes.push(k);
++    return codes.map((grade) => ({ grade, cents: g[grade] ? cents(g[grade]) : 0 }));
+   });
+   protected readonly byStatus = computed(() => {
+     const st = this.tree().statuses;
+diff --git a/src/main/frontend/src/app/features/summary/summary-panel.ts b/src/main/frontend/src/app/features/summary/summary-panel.ts
+index e428da17..4bac7bf2 100644
+--- a/src/main/frontend/src/app/features/summary/summary-panel.ts
++++ b/src/main/frontend/src/app/features/summary/summary-panel.ts
+@@ -1,8 +1,9 @@
++import { Grades } from '../grades/grades';
+ import { FigPipe } from '../../core/locale';
+ import { Component, computed, inject } from '@angular/core';
+ import { Session } from '../../core/session';
+ import { money, toCents } from '../claims/claims';
+-import { GRADES, People, gradeOn } from '../people/people';
++import { People, gradeOn } from '../people/people';
+ import { Periods } from '../periods/periods';
+ import { DueTotals } from './due-totals';
+ import { VoidReasons } from '../settings/void-reasons';
+@@ -158,13 +159,14 @@ export class SummaryPanel {
+   protected readonly voidReasons = inject(VoidReasons);
+   private readonly people = inject(People);
+   private readonly session = inject(Session);
++  private readonly grades = inject(Grades);
+   protected readonly money = money;
+ 
+   protected readonly byGrade = computed(() => {
+     const today = this.session.today();
+     const totals = this.dueTotals.byPerson();
+     const active = this.dueTotals.activeIds();
+-    const out = GRADES.map((grade) => ({ grade, count: 0, cents: 0, active: 0 }));
++    const out = this.grades.codes().map((grade) => ({ grade, count: 0, cents: 0, active: 0 }));
+     for (const p of this.people.list()) {
+       if (p.retiredFrom) continue;
+       const row = out.find((r) => r.grade === gradeOn(p, today));
+diff --git a/src/main/java/db/migration/V114__grade_added.java b/src/main/java/db/migration/V114__grade_added.java
+new file mode 100644
+index 00000000..196047e5
+--- /dev/null
++++ b/src/main/java/db/migration/V114__grade_added.java
+@@ -0,0 +1,46 @@
++package db.migration;
++
++import java.sql.Connection;
++import java.sql.ResultSet;
++import java.sql.Statement;
++import java.util.ArrayList;
++import java.util.List;
++
++import org.flywaydb.core.api.migration.BaseJavaMigration;
++import org.flywaydb.core.api.migration.Context;
++
++/**
++ * Grades can be added to a sheet: a code of one to three capital letters, after A, B and C. The
++ * columns holding a grade widen to three characters, and the sheet's default grade is no longer
++ * held to A, B or C by the schema (the server checks it against the sheet's grades).
++ */
++public class V114__grade_added extends BaseJavaMigration {
++
++    @Override
++    public void migrate(Context context) throws Exception {
++        Connection c = context.getConnection();
++        List<String> checks = new ArrayList<>();
++        try (Statement s = c.createStatement();
++                ResultSet rs = s.executeQuery("SELECT tc.CONSTRAINT_NAME FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc"
++                        + " JOIN INFORMATION_SCHEMA.CHECK_CONSTRAINTS cc ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA"
++                        + " AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME"
++                        + " WHERE tc.TABLE_NAME = 'SHEET' AND tc.CONSTRAINT_TYPE = 'CHECK'"
++                        + " AND UPPER(cc.CHECK_CLAUSE) LIKE '%DEFAULT_GRADE%'")) {
++            while (rs.next()) checks.add(rs.getString(1));
++        }
++        try (Statement s = c.createStatement()) {
++            for (String name : checks) s.execute("ALTER TABLE sheet DROP CONSTRAINT \"" + name + "\"");
++            s.execute("ALTER TABLE sheet ALTER COLUMN default_grade SET DATA TYPE VARCHAR(3)");
++            s.execute("ALTER TABLE person ALTER COLUMN grade SET DATA TYPE VARCHAR(3)");
++            s.execute("ALTER TABLE person_grade ALTER COLUMN grade SET DATA TYPE VARCHAR(3)");
++            s.execute("ALTER TABLE rate ALTER COLUMN grade SET DATA TYPE VARCHAR(3)");
++            s.execute("ALTER TABLE rate_version ALTER COLUMN grade SET DATA TYPE VARCHAR(3)");
++            s.execute("CREATE TABLE sheet_grade ("
++                    + " id BIGINT AUTO_INCREMENT PRIMARY KEY,"
++                    + " sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),"
++                    + " grade VARCHAR(3) NOT NULL,"
++                    + " added_by VARCHAR(200) NOT NULL,"
++                    + " UNIQUE (sheet_id, grade))");
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonInput.java b/src/main/java/net/officefloor/hq/app/person/PersonInput.java
+index 80172ff6..41ac3406 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonInput.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonInput.java
+@@ -13,8 +13,6 @@ public record PersonInput(String name, String grade, String user, LocalDate grad
+         this(name, grade, user, gradeFrom, terms, contact, tags, null);
+     }
+ 
+-    private static final Set<String> GRADES = Set.of("A", "B", "C");
+-
+     /** Validate the body, refusing an empty name, an unknown grade, a from-date that is not a date
+      *  or no signed-in user. */
+     public static PersonInput of(PersonRequest request) throws InvalidPersonException {
+@@ -25,7 +23,8 @@ public record PersonInput(String name, String grade, String user, LocalDate grad
+         if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
+         if (name.isEmpty()) throw new InvalidPersonException("Enter a name.");
+         if (name.length() > 200) throw new InvalidPersonException("The name is too long.");
+-        if (!GRADES.contains(grade)) throw new InvalidPersonException("Choose a grade: A, B or C.");
++        if (!net.officefloor.hq.app.settings.GradeStore.CODE.matcher(grade).matches())
++            throw new InvalidPersonException("Choose one of the sheet's grades.");
+         LocalDate gradeFrom = null;
+         if (!from.isEmpty()) {
+             try {
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index ab83cac3..adf549e9 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -384,6 +384,10 @@ public class PersonStore {
+     /** Refuse a retired grade chosen for a new person ({@code current} null) or in an edit; an edit
+      *  leaving the grade as the row showed it, with no from-date, is not a choice of it. */
+     public void checkGrade(String sheetId, Person current, PersonInput in) throws InvalidPersonException {
++        Integer known = jdbc.queryForObject("SELECT COUNT(*) FROM sheet_grade WHERE sheet_id = ? AND grade = ?",
++                Integer.class, sheetId, in.grade());
++        if (!net.officefloor.hq.app.settings.GradeStore.GRADES.contains(in.grade()) && (known == null || known == 0))
++            throw new InvalidPersonException("Choose one of the sheet's grades.");
+         if (current != null && in.gradeFrom() == null && in.grade().equals(current.grade())) return;
+         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet_grade_retired WHERE sheet_id = ? AND grade = ?",
+                 Integer.class, sheetId, in.grade());
+diff --git a/src/main/java/net/officefloor/hq/app/rate/ImportRates.java b/src/main/java/net/officefloor/hq/app/rate/ImportRates.java
+index c58f0973..224f9171 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/ImportRates.java
++++ b/src/main/java/net/officefloor/hq/app/rate/ImportRates.java
+@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+  */
+ public class ImportRates {
+     public void importRates(@PathVariable("sheetId") String sheetId, @RequestBody RateImportRequest request,
+-            SheetStore sheets, RateStore store, Audit audit, Rollup rollup, SettingsStore roles,
++            SheetStore sheets, net.officefloor.hq.app.settings.GradeStore grades, RateStore store, Audit audit, Rollup rollup, SettingsStore roles,
+             ObjectResponse<List<Rate>> response) throws InvalidRateException {
+         String sheet = sheetId == null ? "" : sheetId.trim();
+         String text = request == null || request.text() == null ? "" : request.text();
+@@ -37,8 +37,10 @@ public class ImportRates {
+             String[] f = raw[i].split(",", -1);
+             try {
+                 if (f.length > 4) throw new InvalidRateException("Give at most grade,rate,from,to.");
+-                lines.add(RateInput.of(new RateRequest(f[0], f.length > 1 ? f[1] : "",
+-                        f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "", user)));
++                RateInput line = RateInput.of(new RateRequest(f[0], f.length > 1 ? f[1] : "",
++                        f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "", user));
++                if (!grades.exists(sheet, line.grade())) throw new InvalidRateException("Choose one of the sheet's grades.");
++                lines.add(line);
+             } catch (InvalidRateException e) {
+                 throw new InvalidRateException("Line " + (i + 1) + ": " + e.getMessage());
+             }
+diff --git a/src/main/java/net/officefloor/hq/app/rate/RateInput.java b/src/main/java/net/officefloor/hq/app/rate/RateInput.java
+index df565c4e..6ad1ac63 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/RateInput.java
++++ b/src/main/java/net/officefloor/hq/app/rate/RateInput.java
+@@ -9,7 +9,6 @@ import java.util.regex.Pattern;
+  *  beginning of time) and user. */
+ public record RateInput(String grade, long bp, LocalDate from, LocalDate to, String user) {
+ 
+-    private static final Set<String> GRADES = Set.of("A", "B", "C");
+     private static final Pattern RATE = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?");
+ 
+     public static RateInput of(RateRequest request) throws InvalidRateException {
+@@ -19,7 +18,8 @@ public record RateInput(String grade, long bp, LocalDate from, LocalDate to, Str
+         String toText = request == null || request.to() == null ? "" : request.to().trim();
+         String user = request == null || request.user() == null ? "" : request.user().trim();
+         if (user.isEmpty()) throw new InvalidRateException("Sign in first.");
+-        if (!GRADES.contains(grade)) throw new InvalidRateException("Choose a grade: A, B or C.");
++        if (!net.officefloor.hq.app.settings.GradeStore.CODE.matcher(grade).matches())
++            throw new InvalidRateException("Choose one of the sheet's grades.");
+         if (rate.isEmpty()) throw new InvalidRateException("Enter a rate.");
+         if (!RATE.matcher(rate).matches())
+             throw new InvalidRateException("Enter a rate of 0.00 or more, with up to two decimals.");
+diff --git a/src/main/java/net/officefloor/hq/app/rate/SetRate.java b/src/main/java/net/officefloor/hq/app/rate/SetRate.java
+index f124d9f6..595a2f2d 100644
+--- a/src/main/java/net/officefloor/hq/app/rate/SetRate.java
++++ b/src/main/java/net/officefloor/hq/app/rate/SetRate.java
+@@ -12,13 +12,14 @@ import org.springframework.web.bind.annotation.RequestBody;
+ /** PUT /api/sheets/{sheetId}/rates: set a grade's rate from a date (or from the start), replacing one with the same grade and from-date, and return it. */
+ public class SetRate {
+     public void set(@PathVariable("sheetId") String sheetId, @RequestBody RateRequest request,
+-            SheetStore sheets, RateStore store, Audit audit, Rollup rollup, SettingsStore roles, ObjectResponse<Rate> response)
++            SheetStore sheets, net.officefloor.hq.app.settings.GradeStore grades, RateStore store, Audit audit, Rollup rollup, SettingsStore roles, ObjectResponse<Rate> response)
+             throws InvalidRateException {
+         RateInput in = RateInput.of(request);
+         String sheet = sheetId == null ? "" : sheetId.trim();
+         if (sheets.today(sheet) == null) throw new InvalidRateException("Load the sheet first.");
+         if (roles.viewer(sheet, in.user())) throw new InvalidRateException(Role.VIEWER_REFUSED);
+         if (roles.archived(sheet)) throw new InvalidRateException(Role.ARCHIVED_REFUSED);
++        if (!grades.exists(sheet, in.grade())) throw new InvalidRateException("Choose one of the sheet's grades.");
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+         Rate saved = store.set(sheet, in);
+         java.util.List<String> fields = new java.util.ArrayList<>();
+diff --git a/src/main/java/net/officefloor/hq/app/settings/AddGrade.java b/src/main/java/net/officefloor/hq/app/settings/AddGrade.java
+new file mode 100644
+index 00000000..3db2bcc3
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/settings/AddGrade.java
+@@ -0,0 +1,29 @@
++package net.officefloor.hq.app.settings;
++
++import java.util.List;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.sheet.SheetStore;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** POST /api/sheets/{sheetId}/grades: add a grade to the sheet, a code of one to three capital letters
++ *  not yet one of its grades; anything else is refused. Writes GRADE_ADDED; returns the sheet's grades. */
++public class AddGrade {
++    public void add(@PathVariable("sheetId") String sheetId, @RequestBody GradeRetireRequest request,
++            SheetStore sheets, SettingsStore settings, GradeStore store, Audit audit,
++            ObjectResponse<List<Grade>> response) throws InvalidSettingException {
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        String grade = request == null || request.grade() == null ? "" : request.grade().trim();
++        String user = request == null || request.user() == null ? "" : request.user().trim();
++        if (user.isEmpty()) throw new InvalidSettingException("Sign in first.");
++        if (settings.viewer(sheet, user)) throw new InvalidSettingException(Role.VIEWER_REFUSED);
++        if (settings.archived(sheet)) throw new InvalidSettingException(Role.ARCHIVED_REFUSED);
++        if (sheets.today(sheet) == null) throw new InvalidSettingException("Load the sheet first.");
++        if (!GradeStore.CODE.matcher(grade).matches())
++            throw new InvalidSettingException("A grade is one to three capital letters.");
++        if (!store.add(sheet, grade, user)) throw new InvalidSettingException("Grade " + grade + " already exists.");
++        audit.change("GRADE_ADDED", sheet, user, "grade=" + grade);
++        response.send(store.list(sheet));
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/settings/GradeStore.java b/src/main/java/net/officefloor/hq/app/settings/GradeStore.java
+index 397f5400..58862b5c 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/GradeStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/GradeStore.java
+@@ -1,17 +1,22 @@
+ package net.officefloor.hq.app.settings;
+ 
++import java.util.ArrayList;
+ import java.util.List;
+ import java.util.Set;
++import java.util.regex.Pattern;
+ import org.springframework.jdbc.core.JdbcTemplate;
+ import org.springframework.stereotype.Repository;
+ 
+-/** Persists the grades retired on each sheet. */
++/** Persists the grades added to and retired on each sheet. */
+ @Repository
+ public class GradeStore {
+ 
+-    /** The grades a sheet has, in order. */
++    /** The grades every sheet has, in order; a sheet's added grades follow them. */
+     public static final List<String> GRADES = List.of("A", "B", "C");
+ 
++    /** The form of a grade code: one to three capital letters. */
++    public static final Pattern CODE = Pattern.compile("[A-Z]{1,3}");
++
+     /** The grade quick-add and an import fall back to when the default grade is retired. */
+     public static final String FALLBACK = "A";
+ 
+@@ -21,6 +26,29 @@ public class GradeStore {
+         this.jdbc = jdbc;
+     }
+ 
++    /** The sheet's grade codes: A, B and C, then those added on the sheet in the order they were added. */
++    public List<String> codes(String sheetId) {
++        List<String> out = new ArrayList<>(GRADES);
++        out.addAll(jdbc.queryForList("SELECT grade FROM sheet_grade WHERE sheet_id = ? ORDER BY id", String.class, sheetId));
++        return out;
++    }
++
++    /** True when the grade is one of the sheet's grades. */
++    public boolean exists(String sheetId, String grade) {
++        if (grade == null) return false;
++        if (GRADES.contains(grade)) return true;
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet_grade WHERE sheet_id = ? AND grade = ?",
++                Integer.class, sheetId, grade);
++        return n != null && n > 0;
++    }
++
++    /** Add a grade to the sheet; false when it is already one of the sheet's grades. */
++    public synchronized boolean add(String sheetId, String grade, String user) {
++        if (exists(sheetId, grade)) return false;
++        jdbc.update("INSERT INTO sheet_grade (sheet_id, grade, added_by) VALUES (?, ?, ?)", sheetId, grade, user);
++        return true;
++    }
++
+     /** The sheet's retired grades. */
+     public Set<String> retired(String sheetId) {
+         return new java.util.HashSet<>(jdbc.queryForList(
+@@ -37,7 +65,7 @@ public class GradeStore {
+     /** The sheet's grades, in order, each with whether it is retired. */
+     public List<Grade> list(String sheetId) {
+         Set<String> retired = retired(sheetId);
+-        return GRADES.stream().map(g -> new Grade(g, retired.contains(g))).toList();
++        return codes(sheetId).stream().map(g -> new Grade(g, retired.contains(g))).toList();
+     }
+ 
+     /** Retire a grade; false when it is already retired on the sheet. */
+diff --git a/src/main/java/net/officefloor/hq/app/settings/MergeGrade.java b/src/main/java/net/officefloor/hq/app/settings/MergeGrade.java
+index a8b0e643..b6d9742a 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/MergeGrade.java
++++ b/src/main/java/net/officefloor/hq/app/settings/MergeGrade.java
+@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RequestBody;
+  */
+ public class MergeGrade {
+     public void merge(@PathVariable("sheetId") String sheetId, @RequestBody GradeMergeRequest request,
+-            SheetStore sheets, SettingsStore settings, PersonStore people, Audit audit, Rollup rollup,
++            SheetStore sheets, SettingsStore settings, GradeStore grades, PersonStore people, Audit audit, Rollup rollup,
+             ObjectResponse<GradeMerged> response) throws InvalidSettingException {
+         String sheet = sheetId == null ? "" : sheetId.trim();
+         String from = request == null || request.from() == null ? "" : request.from().trim();
+@@ -37,8 +37,8 @@ public class MergeGrade {
+         if (today == null) throw new InvalidSettingException("Load the sheet first.");
+         if (!Role.STEWARD.equals(settings.role(sheet, user)))
+             throw new InvalidSettingException("Only a steward can merge grades.");
+-        if (!GradeStore.GRADES.contains(from) || !GradeStore.GRADES.contains(into))
+-            throw new InvalidSettingException("Choose two grades: A, B or C.");
++        if (!grades.exists(sheet, from) || !grades.exists(sheet, into))
++            throw new InvalidSettingException("Choose two of the sheet's grades.");
+         if (from.equals(into)) throw new InvalidSettingException("Choose two different grades to merge.");
+ 
+         List<Person> moving = new ArrayList<>();
+diff --git a/src/main/java/net/officefloor/hq/app/settings/RetireGrade.java b/src/main/java/net/officefloor/hq/app/settings/RetireGrade.java
+index a4ed2724..151869fa 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/RetireGrade.java
++++ b/src/main/java/net/officefloor/hq/app/settings/RetireGrade.java
+@@ -20,7 +20,7 @@ public class RetireGrade {
+         if (settings.viewer(sheet, user)) throw new InvalidSettingException(Role.VIEWER_REFUSED);
+         if (settings.archived(sheet)) throw new InvalidSettingException(Role.ARCHIVED_REFUSED);
+         if (sheets.today(sheet) == null) throw new InvalidSettingException("Load the sheet first.");
+-        if (!GradeStore.GRADES.contains(grade)) throw new InvalidSettingException("Choose a grade: A, B or C.");
++        if (!store.exists(sheet, grade)) throw new InvalidSettingException("Choose one of the sheet's grades.");
+         if (!store.retire(sheet, grade, user)) throw new InvalidSettingException("Grade " + grade + " is already retired.");
+         audit.change("GRADE_RETIRED", sheet, user, "grade=" + grade);
+         response.send(store.list(sheet));
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SetSetting.java b/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
+index 6aab41c7..e458fd89 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SetSetting.java
+@@ -53,7 +53,7 @@ public class SetSetting {
+     private static final Pattern MONEY = Pattern.compile("\\d{1,9}(\\.\\d{1,2})?");
+ 
+     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SettingRequest request,
+-            SheetStore sheets, SettingsStore store, Rollup rollup, Audit audit, ObjectResponse<Settings> response)
++            SheetStore sheets, SettingsStore store, GradeStore grades, Rollup rollup, Audit audit, ObjectResponse<Settings> response)
+             throws InvalidSettingException {
+         String sheet = sheetId == null ? "" : sheetId.trim();
+         String key = request == null || request.key() == null ? "" : request.key().trim();
+@@ -192,8 +192,8 @@ public class SetSetting {
+             store.setProofKinds(sheet, list.isEmpty() ? null : list);
+             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + list);
+         } else if ("default-grade".equals(key)) {
+-            if (!value.isEmpty() && !GRADES.contains(value))
+-                throw new InvalidSettingException("Choose a default grade: A, B or C, or leave it blank for A.");
++            if (!value.isEmpty() && !grades.exists(sheet, value))
++                throw new InvalidSettingException("Choose a default grade from the sheet's grades, or leave it blank for A.");
+             store.setDefaultGrade(sheet, value.isEmpty() ? null : value);
+             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + value);
+         } else if ("score-mid".equals(key) || "score-high".equals(key)) {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/CompareSheets.java b/src/main/java/net/officefloor/hq/app/sheet/CompareSheets.java
+index 91f0f24f..65c23dd0 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/CompareSheets.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/CompareSheets.java
+@@ -28,15 +28,20 @@ public class CompareSheets {
+ 
+     public void compare(@PathVariable("sheetId") String sheetId,
+             @RequestParam(value = "with", required = false) String with, Rollup rollup, PersonStore personStore,
+-            SheetStore sheetStore, ObjectResponse<List<Line>> response) {
++            SheetStore sheetStore, net.officefloor.hq.app.settings.GradeStore grades, ObjectResponse<List<Line>> response) {
+         String mine = sheetId == null ? "" : sheetId.trim();
+         String other = with == null ? "" : with.trim();
+         List<Line> lines = new ArrayList<>();
+         if (!other.isEmpty() && sheetStore.today(other) != null && sheetStore.today(mine) != null) {
+             Map<String, BigDecimal> a = gradeTotals(mine, rollup, personStore, sheetStore);
+             Map<String, BigDecimal> b = gradeTotals(other, rollup, personStore, sheetStore);
+-            for (String g : GRADES) {
+-                lines.add(new Line(g, a.get(g).setScale(2).toPlainString(), b.get(g).setScale(2).toPlainString()));
++            java.util.LinkedHashSet<String> codes = new java.util.LinkedHashSet<>(grades.codes(mine));
++            codes.addAll(grades.codes(other));
++            codes.addAll(a.keySet());
++            codes.addAll(b.keySet());
++            for (String g : codes) {
++                lines.add(new Line(g, a.getOrDefault(g, BigDecimal.ZERO).setScale(2).toPlainString(),
++                        b.getOrDefault(g, BigDecimal.ZERO).setScale(2).toPlainString()));
+             }
+         }
+         response.send(lines);
+@@ -53,7 +58,8 @@ public class CompareSheets {
+         for (Person p : personStore.list(sheetId)) {
+             if (p.retiredFrom() != null) continue;
+             String grade = p.grades() == null ? p.grade() : p.gradeOn(day);
+-            if (!out.containsKey(grade)) continue;
++            if (grade == null) continue;
++            out.putIfAbsent(grade, BigDecimal.ZERO);
+             Rollup.Figures f = snap.people().get(p.id());
+             if (f == null || "n/a".equals(f.dueTotal())) continue;
+             out.merge(grade, new BigDecimal(f.dueTotal()), BigDecimal::add);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ListDescendantFigures.java b/src/main/java/net/officefloor/hq/app/sheet/ListDescendantFigures.java
+index 6cb1f088..66b0e16f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ListDescendantFigures.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ListDescendantFigures.java
+@@ -29,7 +29,8 @@ public class ListDescendantFigures {
+     public void list(@PathVariable("sheetId") String sheetId,
+             @RequestParam(value = "asOf", required = false) String asOf, JdbcTemplate jdbc, Rollup rollup,
+             SheetHistory history, net.officefloor.hq.app.person.PersonStore personStore,
+-            net.officefloor.hq.app.claim.ClaimStore claimStore, SheetStore sheetStore, ObjectResponse<DescendantFigures> response) {
++            net.officefloor.hq.app.claim.ClaimStore claimStore, SheetStore sheetStore,
++            net.officefloor.hq.app.settings.GradeStore grades, ObjectResponse<DescendantFigures> response) {
+         LocalDate on = SheetHistory.asOfParam(asOf);
+         String root = sheetId == null ? "" : sheetId.trim();
+         Set<String> seen = new HashSet<>();
+@@ -37,7 +38,7 @@ public class ListDescendantFigures {
+         Deque<String> queue = new ArrayDeque<>();
+         queue.add(root);
+         Map<String, BigDecimal> gradeCents = new LinkedHashMap<>();
+-        for (String g : GRADES) gradeCents.put(g, BigDecimal.ZERO);
++        for (String g : grades.codes(root)) gradeCents.put(g, BigDecimal.ZERO);
+         Map<String, Integer> statusCounts = new LinkedHashMap<>();
+         for (String st : STATUSES) statusCounts.put(st, 0);
+         Map<String, Integer> descendantStatusCounts = new LinkedHashMap<>();
+@@ -76,7 +77,6 @@ public class ListDescendantFigures {
+                 statusCounts, descendantPeople, ownPeople, descendantStatusCounts, descendantOverdue));
+     }
+ 
+-    private static final List<String> GRADES = List.of("A", "B", "C");
+     private static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
+ 
+     /** Adds one sheet's per-grade due-totals (people not retired, on their grade on the sheet's today)
+@@ -109,7 +109,8 @@ public class ListDescendantFigures {
+         for (Person p : people) {
+             if (p.retiredFrom() != null) continue;
+             String grade = p.grades() == null ? p.grade() : p.gradeOn(day);
+-            if (!gradeCents.containsKey(grade)) continue;
++            if (grade == null) continue;
++            gradeCents.putIfAbsent(grade, BigDecimal.ZERO);
+             Rollup.Figures f = snap.people().get(p.id());
+             if (f == null || "n/a".equals(f.dueTotal())) continue;
+             gradeCents.merge(grade, new BigDecimal(f.dueTotal()), BigDecimal::add);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+index e282728c..0b4a98ff 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetCloner.java
+@@ -59,6 +59,8 @@ public class SheetCloner {
+                 + " SELECT ?, holiday_date, added_by FROM sheet_holiday WHERE sheet_id = ?", to, from);
+         jdbc.update("INSERT INTO sheet_void_reason (sheet_id, reason, added_by)"
+                 + " SELECT ?, reason, added_by FROM sheet_void_reason WHERE sheet_id = ? ORDER BY id", to, from);
++        jdbc.update("INSERT INTO sheet_grade (sheet_id, grade, added_by)"
++                + " SELECT ?, grade, added_by FROM sheet_grade WHERE sheet_id = ? ORDER BY id", to, from);
+         jdbc.update("INSERT INTO sheet_grade_retired (sheet_id, grade, retired_by)"
+                 + " SELECT ?, grade, retired_by FROM sheet_grade_retired WHERE sheet_id = ? ORDER BY id", to, from);
+         jdbc.update("INSERT INTO sheet_tag (sheet_id, tag) SELECT ?, tag FROM sheet_tag WHERE sheet_id = ?", to, from);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades.POST.yml
+new file mode 100644
+index 00000000..dc8cfc3b
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/grades.POST.yml
+@@ -0,0 +1,4 @@
++# POST /api/sheets/{sheetId}/grades: add a grade to the sheet.
++add:
++  class: net.officefloor.hq.app.settings.AddGrade
++  govern: [ transaction ]
