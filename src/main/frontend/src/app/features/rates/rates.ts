@@ -175,13 +175,14 @@ export function claimFigureCents(c: Claim, grade: string, rates: RateChain, roun
 }
 
 /** A claim's due in cents: a settled claim's frozen due; a correction's figure (no floor, no charge);
- *  otherwise the greater of the floor in force on its date and its figure (see claimFigureCents) plus
- *  its late charge; undefined when no figure applies. */
+ *  otherwise its floored figure (the greater of the floor in force on its date and its figure, see
+ *  claimFigureCents) plus the late charge worked out on that floored figure; undefined when no figure applies. */
 export function claimDueCents(c: Claim, grade: string, rates: RateChain, floorOn: (date: string) => number, late: LateTerms): number | undefined {
   const figure = claimFigureCents(c, grade, rates, late);
   if (figure === undefined) return undefined;
   if (((c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null) || isCorrection(c) || boundWhole(c)) return figure;
-  return Math.max(floorOn(c.date), figure + lateCents(c, grade, figure, late));
+  const floored = Math.max(floorOn(c.date), figure);
+  return floored + lateCents(c, grade, floored, late);
 }
 
 /** The active sheet's rates (per grade, one per from-date); re-read on every sheet load. */

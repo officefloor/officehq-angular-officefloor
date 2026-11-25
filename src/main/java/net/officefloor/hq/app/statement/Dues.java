@@ -77,14 +77,15 @@ final class Dues {
 
     /** The claim's due in cents: a settled claim's frozen figure; a claim bound whole, the figure it is
      *  bound to; a correction's figure (no floor, no
-     *  charge); otherwise the greater of the floor in force on its date and its figure plus its late
-     *  charge on {@code today}; null when no figure applies. */
+     *  charge); otherwise its floored figure (the greater of the floor in force on its date and its
+     *  figure) plus the late charge on {@code today} worked out on that floored figure; null when no figure applies. */
     static Long total(Claim c, String grade, RateChain rates, DatedSettings dated, LocalDate today,
             LocalDate policy) {
         Long f = figure(c, grade, rates, dated, policy);
         if (f == null) return null;
         if (settled(c) || correction(c) || boundWhole(c)) return f;
-        return Math.max(dated.floorOn(c.date()), f + late(c, grade, f, today, dated, policy));
+        long floored = Math.max(dated.floorOn(c.date()), f);
+        return floored + late(c, grade, floored, today, dated, policy);
     }
 
     /** True when the claim is a correction: its amount is negative. A correction carries no late charge. */

@@ -215,9 +215,9 @@ public class Rollup {
         return out;
     }
 
-    /** The due in cents settling the claim now would freeze: the greater of the floor in force on its
-     *  date and its figure (the rate figure a statement bound it to, else its live rate figure) plus its
-     *  late charge on the sheet's today; a correction's figure alone; null when no figure applies. */
+    /** The due in cents settling the claim now would freeze: its floored figure (the greater of the floor
+     *  in force on its date and its figure) plus the late charge on the sheet's today worked out on that
+     *  floored figure (a claim a statement bound whole, the figure it is bound to); a correction's figure alone; null when no figure applies. */
     public Long settleCents(String sheetId, Claim c) {
         Person p = people.find(sheetId, c.personId());
         if (p == null) return null;
