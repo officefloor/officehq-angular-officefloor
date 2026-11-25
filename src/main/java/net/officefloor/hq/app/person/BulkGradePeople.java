@@ -41,6 +41,9 @@ public class BulkGradePeople {
         List<Person> ordered = new ArrayList<>();
         for (Person p : store.list(sheet)) if (selected.contains(p.id())) ordered.add(p);
         if (ordered.size() != selected.size()) throw new InvalidPersonException("No such person on this sheet.");
+        for (Person p : ordered)
+            store.checkGrade(sheet, p, PersonInput.of(new PersonRequest(p.name(), request.grade(), user, null,
+                    request.gradeFrom(), null, null, null)));
         List<Person> changed = new ArrayList<>();
         for (Person p : ordered) {
             PersonInput in = PersonInput.of(new PersonRequest(p.name(), request.grade(), user, p.version(),

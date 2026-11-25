@@ -23,14 +23,15 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * POST /api/sheets/{sheetId}/quick-add: add a DRAFT claim of the amount, dated the entry date while set, else the sheet's today,
- * with an empty note, to the named person, first adding them with the sheet's default grade (A unless set) when the name is not on
+ * with an empty note, to the named person, first adding them with the sheet's default grade (A unless set, or when it is retired) when the name is not on
  * the sheet. One change: every rule of the person and claim forms is checked before anything is
  * written, and a refusal (rolled back with the transaction) leaves no person behind.
  */
 public class QuickAdd {
     public void create(@PathVariable("sheetId") String sheetId, @RequestBody QuickAddRequest request,
             SheetStore sheets, PersonStore people, ClaimStore claims, PeriodStore periods, Audit audit,
-            Rollup rollup, SettingsStore roles, ObjectResponse<QuickAdded> response) throws InvalidPersonException, InvalidClaimException {
+            Rollup rollup, SettingsStore roles, net.officefloor.hq.app.settings.GradeStore grades,
+            ObjectResponse<QuickAdded> response) throws InvalidPersonException, InvalidClaimException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         LocalDate today = sheets.today(sheet);
         if (today == null) throw new InvalidPersonException("Load the sheet first.");
@@ -39,7 +40,7 @@ public class QuickAdd {
         String user = request == null ? null : request.user();
         if (roles.viewer(sheet, (user == null ? "" : user.trim()))) throw new InvalidPersonException(Role.VIEWER_REFUSED);
         if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
-        String defaultGrade = roles.defaultGrade(sheet);
+        String defaultGrade = grades.usable(sheet, roles.defaultGrade(sheet));
         PersonInput person = PersonInput.of(new PersonRequest(name, defaultGrade, user, null, null, null, null, null));
         ClaimInput claim = ClaimInput.of(new ClaimRequest(amount, "", "", user, null, null, null), roles.claimDefaultDate(sheet, today));
         Person p = people.findByName(sheet, person.name());

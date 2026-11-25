@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * POST /api/sheets/{sheetId}/people/import: lines of name,grade,terms,contact (terms and contact
- * may be absent or blank; a blank or absent grade is the sheet's default grade; blank lines are skipped), in order. A line whose name matches a person on
+ * may be absent or blank; a blank or absent grade is the sheet's default grade, A when that is retired; a retired grade is refused; blank lines are skipped), in order. A line whose name matches a person on
  * the sheet (by name or alias, ignoring case) updates that person as the person form would: their
  * grade is recorded from the sheet's today, and their terms and contact are set when the line gives
  * them (kept when blank), writing PERSON_EDITED. Any other line adds a person as the person form
@@ -34,7 +34,7 @@ public class ImportPeople {
 
     public void create(@PathVariable("sheetId") String sheetId, @RequestBody ImportRequest request,
             SheetStore sheets, PersonStore store, Audit audit, Rollup rollup, SettingsStore roles,
-            ObjectResponse<ImportResult> response) throws InvalidPersonException, PersonConflictException {
+            net.officefloor.hq.app.settings.GradeStore grades, ObjectResponse<ImportResult> response) throws InvalidPersonException, PersonConflictException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String text = request == null || request.text() == null ? "" : request.text();
         String user = request == null || request.user() == null ? "" : request.user().trim();
@@ -48,7 +48,7 @@ public class ImportPeople {
         Set<String> names = new HashSet<>();
         Set<Long> ids = new HashSet<>();
         Set<String> contacts = new HashSet<>();
-        String defaultGrade = roles.defaultGrade(sheet);
+        String defaultGrade = grades.usable(sheet, roles.defaultGrade(sheet));
         String[] raw = text.split("\\r?\\n|\\r");
         for (int i = 0; i < raw.length; i++) {
             if (raw[i].isBlank()) continue;

@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/grades/retire: retire a grade of the sheet.
+retire:
+  class: net.officefloor.hq.app.settings.RetireGrade
+  govern: [ transaction ]

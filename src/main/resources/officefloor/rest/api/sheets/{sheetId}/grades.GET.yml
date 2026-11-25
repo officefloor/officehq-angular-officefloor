@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/grades: the sheet's grades, each with whether it is retired.
+list:
+  class: net.officefloor.hq.app.settings.ListGrades
+  govern: [ readonly-transaction ]

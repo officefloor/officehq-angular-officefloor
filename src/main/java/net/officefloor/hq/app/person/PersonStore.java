@@ -363,6 +363,7 @@ public class PersonStore {
 
     /** Refuse, writing nothing, a person whose name or contact the add would refuse as in use. */
     public void checkAdd(String sheetId, PersonInput in) throws InvalidPersonException {
+        checkGrade(sheetId, null, in);
         if (nameInUse(sheetId, in.name(), -1) || aliasInUse(sheetId, in.name()))
             throw new InvalidPersonException(NAME_IN_USE);
         if (usedInTree(sheetId, in.name())) throw new InvalidPersonException(NAME_IN_TREE);
@@ -373,10 +374,20 @@ public class PersonStore {
      *  update would refuse: a name or contact in use by another person, or a name or alias clashing
      *  with another sheet of the sheet's tree. */
     public void checkEdit(String sheetId, Person current, PersonInput in) throws InvalidPersonException {
+        checkGrade(sheetId, current, in);
         if (nameInUse(sheetId, in.name(), current.id()) || aliasInUse(sheetId, in.name()))
             throw new InvalidPersonException(NAME_IN_USE);
         if (clashes(in.name(), current.aliases(), treeNames(sheetId))) throw new InvalidPersonException(NAME_IN_TREE);
         if (contactInUse(sheetId, in.contact(), current.id())) throw new InvalidPersonException(CONTACT_IN_USE);
+    }
+
+    /** Refuse a retired grade chosen for a new person ({@code current} null) or in an edit; an edit
+     *  leaving the grade as the row showed it, with no from-date, is not a choice of it. */
+    public void checkGrade(String sheetId, Person current, PersonInput in) throws InvalidPersonException {
+        if (current != null && in.gradeFrom() == null && in.grade().equals(current.grade())) return;
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet_grade_retired WHERE sheet_id = ? AND grade = ?",
+                Integer.class, sheetId, in.grade());
+        if (n != null && n > 0) throw new InvalidPersonException("Grade " + in.grade() + " is retired; choose another grade.");
     }
 
     /** Swap the person with the one above ({@code up}) or below in the sheet's list and return their
@@ -442,6 +453,7 @@ public class PersonStore {
         Person current = find(sheetId, id);
         if (current == null) return null;
         if (current.version() != version) throw new PersonConflictException(current);
+        checkGrade(sheetId, current, in);
         if (nameInUse(sheetId, in.name(), id) || aliasInUse(sheetId, in.name()))
             throw new InvalidPersonException(NAME_IN_USE);
         if (treeChecked && clashes(in.name(), current.aliases(), treeNames(sheetId)))

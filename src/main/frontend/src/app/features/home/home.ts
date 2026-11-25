@@ -12,6 +12,7 @@ import { PeriodPanel } from '../periods/period-panel';
 import { SettingsPanel } from '../settings/settings-panel';
 import { HolidayPanel } from '../settings/holiday-panel';
 import { VoidReasonPanel } from '../settings/void-reason-panel';
+import { GradePanel } from '../settings/grade-panel';
 import { SummaryPanel } from '../summary/summary-panel';
 import { SheetHeader } from '../summary/sheet-header';
 import { StewardDashboard } from '../summary/steward-dashboard';
@@ -28,7 +29,7 @@ import { DuplicateClaims } from '../claims/duplicate-claims';
 // The one screen: sign in by name, then choose a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [LocalePicker, SheetHeader, StewardDashboard, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, CrewPanel, NotePanel, PeopleList, DuplicateClaims, SummaryPanel, SheetCompare, AuditPanel, ActivityPanel],
+  imports: [LocalePicker, SheetHeader, StewardDashboard, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, GradePanel, TemplatePanel, PoolPanel, CrewPanel, NotePanel, PeopleList, DuplicateClaims, SummaryPanel, SheetCompare, AuditPanel, ActivityPanel],
   template: `
     <app-sheet-header />
     <app-steward-dashboard />
@@ -46,6 +47,7 @@ import { DuplicateClaims } from '../claims/duplicate-claims';
         <app-settings-panel />
         <app-holiday-panel />
         <app-void-reason-panel />
+        <app-grade-panel />
         <app-template-panel />
         <app-pool-panel />
         <app-crew-panel />
