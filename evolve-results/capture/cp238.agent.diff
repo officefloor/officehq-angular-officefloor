@@ -1,0 +1,373 @@
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 5fac11a0..ffdb13e8 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -434,6 +434,15 @@ import { Session, errorMessage } from '../../core/session';
+                 >
+                   Merge
+                 </button>
++                <button
++                  type="button"
++                  data-testid="person-merge-undo"
++                  [attr.aria-label]="'Undo the last merge into ' + p.name"
++                  [disabled]="merging() === p.id"
++                  (click)="mergeUndo(p.id)"
++                >
++                  Undo merge
++                </button>
+                 <label>
+                   <span class="visually-hidden">Transfer {{ p.name }} to sheet</span>
+                   <input
+@@ -979,6 +988,34 @@ export class PeopleList {
+     }
+   }
+ 
++  /** Undo the last merge into the person; a refusal is shown on the row. */
++  protected async mergeUndo(personId: number): Promise<void> {
++    if (this.merging() !== null) return;
++    this.rowError.set(null);
++    this.clearPatronError(personId);
++    this.merging.set(personId);
++    const sheet = this.session.sheetId();
++    try {
++      await this.people.mergeUndo(personId);
++    } catch (err) {
++      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not undo the merge.') });
++      this.merging.set(null);
++      return;
++    }
++    try {
++      if (sheet) {
++        // the claims that came from the merged person are theirs again; they are back at the end
++        await Promise.all([this.claims.refetch(sheet), this.pools.reload(sheet)]);
++        this.statements.drop(personId);
++        await this.people.refetch(sheet);
++      }
++    } catch {
++      this.session.loads.update((n) => n + 1);
++    } finally {
++      this.merging.set(null);
++    }
++  }
++
+   /** Transfer the person to the sheet whose id was entered; a refusal is shown on the row. */
+   protected async transfer(personId: number, input: HTMLInputElement): Promise<void> {
+     if (this.transferring() !== null) return;
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index f11da9d5..68d8821a 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -309,6 +309,16 @@ export class People {
+     );
+   }
+ 
++  /** Undo the last merge into the person (the steward who made it, on the same sheet-today): the
++   *  merged person is back with the claims and aliases that came from them. As with {@link merge},
++   *  the caller re-reads. */
++  async mergeUndo(id: number): Promise<void> {
++    const sheet = this.requireSheet();
++    await firstValueFrom(
++      this.http.post<Person>(`${this.url(sheet)}/${id}/merge-undo`, { user: this.session.user() ?? '' }),
++    );
++  }
++
+   /** Transfer the person to another sheet by id (a steward only). The list is not changed here:
+    *  the person leaves with their claims, patron links and pool memberships, so the caller re-reads
+    *  those and then the people ({@link refetch}). */
+diff --git a/src/main/java/net/officefloor/hq/app/person/MergePerson.java b/src/main/java/net/officefloor/hq/app/person/MergePerson.java
+index 6e1a2d21..2b3c2a40 100644
+--- a/src/main/java/net/officefloor/hq/app/person/MergePerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/MergePerson.java
+@@ -38,7 +38,7 @@ public class MergePerson {
+         if (from.retiredFrom() != null || into.retiredFrom() != null)
+             throw new InvalidPersonException("A retired person cannot be merged.");
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+-        store.merge(sheet, from.id(), into.id(), user);
++        store.merge(sheet, from.id(), into.id(), user, sheets.today(sheet));
+         audit.change("PERSON_MERGED", sheet, user, "from=" + from.name(), "into=" + into.name());
+         rollup.audit(sheet, user, before);
+         response.send(store.find(sheet, into.id()));
+diff --git a/src/main/java/net/officefloor/hq/app/person/MergeUndoRequest.java b/src/main/java/net/officefloor/hq/app/person/MergeUndoRequest.java
+new file mode 100644
+index 00000000..20c5f990
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/MergeUndoRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.person;
++
++/** The body of undoing the last merge into a person: who makes the change. */
++public record MergeUndoRequest(String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index 4eaeda26..cd52fb27 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -540,9 +540,14 @@ public class PersonStore {
+      * the other's. Their statements join the other's (see {@link #joinStatements}). Their holds,
+      * watchers, grades and contact are dropped with them.
+      */
+-    public void merge(String sheetId, long fromId, long intoId, String user) {
++    public void merge(String sheetId, long fromId, long intoId, String user, java.time.LocalDate day) {
+         Person from = find(sheetId, fromId);
+         if (from == null) return;
++        long mergeId = recordMerge(sheetId, fromId, intoId, user, day);
++        jdbc.update("INSERT INTO person_merge_item (merge_id, kind, item_id)"
++                + " SELECT ?, 'CLAIM', id FROM claim WHERE sheet_id = ? AND person_id = ?", mergeId, sheetId, fromId);
++        jdbc.update("INSERT INTO person_merge_item (merge_id, kind, item_id)"
++                + " SELECT ?, 'ALIAS', id FROM person_alias WHERE sheet_id = ? AND person_id = ?", mergeId, sheetId, fromId);
+         // claims: listed after the other's as if added since, in the order they were added
+         List<Long> claims = jdbc.queryForList("SELECT id FROM claim WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                 Long.class, sheetId, fromId);
+@@ -554,8 +559,19 @@ public class PersonStore {
+                     + " WHERE id = ? AND sheet_id = ?", intoId, seq, claimId, sheetId);
+         }
+         // name and aliases
+-        jdbc.update("INSERT INTO person_alias (sheet_id, person_id, alias, created_by) VALUES (?, ?, ?, ?)",
+-                sheetId, intoId, from.name(), user);
++        GeneratedKeyHolder aliasKey = new GeneratedKeyHolder();
++        jdbc.update(con -> {
++            PreparedStatement ps = con.prepareStatement(
++                    "INSERT INTO person_alias (sheet_id, person_id, alias, created_by) VALUES (?, ?, ?, ?)",
++                    new String[] {"ID"});
++            ps.setString(1, sheetId);
++            ps.setLong(2, intoId);
++            ps.setString(3, from.name());
++            ps.setString(4, user);
++            return ps;
++        }, aliasKey);
++        jdbc.update("UPDATE person_merge SET name_alias_id = ? WHERE id = ?",
++                Objects.requireNonNull(aliasKey.getKey()).longValue(), mergeId);
+         jdbc.update("UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ?",
+                 intoId, sheetId, fromId);
+         // the merged person's patrons join the other's
+@@ -628,6 +644,101 @@ public class PersonStore {
+         jdbc.update("DELETE FROM person WHERE sheet_id = ? AND id = ?", sheetId, fromId);
+     }
+ 
++    /** Keep the merged person's own row, dated grades and terms so the merge can be undone; the id of the record. */
++    private long recordMerge(String sheetId, long fromId, long intoId, String user, java.time.LocalDate day) {
++        GeneratedKeyHolder keys = new GeneratedKeyHolder();
++        java.sql.Date on = java.sql.Date.valueOf(day == null ? java.time.LocalDate.now() : day);
++        jdbc.update(con -> {
++            PreparedStatement ps = con.prepareStatement(
++                    "INSERT INTO person_merge (sheet_id, from_id, into_id, merged_by, merged_on, name, grade, version,"
++                    + " created_by, terms_days, contact, origin_sheet, tags, flag_reason, flag_until, approver, arrived_on)"
++                    + " SELECT sheet_id, id, ?, ?, ?, name, grade, version, created_by, terms_days, contact, origin_sheet,"
++                    + " tags, flag_reason, flag_until, approver, arrived_on FROM person WHERE sheet_id = ? AND id = ?",
++                    new String[] {"ID"});
++            ps.setLong(1, intoId);
++            ps.setString(2, user);
++            ps.setDate(3, on);
++            ps.setString(4, sheetId);
++            ps.setLong(5, fromId);
++            return ps;
++        }, keys);
++        long mergeId = Objects.requireNonNull(keys.getKey()).longValue();
++        jdbc.update("INSERT INTO person_merge_grade (merge_id, grade, from_date, set_by)"
++                + " SELECT ?, grade, from_date, set_by FROM person_grade WHERE sheet_id = ? AND person_id = ?",
++                mergeId, sheetId, fromId);
++        jdbc.update("INSERT INTO person_merge_terms (merge_id, terms_days, from_date, set_by)"
++                + " SELECT ?, terms_days, from_date, set_by FROM person_terms_from WHERE sheet_id = ? AND person_id = ?",
++                mergeId, sheetId, fromId);
++        return mergeId;
++    }
++
++    /** The last merge into a person on the sheet. */
++    public record LastMerge(long id, long fromId, String fromName, String mergedBy, java.time.LocalDate mergedOn,
++            boolean undone) {
++    }
++
++    /** The last merge into the person on the sheet (undone or not); null when none was made. */
++    public LastMerge lastMergeInto(String sheetId, long intoId) {
++        List<LastMerge> found = jdbc.query("SELECT id, from_id, name, merged_by, merged_on, undone FROM person_merge"
++                + " WHERE sheet_id = ? AND into_id = ? ORDER BY id DESC LIMIT 1",
++                (rs, i) -> new LastMerge(rs.getLong("id"), rs.getLong("from_id"), rs.getString("name"),
++                        rs.getString("merged_by"), rs.getDate("merged_on").toLocalDate(), rs.getBoolean("undone")),
++                sheetId, intoId);
++        return found.isEmpty() ? null : found.get(0);
++    }
++
++    /** Whether a person on the sheet has this name, or anyone has it as an
++     *  alias other than the alias {@code exceptAliasId}. */
++    public boolean nameTaken(String sheetId, String name, long exceptAliasId) {
++        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = ?",
++                Integer.class, sheetId, key(name));
++        Integer a = jdbc.queryForObject("SELECT COUNT(*) FROM person_alias WHERE sheet_id = ? AND alias_key = ? AND id <> ?",
++                Integer.class, sheetId, key(name), exceptAliasId);
++        return (n != null && n > 0) || (a != null && a > 0);
++    }
++
++    /** The alias the merge gave the other person for the merged person's name; -1 when none. */
++    public long mergeNameAlias(long mergeId) {
++        Long id = jdbc.queryForObject("SELECT name_alias_id FROM person_merge WHERE id = ?", Long.class, mergeId);
++        return id == null ? -1 : id;
++    }
++
++    /**
++     * Undo merge {@code mergeId}: the merged person is back on the sheet, as the same person, at the end
++     * of the list, with their own row, dated grades and terms as they were when merged; the claims that
++     * came from them and are still the other's go back to them (as they are now), as do their own
++     * aliases; the alias the merge made of their name is dropped. Patron, pool, crew, plan and period
++     * changes stay as they are.
++     */
++    public void undoMerge(String sheetId, long mergeId) {
++        java.util.Map<String, Object> m = jdbc.queryForMap("SELECT * FROM person_merge WHERE id = ?", mergeId);
++        long fromId = ((Number) m.get("FROM_ID")).longValue();
++        long intoId = ((Number) m.get("INTO_ID")).longValue();
++        Long pos = jdbc.queryForObject("SELECT MAX(list_pos) FROM person WHERE sheet_id = ?", Long.class, sheetId);
++        jdbc.update("INSERT INTO person (id, sheet_id, name, grade, version, created_by, terms_days, contact, origin_sheet,"
++                + " tags, flag_reason, flag_until, approver, arrived_on, list_pos)"
++                + " SELECT from_id, sheet_id, name, grade, version + 1, created_by, terms_days, contact, origin_sheet,"
++                + " tags, flag_reason, flag_until, approver, arrived_on, ? FROM person_merge WHERE id = ?",
++                pos == null ? 0 : pos + 1, mergeId);
++        jdbc.update("INSERT INTO person_grade (sheet_id, person_id, grade, from_date, set_by)"
++                + " SELECT ?, ?, grade, from_date, set_by FROM person_merge_grade WHERE merge_id = ?",
++                sheetId, fromId, mergeId);
++        jdbc.update("INSERT INTO person_terms_from (sheet_id, person_id, terms_days, from_date, set_by)"
++                + " SELECT ?, ?, terms_days, from_date, set_by FROM person_merge_terms WHERE merge_id = ?",
++                sheetId, fromId, mergeId);
++        Object nameAlias = m.get("NAME_ALIAS_ID");
++        if (nameAlias != null)
++            jdbc.update("DELETE FROM person_alias WHERE id = ? AND sheet_id = ? AND person_id = ?",
++                    ((Number) nameAlias).longValue(), sheetId, intoId);
++        jdbc.update("UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ? AND id IN"
++                + " (SELECT item_id FROM person_merge_item WHERE merge_id = ? AND kind = 'ALIAS')",
++                fromId, sheetId, intoId, mergeId);
++        jdbc.update("UPDATE claim SET person_id = ? WHERE sheet_id = ? AND person_id = ? AND id IN"
++                + " (SELECT item_id FROM person_merge_item WHERE merge_id = ? AND kind = 'CLAIM')",
++                fromId, sheetId, intoId, mergeId);
++        jdbc.update("UPDATE person_merge SET undone = TRUE WHERE id = ?", mergeId);
++    }
++
+     /** Why the person cannot arrive on sheet {@code to}: their name, an alias or their contact is
+      *  already a name, alias or contact there; null when nothing is in the way. */
+     public String transferConflict(String to, Person p) {
+diff --git a/src/main/java/net/officefloor/hq/app/person/UndoMerge.java b/src/main/java/net/officefloor/hq/app/person/UndoMerge.java
+new file mode 100644
+index 00000000..78900f1d
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/UndoMerge.java
+@@ -0,0 +1,58 @@
++package net.officefloor.hq.app.person;
++
++import java.time.LocalDate;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.settings.Role;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.SheetStore;
++import net.officefloor.hq.app.statement.Rollup;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.dao.DuplicateKeyException;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** POST /api/sheets/{sheetId}/people/{personId}/merge-undo: the steward who made the last merge into
++ *  the person undoes it on the same sheet-today: the merged person is back at the end of the list with
++ *  the claims that came from them and their own aliases (patron and pool changes stay), and the sheet
++ *  writes PERSON_MERGE_UNDONE. Responds with the person restored. */
++public class UndoMerge {
++    public void undo(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @RequestBody MergeUndoRequest request, SheetStore sheets, PersonStore store, Audit audit,
++            SettingsStore roles, Rollup rollup, ObjectResponse<Person> response) throws InvalidPersonException {
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        String user = request == null || request.user() == null ? "" : request.user().trim();
++        if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
++        if (roles.viewer(sheet, user)) throw new InvalidPersonException(Role.VIEWER_REFUSED);
++        if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
++        if (!Role.STEWARD.equals(roles.role(sheet, user)))
++            throw new InvalidPersonException("Only a steward can undo a merge.");
++        LocalDate today = sheets.today(sheet);
++        if (today == null) throw new InvalidPersonException("Load the sheet first.");
++        long id;
++        try {
++            id = Long.parseLong(personId == null ? "" : personId.trim());
++        } catch (NumberFormatException e) {
++            throw new InvalidPersonException("No such person on this sheet.");
++        }
++        Person into = store.find(sheet, id);
++        if (into == null) throw new InvalidPersonException("No such person on this sheet.");
++        PersonStore.LastMerge last = store.lastMergeInto(sheet, id);
++        if (last == null || last.undone() || store.find(sheet, last.fromId()) != null)
++            throw new InvalidPersonException("There is no merge into this person to undo.");
++        if (!last.mergedBy().equals(user))
++            throw new InvalidPersonException("Only the steward who made the merge can undo it.");
++        if (!last.mergedOn().equals(today))
++            throw new InvalidPersonException("A merge can be undone only on the day it was made.");
++        if (store.nameTaken(sheet, last.fromName(), store.mergeNameAlias(last.id())))
++            throw new InvalidPersonException("That name is now in use on this sheet.");
++        Rollup.Snapshot before = rollup.snapshot(sheet);
++        try {
++            store.undoMerge(sheet, last.id());
++        } catch (DuplicateKeyException e) {
++            throw new InvalidPersonException(PersonStore.CONTACT_IN_USE);
++        }
++        audit.change("PERSON_MERGE_UNDONE", sheet, user, "name=" + last.fromName(), "from=" + into.name());
++        rollup.audit(sheet, user, before);
++        response.send(store.find(sheet, last.fromId()));
++    }
++}
+diff --git a/src/main/resources/db/migration/V117__person_merge_undo.sql b/src/main/resources/db/migration/V117__person_merge_undo.sql
+new file mode 100644
+index 00000000..d9715999
+--- /dev/null
++++ b/src/main/resources/db/migration/V117__person_merge_undo.sql
+@@ -0,0 +1,49 @@
++-- Each merge of one person into another, kept so the steward who made it can undo the last merge
++-- into a person on the same sheet-today: the merged person's own row (as it stood when merged),
++-- their dated grades and terms, and which claims and aliases came from them, are kept here.
++-- The person's id is kept too, so an undo brings them back as the same person.
++CREATE TABLE person_merge (
++  id           BIGINT       AUTO_INCREMENT PRIMARY KEY,
++  sheet_id     VARCHAR(200) NOT NULL REFERENCES sheet (id),
++  from_id      BIGINT       NOT NULL,
++  into_id      BIGINT       NOT NULL,
++  merged_by    VARCHAR(200) NOT NULL,
++  merged_on    DATE         NOT NULL,
++  undone       BOOLEAN      NOT NULL DEFAULT FALSE,
++  name         VARCHAR(200) NOT NULL,
++  grade        VARCHAR(1)   NOT NULL,
++  version      BIGINT       NOT NULL,
++  created_by   VARCHAR(200) NOT NULL,
++  terms_days   INT,
++  contact      VARCHAR(200),
++  origin_sheet VARCHAR(255),
++  tags         VARCHAR(1000),
++  flag_reason  VARCHAR(500),
++  flag_until   DATE,
++  approver     VARCHAR(200),
++  arrived_on   DATE,
++  name_alias_id BIGINT
++);
++CREATE INDEX person_merge_into ON person_merge (sheet_id, into_id, id);
++
++-- What came from the merged person: kind CLAIM (a claim id) or ALIAS (a person_alias id).
++CREATE TABLE person_merge_item (
++  merge_id BIGINT      NOT NULL REFERENCES person_merge (id),
++  kind     VARCHAR(10) NOT NULL,
++  item_id  BIGINT      NOT NULL
++);
++CREATE INDEX person_merge_item_merge ON person_merge_item (merge_id);
++
++-- The merged person's dated grades and terms, as they stood when merged.
++CREATE TABLE person_merge_grade (
++  merge_id  BIGINT       NOT NULL REFERENCES person_merge (id),
++  grade     VARCHAR(1)   NOT NULL,
++  from_date DATE,
++  set_by    VARCHAR(200) NOT NULL
++);
++CREATE TABLE person_merge_terms (
++  merge_id   BIGINT       NOT NULL REFERENCES person_merge (id),
++  terms_days INT,
++  from_date  DATE         NOT NULL,
++  set_by     VARCHAR(200) NOT NULL
++);
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/merge-undo.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/merge-undo.POST.yml
+new file mode 100644
+index 00000000..4687abc1
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/merge-undo.POST.yml
+@@ -0,0 +1,4 @@
++# POST /api/sheets/{sheetId}/people/{personId}/merge-undo: the steward who merged undoes a same-day merge.
++undo:
++  class: net.officefloor.hq.app.person.UndoMerge
++  govern: [ transaction ]
