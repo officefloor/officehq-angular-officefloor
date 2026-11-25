@@ -1,5 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
+import { Header } from '../header/header';
 import { People } from '../people/people';
 import { Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
@@ -9,8 +10,9 @@ import { Summary } from '../summary/summary';
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [People, Periods, Rates, Settings, Summary],
+  imports: [Header, People, Periods, Rates, Settings, Summary],
   template: `
+    <app-header />
     @if (session.user(); as user) {
       <section aria-label="Session">
         <p>Signed in as <strong data-testid="current-user">{{ user }}</strong></p>

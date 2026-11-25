@@ -43,6 +43,15 @@ export interface Claim {
 /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID';
 
+/** Every claim status, in the order the summary and header show them. */
+export const CLAIM_STATUSES: readonly ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+
+/** Per status, the count of the sheet's claims with it (every person's, retired included), in status order. */
+export function statusCounts(sheet: Sheet | null): { status: ClaimStatus; count: number }[] {
+  const claims = (sheet?.people ?? []).flatMap((p) => p.claims);
+  return CLAIM_STATUSES.map((status) => ({ status, count: claims.filter((c) => c.status === status).length }));
+}
+
 /** A change of a claim's status a person can ask for. */
 export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
 

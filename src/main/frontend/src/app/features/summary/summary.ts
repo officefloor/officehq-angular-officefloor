@@ -1,8 +1,5 @@
 import { Component, computed, inject } from '@angular/core';
-import { GRADES, Session } from '../../core/session';
-
-/** Every status the summary counts, in the order shown. */
-const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'] as const;
+import { GRADES, Session, statusCounts } from '../../core/session';
 
 /** Two-decimal money as whole cents; null for "n/a" or anything else that is not a figure. */
 function cents(value: string | null | undefined): number | null {
@@ -82,8 +79,5 @@ export class Summary {
 
   protected readonly periods = computed(() => this.sheet()?.periods ?? []);
 
-  protected readonly statuses = computed(() => {
-    const claims = (this.sheet()?.people ?? []).flatMap((p) => p.claims);
-    return STATUSES.map((status) => ({ status, count: claims.filter((c) => c.status === status).length }));
-  });
+  protected readonly statuses = computed(() => statusCounts(this.sheet()));
 }
