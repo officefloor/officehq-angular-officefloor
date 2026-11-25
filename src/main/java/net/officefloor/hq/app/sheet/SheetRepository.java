@@ -547,7 +547,7 @@ public class SheetRepository {
         Map<Long, List<String>> logs = claimLogs(sheetId);
         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
-                + " stated_due, corrects, due_by, deferred_until, proofs, split_from FROM claim"
+                + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -592,7 +592,7 @@ public class SheetRepository {
                                     .orElse(null), dueBy.toString(), overdue, figure,
                             rs.getString("corrects"), List.copyOf(logs.getOrDefault(rs.getLong("id"), List.of())),
                             deferred, deferredUntil == null ? null : deferredUntil.toString(), rs.getInt("proofs"),
-                            rs.getString("split_from")));
+                            rs.getString("split_from"), rs.getString("locked_by")));
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");
@@ -1097,6 +1097,32 @@ public class SheetRepository {
     /** Keep the reason a steward gave for rejecting a claim of the sheet. */
     public void setRejectReason(String sheetId, long claimId, String reason) {
         jdbc.update("UPDATE claim SET reject_reason = ? WHERE id = ? AND sheet_id = ?", reason, claimId, sheetId);
+    }
+
+    /** The user holding the lock on a claim of the sheet, or null when it is not locked. */
+    public String claimLockedBy(String sheetId, long claimId) {
+        List<String> by = jdbc.queryForList("SELECT locked_by FROM claim WHERE id = ? AND sheet_id = ?", String.class,
+                claimId, sheetId);
+        return by.isEmpty() ? null : by.get(0);
+    }
+
+    /** Lock a claim of the sheet for a user, releasing any other lock the user holds on a claim of the same person. */
+    public void lockClaim(String sheetId, long claimId, String user) {
+        jdbc.update("UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND LOWER(locked_by) = LOWER(?) AND id <> ?"
+                + " AND person_id = (SELECT person_id FROM claim WHERE id = ? AND sheet_id = ?)",
+                sheetId, user, claimId, claimId, sheetId);
+        jdbc.update("UPDATE claim SET locked_by = ? WHERE id = ? AND sheet_id = ?", user, claimId, sheetId);
+    }
+
+    /** Release a user's lock (name case ignored) on a claim of the sheet; a lock held by another user is left alone. */
+    public void unlockClaim(String sheetId, long claimId, String user) {
+        jdbc.update("UPDATE claim SET locked_by = NULL WHERE id = ? AND sheet_id = ? AND LOWER(locked_by) = LOWER(?)", claimId,
+                sheetId, user);
+    }
+
+    /** Release every claim lock of the sheet. */
+    public void unlockClaims(String sheetId) {
+        jdbc.update("UPDATE claim SET locked_by = NULL WHERE sheet_id = ? AND locked_by IS NOT NULL", sheetId);
     }
 
     /** Record the user who opened a just-opened claim of the sheet. */

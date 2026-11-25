@@ -21,6 +21,10 @@ public class ApplyClaim {
         if (current != null && current != ClaimStatus.DRAFT) {
             throw new InvalidClaimStatusException("Only a DRAFT claim can be edited; void it and add a new one", true);
         }
+        String lockedBy = cid < 0 ? null : repository.claimLockedBy(id, cid);
+        if (lockedBy != null && !lockedBy.equalsIgnoreCase(user == null ? "" : user.trim())) {
+            throw new InvalidClaimStatusException("This claim is being edited by " + lockedBy, true);
+        }
         if (today != null && current != null) {
             repository.checkOpenPeriod(id, repository.claim(id, cid).date());
             repository.checkOpenPeriod(id, date);
@@ -30,6 +34,7 @@ public class ApplyClaim {
         if (today == null || cid < 0 || !repository.updateClaim(id, cid, claim.amount(), date, claim.note(), claim.corrects())) {
             throw new ClaimNotFoundException("No such claim on this sheet");
         }
+        repository.unlockClaim(id, cid, user == null ? "" : user.trim());
         audit.claimEdited(id, user, repository.claimPersonName(id, cid), claim.amount(), date,
                 repository.claim(id, cid).number());
         Sheet after = repository.find(id);

@@ -21,9 +21,10 @@ package net.officefloor.hq.app.sheet;
  * settled and is left unbound by a statement); deferredUntil: the date it was last deferred until (kept once that date has passed), else null.
  * proofs: how many proofs were added to it (0 unless raised).
  * splitFrom: for a claim split off another, the number of the claim it was split from; else null.
+ * lockedBy: the user whose open editor locks it for other users, else null.
  */
 public record Claim(long id, String amount, String date, String note, String due, String status, String number, String openedBy,
         boolean stated, String period, String dueBy, boolean overdue, String figure,
         String corrects, java.util.List<String> log, boolean deferred, String deferredUntil, int proofs,
-        String splitFrom) {
+        String splitFrom, String lockedBy) {
 }

@@ -1,8 +1,9 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, input, signal } from '@angular/core';
 import { Claim, ClaimAction, Person, Session } from '../../core/session';
 
 // A person's claims, newest first, and the one form that adds a claim to them or, once a claim's
-// editor is opened, edits it.
+// editor is opened, edits it. Opening the editor locks the claim for other users until it is saved or cancelled (or
+// the sheet's today changes); an editor whose lock the store holds for the signed-in user is reopened on a load.
 @Component({
   selector: 'app-claims',
   template: `
@@ -123,7 +124,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <button type="button" data-testid="claim-edit" (click)="edit(c)"
               [attr.aria-label]="'Edit claim of ' + c.amount + ' on ' + c.date">Edit</button>
             @if (editingId() === c.id) {
-              <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+              <button type="button" data-testid="claim-cancel" (click)="cancel()"
+                [attr.aria-label]="'Cancel editing claim of ' + c.amount + ' on ' + c.date">Cancel</button>
             }
             @if (rowErrors()[c.id]; as err) {
               <p role="alert" data-testid="claim-error">{{ err }}</p>
@@ -134,7 +136,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
     }
   `,
 })
-export class Claims {
+export class Claims implements OnInit {
   protected readonly session = inject(Session);
   readonly person = input.required<Person>();
   /** The claim whose editor is open. */
@@ -161,6 +163,26 @@ export class Claims {
     (this.session.sheet()?.people ?? []).filter((p) => p.id !== this.person().id));
   /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
   private busy = false;
+
+  constructor() {
+    // the store no longer holds the open editor's lock for this user (the sheet's today changed): close it
+    effect(() => {
+      const id = this.editingId();
+      if (id === null) return;
+      const claim = this.person().claims.find((c) => c.id === id);
+      if (claim?.lockedBy?.toLowerCase() !== this.me().toLowerCase()) this.reset();
+    });
+  }
+
+  ngOnInit(): void {
+    // a claim this user has locked keeps its editor open across loads of the sheet
+    const mine = this.person().claims.find((c) => c.lockedBy !== null && c.lockedBy.toLowerCase() === this.me().toLowerCase());
+    if (mine) this.fill(mine);
+  }
+
+  private me(): string {
+    return (this.session.user() ?? '').trim();
+  }
 
   protected async act(c: Claim, action: ClaimAction): Promise<void> {
     this.clearRowError(c.id);
@@ -262,7 +284,7 @@ export class Claims {
     });
   }
 
-  protected edit(c: Claim): void {
+  protected async edit(c: Claim): Promise<void> {
     this.clearRowError(c.id);
     if (c.status !== 'DRAFT') {
       // Only a DRAFT can be edited; to change an open claim, void it and add a new one.
@@ -272,12 +294,52 @@ export class Claims {
       }));
       return;
     }
+    // refused at once when the loaded sheet already shows why; the store decides the rest
+    const known = this.refusal(c);
+    if (known) {
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: known }));
+      return;
+    }
+    try {
+      await this.session.lockClaim(c.id);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
+      return;
+    }
+    this.fill(this.person().claims.find((x) => x.id === c.id) ?? c);
+  }
+
+  /** Why the loaded sheet already shows a DRAFT claim cannot be edited (locked by another user, or in a closed
+   *  period), or null. */
+  private refusal(c: Claim): string | null {
+    if (c.lockedBy !== null && c.lockedBy.toLowerCase() !== this.me().toLowerCase()) {
+      return `This claim is being edited by ${c.lockedBy}`;
+    }
+    const period = (this.session.sheet()?.periods ?? []).find((p) => p.name === c.period);
+    if (period?.closed) return `Period ${period.name} is closed: its claims cannot be changed`;
+    return null;
+  }
+
+  private fill(c: Claim): void {
     this.editingId.set(c.id);
     this.amount.set(c.amount);
     this.date.set(c.date);
     this.note.set(c.note);
     this.corrects.set(c.corrects === null ? '' : String(c.corrects));
     this.error.set(null);
+  }
+
+  protected async cancel(): Promise<void> {
+    const id = this.editingId();
+    this.reset();
+    if (id === null) return;
+    this.clearRowError(id);
+    try {
+      await this.session.unlockClaim(id);
+    } catch {
+      // the editor is closed either way; a lock left behind ends when the sheet's today changes
+    }
   }
 
   protected reset(): void {

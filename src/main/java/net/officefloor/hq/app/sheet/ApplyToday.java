@@ -22,6 +22,10 @@ public class ApplyToday {
         Sheet before = repository.find(id);
         repository.ensure(id);
         repository.lockSheet(id);
+        if (!today.equals(repository.today(id))) {
+            // a change of today ends every open editor's lock on the sheet's claims
+            repository.unlockClaims(id);
+        }
         repository.setToday(id, today);
         Integer grace = repository.graceDays(id);
         if (grace != null) {

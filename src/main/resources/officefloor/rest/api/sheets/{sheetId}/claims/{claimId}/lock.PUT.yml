@@ -1,0 +1,12 @@
+# Open a claim's editor: lock the claim for other users until the editor is saved or cancelled, or the sheet's today
+# changes. A claim that cannot be edited (not DRAFT, or in a closed period) or is locked by another user is refused
+# and takes no lock; a missing claim is a 404. A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyClaimLock
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

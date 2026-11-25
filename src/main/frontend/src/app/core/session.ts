@@ -46,6 +46,8 @@ export interface Claim {
   proofs: number;
   /** For a claim split off another: the number of the claim it was split from; else null. */
   splitFrom: string | null;
+  /** The user whose open editor locks the claim for other users; null when it is not locked. */
+  lockedBy: string | null;
 }
 
 /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
@@ -445,6 +447,25 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}`, body, this.byUser()),
       'The claim could not be saved.',
+    );
+  }
+
+  /** Lock a claim of the active sheet for the signed-in user, who is opening its editor. Rejects with a message and
+   *  takes no lock when refused (the claim cannot be edited, or another user has it locked). */
+  async lockClaim(claimId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/lock`, null, this.byUser()),
+      'The claim could not be edited.',
+    );
+  }
+
+  /** Release the signed-in user's lock on a claim of the active sheet (its editor was cancelled). */
+  async unlockClaim(claimId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/unlock`, null, this.byUser()),
+      'The claim could not be released.',
     );
   }
 
