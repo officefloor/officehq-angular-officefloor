@@ -1,0 +1,315 @@
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 1ecebe31..0ff613f1 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -399,6 +399,15 @@ import { Session, errorMessage } from '../../core/session';
+                 >
+                   Transfer
+                 </button>
++                <button
++                  type="button"
++                  data-testid="person-transfer-undo"
++                  [attr.aria-label]="'Undo the transfer of ' + p.name + ' to this sheet'"
++                  [disabled]="transferring() === p.id"
++                  (click)="transferUndo(p.id)"
++                >
++                  Undo transfer
++                </button>
+                 @if (patronError()?.id === p.id) {
+                   <p role="alert" data-testid="person-patron-error">{{ patronError()?.message }}</p>
+                 }
+@@ -870,6 +879,33 @@ export class PeopleList {
+     }
+   }
+ 
++  /** Undo the transfer that brought the person here; a refusal is shown on the row. */
++  protected async transferUndo(personId: number): Promise<void> {
++    if (this.transferring() !== null) return;
++    this.rowError.set(null);
++    this.clearPatronError(personId);
++    this.transferring.set(personId);
++    const sheet = this.session.sheetId();
++    try {
++      await this.people.transferUndo(personId);
++    } catch (err) {
++      this.rowError.set({ id: personId, message: errorMessage(err, 'Could not undo the transfer.') });
++      this.transferring.set(null);
++      return;
++    }
++    try {
++      if (sheet) {
++        await Promise.all([this.claims.refetch(sheet), this.pools.reload(sheet)]);
++        this.statements.drop(personId);
++        await this.people.refetch(sheet);
++      }
++    } catch {
++      this.session.loads.update((n) => n + 1);
++    } finally {
++      this.transferring.set(null);
++    }
++  }
++
+   /** Start or stop watching the person as the signed-in user; a refusal is shown on their row. */
+   protected async watch(personId: number, on: boolean): Promise<void> {
+     if (this.watching() !== null) return;
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 13ac6c82..6b7f90fd 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -282,6 +282,15 @@ export class People {
+     );
+   }
+ 
++  /** Undo the transfer that brought the person to this sheet (a steward, on the day they arrived):
++   *  they go back to the sheet they came from. As with {@link transfer}, the caller re-reads. */
++  async transferUndo(id: number): Promise<void> {
++    const sheet = this.requireSheet();
++    await firstValueFrom(
++      this.http.post<Person>(`${this.url(sheet)}/${id}/transfer-undo`, { user: this.session.user() ?? '' }),
++    );
++  }
++
+   /** Re-read the sheet's people without clearing the list first. */
+   async refetch(sheet: string): Promise<void> {
+     const seq = ++this.seq;
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index a11e7f1b..e976b7f5 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -304,6 +304,19 @@ public class PersonStore {
+                 List.of());
+     }
+ 
++    /** Record that the person arrived on the sheet by transfer on {@code day} (the sheet's today then). */
++    public void arrivedOn(String sheetId, long id, java.time.LocalDate day) {
++        jdbc.update("UPDATE person SET arrived_on = ? WHERE sheet_id = ? AND id = ?",
++                day == null ? null : java.sql.Date.valueOf(day), sheetId, id);
++    }
++
++    /** The sheet-today on which the person arrived on the sheet by transfer; null when they did not. */
++    public java.time.LocalDate arrivedOn(String sheetId, long id) {
++        List<java.sql.Date> found = jdbc.queryForList("SELECT arrived_on FROM person WHERE sheet_id = ? AND id = ?",
++                java.sql.Date.class, sheetId, id);
++        return found.isEmpty() || found.get(0) == null ? null : found.get(0).toLocalDate();
++    }
++
+     /** The person as stored on the sheet; null when no such person is on it. */
+     public Person find(String sheetId, long id) {
+         List<Person> found = jdbc.query(
+diff --git a/src/main/java/net/officefloor/hq/app/person/Transfer.java b/src/main/java/net/officefloor/hq/app/person/Transfer.java
+new file mode 100644
+index 00000000..26f18978
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/Transfer.java
+@@ -0,0 +1,72 @@
++package net.officefloor.hq.app.person;
++
++import java.time.LocalDate;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimStore;
++import net.officefloor.hq.app.period.PeriodStore;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.SheetStore;
++import net.officefloor.hq.app.statement.Rollup;
++
++/** Moving a person from one sheet to another by the transfer rules, writing the transfer's audit lines.
++ *  Shared by a transfer and by undoing one. */
++final class Transfer {
++    private Transfer() {
++    }
++
++    /** The person's id on the other sheet, and this sheet's figures before the move. */
++    record Result(long id, Rollup.Snapshot beforeHere) {
++    }
++
++    static Result move(String sheet, Person person, String to, String user, SheetStore sheets, PersonStore store,
++            ClaimStore claims, PeriodStore periods, Audit audit, SettingsStore roles, Rollup rollup)
++            throws InvalidPersonException {
++        if (person.retiredFrom() != null) throw new InvalidPersonException("A retired person cannot be transferred.");
++        if (to.equals(sheet)) throw new InvalidPersonException("Choose another sheet than this one.");
++        // a sheet id never used starts an empty sheet, as loading it would
++        sheets.open(to, user);
++        if (roles.archived(to)) throw new InvalidPersonException("The other sheet is archived; nothing on it can change.");
++        // arriving where someone already goes by the name or an alias, the person is merged into them
++        List<Long> matches = store.transferMatches(to, person);
++        Person into = null;
++        if (matches.size() > 1)
++            throw new InvalidPersonException("The person's names match more than one person on the other sheet.");
++        if (matches.size() == 1) {
++            into = store.find(to, matches.get(0));
++            if (into.retiredFrom() != null)
++                throw new InvalidPersonException("The person would merge into a retired person on the other sheet.");
++        } else {
++            String conflict = store.transferConflict(to, person);
++            if (conflict != null) throw new InvalidPersonException(conflict);
++        }
++
++        Rollup.Snapshot beforeHere = rollup.snapshot(sheet);
++        Rollup.Snapshot beforeThere = rollup.snapshot(to);
++        PersonStore.Transferred moved = store.transfer(sheet, person.id(), to, user, into == null ? null : into.id());
++        boolean byPeriod = roles.periodNumberingOn(to);
++        Map<String, String> numbers = new HashMap<>();
++        for (int i = 0; i < moved.toNumber().size(); i++) {
++            long claimId = moved.toNumber().get(i);
++            String sequence = null;
++            if (byPeriod) {
++                Claim c = claims.find(to, claimId);
++                String period = periods.nameOn(to, LocalDate.parse(c.dueBy()));
++                sequence = period == null ? "" : period;
++            }
++            numbers.put(moved.oldNumbers().get(i), claims.number(to, claimId, sequence));
++        }
++        store.renumberLinks(to, moved, numbers);
++        if (into == null) store.arrivedOn(to, moved.id(), sheets.today(to));
++
++        audit.change("PERSON_TRANSFERRED", sheet, user, "name=" + person.name(), "to=" + to);
++        rollup.audit(sheet, user, beforeHere);
++        audit.change("PERSON_TRANSFERRED", to, user, "name=" + person.name(), "from=" + sheet);
++        if (into != null) audit.change("PERSON_MERGED", to, user, "from=" + person.name(), "into=" + into.name());
++        rollup.audit(to, user, beforeThere);
++        return new Result(moved.id(), beforeHere);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+index 984468af..1a3fbac8 100644
+--- a/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
++++ b/src/main/java/net/officefloor/hq/app/person/TransferPerson.java
+@@ -1,11 +1,6 @@
+ package net.officefloor.hq.app.person;
+ 
+-import java.time.LocalDate;
+-import java.util.HashMap;
+-import java.util.List;
+-import java.util.Map;
+ import net.officefloor.hq.app.Audit;
+-import net.officefloor.hq.app.claim.Claim;
+ import net.officefloor.hq.app.claim.ClaimStore;
+ import net.officefloor.hq.app.period.PeriodStore;
+ import net.officefloor.hq.app.settings.Role;
+@@ -44,46 +39,7 @@ public class TransferPerson {
+         if (person == null) throw new InvalidPersonException("No such person on this sheet.");
+         if (person.retiredFrom() != null) throw new InvalidPersonException("A retired person cannot be transferred.");
+         if (to.isEmpty()) throw new InvalidPersonException("Enter the id of the sheet to transfer to.");
+-        if (to.equals(sheet)) throw new InvalidPersonException("Choose another sheet than this one.");
+-        // a sheet id never used starts an empty sheet, as loading it would
+-        sheets.open(to, user);
+-        if (roles.archived(to)) throw new InvalidPersonException("The other sheet is archived; nothing on it can change.");
+-        // arriving where someone already goes by the name or an alias, the person is merged into them
+-        List<Long> matches = store.transferMatches(to, person);
+-        Person into = null;
+-        if (matches.size() > 1)
+-            throw new InvalidPersonException("The person's names match more than one person on the other sheet.");
+-        if (matches.size() == 1) {
+-            into = store.find(to, matches.get(0));
+-            if (into.retiredFrom() != null)
+-                throw new InvalidPersonException("The person would merge into a retired person on the other sheet.");
+-        } else {
+-            String conflict = store.transferConflict(to, person);
+-            if (conflict != null) throw new InvalidPersonException(conflict);
+-        }
+-
+-        Rollup.Snapshot beforeHere = rollup.snapshot(sheet);
+-        Rollup.Snapshot beforeThere = rollup.snapshot(to);
+-        PersonStore.Transferred moved = store.transfer(sheet, id, to, user, into == null ? null : into.id());
+-        boolean byPeriod = roles.periodNumberingOn(to);
+-        Map<String, String> numbers = new HashMap<>();
+-        for (int i = 0; i < moved.toNumber().size(); i++) {
+-            long claimId = moved.toNumber().get(i);
+-            String sequence = null;
+-            if (byPeriod) {
+-                Claim c = claims.find(to, claimId);
+-                String period = periods.nameOn(to, LocalDate.parse(c.dueBy()));
+-                sequence = period == null ? "" : period;
+-            }
+-            numbers.put(moved.oldNumbers().get(i), claims.number(to, claimId, sequence));
+-        }
+-        store.renumberLinks(to, moved, numbers);
+-
+-        audit.change("PERSON_TRANSFERRED", sheet, user, "name=" + person.name(), "to=" + to);
+-        rollup.audit(sheet, user, beforeHere);
+-        audit.change("PERSON_TRANSFERRED", to, user, "name=" + person.name(), "from=" + sheet);
+-        if (into != null) audit.change("PERSON_MERGED", to, user, "from=" + person.name(), "into=" + into.name());
+-        rollup.audit(to, user, beforeThere);
++        Transfer.Result moved = Transfer.move(sheet, person, to, user, sheets, store, claims, periods, audit, roles, rollup);
+         response.send(store.find(to, moved.id()));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/person/UndoTransfer.java b/src/main/java/net/officefloor/hq/app/person/UndoTransfer.java
+new file mode 100644
+index 00000000..cdbaba4b
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/person/UndoTransfer.java
+@@ -0,0 +1,51 @@
++package net.officefloor.hq.app.person;
++
++import java.time.LocalDate;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.ClaimStore;
++import net.officefloor.hq.app.period.PeriodStore;
++import net.officefloor.hq.app.settings.Role;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.SheetStore;
++import net.officefloor.hq.app.statement.Rollup;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/** POST /api/sheets/{sheetId}/people/{personId}/transfer-undo: on the sheet a transfer brought the
++ *  person to, a steward undoes it on the same sheet-today they arrived: the person is transferred back
++ *  to the sheet they came from, by the transfer rules, and this sheet writes PERSON_TRANSFER_UNDONE. */
++public class UndoTransfer {
++    public void undo(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
++            @RequestBody TransferRequest request, SheetStore sheets, PersonStore store, ClaimStore claims,
++            PeriodStore periods, Audit audit, SettingsStore roles, Rollup rollup, ObjectResponse<Person> response)
++            throws InvalidPersonException {
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        String user = request == null || request.user() == null ? "" : request.user().trim();
++        if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
++        if (roles.viewer(sheet, user)) throw new InvalidPersonException(Role.VIEWER_REFUSED);
++        if (roles.archived(sheet)) throw new InvalidPersonException(Role.ARCHIVED_REFUSED);
++        if (!Role.STEWARD.equals(roles.role(sheet, user)))
++            throw new InvalidPersonException("Only a steward can undo a transfer.");
++        LocalDate today = sheets.today(sheet);
++        if (today == null) throw new InvalidPersonException("Load the sheet first.");
++        long id;
++        try {
++            id = Long.parseLong(personId == null ? "" : personId.trim());
++        } catch (NumberFormatException e) {
++            throw new InvalidPersonException("No such person on this sheet.");
++        }
++        Person person = store.find(sheet, id);
++        if (person == null) throw new InvalidPersonException("No such person on this sheet.");
++        LocalDate arrived = store.arrivedOn(sheet, id);
++        if (person.origin() == null || person.origin().isBlank() || arrived == null)
++            throw new InvalidPersonException("This person did not arrive by transfer.");
++        if (!arrived.equals(today))
++            throw new InvalidPersonException("A transfer can be undone only on the day the person arrived.");
++        String to = person.origin();
++        Transfer.Result moved = Transfer.move(sheet, person, to, user, sheets, store, claims, periods, audit, roles, rollup);
++        audit.change("PERSON_TRANSFER_UNDONE", sheet, user, "name=" + person.name(), "to=" + to);
++        rollup.audit(sheet, user, moved.beforeHere());
++        response.send(store.find(to, moved.id()));
++    }
++}
+diff --git a/src/main/resources/db/migration/V92__person_arrived_on.sql b/src/main/resources/db/migration/V92__person_arrived_on.sql
+new file mode 100644
+index 00000000..4d17ab3c
+--- /dev/null
++++ b/src/main/resources/db/migration/V92__person_arrived_on.sql
+@@ -0,0 +1,2 @@
++-- The sheet-today on which a person arrived on their sheet by transfer (null for anyone else).
++ALTER TABLE person ADD COLUMN arrived_on DATE;
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/transfer-undo.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/transfer-undo.POST.yml
+new file mode 100644
+index 00000000..acb4bd43
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/people/{personId}/transfer-undo.POST.yml
+@@ -0,0 +1,4 @@
++# POST /api/sheets/{sheetId}/people/{personId}/transfer-undo: a steward undoes a same-day transfer in.
++undo:
++  class: net.officefloor.hq.app.person.UndoTransfer
++  govern: [ transaction ]
