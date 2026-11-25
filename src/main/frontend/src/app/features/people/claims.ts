@@ -69,6 +69,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span>Until <span data-testid="claim-deferred-until">{{ c.deferredUntil ?? '' }}</span></span>
             <span>Proofs <span data-testid="claim-proofs">{{ c.proofs }}</span></span>
             <span>Split from <span data-testid="claim-split-from">{{ c.splitFrom ?? '' }}</span></span>
+            <span>Late entry <span data-testid="claim-late-entry">{{ c.lateEntry ? 'yes' : 'no' }}</span></span>
             @if (c.log.length) {
               <ol data-testid="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
                 @for (line of c.log; track $index) {
@@ -317,7 +318,7 @@ export class Claims implements OnInit {
       return `This claim is being edited by ${c.lockedBy}`;
     }
     const period = (this.session.sheet()?.periods ?? []).find((p) => p.name === c.period);
-    if (period?.closed) return `Period ${period.name} is closed: its claims cannot be changed`;
+    if (period?.closed && !period.soft) return `Period ${period.name} is closed: its claims cannot be changed`;
     return null;
   }
 

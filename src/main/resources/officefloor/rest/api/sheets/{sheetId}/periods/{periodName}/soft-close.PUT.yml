@@ -1,0 +1,12 @@
+# Soft-close a period of a sheet, fixing its due-total and figures while its claims stay changeable. A missing or
+# already (soft-)closed period is a 400.
+# A viewer may change nothing: refuse before anything is read or written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: soft-close
+soft-close:
+  class: net.officefloor.hq.app.sheet.SoftClosePeriod
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

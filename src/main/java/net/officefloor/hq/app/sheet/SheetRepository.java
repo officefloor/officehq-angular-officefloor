@@ -87,7 +87,7 @@ public class SheetRepository {
                 }
             }
             periods.add(new Period(sp.name(), sp.from().toString(), sp.to().toString(), sum.toPlainString(),
-                    sp.closed()));
+                    sp.closed(), sp.soft()));
         }
         DatedSettings settings = settings(id);
         BigDecimal clerkLimit = settings.clerkLimit(today);
@@ -310,7 +310,8 @@ public class SheetRepository {
     }
 
     /** A period as stored. */
-    public record StoredPeriod(String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal) {
+    public record StoredPeriod(String name, LocalDate from, LocalDate to, boolean closed, BigDecimal closedTotal,
+            boolean soft) {
         boolean contains(LocalDate date) {
             return !date.isBefore(from) && !date.isAfter(to);
         }
@@ -318,17 +319,24 @@ public class SheetRepository {
 
     /** The periods of the sheet, in from-date order. */
     public List<StoredPeriod> periods(String sheetId) {
-        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total FROM period WHERE sheet_id = ?"
+        return jdbc.query("SELECT name, from_date, to_date, closed, closed_total, soft FROM period WHERE sheet_id = ?"
                 + " ORDER BY from_date",
                 (rs, n) -> new StoredPeriod(rs.getString("name"), rs.getDate("from_date").toLocalDate(),
-                        rs.getDate("to_date").toLocalDate(), rs.getBoolean("closed"), rs.getBigDecimal("closed_total")),
+                        rs.getDate("to_date").toLocalDate(), rs.getBoolean("closed"), rs.getBigDecimal("closed_total"),
+                        rs.getBoolean("soft")),
                 sheetId);
     }
 
     /** Close a period of the sheet, fixing its due-total and every person's figure for it as they are now. */
     public void closePeriod(String sheetId, String name, BigDecimal total, List<Person> people) {
-        jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name = ?",
-                total, sheetId, name);
+        closePeriod(sheetId, name, total, people, false);
+    }
+
+    /** Close (soft: soft-close) a period of the sheet, fixing its due-total and every person's figure for it as they
+     *  are now; a soft-closed period's claims can still be changed. */
+    public void closePeriod(String sheetId, String name, BigDecimal total, List<Person> people, boolean soft) {
+        jdbc.update("UPDATE period SET closed = TRUE, soft = ?, closed_total = ? WHERE sheet_id = ? AND name = ?",
+                soft, total, sheetId, name);
         for (Person p : people) {
             String due = p.periodDues().stream().filter(pd -> pd.period().equals(name)).map(PeriodDue::dueTotal)
                     .findFirst().orElse("0.00");
@@ -350,18 +358,31 @@ public class SheetRepository {
 
     /** Reopen a closed period of the sheet, so its due-total is live again. */
     public void reopenPeriod(String sheetId, String name) {
-        jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?",
+        jdbc.update("UPDATE period SET closed = FALSE, soft = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?",
                 sheetId, name);
         jdbc.update("DELETE FROM person_period_due WHERE sheet_id = ? AND period_name = ?", sheetId, name);
     }
 
-    /** Refuse when the date lies inside a closed period of the sheet. */
+    /** Whether the date lies inside a soft-closed period of the sheet. */
+    public boolean inSoftClosedPeriod(String sheetId, LocalDate date) {
+        return !jdbc.queryForList("SELECT name FROM period WHERE sheet_id = ? AND closed AND soft"
+                + " AND from_date <= ? AND to_date >= ?", String.class, sheetId, Date.valueOf(date), Date.valueOf(date))
+                .isEmpty();
+    }
+
+    /** Refuse when the date lies inside a closed (not soft-closed) period of the sheet. */
     public void checkOpenPeriod(String sheetId, LocalDate date) throws ClosedPeriodException {
-        List<String> names = jdbc.queryForList("SELECT name FROM period WHERE sheet_id = ? AND closed"
+        List<String> names = jdbc.queryForList("SELECT name FROM period WHERE sheet_id = ? AND closed AND NOT soft"
                 + " AND from_date <= ? AND to_date >= ?", String.class, sheetId, Date.valueOf(date), Date.valueOf(date));
         if (!names.isEmpty()) {
             throw new ClosedPeriodException(names.get(0));
         }
+    }
+
+    /** Whether a claim of the sheet is a late entry. */
+    public boolean lateEntry(String sheetId, long claimId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT late_entry FROM claim WHERE id = ? AND sheet_id = ?",
+                Boolean.class, claimId, sheetId));
     }
 
     /** Lock the sheet's row until the transaction ends. */
@@ -547,7 +568,7 @@ public class SheetRepository {
         Map<Long, List<String>> logs = claimLogs(sheetId);
         Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
-                + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by FROM claim"
+                + " stated_due, corrects, due_by, deferred_until, proofs, split_from, locked_by, late_entry FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
@@ -592,7 +613,7 @@ public class SheetRepository {
                                     .orElse(null), dueBy.toString(), overdue, figure,
                             rs.getString("corrects"), List.copyOf(logs.getOrDefault(rs.getLong("id"), List.of())),
                             deferred, deferredUntil == null ? null : deferredUntil.toString(), rs.getInt("proofs"),
-                            rs.getString("split_from"), rs.getString("locked_by")));
+                            rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry")));
                     // a period counts the claim by the status its log records at the end of the period's last day
                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
                     long claimId = rs.getLong("id");
@@ -921,6 +942,12 @@ public class SheetRepository {
 
     /** Add a claim; {@code corrects} is the number of the SETTLED claim a correction corrects (null for none). */
     public long addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects) {
+        return addClaim(sheetId, personId, amount, date, note, corrects, inSoftClosedPeriod(sheetId, date));
+    }
+
+    /** Add a claim, marked a late entry (added while its period is soft-closed) or not. */
+    public long addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects,
+            boolean lateEntry) {
         // the due-by is fixed now: the claim's date plus the person's own terms, else the terms of their grade in force
         // on that date, else the sheet's
         Integer own = personTerms(sheetId, personId);
@@ -929,8 +956,8 @@ public class SheetRepository {
         org.springframework.jdbc.support.GeneratedKeyHolder keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
         jdbc.update(con -> {
             java.sql.PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, listed)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, (" + NEXT_LISTED + "))", new String[] { "ID" });
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, late_entry, listed)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, (" + NEXT_LISTED + "))", new String[] { "ID" });
             ps.setString(1, sheetId);
             ps.setLong(2, personId);
             ps.setBigDecimal(3, amount);
@@ -938,7 +965,8 @@ public class SheetRepository {
             ps.setString(5, note);
             ps.setString(6, corrects);
             ps.setDate(7, Date.valueOf(dueBy));
-            ps.setString(8, sheetId);
+            ps.setBoolean(8, lateEntry);
+            ps.setString(9, sheetId);
             return ps;
         }, keys);
         return keys.getKey().longValue();

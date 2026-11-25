@@ -101,6 +101,15 @@ public class SheetAudit {
         record("PERIOD_CLOSED", sheetId, user, "period=" + name + " total=" + total + " auto=yes");
     }
 
+    public void periodSoftClosed(String sheetId, String user, String name, String total) {
+        record("PERIOD_SOFT_CLOSED", sheetId, user, "period=" + name + " total=" + total);
+    }
+
+    /** LATE_ENTRY: a claim was added while its period is soft-closed. */
+    public void lateEntry(String sheetId, String user, String person, BigDecimal amount, LocalDate date) {
+        record("LATE_ENTRY", sheetId, user, claimFields(person, amount, date));
+    }
+
     public void periodReopened(String sheetId, String user, String name) {
         record("PERIOD_REOPENED", sheetId, user, "period=" + name);
     }

@@ -73,12 +73,14 @@ import { Session } from '../../core/session';
               <td data-testid="period-from">{{ p.from }}</td>
               <td data-testid="period-to">{{ p.to }}</td>
               <td data-testid="period-due-total">{{ p.dueTotal }}</td>
-              <td data-testid="period-closed">{{ p.closed ? 'yes' : 'no' }}</td>
+              <td data-testid="period-closed">{{ p.soft ? 'soft' : p.closed ? 'yes' : 'no' }}</td>
               <td>
-                @if (!p.closed) {
+                @if (!p.closed || p.soft) {
                   <button type="button" data-testid="period-close" (click)="close(p.name)"
                     [attr.aria-label]="'Close period ' + p.name">Close</button>
                 }
+                <button type="button" data-testid="period-soft-close" (click)="softClose(p.name)"
+                  [attr.aria-label]="'Soft-close period ' + p.name">Soft-close</button>
                 <button type="button" data-testid="period-reopen" (click)="reopen(p.name)"
                   [attr.aria-label]="'Reopen period ' + p.name">Reopen</button>
                 @if (rowErrors()[p.name]; as err) {
@@ -114,6 +116,10 @@ export class Periods {
 
   protected close(name: string): Promise<void> {
     return this.act(name, () => this.session.closePeriod(name));
+  }
+
+  protected softClose(name: string): Promise<void> {
+    return this.act(name, () => this.session.softClosePeriod(name));
   }
 
   protected reopen(name: string): Promise<void> {

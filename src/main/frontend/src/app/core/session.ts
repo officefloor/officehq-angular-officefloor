@@ -48,6 +48,8 @@ export interface Claim {
   splitFrom: string | null;
   /** The user whose open editor locks the claim for other users; null when it is not locked. */
   lockedBy: string | null;
+  /** Added while the period its date lies in was soft-closed. */
+  lateEntry: boolean;
 }
 
 /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */
@@ -91,6 +93,8 @@ export interface Period {
   dueTotal: string;
   /** Closed: its due-total is fixed and no claim dated in it can be added, edited, opened, settled or voided. */
   closed: boolean;
+  /** Soft-closed (closed is also true): its figures are fixed, but its claims can still be added and changed. */
+  soft: boolean;
 }
 
 /** A role the sheet assigns to a user name; a name without one is a clerk. */
@@ -669,6 +673,17 @@ export class Session {
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/close`, {},
         this.byUser()),
       'The period could not be closed.',
+    );
+  }
+
+  /** Soft-close a period of the active sheet, fixing its figures while its claims stay changeable. Rejects with a
+   *  message and changes nothing when refused. */
+  async softClosePeriod(name: string): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/soft-close`,
+        {}, this.byUser()),
+      'The period could not be soft-closed.',
     );
   }
 

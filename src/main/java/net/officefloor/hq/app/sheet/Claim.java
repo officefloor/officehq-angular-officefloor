@@ -22,9 +22,10 @@ package net.officefloor.hq.app.sheet;
  * proofs: how many proofs were added to it (0 unless raised).
  * splitFrom: for a claim split off another, the number of the claim it was split from; else null.
  * lockedBy: the user whose open editor locks it for other users, else null.
+ * lateEntry: added while the period its date lies in was soft-closed.
  */
 public record Claim(long id, String amount, String date, String note, String due, String status, String number, String openedBy,
         boolean stated, String period, String dueBy, boolean overdue, String figure,
         String corrects, java.util.List<String> log, boolean deferred, String deferredUntil, int proofs,
-        String splitFrom, String lockedBy) {
+        String splitFrom, String lockedBy, boolean lateEntry) {
 }

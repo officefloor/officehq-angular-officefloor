@@ -47,14 +47,19 @@ public class BuildPasteClaims {
             planned.add(new Planned(pid, line.claim(), date));
         }
         List<String> names = new ArrayList<>();
+        List<Boolean> late = new ArrayList<>();
         for (Planned p : planned) {
             long cid = repository.addClaim(id, p.personId(), p.claim().amount(), p.date(), p.claim().note());
             repository.logClaimStatus(id, cid, user);
             names.add(repository.personName(id, p.personId()));
+            late.add(repository.lateEntry(id, cid));
         }
         Sheet after = repository.find(id);
         for (int i = 0; i < planned.size(); i++) {
             audit.claimAdded(id, user, names.get(i), planned.get(i).claim().amount(), planned.get(i).date());
+            if (late.get(i)) {
+                audit.lateEntry(id, user, names.get(i), planned.get(i).claim().amount(), planned.get(i).date());
+            }
         }
         audit.rollup(id, user, before, after);
         sheet.set(after);

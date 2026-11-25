@@ -46,6 +46,9 @@ public class BuildQuickAdd {
             audit.rollup(id, user, before, mid);
         }
         audit.claimAdded(id, user, name, quickAdd.amount(), today);
+        if (repository.lateEntry(id, cid)) {
+            audit.lateEntry(id, user, name, quickAdd.amount(), today);
+        }
         audit.rollup(id, user, mid, after);
         sheet.set(after);
     }

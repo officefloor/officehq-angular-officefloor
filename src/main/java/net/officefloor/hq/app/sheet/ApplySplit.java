@@ -48,7 +48,8 @@ public class ApplySplit {
                     true);
         }
         long pid = repository.claimPersonId(id, cid);
-        long nid = repository.addClaim(id, pid, split.amount(), claim.date(), repository.claimNote(id, cid), null);
+        long nid = repository.addClaim(id, pid, split.amount(), claim.date(), repository.claimNote(id, cid), null,
+                false);
         repository.moveClaim(id, nid, ClaimStatus.OPEN, java.util.Set.of(ClaimStatus.DRAFT));
         String number = repository.numberClaim(id, nid);
         repository.setOpenedBy(id, nid, by);

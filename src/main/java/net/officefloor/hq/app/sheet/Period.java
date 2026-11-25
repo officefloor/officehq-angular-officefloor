@@ -3,7 +3,8 @@ package net.officefloor.hq.app.sheet;
 /**
  * A period of a sheet, as sent to the screen: its name, from and to dates (yyyy-MM-dd, inclusive), due-total (the
  * sum of the people's figures for it, each claim counted by its status at the end of the period's last day, n/a skipped, two decimals; once closed, the figure fixed when it was
- * closed) and whether it is closed.
+ * closed) and whether it is closed; soft: soft-closed (closed is true, its figures are fixed, but its claims can still
+ * be added and changed).
  */
-public record Period(String name, String from, String to, String dueTotal, boolean closed) {
+public record Period(String name, String from, String to, String dueTotal, boolean closed, boolean soft) {
 }

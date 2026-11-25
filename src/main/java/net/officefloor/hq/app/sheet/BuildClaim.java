@@ -25,6 +25,9 @@ public class BuildClaim {
         long cid = repository.addClaim(id, pid, claim.amount(), date, claim.note(), claim.corrects());
         repository.logClaimStatus(id, cid, user);
         audit.claimAdded(id, user, repository.personName(id, pid), claim.amount(), date);
+        if (repository.lateEntry(id, cid)) {
+            audit.lateEntry(id, user, repository.personName(id, pid), claim.amount(), date);
+        }
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
         sheet.set(after);

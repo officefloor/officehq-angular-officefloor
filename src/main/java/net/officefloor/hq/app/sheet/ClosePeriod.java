@@ -6,7 +6,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * Closes a period of the sheet, fixing its due-total as it is now, and publishes the sheet; refused when the sheet
- * has no such period or it is already closed. The sheet's row is locked first, so two users closing at once cannot
+ * has no such period or it is already closed. A soft-closed period is closed with its figures fixed afresh. The sheet's row is locked first, so two users closing at once cannot
  * both close it.
  */
 public class ClosePeriod {
@@ -22,8 +22,14 @@ public class ClosePeriod {
         if (!repository.allowed(id, "close", user)) {
             throw new InvalidPeriodException("Your role may not close a period");
         }
-        if (period.closed()) {
+        if (period.closed() && !period.soft()) {
             throw new InvalidPeriodException("Period " + period.name() + " is already closed");
+        }
+        if (period.soft()) {
+            // closing a soft-closed period fixes its figures afresh, from the live ones
+            repository.reopenPeriod(id, period.name());
+            current = repository.find(id);
+            period = current.periods().stream().filter(p -> p.name().equals(periodName)).findFirst().orElseThrow();
         }
         repository.closePeriod(id, period.name(), new java.math.BigDecimal(period.dueTotal()),
                 current.people());
