@@ -16,7 +16,16 @@ export interface Claim {
   note: string;
   /** Amount times the person's grade's rate / 100, rounded half up to two decimals; "n/a" without a rate. */
   due: string;
+  /** DRAFT when added; only OPEN and SETTLED claims count toward claimed, due-total and the totals. */
+  status: ClaimStatus;
 }
+
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+
+/** A change of a claim's status a person can ask for, and the status it moves the claim to. */
+export type ClaimAction = 'open' | 'settle' | 'void';
+
+const ACTION_STATUS: Record<ClaimAction, ClaimStatus> = { open: 'OPEN', settle: 'SETTLED', void: 'VOID' };
 
 /** A grade's rate on the sheet: a percent with two decimals. */
 export interface Rate {
@@ -141,6 +150,16 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}`, body, this.byUser()),
       'The claim could not be saved.',
+    );
+  }
+
+  /** Open, settle or void a claim of the active sheet. Rejects with a message and changes nothing when refused. */
+  async changeClaimStatus(claimId: number, action: ClaimAction): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}/status`,
+        { status: ACTION_STATUS[action] }, this.byUser()),
+      'The claim\'s status could not be changed.',
     );
   }
 

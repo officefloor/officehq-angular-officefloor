@@ -1,5 +1,5 @@
 import { Component, inject, input, signal } from '@angular/core';
-import { Claim, Person, Session } from '../../core/session';
+import { Claim, ClaimAction, Person, Session } from '../../core/session';
 
 // A person's claims, newest first, and the one form that adds a claim to them or, once a claim's
 // editor is opened, edits it.
@@ -45,10 +45,20 @@ import { Claim, Person, Session } from '../../core/session';
             <span data-testid="claim-date">{{ c.date }}</span>
             <span data-testid="claim-note">{{ c.note }}</span>
             <span>Due <span data-testid="claim-due">{{ c.due }}</span></span>
+            <span>Status <span data-testid="claim-status">{{ c.status }}</span></span>
+            <button type="button" data-testid="claim-open" (click)="act(c, 'open')"
+              [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
+            <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')"
+              [attr.aria-label]="'Settle claim of ' + c.amount + ' on ' + c.date">Settle</button>
+            <button type="button" data-testid="claim-void" (click)="act(c, 'void')"
+              [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
             <button type="button" data-testid="claim-edit" (click)="edit(c)"
               [attr.aria-label]="'Edit claim of ' + c.amount + ' on ' + c.date">Edit</button>
             @if (editingId() === c.id) {
               <button type="button" data-testid="claim-cancel" (click)="reset()">Cancel</button>
+            }
+            @if (rowErrors()[c.id]; as err) {
+              <p role="alert" data-testid="claim-error">{{ err }}</p>
             }
           </li>
         }
@@ -65,8 +75,28 @@ export class Claims {
   protected readonly date = signal('');
   protected readonly note = signal('');
   protected readonly error = signal<string | null>(null);
+  /** The error of the last refused status change on each claim, by claim id. */
+  protected readonly rowErrors = signal<Record<number, string>>({});
+
+  protected async act(c: Claim, action: ClaimAction): Promise<void> {
+    this.clearRowError(c.id);
+    try {
+      await this.session.changeClaimStatus(c.id, action);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [c.id]: message }));
+    }
+  }
+
+  private clearRowError(id: number): void {
+    this.rowErrors.update((errs) => {
+      const { [id]: _, ...rest } = errs;
+      return rest;
+    });
+  }
 
   protected edit(c: Claim): void {
+    this.clearRowError(c.id);
     this.editingId.set(c.id);
     this.amount.set(c.amount);
     this.date.set(c.date);

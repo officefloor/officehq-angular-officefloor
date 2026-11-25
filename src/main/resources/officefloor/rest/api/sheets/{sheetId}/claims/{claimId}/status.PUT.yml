@@ -1,0 +1,11 @@
+# Change a claim's status (open, settle or void). Validate the body first so an unknown status is a 400;
+# a change the claim's current status does not allow is a 409, a missing claim a 404.
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateClaimStatus
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyClaimStatus
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

@@ -4,7 +4,7 @@ import java.util.List;
 
 /**
  * A person kept on a sheet, as sent to the screen. {@code grade} is A, B or C; {@code claimed} is the
- * sum of their claims' amounts with two decimals; {@code dueTotal} is claimed times their grade's rate
+ * sum of their OPEN and SETTLED claims' amounts with two decimals; {@code dueTotal} is claimed times their grade's rate
  * divided by 100, rounded half up to two decimals, or "n/a" when the grade has no rate; {@code claims}
  * are listed newest first.
  */

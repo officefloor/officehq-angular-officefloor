@@ -3,7 +3,8 @@ package net.officefloor.hq.app.sheet;
 /**
  * A claim of a person, as sent to the screen: amount with two decimals, date as yyyy-MM-dd, note (may be
  * empty), and due: amount times the rate of the person's grade divided by 100, rounded half up to two
- * decimals, or "n/a" when the grade has no rate.
+ * decimals, or "n/a" when the grade has no rate (shown whatever the status), and status (DRAFT, OPEN,
+ * SETTLED or VOID).
  */
-public record Claim(long id, String amount, String date, String note, String due) {
+public record Claim(long id, String amount, String date, String note, String due, String status) {
 }

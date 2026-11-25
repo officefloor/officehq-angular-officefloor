@@ -1,0 +1,36 @@
+package net.officefloor.hq.app.sheet;
+
+import net.officefloor.plugin.variable.Out;
+import net.officefloor.plugin.variable.Val;
+import net.officefloor.web.HttpHeaderParameter;
+import org.springframework.web.bind.annotation.PathVariable;
+
+/** Moves a claim of the sheet to the validated status when its current status allows it, and publishes the sheet. */
+public class ApplyClaimStatus {
+    public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+            @Val ClaimStatus status, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit,
+            SheetRepository repository, Out<Sheet> sheet)
+            throws InvalidSheetIdException, ClaimNotFoundException, InvalidClaimStatusException {
+        String id = SheetIds.valid(sheetId);
+        long cid = Ids.parse(claimId);
+        ClaimStatus current = cid < 0 ? null : repository.claimStatus(id, cid);
+        if (current == null) {
+            throw new ClaimNotFoundException("No such claim on this sheet");
+        }
+        if (!repository.moveClaim(id, cid, status)) {
+            throw new InvalidClaimStatusException(refusal(current, status), true);
+        }
+        StoredClaim claim = repository.claim(id, cid);
+        audit.claimStatus(id, user, status, claim.person(), claim.amount(), claim.date());
+        sheet.set(repository.find(id));
+    }
+
+    private static String refusal(ClaimStatus current, ClaimStatus target) {
+        String verb = switch (target) {
+            case OPEN -> "opened";
+            case SETTLED -> "settled";
+            default -> "voided";
+        };
+        return "A " + current + " claim cannot be " + verb;
+    }
+}

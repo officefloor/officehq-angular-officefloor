@@ -85,7 +85,10 @@ public class SheetRepository {
         return amount.multiply(rate).divide(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 
-    /** The people of the sheet in the order they were added, each with their claims (newest first), claimed and dues. */
+    /**
+     * The people of the sheet in the order they were added, each with their claims (newest first), claimed and
+     * dues. Claimed and due-total count only OPEN and SETTLED claims.
+     */
     public List<Person> people(String sheetId, Map<String, BigDecimal> rates) {
         Map<Long, String> grades = new LinkedHashMap<>();
         jdbc.query("SELECT id, grade FROM person WHERE sheet_id = ?",
@@ -94,15 +97,18 @@ public class SheetRepository {
                 }, sheetId);
         Map<Long, List<Claim>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
-        jdbc.query("SELECT id, person_id, amount, claim_date, note FROM claim WHERE sheet_id = ? ORDER BY id DESC",
+        jdbc.query("SELECT id, person_id, amount, claim_date, note, status FROM claim WHERE sheet_id = ? ORDER BY id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     BigDecimal rate = rates.get(grades.get(pid));
+                    ClaimStatus status = ClaimStatus.valueOf(rs.getString("status"));
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
                             amount.toPlainString(), rs.getDate("claim_date").toLocalDate().toString(),
-                            rs.getString("note"), due(amount, rate)));
-                    claimed.merge(pid, amount, BigDecimal::add);
+                            rs.getString("note"), due(amount, rate), status.name()));
+                    if (status.counts()) {
+                        claimed.merge(pid, amount, BigDecimal::add);
+                    }
                 }, sheetId);
         return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id",
                 (rs, n) -> {
@@ -137,6 +143,39 @@ public class SheetRepository {
     public void addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note) {
         jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
                 sheetId, personId, amount, Date.valueOf(date), note);
+    }
+
+    /** The status of a claim of the sheet, or null when the sheet has no such claim. */
+    public ClaimStatus claimStatus(String sheetId, long claimId) {
+        List<String> s = jdbc.queryForList("SELECT status FROM claim WHERE id = ? AND sheet_id = ?", String.class,
+                claimId, sheetId);
+        return s.isEmpty() ? null : ClaimStatus.valueOf(s.get(0));
+    }
+
+    /** A claim of the sheet as stored, with its person's name. */
+    public StoredClaim claim(String sheetId, long claimId) {
+        return jdbc.queryForObject(
+                "SELECT p.name, c.amount, c.claim_date, c.status FROM claim c JOIN person p ON p.id = c.person_id"
+                        + " WHERE c.id = ? AND c.sheet_id = ?",
+                (rs, n) -> new StoredClaim(rs.getString("name"), rs.getBigDecimal("amount").setScale(2),
+                        rs.getDate("claim_date").toLocalDate(), ClaimStatus.valueOf(rs.getString("status"))),
+                claimId, sheetId);
+    }
+
+    /**
+     * Move a claim of the sheet to a status, only when its current status allows it (checked in the same
+     * update, so two users racing cannot both move it); false when not moved.
+     */
+    public boolean moveClaim(String sheetId, long claimId, ClaimStatus status) {
+        List<String> from = status.allowedFrom().stream().map(Enum::name).toList();
+        if (from.isEmpty()) {
+            return false;
+        }
+        String in = String.join(", ", java.util.Collections.nCopies(from.size(), "?"));
+        List<Object> args = new ArrayList<>(List.of(status.name(), claimId, sheetId));
+        args.addAll(from);
+        return jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status IN (" + in + ")",
+                args.toArray()) == 1;
     }
 
     /** Change a claim of the sheet; false when the sheet has no such claim. */

@@ -41,6 +41,18 @@ public class SheetAudit {
         record("CLAIM_EDITED", sheetId, user, claimFields(person, amount, date));
     }
 
+    /** CLAIM_OPENED, CLAIM_SETTLED or CLAIM_VOIDED, as the claim moves to that status. */
+    public void claimStatus(String sheetId, String user, ClaimStatus status, String person, BigDecimal amount,
+            LocalDate date) {
+        String event = switch (status) {
+            case OPEN -> "CLAIM_OPENED";
+            case SETTLED -> "CLAIM_SETTLED";
+            case VOID -> "CLAIM_VOIDED";
+            case DRAFT -> throw new IllegalArgumentException("A claim never moves back to DRAFT");
+        };
+        record(event, sheetId, user, claimFields(person, amount, date));
+    }
+
     private static String claimFields(String person, BigDecimal amount, LocalDate date) {
         return "person=" + person + " amount=" + amount.setScale(2).toPlainString() + " date=" + date;
     }
