@@ -4,7 +4,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { money } from '../claims/claims';
-import { People } from '../people/people';
+import { GRADES, People } from '../people/people';
 import { DueTotals } from './due-totals';
 
 /** The figures of the sheet's descendants added up, as the server reports them. */
@@ -16,7 +16,14 @@ interface DescendantFigures {
   ownPeople: number;
   ownDueTotal: string;
   ownOverdueTotal: string;
+  /** Over the whole tree (the sheet included): per grade, the due-totals of the people on it
+   *  (retired people left out) added up. */
+  gradeDueTotals?: Record<string, string>;
+  /** Over the whole tree (the sheet included): per status, how many claims have it. */
+  statusCounts?: Record<string, number>;
 }
+
+const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'] as const;
 
 /** Cents from a two-decimal amount. */
 function cents(v: string): number {
@@ -48,9 +55,26 @@ function cents(v: string): number {
           <dd data-testid="consolidated-overdue-total">{{ (money(overdueCents())) | fig }}</dd>
         </div>
       </dl>
+      <dl class="counters">
+        @for (g of byGrade(); track g.grade) {
+          <div>
+            <dt>Consolidated grade {{ g.grade }} due total</dt>
+            <dd [attr.data-testid]="'consolidated-grade-' + g.grade + '-due-total'">{{ (money(g.cents)) | fig }}</dd>
+          </div>
+        }
+      </dl>
+      <dl class="counters">
+        @for (s of byStatus(); track s.status) {
+          <div>
+            <dt>Consolidated {{ s.status }} claims</dt>
+            <dd [attr.data-testid]="'consolidated-status-' + s.status + '-count'">{{ s.count }}</dd>
+          </div>
+        }
+      </dl>
     </section>
   `,
   styles: `
+    .counters + .counters { margin-top: 0.4rem; }
     .counters { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin: 0; }
     .counters div { display: flex; gap: 0.4rem; }
     dt { font-weight: normal; }
@@ -69,6 +93,17 @@ export class ConsolidatedFigures {
   /** The sheet's own figures as the server reports them: shown while the screen views the sheet as
    *  of a date (the whole tree is then taken as it stood at the end of that day). */
   private readonly own = signal<{ people: number; due: number; overdue: number } | null>(null);
+
+  private readonly tree = signal<{ grades: Record<string, string>; statuses: Record<string, number> }>({ grades: {}, statuses: {} });
+
+  protected readonly byGrade = computed(() => {
+    const g = this.tree().grades;
+    return GRADES.map((grade) => ({ grade, cents: g[grade] ? cents(g[grade]) : 0 }));
+  });
+  protected readonly byStatus = computed(() => {
+    const st = this.tree().statuses;
+    return STATUSES.map((status) => ({ status, count: st[status] ?? 0 }));
+  });
 
   private readonly live = computed(() => !this.session.asOf());
 
@@ -93,6 +128,7 @@ export class ConsolidatedFigures {
     const seq = ++this.seq;
     this.descendants.set({ people: 0, due: 0, overdue: 0 });
     this.own.set(null);
+    this.tree.set({ grades: {}, statuses: {} });
     if (!sheet) return;
     try {
       const d = await firstValueFrom(
@@ -100,6 +136,7 @@ export class ConsolidatedFigures {
       );
       if (seq === this.seq) {
         this.descendants.set({ people: d.people, due: cents(d.dueTotal), overdue: cents(d.overdueTotal) });
+        this.tree.set({ grades: d.gradeDueTotals ?? {}, statuses: d.statusCounts ?? {} });
         this.own.set({ people: d.ownPeople, due: cents(d.ownDueTotal), overdue: cents(d.ownOverdueTotal) });
       }
     } catch {

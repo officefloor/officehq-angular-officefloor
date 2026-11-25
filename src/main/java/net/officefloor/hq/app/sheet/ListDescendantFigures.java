@@ -4,7 +4,11 @@ import java.math.BigDecimal;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import net.officefloor.hq.app.claim.Claim;
+import net.officefloor.hq.app.person.Person;
 import java.util.Set;
 import java.time.LocalDate;
 import net.officefloor.hq.app.statement.Rollup;
@@ -24,13 +28,18 @@ import org.springframework.web.bind.annotation.PathVariable;
 public class ListDescendantFigures {
     public void list(@PathVariable("sheetId") String sheetId,
             @RequestParam(value = "asOf", required = false) String asOf, JdbcTemplate jdbc, Rollup rollup,
-            SheetHistory history, ObjectResponse<DescendantFigures> response) {
+            SheetHistory history, net.officefloor.hq.app.person.PersonStore personStore,
+            net.officefloor.hq.app.claim.ClaimStore claimStore, SheetStore sheetStore, ObjectResponse<DescendantFigures> response) {
         LocalDate on = SheetHistory.asOfParam(asOf);
         String root = sheetId == null ? "" : sheetId.trim();
         Set<String> seen = new HashSet<>();
         seen.add(root);
         Deque<String> queue = new ArrayDeque<>();
         queue.add(root);
+        Map<String, BigDecimal> gradeCents = new LinkedHashMap<>();
+        for (String g : GRADES) gradeCents.put(g, BigDecimal.ZERO);
+        Map<String, Integer> statusCounts = new LinkedHashMap<>();
+        for (String st : STATUSES) statusCounts.put(st, 0);
         int sheets = 0;
         int people = 0;
         BigDecimal due = BigDecimal.ZERO;
@@ -44,6 +53,7 @@ public class ListDescendantFigures {
                 queue.add(child);
                 Rollup.Snapshot s = on == null ? rollup.snapshot(child) : rollup.snapshotAsOf(child, on, history);
                 sheets++;
+                breakdown(child, s, on, history, personStore, claimStore, sheetStore, gradeCents, statusCounts);
                 people += s.people().size();
                 due = due.add(new BigDecimal(s.dueTotal()));
                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
@@ -51,7 +61,46 @@ public class ListDescendantFigures {
         }
         // the sheet's own figures, as they stand now or as of the date asked for
         Rollup.Snapshot own = on == null ? rollup.snapshot(root) : rollup.snapshotAsOf(root, on, history);
+        breakdown(root, own, on, history, personStore, claimStore, sheetStore, gradeCents, statusCounts);
+        Map<String, String> gradeDue = new LinkedHashMap<>();
+        gradeCents.forEach((g, c) -> gradeDue.put(g, c.setScale(2).toPlainString()));
         response.send(new DescendantFigures(sheets, people, due.setScale(2).toPlainString(),
-                overdue.setScale(2).toPlainString(), own.people().size(), own.dueTotal(), own.overdueTotal()));
+                overdue.setScale(2).toPlainString(), own.people().size(), own.dueTotal(), own.overdueTotal(), gradeDue,
+                statusCounts));
+    }
+
+    private static final List<String> GRADES = List.of("A", "B", "C");
+    private static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
+
+    /** Adds one sheet's per-grade due-totals (people not retired, on their grade on the sheet's today)
+     *  and per-status claim counts into the tree's. */
+    private static void breakdown(String sheetId, Rollup.Snapshot snap, LocalDate on, SheetHistory history,
+            net.officefloor.hq.app.person.PersonStore personStore, net.officefloor.hq.app.claim.ClaimStore claimStore,
+            SheetStore sheetStore, Map<String, BigDecimal> gradeCents, Map<String, Integer> statusCounts) {
+        List<Person> people;
+        List<Claim> claims;
+        LocalDate today;
+        if (on == null) {
+            people = personStore.list(sheetId);
+            claims = claimStore.list(sheetId);
+            today = sheetStore.today(sheetId);
+        } else {
+            SheetHistory.State then = history.view(sheetId, on);
+            people = then.people();
+            claims = then.claims();
+            today = on;
+        }
+        String day = today == null ? null : today.toString();
+        for (Person p : people) {
+            if (p.retiredFrom() != null) continue;
+            String grade = p.grades() == null ? p.grade() : p.gradeOn(day);
+            if (!gradeCents.containsKey(grade)) continue;
+            Rollup.Figures f = snap.people().get(p.id());
+            if (f == null || "n/a".equals(f.dueTotal())) continue;
+            gradeCents.merge(grade, new BigDecimal(f.dueTotal()), BigDecimal::add);
+        }
+        for (Claim c : claims) {
+            if (statusCounts.containsKey(c.status())) statusCounts.merge(c.status(), 1, Integer::sum);
+        }
     }
 }
