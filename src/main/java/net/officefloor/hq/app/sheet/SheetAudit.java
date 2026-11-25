@@ -43,6 +43,19 @@ public class SheetAudit {
         record("PERSON_HELD", sheetId, user, "name=" + name + " from=" + from);
     }
 
+    public void personWatched(String sheetId, String user, String name) {
+        record("PERSON_WATCHED", sheetId, user, "name=" + name);
+    }
+
+    public void personUnwatched(String sheetId, String user, String name) {
+        record("PERSON_UNWATCHED", sheetId, user, "name=" + name);
+    }
+
+    /** NOTIFY: one per user watching the person whose claim was settled, approved or re-settled. */
+    public void notify(String sheetId, String user, String watcher, String person, String number) {
+        record("NOTIFY", sheetId, user, "user=" + watcher + " person=" + person + " number=" + number);
+    }
+
     /** RATE_SET; {@code from=} is added only when the rate has a from-date. */
     public void rateSet(String sheetId, String user, String grade, BigDecimal rate, LocalDate from, LocalDate to) {
         record("RATE_SET", sheetId, user, "grade=" + grade + " rate=" + rate.setScale(2).toPlainString()

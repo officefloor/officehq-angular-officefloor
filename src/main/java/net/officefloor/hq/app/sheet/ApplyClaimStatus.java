@@ -127,6 +127,9 @@ public class ApplyClaimStatus {
         String extra = due != null ? " due=" + due
                 : action.kind() == ClaimAction.Kind.REJECT ? " reason=" + action.reason() : "";
         audit.claimEvent(id, user, event, claim.person(), claim.amount(), claim.date(), number, extra);
+        if (target == ClaimStatus.SETTLED) {
+            notifyWatchers(id, cid, user, claim.person(), number, audit, repository);
+        }
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
         return after;
@@ -149,9 +152,18 @@ public class ApplyClaimStatus {
         StoredClaim claim = repository.claim(id, cid);
         audit.claimEvent(id, user, "CLAIM_RESETTLED", claim.person(), claim.amount(), claim.date(), claim.number(),
                 " old=" + (old == null ? SheetRepository.NA : old) + " new=" + figure);
+        notifyWatchers(id, cid, user, claim.person(), claim.number(), audit, repository);
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
         return after;
+    }
+
+    /** One NOTIFY line per user watching the claim's person, in the order they started watching. */
+    private static void notifyWatchers(String id, long cid, String user, String person, String number,
+            SheetAudit audit, SheetRepository repository) {
+        for (String watcher : repository.claimWatchers(id, cid)) {
+            audit.notify(id, user, watcher, person, number);
+        }
     }
 
     /** Refuses settling or approving a claim with no proofs whose due is above the proof threshold in force on its

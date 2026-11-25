@@ -82,7 +82,7 @@ public class SheetRepository {
                 policyDate(id) == null ? null : policyDate(id).toString(),
                 periodNumberingFrom(id) == null ? null : periodNumberingFrom(id).toString(),
                 cap == null ? null : cap.toPlainString(),
-                proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(id), graceDays(id));
+                proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(id), graceDays(id), watchers(id));
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -689,6 +689,41 @@ public class SheetRepository {
     public void addHold(String sheetId, long personId, LocalDate from, LocalDate to) {
         jdbc.update("INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)", sheetId,
                 personId, Date.valueOf(from), to == null ? null : Date.valueOf(to));
+    }
+
+    /** Whether the user (ignoring case) watches the person of the sheet. */
+    public boolean isWatching(String sheetId, long personId, String user) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person_watch WHERE sheet_id = ? AND person_id = ?"
+                + " AND user_key = LOWER(?)", Integer.class, sheetId, personId, user);
+        return n != null && n > 0;
+    }
+
+    public void watch(String sheetId, long personId, String user) {
+        jdbc.update("INSERT INTO person_watch (sheet_id, person_id, user_name) VALUES (?, ?, ?)", sheetId, personId,
+                user);
+    }
+
+    public void unwatch(String sheetId, long personId, String user) {
+        jdbc.update("DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ? AND user_key = LOWER(?)", sheetId,
+                personId, user);
+    }
+
+    /** The users watching each person of the sheet, by person id, in the order they started watching. */
+    public Map<Long, List<String>> watchers(String sheetId) {
+        Map<Long, List<String>> watchers = new java.util.LinkedHashMap<>();
+        jdbc.query("SELECT person_id, user_name FROM person_watch WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    watchers.computeIfAbsent(rs.getLong("person_id"), k -> new ArrayList<>())
+                            .add(rs.getString("user_name"));
+                }, sheetId);
+        return watchers;
+    }
+
+    /** The users watching the person a claim of the sheet belongs to, in the order they started watching. */
+    public List<String> claimWatchers(String sheetId, long claimId) {
+        return jdbc.queryForList("SELECT w.user_name FROM person_watch w JOIN claim c ON c.person_id = w.person_id"
+                + " AND c.sheet_id = w.sheet_id WHERE c.id = ? AND c.sheet_id = ? ORDER BY w.id", String.class,
+                claimId, sheetId);
     }
 
     public boolean personExists(String sheetId, long personId) {

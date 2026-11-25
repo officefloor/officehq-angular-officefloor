@@ -121,7 +121,7 @@ import { Claims } from './claims';
       @if (allPeople().length) {
         <table>
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">On hold</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Due by period</th><th scope="col">Overdue</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">On hold</th><th scope="col">Watched</th><th scope="col">Patrons</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of people(); track p.id) {
@@ -161,6 +161,14 @@ import { Claims } from './claims';
                       }
                     </ul>
                   }
+                </td>
+                <td>
+                  <span data-testid="person-watched">{{ session.isWatching(p.id) ? 'yes' : 'no' }}</span>
+                  <button type="button" data-testid="person-watch" (click)="watch(p)"
+                    [attr.aria-pressed]="session.isWatching(p.id)"
+                    [attr.aria-label]="(session.isWatching(p.id) ? 'Stop watching ' : 'Watch ') + p.name">
+                    {{ session.isWatching(p.id) ? 'Unwatch' : 'Watch' }}
+                  </button>
                 </td>
                 <td>
                   <span data-testid="person-patrons">{{ p.patrons.join(', ') }}</span>
@@ -236,7 +244,7 @@ import { Claims } from './claims';
   `,
 })
 export class People {
-  private readonly session = inject(Session);
+  protected readonly session = inject(Session);
   protected readonly grades = GRADES;
   protected readonly allPeople = computed(() => this.session.sheet()?.people ?? []);
   protected readonly showRetired = this.session.showRetired;
@@ -447,6 +455,16 @@ export class People {
       };
       this.holdFroms.update(drop);
       this.holdTos.update(drop);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));
+    }
+  }
+
+  protected async watch(p: Person): Promise<void> {
+    this.clearRowError(p.id);
+    try {
+      await this.session.toggleWatch(p.id);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.rowErrors.update((errs) => ({ ...errs, [p.id]: message }));

@@ -211,6 +211,9 @@ export interface Sheet {
   permissions?: Record<string, string>;
   /** The grace days (not dated); null when off. */
   graceDays?: number | null;
+  /** The users watching each person, by person id, in the order they started watching; a person no one watches is
+   *  left out. */
+  watchers?: Record<string, string[]>;
 }
 
 // Who is signed in and which sheet is active. Signing in is by name only (no password).
@@ -333,6 +336,22 @@ export class Session {
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/hold`, { from, to },
         this.byUser()),
       'The person could not be put on hold.',
+    );
+  }
+
+  /** Whether the signed-in user (ignoring case) watches a person of the active sheet. */
+  isWatching(personId: number): boolean {
+    const me = (this.user() ?? '').trim().toLowerCase();
+    const list = this.sheet()?.watchers?.[String(personId)] ?? [];
+    return !!me && list.some((u) => u.toLowerCase() === me);
+  }
+
+  /** Start or stop watching a person of the active sheet as the signed-in user. Rejects with a message when refused. */
+  async toggleWatch(personId: number): Promise<void> {
+    const sheet = this.requireSheet();
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/watch`, {}, this.byUser()),
+      'The watch could not be changed.',
     );
   }
 

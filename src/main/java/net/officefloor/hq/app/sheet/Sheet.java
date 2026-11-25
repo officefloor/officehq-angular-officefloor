@@ -21,12 +21,14 @@ import java.util.List;
  * two decimals, null for no cap; {@code proofThreshold} is the due above which a claim needs a proof to be
  * settled or approved, two decimals, null for none; {@code permissions} are the roles (comma separated) set for
  * each action of the permission matrix, by action (an action on its standing rule is left out); {@code graceDays}
- * is the grace days (not dated), null when off.
+ * is the grace days (not dated), null when off; {@code watchers} are the users watching each person, by person id,
+ * in the order they started watching (a person no one watches is left out).
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
         String dueTotal, List<Rate> rateHistory, List<Period> periods,
         List<Role> roles, String clerkLimit, String floor,
         int terms, java.util.Map<String, Integer> gradeTerms, int overdueCount, String overdueTotal, String latePct, String policyDate,
         String periodNumberingFrom, String cap, String proofThreshold,
-        java.util.Map<String, String> permissions, Integer graceDays) {
+        java.util.Map<String, String> permissions, Integer graceDays,
+        java.util.Map<Long, List<String>> watchers) {
 }
