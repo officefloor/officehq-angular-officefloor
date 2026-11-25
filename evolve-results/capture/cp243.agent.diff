@@ -1,0 +1,58 @@
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index 13dcace8..a82c24cd 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -1,6 +1,6 @@
+ import { Grades } from '../grades/grades';
+ import { SheetReads } from '../../core/sheet-reads';
+-import { FigPipe } from '../../core/locale';
++import { FigPipe, UserLocale, showFigure } from '../../core/locale';
+ import { csvField, downloadCsv } from '../../core/csv';
+ import { Component, computed, inject, signal } from '@angular/core';
+ import { HttpClient } from '@angular/common/http';
+@@ -321,6 +321,14 @@ import { Session, errorMessage } from '../../core/session';
+                 >
+                   Statement (CSV)
+                 </button>
++                <button
++                  type="button"
++                  data-testid="person-export"
++                  [attr.aria-label]="'Download row of ' + p.name + ' (CSV)'"
++                  (click)="exportPerson(p)"
++                >
++                  Row (CSV)
++                </button>
+                 <label>
+                   <span class="visually-hidden">Retire {{ p.name }} from</span>
+                   <input
+@@ -1558,6 +1566,30 @@ export class PeopleList {
+     downloadCsv(lines, 'claims.csv');
+   }
+ 
++  private readonly userLocale = inject(UserLocale);
++
++  /** Download the person's row as CSV: a cell,value header, then one line per cell (name, grade,
++   *  claimed, due-total, statement count, overdue total, hold, retired, aliases, score), each with
++   *  the value as the row shows it; taken once the sheet's reads have settled. */
++  protected async exportPerson(p: Person): Promise<void> {
++    await this.reads.settled();
++    const fig = (v: unknown) => showFigure(v, this.userLocale.locale());
++    const cells: [string, string][] = [
++      ['person-name', `${p.name} (${this.gradeToday(p)})`],
++      ['person-grade', this.gradeToday(p)],
++      ['person-claimed', fig(this.claimed(p.id))],
++      ['person-due-total', fig(this.dueTotal(p.id))],
++      ['person-statement-count', String(this.statements.byPerson().get(p.id)?.count ?? 0)],
++      ['person-overdue-total', fig(money(this.overdueOf(p.id).cents))],
++      ['person-hold', p.held ? 'yes' : 'no'],
++      ['person-retired', p.retiredFrom ? 'yes' : 'no'],
++      ['person-aliases', this.aliasNames(p)],
++      ['person-score', String(this.scoreOf(p.id))],
++    ];
++    const lines = ['cell,value', ...cells.map((c) => c.map(csvField).join(','))];
++    downloadCsv(lines, `person-${p.id}.csv`);
++  }
++
+   /** Download the person's last statement as CSV: each claim of theirs it binds, oldest first,
+    *  with number, date, amount, the bound figure as the claim shows it, and status. */
+   protected async exportStatement(p: Person): Promise<void> {
