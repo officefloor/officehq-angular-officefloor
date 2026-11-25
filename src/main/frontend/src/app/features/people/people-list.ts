@@ -1338,7 +1338,8 @@ export class PeopleList {
 
   /** Download everyone (retired included), in list order, as CSV: name, grade in force today,
    *  retired-from date or nothing, and due-total as shown; taken once the sheet's reads have
-   *  settled, so while an as-of date is set the figures are the as-of ones. */
+   *  settled, so while an as-of date is set the figures are the as-of ones, and while a
+   *  preview date is set they are the preview figures. */
   protected async exportCsv(): Promise<void> {
     await this.reads.settled();
     const lines = ['name,grade,retired-from,due-total'];
@@ -1354,7 +1355,8 @@ export class PeopleList {
 
   /** Download every claim as CSV: people in list order (retired included), each person's claims
    *  oldest first, with number, date, amount, due, status and period as the screen shows them;
-   *  taken once the sheet's reads have settled, so while an as-of date is set they are as of it. */
+   *  taken once the sheet's reads have settled, so while an as-of date is set they are as of it, and while a preview date is set
+   *  the due figures are the preview ones. */
   protected async exportClaims(): Promise<void> {
     await this.reads.settled();
     const lines = ['person,number,date,amount,due,status,period'];

@@ -43,7 +43,8 @@ export class PoolPanel {
 
   /** Download the pools as CSV, re-read first so cuts are current: one line per member, pools and
    *  members in the order added, a member pool as pool:<name>, the cut as shown (empty when none);
-   *  while an as-of date is set, the pools and cuts are those as of it. */
+   *  while an as-of date is set, the pools and cuts are those as of it, and while a preview date
+   *  is set, the cuts are the preview ones. */
   protected async exportCsv(): Promise<void> {
     await this.reads.settled();
     await this.pools.reload();
