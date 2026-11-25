@@ -1,0 +1,177 @@
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index e81a28dd..b646aff3 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -3,6 +3,8 @@ import { SheetReads } from '../../core/sheet-reads';
+ import { FigPipe } from '../../core/locale';
+ import { csvField, downloadCsv } from '../../core/csv';
+ import { Component, computed, inject, signal } from '@angular/core';
++import { HttpClient } from '@angular/common/http';
++import { firstValueFrom } from 'rxjs';
+ import { Claims, bound, money } from '../claims/claims';
+ import { PersonClaims } from '../claims/person-claims';
+ import { PersonForm } from './person-form';
+@@ -57,6 +59,7 @@ import { Session, errorMessage } from '../../core/session';
+         </select>
+       </label>
+       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
++      <button type="button" data-testid="export-tree" (click)="exportTree()">Export tree people (CSV)</button>
+       <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
+       <button type="button" data-testid="export-periods" (click)="exportPeriods()">Export period figures (CSV)</button>
+       <fieldset>
+@@ -1351,6 +1354,28 @@ export class PeopleList {
+     downloadCsv(lines, 'people.csv');
+   }
+ 
++  private readonly http = inject(HttpClient);
++
++  /** Download the people of the sheet's whole tree as CSV: this sheet first (list order, figures as
++   *  shown), then the tree's other sheets by sheet id, each in its list order, as the server reports. */
++  protected async exportTree(): Promise<void> {
++    await this.reads.settled();
++    const sheet = this.session.sheetId() ?? '';
++    const lines = ['sheet,name,grade,due-total'];
++    for (const p of this.people.list()) {
++      lines.push([sheet, p.name, this.gradeToday(p), this.dueTotal(p.id)].map(csvField).join(','));
++    }
++    const others = await firstValueFrom(
++      this.http.get<{ sheet: string; name: string; grade: string | null; dueTotal: string | null }[]>(
++        `/api/sheets/${encodeURIComponent(sheet)}/tree/people`,
++      ),
++    );
++    for (const o of others) {
++      lines.push([o.sheet, o.name, o.grade ?? '', o.dueTotal ?? 'n/a'].map(csvField).join(','));
++    }
++    downloadCsv(lines, 'tree-people.csv');
++  }
++
+   private readonly rates = inject(Rates);
+   private readonly settings = inject(Settings);
+   private readonly reads = inject(SheetReads);
+diff --git a/src/main/java/net/officefloor/hq/app/claim/WaiveClaim.java b/src/main/java/net/officefloor/hq/app/claim/WaiveClaim.java
+index 5fc4c294..9e1848da 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/WaiveClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/WaiveClaim.java
+@@ -4,6 +4,7 @@ import net.officefloor.hq.app.Audit;
+ import net.officefloor.hq.app.period.PeriodStore;
+ import net.officefloor.hq.app.settings.Role;
+ import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.statement.Rollup;
+ import net.officefloor.web.ObjectResponse;
+ import org.springframework.web.bind.annotation.PathVariable;
+ import org.springframework.web.bind.annotation.RequestBody;
+@@ -12,12 +13,13 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * POST /api/sheets/{sheetId}/claims/{claimId}/waive: a steward waives an OPEN or PENDING claim's late
+  * charge; the claim bears no late charge from then on, whatever its overdue state. Anyone else, a claim
+  * in any other status, a claim already waived or an archived sheet is refused and writes nothing; a
+- * claim in a closed period may still be waived (its period's fixed figures stay as closed). Writes CLAIM_WAIVED (the claim's fields).
++ * claim in a closed period may still be waived (its period's fixed figures stay as closed). Writes CLAIM_WAIVED (the claim's fields), then
++ * ROLLUP/TOTALS for the figures the waiver moved.
+  */
+ public class WaiveClaim {
+     public void waive(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+             @RequestBody ClaimLockRequest request, ClaimStore store, SettingsStore settings, PeriodStore periods,
+-            Audit audit, ObjectResponse<Claim> response) throws InvalidClaimException {
++            Audit audit, Rollup rollup, ObjectResponse<Claim> response) throws InvalidClaimException {
+         String sheet = sheetId == null ? "" : sheetId.trim();
+         String user = request == null || request.user() == null ? "" : request.user().trim();
+         if (user.isEmpty()) throw new InvalidClaimException("Sign in first.");
+@@ -30,9 +32,11 @@ public class WaiveClaim {
+         if (!"OPEN".equals(claim.status()) && !"PENDING".equals(claim.status()))
+             throw new InvalidClaimException("Only an open or pending claim's late charge can be waived.");
+         if (claim.waived()) throw new InvalidClaimException("This claim's late charge is already waived.");
++        Rollup.Snapshot before = rollup.snapshot(sheet);
+         if (!store.waive(sheet, id))
+             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
+         audit.change("CLAIM_WAIVED", sheet, user, claim.auditFields(store.personName(sheet, claim.personId())));
++        rollup.audit(sheet, user, before);
+         response.send(store.find(sheet, id));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ListTreePeople.java b/src/main/java/net/officefloor/hq/app/sheet/ListTreePeople.java
+new file mode 100644
+index 00000000..dd6acac7
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ListTreePeople.java
+@@ -0,0 +1,71 @@
++package net.officefloor.hq.app.sheet;
++
++import java.time.LocalDate;
++import java.util.ArrayDeque;
++import java.util.ArrayList;
++import java.util.Deque;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Set;
++import java.util.TreeSet;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonStore;
++import net.officefloor.hq.app.statement.Rollup;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * GET /api/sheets/{sheetId}/tree/people: the whole tree of the sheet is its topmost ancestor (walking
++ * up the parent links) and every sheet below it. Returns the people of the tree's other sheets (the
++ * sheet itself left out), the sheets by id and each sheet's people in list order, with the grade in
++ * force on that sheet's today and the due-total that sheet shows (null when n/a).
++ */
++public class ListTreePeople {
++
++    /** One person of a sheet of the tree. */
++    public record TreePerson(String sheet, String name, String grade, String dueTotal) {
++    }
++
++    public void list(@PathVariable("sheetId") String sheetId, JdbcTemplate jdbc, Rollup rollup,
++            PersonStore personStore, SheetStore sheetStore, ObjectResponse<List<TreePerson>> response) {
++        String self = sheetId == null ? "" : sheetId.trim();
++        // the root: walk up the parent links (stopping at a loop)
++        Set<String> up = new HashSet<>();
++        String root = self;
++        up.add(root);
++        while (true) {
++            List<String> p = jdbc.queryForList("SELECT parent_id FROM sheet WHERE id = ?", String.class, root);
++            String parent = p.isEmpty() ? null : p.get(0);
++            if (parent == null || parent.isBlank() || !up.add(parent)) break;
++            root = parent;
++        }
++        // every sheet below the root
++        Set<String> tree = new TreeSet<>();
++        tree.add(root);
++        Deque<String> queue = new ArrayDeque<>();
++        queue.add(root);
++        while (!queue.isEmpty()) {
++            String parent = queue.poll();
++            for (String child : jdbc.queryForList("SELECT id FROM sheet WHERE parent_id = ? ORDER BY id",
++                    String.class, parent))
++                if (tree.add(child)) queue.add(child);
++        }
++        tree.remove(self);
++        List<TreePerson> out = new ArrayList<>();
++        for (String s : tree) {
++            Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet WHERE id = ?", Integer.class, s);
++            if (n == null || n == 0) continue;
++            Rollup.Snapshot snap = rollup.snapshot(s);
++            LocalDate today = sheetStore.today(s);
++            String day = today == null ? null : today.toString();
++            for (Person p : personStore.list(s)) {
++                Rollup.Figures f = snap.people().get(p.id());
++                String due = f == null || "n/a".equals(f.dueTotal()) ? null : f.dueTotal();
++                String grade = p.grades() == null ? p.grade() : p.gradeOn(day);
++                out.add(new TreePerson(s, p.name(), grade, due));
++            }
++        }
++        response.send(out);
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tree/people.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tree/people.GET.yml
+new file mode 100644
+index 00000000..48f1367e
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/tree/people.GET.yml
+@@ -0,0 +1,4 @@
++# GET /api/sheets/{sheetId}/tree/people: the people of the other sheets of the sheet's whole tree, by sheet id.
++list:
++  class: net.officefloor.hq.app.sheet.ListTreePeople
++  govern: [ readonly-transaction ]
