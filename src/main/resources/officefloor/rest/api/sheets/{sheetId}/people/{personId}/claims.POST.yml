@@ -1,0 +1,10 @@
+# Add a claim to a person of a sheet. Validate the body first so a bad amount is a 400 before a missing person's 404.
+validate:
+  class: net.officefloor.hq.app.sheet.ValidateClaim
+  next: build
+build:
+  class: net.officefloor.hq.app.sheet.BuildClaim
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

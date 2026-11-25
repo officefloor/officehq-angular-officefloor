@@ -1,10 +1,12 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { GRADES, Person, Session } from '../../core/session';
+import { Claims } from './claims';
 
 // The people kept on the active sheet, in the order they were added, and the one form that adds a
 // person or, once a person's editor is opened, edits them.
 @Component({
   selector: 'app-people',
+  imports: [Claims],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -40,21 +42,24 @@ import { GRADES, Person, Session } from '../../core/session';
       @if (people().length) {
         <table>
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of people(); track p.id) {
               <tr [attr.data-testid]="'person-row-' + p.id">
                 <td data-testid="person-name">{{ p.name }}</td>
                 <td data-testid="person-grade">{{ p.grade }}</td>
+                <td data-testid="person-claimed">{{ p.claimed }}</td>
                 <td>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="edit(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
                 </td>
+                <td><app-claims [person]="p" /></td>
               </tr>
             }
           </tbody>
         </table>
+        <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
       } @else {
         <p data-testid="people-none">No people yet.</p>
       }
@@ -65,6 +70,7 @@ export class People {
   private readonly session = inject(Session);
   protected readonly grades = GRADES;
   protected readonly people = computed(() => this.session.sheet()?.people ?? []);
+  protected readonly claimedTotal = computed(() => this.session.sheet()?.claimedTotal ?? '0.00');
   private readonly sheetId = computed(() => this.session.sheet()?.id ?? null);
   /** The person whose editor is open; closed whenever another sheet is loaded. */
   protected readonly editingId = linkedSignal<string | null, number | null>({

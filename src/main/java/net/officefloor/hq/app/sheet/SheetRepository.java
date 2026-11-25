@@ -1,8 +1,12 @@
 package net.officefloor.hq.app.sheet;
 
+import java.math.BigDecimal;
 import java.sql.Date;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -31,17 +35,58 @@ public class SheetRepository {
     /** Load the sheet as stored, or null when it does not exist. */
     public Sheet find(String id) {
         LocalDate today = today(id);
-        return today == null ? null : new Sheet(id, today.toString(), people(id));
+        if (today == null) {
+            return null;
+        }
+        List<Person> people = people(id);
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        for (Person p : people) {
+            total = total.add(new BigDecimal(p.claimed()));
+        }
+        return new Sheet(id, today.toString(), people, total.toPlainString());
     }
 
     public void setToday(String id, LocalDate today) {
         jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id);
     }
 
-    /** The people of the sheet in the order they were added. */
+    /** The people of the sheet in the order they were added, each with their claims (newest first) and claimed. */
     public List<Person> people(String sheetId) {
+        Map<Long, List<Claim>> claims = new LinkedHashMap<>();
+        Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
+        jdbc.query("SELECT id, person_id, amount, claim_date, note FROM claim WHERE sheet_id = ? ORDER BY id DESC",
+                rs -> {
+                    long pid = rs.getLong("person_id");
+                    BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
+                    claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
+                            amount.toPlainString(), rs.getDate("claim_date").toLocalDate().toString(),
+                            rs.getString("note")));
+                    claimed.merge(pid, amount, BigDecimal::add);
+                }, sheetId);
         return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id",
-                (rs, n) -> new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade")), sheetId);
+                (rs, n) -> {
+                    long pid = rs.getLong("id");
+                    return new Person(pid, rs.getString("name"), rs.getString("grade"),
+                            claimed.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
+                            List.copyOf(claims.getOrDefault(pid, List.of())));
+                }, sheetId);
+    }
+
+    public boolean personExists(String sheetId, long personId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM person WHERE id = ? AND sheet_id = ?",
+                Integer.class, personId, sheetId);
+        return n != null && n > 0;
+    }
+
+    public void addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note) {
+        jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
+                sheetId, personId, amount, Date.valueOf(date), note);
+    }
+
+    /** Change a claim of the sheet; false when the sheet has no such claim. */
+    public boolean updateClaim(String sheetId, long claimId, BigDecimal amount, LocalDate date, String note) {
+        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
+                amount, Date.valueOf(date), note, claimId, sheetId) == 1;
     }
 
     /** Whether another person of the sheet (not {@code exceptId}) already has this name, ignoring case. */

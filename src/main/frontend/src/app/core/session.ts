@@ -6,10 +6,31 @@ export type Grade = 'A' | 'B' | 'C';
 
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
 
+export interface Claim {
+  id: number;
+  /** Two decimals, e.g. "2.50". */
+  amount: string;
+  /** yyyy-MM-dd. */
+  date: string;
+  /** May be empty. */
+  note: string;
+}
+
 export interface Person {
   id: number;
   name: string;
   grade: Grade;
+  /** The sum of the person's claims' amounts, two decimals. */
+  claimed: string;
+  /** The person's claims, newest first. */
+  claims: Claim[];
+}
+
+/** A claim's fields as typed: a blank date takes the sheet's today. */
+export interface ClaimInput {
+  amount: string;
+  date: string;
+  note: string;
 }
 
 export interface Sheet {
@@ -18,6 +39,8 @@ export interface Sheet {
   today: string;
   /** The people kept on the sheet, in the order they were added. */
   people: Person[];
+  /** Everyone's claimed added up, two decimals. */
+  claimedTotal: string;
 }
 
 // Who is signed in and which sheet is active. Signing in is by name only (no password).
@@ -87,6 +110,26 @@ export class Session {
     );
   }
 
+  /** Add a claim to a person of the active sheet. Rejects with a message and changes nothing when refused. */
+  async addClaim(personId: number, claim: ClaimInput): Promise<void> {
+    const sheet = this.requireSheet();
+    const body = checkClaim(claim);
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/claims`, body),
+      'The claim could not be added.',
+    );
+  }
+
+  /** Change a claim of the active sheet. Rejects with a message and changes nothing when refused. */
+  async updateClaim(claimId: number, claim: ClaimInput): Promise<void> {
+    const sheet = this.requireSheet();
+    const body = checkClaim(claim);
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}`, body),
+      'The claim could not be saved.',
+    );
+  }
+
   private requireSheet(): Sheet {
     const sheet = this.sheet();
     if (!sheet) throw new Error('Load a sheet first.');
@@ -106,6 +149,15 @@ export class Session {
 function checkPerson(name: string, grade: string): void {
   if (!name.trim()) throw new Error('Enter a name.');
   if (!(GRADES as readonly string[]).includes(grade)) throw new Error('Choose a grade of A, B or C.');
+}
+
+function checkClaim(claim: ClaimInput): ClaimInput {
+  const amount = claim.amount.trim();
+  const date = claim.date.trim();
+  if (!amount) throw new Error('Enter an amount.');
+  if (!/^\d+(\.\d{1,2})?$/.test(amount)) throw new Error('An amount must be 0.00 or more with at most two decimals.');
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Enter a date as yyyy-mm-dd.');
+  return { amount, date, note: claim.note.trim() };
 }
 
 function errorMessage(e: unknown, fallback: string): string {

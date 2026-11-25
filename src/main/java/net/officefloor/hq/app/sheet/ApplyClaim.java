@@ -1,0 +1,22 @@
+package net.officefloor.hq.app.sheet;
+
+import java.time.LocalDate;
+import net.officefloor.plugin.variable.Out;
+import net.officefloor.plugin.variable.Val;
+import org.springframework.web.bind.annotation.PathVariable;
+
+/** Stores the validated amount, date (blank: the sheet's today) and note on a claim of the sheet and publishes the sheet. */
+public class ApplyClaim {
+    public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+            @Val ValidClaim claim, SheetRepository repository, Out<Sheet> sheet)
+            throws InvalidSheetIdException, ClaimNotFoundException {
+        String id = SheetIds.valid(sheetId);
+        long cid = Ids.parse(claimId);
+        LocalDate today = repository.today(id);
+        if (today == null || cid < 0
+                || !repository.updateClaim(id, cid, claim.amount(), claim.date() == null ? today : claim.date(), claim.note())) {
+            throw new ClaimNotFoundException("No such claim on this sheet");
+        }
+        sheet.set(repository.find(id));
+    }
+}
