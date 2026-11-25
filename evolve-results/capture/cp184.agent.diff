@@ -1,0 +1,104 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 394d2827..1cdbdc36 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -131,6 +131,21 @@ export function counts(
+   return !heldOn(holds.get(c.personId), c.date);
+ }
+ 
++/** True when the claim counts toward claimed and the claimed-total: as {@link counts}, but a hold
++ *  (the claim's own or its person's) does not take it out; only the due figures leave the totals
++ *  while held. */
++export function countsClaimed(
++  c: Claim,
++  today: string | null,
++  retired: ReadonlyMap<number, string | null> = new Map(),
++): boolean {
++  if (c.status === 'SETTLED') return true;
++  if (!isOpen(c)) return false;
++  if (deferred(c, today)) return false;
++  if (bound(c)) return true;
++  return !retiredOn(retired.get(c.personId), today);
++}
++
+ /** The claim's status at the end of the given day (yyyy-mm-dd), as its status log records it: the
+  *  last status set on or before that day; null when the claim was added after it. A claim with no
+  *  log keeps its status now. */
+@@ -238,17 +253,16 @@ export class Claims {
+     return out;
+   });
+ 
+-  /** Each person's claimed, in cents (OPEN, PENDING and SETTLED claims only; corrections left out). */
++  /** Each person's claimed, in cents (OPEN, PENDING and SETTLED claims only, held ones included; corrections left out). */
+   readonly claimedCents = computed(() => {
+     const out = new Map<number, number>();
+-    const held = this.people.holdsById();
+     const today = this.session.today();
+-    for (const c of this.list()) if (!c.corrects && counts(c, held, today, this.people.retiredById())) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
++    for (const c of this.list()) if (!c.corrects && countsClaimed(c, today, this.people.retiredById())) out.set(c.personId, (out.get(c.personId) ?? 0) + toCents(c.amount));
+     return out;
+   });
+ 
+   readonly totalCents = computed(() =>
+-    this.list().reduce((n, c) => (!c.corrects && counts(c, this.people.holdsById(), this.session.today(), this.people.retiredById()) ? n + toCents(c.amount) : n), 0),
++    this.list().reduce((n, c) => (!c.corrects && countsClaimed(c, this.session.today(), this.people.retiredById()) ? n + toCents(c.amount) : n), 0),
+   );
+ 
+   constructor() {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/WaiveClaim.java b/src/main/java/net/officefloor/hq/app/claim/WaiveClaim.java
+index 0fb63345..5fc4c294 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/WaiveClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/WaiveClaim.java
+@@ -11,8 +11,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+ /**
+  * POST /api/sheets/{sheetId}/claims/{claimId}/waive: a steward waives an OPEN or PENDING claim's late
+  * charge; the claim bears no late charge from then on, whatever its overdue state. Anyone else, a claim
+- * in any other status, a claim already waived, a claim in a closed period or an archived sheet is
+- * refused and writes nothing. Writes CLAIM_WAIVED (the claim's fields).
++ * in any other status, a claim already waived or an archived sheet is refused and writes nothing; a
++ * claim in a closed period may still be waived (its period's fixed figures stay as closed). Writes CLAIM_WAIVED (the claim's fields).
+  */
+ public class WaiveClaim {
+     public void waive(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
+@@ -30,7 +30,6 @@ public class WaiveClaim {
+         if (!"OPEN".equals(claim.status()) && !"PENDING".equals(claim.status()))
+             throw new InvalidClaimException("Only an open or pending claim's late charge can be waived.");
+         if (claim.waived()) throw new InvalidClaimException("This claim's late charge is already waived.");
+-        ClaimGuard.notClosed(periods, sheet, claim);
+         if (!store.waive(sheet, id))
+             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
+         audit.change("CLAIM_WAIVED", sheet, user, claim.auditFields(store.personName(sheet, claim.personId())));
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index adc78f01..4369b76c 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -89,9 +89,10 @@ public class Rollup {
+             boolean figured = false;
+             long overdue = 0;
+             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
+-                if (!counts(c, p, today)) continue;
++                // a hold leaves a claim in claimed; only its due leaves the totals while held
+                 // claimed leaves out corrections; their due still counts
+-                if (c.corrects() == null) claimed += Dues.cents(c.amount());
++                if (c.corrects() == null && countsClaimed(c, p, today)) claimed += Dues.cents(c.amount());
++                if (!counts(c, p, today)) continue;
+                 Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
+                 if (cents != null && overdue(c, p.gradeOn(c.date()), dated, today)) overdue += cents;
+                 if (cents == null) continue;
+@@ -249,6 +250,16 @@ public class Rollup {
+         return !p.heldOn(c.date());
+     }
+ 
++    /** True when the claim counts toward claimed and the claimed-total: as {@link #counts}, but a hold
++     *  (the claim's own or its person's) does not take it out. */
++    static boolean countsClaimed(Claim c, Person p, LocalDate today) {
++        if ("SETTLED".equals(c.status())) return true;
++        if (!"OPEN".equals(c.status()) && !"PENDING".equals(c.status())) return false;
++        if (c.deferredOn(today)) return false;
++        if (Dues.bound(c)) return true;
++        return p == null || !p.retiredOn(today);
++    }
++
+     /** Record the figures that moved since {@code before}; nothing when none did. */
+     public void audit(String sheetId, String user, Snapshot before) {
+         Snapshot after = snapshot(sheetId);
