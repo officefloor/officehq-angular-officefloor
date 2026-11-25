@@ -17,6 +17,8 @@ import { Periods, fiscalYearOf } from './periods';
         <input id="period-form-from" data-testid="period-form-from" type="date" [value]="from()" (input)="from.set(value($event)); error.set('')" />
         <label for="period-form-to">To</label>
         <input id="period-form-to" data-testid="period-form-to" type="date" [value]="to()" (input)="to.set(value($event)); error.set('')" />
+        <label for="period-form-cap">Open-claim cap per person (blank for none)</label>
+        <input id="period-form-cap" data-testid="period-form-cap" type="text" inputmode="numeric" [value]="cap()" (input)="cap.set(value($event)); error.set('')" />
         <button type="submit" data-testid="period-form-submit" [disabled]="busy()">Add period</button>
         @if (error()) {
           <p role="alert" data-testid="period-form-error">{{ error() }}</p>
@@ -50,6 +52,7 @@ import { Periods, fiscalYearOf } from './periods';
             <th scope="col">Due total</th>
             <th scope="col">Closed</th>
             <th scope="col">Fiscal year</th>
+            <th scope="col">Cap</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
@@ -62,6 +65,7 @@ import { Periods, fiscalYearOf } from './periods';
               <td data-testid="period-due-total">{{ dueTotals.periodShown(p) }}</td>
               <td data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</td>
               <td data-testid="period-fy">{{ fiscalYear(p.from) }}</td>
+              <td data-testid="period-cap">{{ p.cap ?? '' }}</td>
               <td>
                 @if (!p.closed) {
                   <button
@@ -111,6 +115,7 @@ export class PeriodPanel {
   protected readonly name = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
+  protected readonly cap = signal('');
   protected readonly error = signal('');
   protected readonly busy = signal(false);
   protected readonly genFrom = signal('');
@@ -230,10 +235,16 @@ export class PeriodPanel {
       this.error.set('The from-date must be on or before the to-date.');
       return;
     }
+    const cap = this.cap().trim();
+    if (cap && (!/^\d+$/.test(cap) || Number(cap) < 1)) {
+      this.error.set('Enter a cap as a whole number of at least 1, or leave it blank.');
+      return;
+    }
     this.busy.set(true);
     try {
-      await this.periods.add(name, from, to);
+      await this.periods.add(name, from, to, cap);
       this.name.set('');
+      this.cap.set('');
       this.from.set('');
       this.to.set('');
     } catch (err) {

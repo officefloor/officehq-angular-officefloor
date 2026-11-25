@@ -168,6 +168,14 @@ public class ClaimStore {
                 Date.valueOf(to), id, sheetId, status, Date.valueOf(from)) == 1;
     }
 
+    /** How many OPEN or PENDING claims the person has whose due-by falls between the dates (inclusive). */
+    public int openOrPendingBetween(String sheetId, long personId, java.time.LocalDate from, java.time.LocalDate to) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ?"
+                + " AND status IN ('OPEN', 'PENDING') AND due_by >= ? AND due_by <= ?", Integer.class, sheetId, personId,
+                Date.valueOf(from), Date.valueOf(to));
+        return n == null ? 0 : n;
+    }
+
     /** Open a DRAFT claim, recording who opened it; false when it is no longer a draft. */
     public boolean open(String sheetId, long id, String user) {
         return jdbc.update("UPDATE claim SET status = 'OPEN', opened_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'",

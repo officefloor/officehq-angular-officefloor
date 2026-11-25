@@ -62,8 +62,8 @@ public class SheetCloner {
 
         Map<Long, Long> people = copyPeople(from, to);
         copyPools(from, to, people);
-        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, added_by, added_at)"
-                + " SELECT ?, name, from_date, to_date, added_by, added_at FROM period WHERE sheet_id = ? ORDER BY id",
+        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, added_by, added_at, claim_cap)"
+                + " SELECT ?, name, from_date, to_date, added_by, added_at, claim_cap FROM period WHERE sheet_id = ? ORDER BY id",
                 to, from);
         return copyClaims(from, to, people);
     }

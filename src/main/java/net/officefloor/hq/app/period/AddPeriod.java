@@ -19,8 +19,12 @@ public class AddPeriod {
         if (roles.viewer(sheet, in.user())) throw new InvalidPeriodException(Role.VIEWER_REFUSED);
         if (roles.archived(sheet)) throw new InvalidPeriodException(Role.ARCHIVED_REFUSED);
         Period saved = store.add(sheet, in);
-        audit.change("PERIOD_ADDED", sheet, in.user(), "period=" + saved.name(), "from=" + saved.from(),
-                "to=" + saved.to());
+        if (saved.cap() == null)
+            audit.change("PERIOD_ADDED", sheet, in.user(), "period=" + saved.name(), "from=" + saved.from(),
+                    "to=" + saved.to());
+        else
+            audit.change("PERIOD_ADDED", sheet, in.user(), "period=" + saved.name(), "from=" + saved.from(),
+                    "to=" + saved.to(), "cap=" + saved.cap());
         response.send(saved);
     }
 }

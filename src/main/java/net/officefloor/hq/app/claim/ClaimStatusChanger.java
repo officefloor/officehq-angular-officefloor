@@ -52,6 +52,7 @@ final class ClaimStatusChanger {
                 permitted(sheet, user, "open", "open a claim", settings);
                 if (!"DRAFT".equals(from)) throw new InvalidClaimException("Only a draft claim can be opened.");
                 needsNote(sheet, claim, settings, rollup);
+                withinCap(sheet, claim, store, periods);
                 to = "OPEN";
                 event = "CLAIM_OPENED";
             }
@@ -233,6 +234,19 @@ final class ClaimStatusChanger {
         Long due = rollup.settleCents(sheet, claim);
         if (due != null && due > threshold)
             throw new InvalidClaimException("The claim's due is above the proof threshold; add a proof first.");
+    }
+
+    /** Refuse opening a claim in a period (the one holding its due-by) with a cap while its person already has
+     *  that many OPEN or PENDING claims in the period. */
+    private static void withinCap(String sheet, Claim claim, ClaimStore store, PeriodStore periods)
+            throws InvalidClaimException {
+        net.officefloor.hq.app.period.Period period = periods.on(sheet, LocalDate.parse(claim.dueBy()));
+        if (period == null || period.cap() == null) return;
+        int held = store.openOrPendingBetween(sheet, claim.personId(), LocalDate.parse(period.from()),
+                LocalDate.parse(period.to()));
+        if (held >= period.cap())
+            throw new InvalidClaimException("The person already has " + held + " open or pending claims in period "
+                    + period.name() + ", its cap.");
     }
 
     /** Refuse opening a claim with an empty note while its due is above the note threshold in force

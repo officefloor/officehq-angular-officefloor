@@ -26,7 +26,7 @@ public class PeriodStore {
     private static final RowMapper<Row> ROW = (rs, i) -> new Row(rs.getLong("id"), new Period(rs.getString("name"),
             rs.getDate("from_date").toLocalDate().toString(), rs.getDate("to_date").toLocalDate().toString(),
             rs.getBoolean("closed"), money(rs.getObject("closed_cents", Long.class)), Map.of(),
-            rs.getBoolean("soft")));
+            rs.getBoolean("soft"), rs.getObject("claim_cap", Integer.class)));
 
     /** The periods with each closed one's per-person due-totals filled in. */
     private List<Period> withPeople(List<Row> rows) {
@@ -39,7 +39,7 @@ public class PeriodStore {
                         rs -> {
                             people.put(rs.getLong("person_id"), money(rs.getLong("cents")));
                         }, r.id());
-                p = new Period(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), people, p.soft());
+                p = new Period(p.name(), p.from(), p.to(), p.closed(), p.closedTotal(), people, p.soft(), p.cap());
             }
             out.add(p);
         }
@@ -54,13 +54,13 @@ public class PeriodStore {
 
     /** The sheet's periods, by from-date. */
     public List<Period> list(String sheetId) {
-        return withPeople(jdbc.query("SELECT id, name, from_date, to_date, closed, closed_cents, soft FROM period"
+        return withPeople(jdbc.query("SELECT id, name, from_date, to_date, closed, closed_cents, soft, claim_cap FROM period"
                 + " WHERE sheet_id = ? ORDER BY from_date, id", ROW, sheetId));
     }
 
     /** The named period of the sheet; null when none. */
     public Period find(String sheetId, String name) {
-        List<Period> found = withPeople(jdbc.query("SELECT id, name, from_date, to_date, closed, closed_cents, soft"
+        List<Period> found = withPeople(jdbc.query("SELECT id, name, from_date, to_date, closed, closed_cents, soft, claim_cap"
                 + " FROM period WHERE sheet_id = ? AND name = ?", ROW, sheetId, name));
         return found.isEmpty() ? null : found.get(0);
     }
@@ -106,6 +106,14 @@ public class PeriodStore {
         return found.isEmpty() ? null : found.get(0);
     }
 
+    /** The period whose dates contain the date; null when none does. */
+    public Period on(String sheetId, LocalDate date) {
+        List<Period> found = withPeople(jdbc.query("SELECT id, name, from_date, to_date, closed, closed_cents, soft, claim_cap"
+                + " FROM period WHERE sheet_id = ? AND from_date <= ? AND to_date >= ?", ROW, sheetId, Date.valueOf(date),
+                Date.valueOf(date)));
+        return found.isEmpty() ? null : found.get(0);
+    }
+
     /** The name of the period whose dates contain the date; null when none does. */
     public String nameOn(String sheetId, LocalDate date) {
         List<String> found = jdbc.queryForList("SELECT name FROM period WHERE sheet_id = ?"
@@ -124,9 +132,9 @@ public class PeriodStore {
                 String.class, sheetId, Date.valueOf(in.to()), Date.valueOf(in.from()));
         if (!overlapping.isEmpty())
             throw new InvalidPeriodException("The dates overlap period " + overlapping.get(0) + ".");
-        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, added_by) VALUES (?, ?, ?, ?, ?)",
-                sheetId, in.name(), Date.valueOf(in.from()), Date.valueOf(in.to()), in.user());
-        return new Period(in.name(), in.from().toString(), in.to().toString(), false, null, Map.of(), false);
+        jdbc.update("INSERT INTO period (sheet_id, name, from_date, to_date, added_by, claim_cap) VALUES (?, ?, ?, ?, ?, ?)",
+                sheetId, in.name(), Date.valueOf(in.from()), Date.valueOf(in.to()), in.user(), in.cap());
+        return new Period(in.name(), in.from().toString(), in.to().toString(), false, null, Map.of(), false, in.cap());
     }
 
     /** Add one period per month from the first to the last month (each its first to last day,

@@ -16,6 +16,8 @@ export interface Period {
   closedPeople: Record<string, string>;
   /** Soft-closed: its figures are fixed while its claims can still change. */
   soft: boolean;
+  /** The most OPEN or PENDING claims a person may have in the period; null when none. */
+  cap: number | null;
 }
 
 /** Whether a period's figures are fixed: closed or soft-closed. */
@@ -69,11 +71,11 @@ export class Periods {
     }
   }
 
-  async add(name: string, from: string, to: string): Promise<void> {
+  async add(name: string, from: string, to: string, cap = ''): Promise<void> {
     const sheet = this.session.sheetId();
     if (!sheet) throw new Error('No sheet loaded.');
     const p = await firstValueFrom(
-      this.http.post<Period>(this.url(sheet), { name, from, to, user: this.session.user() ?? '' }),
+      this.http.post<Period>(this.url(sheet), { name, from, to, cap, user: this.session.user() ?? '' }),
     );
     this.put(sheet, p);
   }
