@@ -1,0 +1,390 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 84c29274..bc87a5d3 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -26,6 +26,10 @@ export interface Claim {
+   stated: boolean;
+   /** The name of the sheet's period whose dates contain the claim's date; null when none does. */
+   period: string | null;
++  /** The claim's date plus the sheet's terms (yyyy-MM-dd). */
++  dueBy: string;
++  /** OPEN with its due-by before the sheet's today. */
++  overdue: boolean;
+ }
+ 
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+@@ -86,6 +90,10 @@ export interface Person {
+   retiredFrom: string | null;
+   /** On hold: their OPEN claims count in no live total (claimed, due-total, the sheet's or a period's); SETTLED ones still do. */
+   held: boolean;
++  /** How many of the person's counting claims are overdue. */
++  overdueCount: number;
++  /** The dues of those overdue claims added up (n/a skipped), two decimals. */
++  overdueTotal: string;
+ }
+ 
+ /** A save refused because someone else saved the same record meanwhile; the active sheet has been re-read. */
+@@ -120,6 +128,12 @@ export interface Sheet {
+   clerkLimit: string | null;
+   /** The least a claim's live due is, two decimals (1.00 unless changed). */
+   floor: string;
++  /** Days after its date a claim is due by (14 unless changed). */
++  terms: number;
++  /** Everyone's overdue count added up. */
++  overdueCount: number;
++  /** Everyone's overdue-total added up, two decimals. */
++  overdueTotal: string;
+ }
+ 
+ // Who is signed in and which sheet is active. Signing in is by name only (no password).
+@@ -367,6 +381,18 @@ export class Session {
+     );
+   }
+ 
++  /** Set the active sheet's terms: the days after its date a claim is due by. Rejects with a message when refused. */
++  async setTerms(value: string): Promise<void> {
++    const sheet = this.requireSheet();
++    const v = value.trim();
++    if (!/^\d{1,4}$/.test(v)) throw new Error('Terms must be a whole number of days, 0 to 9999.');
++    await this.putSheet(
++      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'terms', value: v },
++        this.byUser()),
++      'The setting could not be saved.',
++    );
++  }
++
+   /** Request options naming the signed-in user, who is recorded as making the change. */
+   private byUser(): { headers: Record<string, string> } {
+     return { headers: { 'X-User': this.user() ?? '' } };
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index 73497083..40f536d3 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -46,6 +46,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
+             <span data-testid="claim-date">{{ c.date }}</span>
+             <span data-testid="claim-note">{{ c.note }}</span>
+             <span>Due <span data-testid="claim-due">{{ c.due }}</span></span>
++            <span>Due by <span data-testid="claim-due-by">{{ c.dueBy }}</span></span>
++            <span>Overdue <span data-testid="claim-overdue">{{ c.overdue ? 'yes' : 'no' }}</span></span>
+             <span>Opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span></span>
+             <span>Period <span data-testid="claim-period">{{ c.period ?? '' }}</span></span>
+             <span>Stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span></span>
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 657ef2b0..75dd54b6 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -73,7 +73,7 @@ import { Claims } from './claims';
+       @if (allPeople().length) {
+         <table>
+           <thead>
+-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">On hold</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
++            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col">Overdue</th><th scope="col">Statements</th><th scope="col">Retired</th><th scope="col">On hold</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
+           </thead>
+           <tbody>
+             @for (p of people(); track p.id) {
+@@ -82,6 +82,10 @@ import { Claims } from './claims';
+                 <td data-testid="person-grade">{{ p.grade }}</td>
+                 <td data-testid="person-claimed">{{ p.claimed }}</td>
+                 <td data-testid="person-due-total">{{ p.dueTotal }}</td>
++                <td>
++                  <span data-testid="person-overdue-count">{{ p.overdueCount }}</span>
++                  <span> totalling <span data-testid="person-overdue-total">{{ p.overdueTotal }}</span></span>
++                </td>
+                 <td>
+                   <span data-testid="person-statement-count">{{ p.statementCount }}</span>
+                   <span> last: <span data-testid="person-stated-total">{{ p.statedTotal ?? '' }}</span></span>
+@@ -120,6 +124,8 @@ import { Claims } from './claims';
+         </table>
+         <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
+         <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
++        <p>Overdue: <strong data-testid="rollup-overdue-count">{{ overdueCount() }}</strong>
++          totalling <strong data-testid="rollup-overdue-total">{{ overdueTotal() }}</strong></p>
+       } @else {
+         <p data-testid="people-none">No people yet.</p>
+       }
+@@ -136,6 +142,8 @@ export class People {
+     this.showRetired() ? this.allPeople() : this.allPeople().filter((p) => !p.retired));
+   protected readonly claimedTotal = computed(() => this.session.sheet()?.claimedTotal ?? '0.00');
+   protected readonly dueTotal = computed(() => this.session.sheet()?.dueTotal ?? '0.00');
++  protected readonly overdueCount = computed(() => this.session.sheet()?.overdueCount ?? 0);
++  protected readonly overdueTotal = computed(() => this.session.sheet()?.overdueTotal ?? '0.00');
+   private readonly sheetId = computed(() => this.session.sheet()?.id ?? null);
+   /** The person whose editor is open; closed whenever another sheet is loaded. */
+   protected readonly editingId = linkedSignal<string | null, number | null>({
+diff --git a/src/main/frontend/src/app/features/settings/settings.ts b/src/main/frontend/src/app/features/settings/settings.ts
+index eedb1273..586a7765 100644
+--- a/src/main/frontend/src/app/features/settings/settings.ts
++++ b/src/main/frontend/src/app/features/settings/settings.ts
+@@ -1,7 +1,7 @@
+ import { Component, computed, inject, signal } from '@angular/core';
+ import { Session } from '../../core/session';
+ 
+-// The sheet's settings: the clerk limit, the floor, and the roles assigned to user names (clerk by default, or steward).
++// The sheet's settings: the clerk limit, the floor, the terms, and the roles assigned to user names (clerk by default, or steward).
+ @Component({
+   selector: 'app-settings',
+   template: `
+@@ -24,6 +24,14 @@ import { Session } from '../../core/session';
+           [value]="floorInput()"
+           (input)="floorInput.set($any($event.target).value); floorDirty = true; settingsError.set(null)"
+         />
++        <label for="setting-terms">Terms (days a claim is due by)</label>
++        <input
++          id="setting-terms"
++          data-testid="setting-terms"
++          inputmode="numeric"
++          [value]="termsInput()"
++          (input)="termsInput.set($any($event.target).value); termsDirty = true; settingsError.set(null)"
++        />
+         <button type="submit" data-testid="settings-save">Save settings</button>
+         @if (settingsError(); as err) {
+           <p role="alert" data-testid="settings-error">{{ err }}</p>
+@@ -31,6 +39,7 @@ import { Session } from '../../core/session';
+       </form>
+       <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{{ clerkLimit() }}</strong></p>
+       <p>Floor in force: <strong data-testid="setting-floor-current">{{ floor() }}</strong></p>
++      <p>Terms in force: <strong data-testid="setting-terms-current">{{ terms() }}</strong></p>
+ 
+       <h3>Roles</h3>
+       <form (submit)="saveRole($event)" aria-label="Set role">
+@@ -80,6 +89,9 @@ export class Settings {
+   protected readonly roles = computed(() => this.session.sheet()?.roles ?? []);
+   protected readonly clerkLimit = computed(() => this.session.sheet()?.clerkLimit ?? '');
+   protected readonly floor = computed(() => this.session.sheet()?.floor ?? '');
++  protected readonly terms = computed(() => this.session.sheet()?.terms?.toString() ?? '');
++  protected readonly termsInput = signal('');
++  protected termsDirty = false;
+   protected readonly limit = signal('');
+   protected readonly floorInput = signal('');
+   /** Which settings were edited since the last save: only those are saved. */
+@@ -100,7 +112,8 @@ export class Settings {
+     try {
+       // only the settings edited since the last save are saved; with none edited, the clerk limit is
+       const saveFloor = this.floorDirty;
+-      const saveLimit = this.limitDirty || !saveFloor;
++      const saveTerms = this.termsDirty;
++      const saveLimit = this.limitDirty || (!saveFloor && !saveTerms);
+       if (saveLimit) {
+         await this.session.setClerkLimit(this.limit());
+         this.limitDirty = false;
+@@ -109,6 +122,10 @@ export class Settings {
+         await this.session.setFloor(this.floorInput());
+         this.floorDirty = false;
+       }
++      if (saveTerms) {
++        await this.session.setTerms(this.termsInput());
++        this.termsDirty = false;
++      }
+     } catch (e) {
+       this.settingsError.set(e instanceof Error ? e.message : String(e));
+     } finally {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java b/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java
+index 80928903..f40e4e48 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplySetting.java
+@@ -16,6 +16,8 @@ public class ApplySetting {
+         Sheet before = repository.find(id);
+         if (ValidateSetting.FLOOR.equals(setting.key())) {
+             repository.setFloor(id, setting.value());
++        } else if (ValidateSetting.TERMS.equals(setting.key())) {
++            repository.setTerms(id, setting.value().intValueExact());
+         } else {
+             repository.setClerkLimit(id, setting.value());
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Claim.java b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+index 9d60367f..db0b6ca3 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+@@ -8,8 +8,9 @@ package net.officefloor.hq.app.sheet;
+  * SETTLED or VOID), number: given when opened, null for a draft (a voided claim keeps the one it had), and openedBy: the user who
+  * opened it, null when it was never opened (or opened before this was recorded); stated: bound by the person's last
+  * statement to the due it had then (shown and totalled instead of the live due; a settled claim's fixed due wins);
+- * period: the name of the sheet's period whose dates contain the claim's date, null when none does.
++ * period: the name of the sheet's period whose dates contain the claim's date, null when none does; dueBy: its date
++ * plus the sheet's terms (yyyy-MM-dd); overdue: OPEN with its due-by before the sheet's today.
+  */
+ public record Claim(long id, String amount, String date, String note, String due, String status, Integer number, String openedBy,
+-        boolean stated, String period) {
++        boolean stated, String period, String dueBy, boolean overdue) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Person.java b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+index 07d6366c..b0ab236a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Person.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+@@ -11,9 +11,11 @@ import java.util.List;
+  * many statements were taken, {@code statedTotal} and {@code statementDate} the last one's due-total and date (null
+  * with none); {@code retired} is whether a retirement date is set (whatever the date), {@code retiredFrom}
+  * that date (null when not retired); {@code held} is whether they are on hold: while held, their OPEN claims count in
+- * neither claimed nor due-total (nor any sheet or period total); their SETTLED claims still count.
++ * neither claimed nor due-total (nor any sheet or period total); their SETTLED claims still count; {@code overdueCount}
++ * and {@code overdueTotal} are how many of their counting claims are overdue and those claims' dues added up (n/a
++ * skipped), two decimals.
+  */
+ public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
+         int statementCount, String statedTotal, String statementDate,
+-        boolean retired, String retiredFrom, boolean held) {
++        boolean retired, String retiredFrom, boolean held, int overdueCount, String overdueTotal) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SettingRequest.java b/src/main/java/net/officefloor/hq/app/sheet/SettingRequest.java
+index 26d924d7..5e1a2780 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SettingRequest.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SettingRequest.java
+@@ -1,5 +1,5 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** Body of changing a sheet setting: its key (clerk-limit) and value (blank: no value). */
++/** Body of changing a sheet setting: its key (clerk-limit, floor or terms) and value (blank: no value). */
+ public record SettingRequest(String key, String value) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+index 5fccc799..8995b24c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Sheet.java
+@@ -11,9 +11,11 @@ import java.util.List;
+  * (a rate with no from-date first); {@code periods} are the sheet's periods in from-date order, each with its due-total;
+  * {@code roles} are the roles assigned on the sheet, by user name (a name not listed is a clerk); {@code clerkLimit}
+  * is the most a clerk may settle a claim's due at, two decimals, null for no limit; {@code floor} is the least a claim's live due
+- * is, two decimals.
++ * is, two decimals; {@code terms} is the number of days after its date a claim is due by (14 unless changed);
++ * {@code overdueCount} and {@code overdueTotal} are everyone's overdue count and overdue-total added up.
+  */
+ public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
+         String dueTotal, List<Rate> rateHistory, List<Period> periods,
+-        List<Role> roles, String clerkLimit, String floor) {
++        List<Role> roles, String clerkLimit, String floor,
++        int terms, int overdueCount, String overdueTotal) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 954e690c..c8f530e6 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -46,7 +46,11 @@ public class SheetRepository {
+         List<Person> people = people(id, rates, today, stored);
+         BigDecimal total = BigDecimal.ZERO.setScale(2);
+         BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
++        int overdueCount = 0;
++        BigDecimal overdueTotal = BigDecimal.ZERO.setScale(2);
+         for (Person p : people) {
++            overdueCount += p.overdueCount();
++            overdueTotal = overdueTotal.add(new BigDecimal(p.overdueTotal()));
+             total = total.add(new BigDecimal(p.claimed()));
+             if (!NA.equals(p.dueTotal())) {
+                 dueTotal = dueTotal.add(new BigDecimal(p.dueTotal()));
+@@ -68,7 +72,8 @@ public class SheetRepository {
+         }
+         return new Sheet(id, today.toString(), people, total.toPlainString(), rates.current(today),
+                 dueTotal.toPlainString(), rates.all(), periods, roles(id),
+-                clerkLimit(id) == null ? null : clerkLimit(id).toPlainString(), floor(id).toPlainString());
++                clerkLimit(id) == null ? null : clerkLimit(id).toPlainString(), floor(id).toPlainString(),
++                terms(id), overdueCount, overdueTotal.toPlainString());
+     }
+ 
+     /** The roles assigned on the sheet, by user name. */
+@@ -105,6 +110,18 @@ public class SheetRepository {
+         return l.isEmpty() || l.get(0) == null ? DEFAULT_FLOOR : l.get(0).setScale(2);
+     }
+ 
++    /** The sheet's terms: the days after its date a claim is due by (14 unless changed). */
++    public int terms(String sheetId) {
++        List<Integer> t = jdbc.queryForList("SELECT terms FROM sheet WHERE id = ?", Integer.class, sheetId);
++        return t.isEmpty() || t.get(0) == null ? DEFAULT_TERMS : t.get(0);
++    }
++
++    public static final int DEFAULT_TERMS = 14;
++
++    public void setTerms(String sheetId, int terms) {
++        jdbc.update("UPDATE sheet SET terms = ? WHERE id = ?", terms, sheetId);
++    }
++
+     public static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
+ 
+     public void setFloor(String sheetId, BigDecimal floor) {
+@@ -248,7 +265,10 @@ public class SheetRepository {
+         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
+         Map<Long, BigDecimal> dueSums = new LinkedHashMap<>();
+         Set<Long> frozen = new HashSet<>();
++        Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
++        Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
+         BigDecimal floor = floor(sheetId);
++        int terms = terms(sheetId);
+         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
+                 + " stated_due FROM claim"
+                 + " WHERE sheet_id = ? ORDER BY id DESC",
+@@ -264,12 +284,14 @@ public class SheetRepository {
+                     BigDecimal statedDue = rs.getBigDecimal("stated_due");
+                     BigDecimal bound = fixed != null ? fixed : stated && statedDue != null ? statedDue.setScale(2) : null;
+                     String due = bound != null ? bound.toPlainString() : stated ? NA : due(amount, rate, floor);
++                    LocalDate dueBy = date.plusDays(terms);
++                    boolean overdue = status == ClaimStatus.OPEN && dueBy.isBefore(today);
+                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
+                             amount.toPlainString(), date.toString(),
+                             rs.getString("note"), due,
+                             status.name(), (Integer) rs.getObject("number"), rs.getString("opened_by"), stated,
+                             periods.stream().filter(p -> p.contains(date)).map(StoredPeriod::name).findFirst()
+-                                    .orElse(null)));
++                                    .orElse(null), dueBy.toString(), overdue));
+                     if (counts(status, held.contains(pid))) {
+                         claimed.merge(pid, amount, BigDecimal::add);
+                         if (!NA.equals(due)) {
+@@ -278,6 +300,12 @@ public class SheetRepository {
+                         if (bound != null) {
+                             frozen.add(pid);
+                         }
++                        if (overdue) {
++                            overdueCounts.merge(pid, 1, Integer::sum);
++                            if (!NA.equals(due)) {
++                                overdueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
++                            }
++                        }
+                     }
+                 }, sheetId);
+         return jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
+@@ -295,7 +323,8 @@ public class SheetRepository {
+                             rs.getInt("statement_count"), rs.getString("statement_total"),
+                             statementDate == null ? null : statementDate.toLocalDate().toString(),
+                             retiredFrom != null, retiredFrom == null ? null : retiredFrom.toLocalDate().toString(),
+-                            rs.getBoolean("held"));
++                            rs.getBoolean("held"), overdueCounts.getOrDefault(pid, 0),
++                            overdueSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString());
+                 }, sheetId);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
+index 41779e0c..4d1c1fc8 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateSetting.java
+@@ -6,16 +6,25 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+  * Validates a setting change: the key is clerk-limit, its value blank (no limit) or 0 or more with at most two
+- * decimals; or floor, its value 0 or more with at most two decimals (never blank).
++ * decimals; or floor, its value 0 or more with at most two decimals (never blank); or terms, a whole number of days
++ * (0 to 9999, never blank).
+  */
+ public class ValidateSetting {
+     public static final String CLERK_LIMIT = "clerk-limit";
+     public static final String FLOOR = "floor";
++    public static final String TERMS = "terms";
+ 
+     public void validate(@RequestBody SettingRequest request, Out<ValidSetting> setting)
+             throws InvalidSettingException {
+         String key = request == null || request.key() == null ? "" : request.key().trim();
+         String text = request == null || request.value() == null ? "" : request.value().trim();
++        if (TERMS.equals(key)) {
++            if (!text.matches("\\d{1,4}")) {
++                throw new InvalidSettingException("Terms must be a whole number of days, 0 to 9999");
++            }
++            setting.set(new ValidSetting(key, new BigDecimal(Integer.parseInt(text))));
++            return;
++        }
+         if (FLOOR.equals(key)) {
+             if (!text.matches("\\d+(\\.\\d{1,2})?")) {
+                 throw new InvalidSettingException("A floor must be 0.00 or more with at most two decimals");
+diff --git a/src/main/resources/db/migration/V20__terms.sql b/src/main/resources/db/migration/V20__terms.sql
+new file mode 100644
+index 00000000..fef0ba84
+--- /dev/null
++++ b/src/main/resources/db/migration/V20__terms.sql
+@@ -0,0 +1,2 @@
++-- The sheet's terms: the number of days after a claim's date that it is due by. Starts at 14.
++ALTER TABLE sheet ADD COLUMN terms INT NOT NULL DEFAULT 14;
