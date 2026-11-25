@@ -279,7 +279,7 @@ final class ClaimStatusChanger {
         return saved;
     }
 
-    /** The sequence an opening claim is numbered in: null for the sheet-wide one; while period
+    /** The sequence an opening claim is numbered in: null for the sheet-wide one (per fiscal year); while period
      *  numbering is on (its from-date set and on or before the sheet's today) the name of the period
      *  holding the claim's date, or "" when none does. */
     static String numberingSequence(String sheet, Claim claim, PeriodStore periods, SettingsStore settings) {

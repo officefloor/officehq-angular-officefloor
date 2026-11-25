@@ -210,24 +210,36 @@ public class ClaimStore {
     }
 
     /**
-     * Give an opened claim its number and return it. With {@code period} null it is the sheet's next
-     * sheet-wide number; otherwise the next in that period's own sequence, "<period>-<n>" (pass "" for
+     * Give an opened claim its number and return it. With {@code period} null it is the next
+     * sheet-wide number of the claim's fiscal year, "FY<yyyy>-<n>"; otherwise the next in that period's own sequence, "<period>-<n>" (pass "" for
      * a claim in no period: "X-<n>", in a sequence of its own). The counter row is updated first, so concurrent openings on one
      * sheet queue on its lock and each gets its own.
      */
     public synchronized String number(String sheetId, long id, String period) {
         String number;
         if (period == null) {
-            // The sheets of a tree share one sheet-wide sequence: each sheet's counter holds the last
-            // number it gave, so the next is one past the highest counter anywhere in the tree.
+            // Sheet-wide numbers restart each fiscal year: "FY<yyyy>-<n>", the fiscal year being the one
+            // (by this sheet's fiscal start month) holding the date that places the claim in a period.
+            // The sheets of a tree share each fiscal year's sequence: each sheet's counter ("FY:<yyyy>")
+            // holds the last number it gave, so the next is one past the highest anywhere in the tree.
+            java.time.LocalDate placed = jdbc.queryForObject("SELECT due_by FROM claim WHERE id = ? AND sheet_id = ?",
+                    java.sql.Date.class, id, sheetId).toLocalDate();
+            List<Integer> months = jdbc.queryForList("SELECT fiscal_start_month FROM sheet WHERE id = ?",
+                    Integer.class, sheetId);
+            int startMonth = months.isEmpty() || months.get(0) == null || months.get(0) < 1 || months.get(0) > 12
+                    ? 1 : months.get(0);
+            int fiscalYear = placed.getMonthValue() >= startMonth ? placed.getYear() : placed.getYear() - 1;
+            String key = "FY:" + fiscalYear;
             long last = 0;
             for (String s : treeOf(sheetId)) {
-                List<Long> found = jdbc.queryForList("SELECT claims_numbered FROM sheet WHERE id = ?", Long.class, s);
+                List<Long> found = jdbc.queryForList("SELECT last_n FROM claim_number_seq WHERE sheet_id = ? AND seq_key = ?",
+                        Long.class, s, key);
                 if (!found.isEmpty() && found.get(0) != null) last = Math.max(last, found.get(0));
             }
             long n = last + 1;
-            jdbc.update("UPDATE sheet SET claims_numbered = ? WHERE id = ?", n, sheetId);
-            number = String.valueOf(n);
+            if (jdbc.update("UPDATE claim_number_seq SET last_n = ? WHERE sheet_id = ? AND seq_key = ?", n, sheetId, key) == 0)
+                jdbc.update("INSERT INTO claim_number_seq (sheet_id, seq_key, last_n) VALUES (?, ?, ?)", sheetId, key, n);
+            number = "FY" + fiscalYear + "-" + n;
         } else {
             String key = period.isEmpty() ? "" : "P:" + period;
             String prefix = period.isEmpty() ? "X" : period;
