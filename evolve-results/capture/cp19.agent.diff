@@ -1,0 +1,242 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index b6e798a4..99a4db5d 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -204,6 +204,22 @@ export class Session {
+     );
+   }
+ 
++  /**
++   * Quick-add a DRAFT claim of `amount`, dated the sheet's today with an empty note, to the person named `name`,
++   * adding them with grade A when not on the sheet. One change: rejects with a message and changes nothing when
++   * refused.
++   */
++  async quickAdd(name: string, amount: string): Promise<void> {
++    const sheet = this.requireSheet();
++    checkPerson(name, 'A');
++    const body = checkClaim({ amount, date: '', note: '' });
++    await this.putSheet(
++      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/quick-add`,
++        { name: name.trim(), amount: body.amount }, this.byUser()),
++      'The claim could not be added.',
++    );
++  }
++
+   /** Change a claim of the active sheet. Rejects with a message and changes nothing when refused. */
+   async updateClaim(claimId: number, claim: ClaimInput): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/people/people.ts b/src/main/frontend/src/app/features/people/people.ts
+index 7dc59146..e04cf8d7 100644
+--- a/src/main/frontend/src/app/features/people/people.ts
++++ b/src/main/frontend/src/app/features/people/people.ts
+@@ -39,6 +39,27 @@ import { Claims } from './claims';
+           <p role="alert" data-testid="person-form-error">{{ err }}</p>
+         }
+       </form>
++      <form (submit)="quickAdd($event)" aria-label="Quick-add a claim">
++        <label for="quick-name">Name</label>
++        <input
++          id="quick-name"
++          data-testid="quick-name"
++          [value]="quickName()"
++          (input)="quickName.set($any($event.target).value); quickError.set(null)"
++        />
++        <label for="quick-amount">Amount</label>
++        <input
++          id="quick-amount"
++          data-testid="quick-amount"
++          inputmode="decimal"
++          [value]="quickAmount()"
++          (input)="quickAmount.set($any($event.target).value); quickError.set(null)"
++        />
++        <button type="submit" data-testid="quick-submit">Quick-add claim</button>
++        @if (quickError(); as err) {
++          <p role="alert" data-testid="quick-error">{{ err }}</p>
++        }
++      </form>
+       @if (people().length) {
+         <table>
+           <thead>
+@@ -98,6 +119,28 @@ export class People {
+   /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
+   private busy = false;
+ 
++  protected readonly quickName = signal('');
++  protected readonly quickAmount = signal('');
++  protected readonly quickError = signal<string | null>(null);
++  /** A quick-add is waiting for its answer; a second submit meanwhile is ignored. */
++  private quickBusy = false;
++
++  protected async quickAdd(event: Event): Promise<void> {
++    event.preventDefault();
++    if (this.quickBusy) return;
++    this.quickBusy = true;
++    this.quickError.set(null);
++    try {
++      await this.session.quickAdd(this.quickName(), this.quickAmount());
++      this.quickName.set('');
++      this.quickAmount.set('');
++    } catch (e) {
++      this.quickError.set(e instanceof Error ? e.message : String(e));
++    } finally {
++      this.quickBusy = false;
++    }
++  }
++
+   /** The error of the last refused action on each person's row, by person id. */
+   protected readonly rowErrors = signal<Record<number, string>>({});
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BuildQuickAdd.java b/src/main/java/net/officefloor/hq/app/sheet/BuildQuickAdd.java
+new file mode 100644
+index 00000000..479db368
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/BuildQuickAdd.java
+@@ -0,0 +1,50 @@
++package net.officefloor.hq.app.sheet;
++
++import java.time.LocalDate;
++import net.officefloor.plugin.variable.Out;
++import net.officefloor.plugin.variable.Val;
++import org.springframework.dao.DuplicateKeyException;
++import org.springframework.web.bind.annotation.PathVariable;
++import net.officefloor.web.HttpHeaderParameter;
++
++/**
++ * Adds a DRAFT claim of the validated amount, dated the sheet's today with an empty note, to the person of the sheet
++ * with the given name (ignoring case), first adding that person with grade A when the sheet has none. One change:
++ * every check is made before anything is stored, and the audit is written only once all of it is stored.
++ */
++public class BuildQuickAdd {
++    private static final String GRADE = "A";
++
++    public void build(@PathVariable("sheetId") String sheetId, @Val ValidQuickAdd quickAdd,
++            @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
++            Out<Sheet> sheet) throws InvalidSheetIdException, InvalidPersonException, ClosedPeriodException {
++        String id = SheetIds.valid(sheetId);
++        repository.ensure(id);
++        repository.lockSheet(id); // two quick-adds of one new name at once add the person once
++        Sheet before = repository.find(id);
++        LocalDate today = repository.today(id);
++        repository.checkOpenPeriod(id, today);
++        Long pid = repository.personIdByName(id, quickAdd.name());
++        Sheet mid = before;
++        boolean added = pid == null;
++        if (added) {
++            try {
++                repository.addPerson(id, quickAdd.name(), GRADE);
++            } catch (DuplicateKeyException e) {
++                throw new InvalidPersonException("That name is already in use on this sheet");
++            }
++            pid = repository.personIdByName(id, quickAdd.name());
++            mid = repository.find(id);
++        }
++        repository.addClaim(id, pid, quickAdd.amount(), today, "");
++        String name = repository.personName(id, pid);
++        Sheet after = repository.find(id);
++        if (added) {
++            audit.personAdded(id, user, name, GRADE);
++            audit.rollup(id, user, before, mid);
++        }
++        audit.claimAdded(id, user, name, quickAdd.amount(), today);
++        audit.rollup(id, user, mid, after);
++        sheet.set(after);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/QuickAddRequest.java b/src/main/java/net/officefloor/hq/app/sheet/QuickAddRequest.java
+new file mode 100644
+index 00000000..4930db59
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/QuickAddRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.sheet;
++
++/** Body of a quick-add: the name of the person (added with grade A when not on the sheet) and the claim's amount. */
++public record QuickAddRequest(String name, String amount) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index b31a18ed..dd26a94c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -337,6 +337,13 @@ public class SheetRepository {
+         return n != null && n > 0;
+     }
+ 
++    /** The id of the person of the sheet with this name, ignoring case; null when none has it. */
++    public Long personIdByName(String sheetId, String name) {
++        List<Long> ids = jdbc.queryForList("SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?)",
++                Long.class, sheetId, name);
++        return ids.isEmpty() ? null : ids.get(0);
++    }
++
+     public void addPerson(String sheetId, String name, String grade) {
+         jdbc.update("INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)", sheetId, name, grade);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidQuickAdd.java b/src/main/java/net/officefloor/hq/app/sheet/ValidQuickAdd.java
+new file mode 100644
+index 00000000..83d80920
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidQuickAdd.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.sheet;
++
++import java.math.BigDecimal;
++
++/** A validated quick-add: the trimmed name and the amount with two decimals. */
++public record ValidQuickAdd(String name, BigDecimal amount) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateQuickAdd.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateQuickAdd.java
+new file mode 100644
+index 00000000..1346c22e
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateQuickAdd.java
+@@ -0,0 +1,33 @@
++package net.officefloor.hq.app.sheet;
++
++import java.math.BigDecimal;
++import java.util.regex.Pattern;
++import net.officefloor.plugin.variable.Out;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * Validates a quick-add by the rules of the person and claim forms: a name is required (trimmed, at most 200
++ * characters) and the amount is required, a number 0.00 or more with at most two decimals.
++ */
++public class ValidateQuickAdd {
++    private static final Pattern AMOUNT = Pattern.compile("\\d{1,12}(\\.\\d{1,2})?");
++
++    public void validate(@RequestBody QuickAddRequest request, Out<ValidQuickAdd> quickAdd)
++            throws InvalidPersonException, InvalidClaimException {
++        String name = request == null || request.name() == null ? "" : request.name().trim();
++        String amount = request == null || request.amount() == null ? "" : request.amount().trim();
++        if (name.isEmpty()) {
++            throw new InvalidPersonException("Enter a name");
++        }
++        if (name.length() > 200) {
++            throw new InvalidPersonException("A name must be at most 200 characters");
++        }
++        if (amount.isEmpty()) {
++            throw new InvalidClaimException("Enter an amount");
++        }
++        if (!AMOUNT.matcher(amount).matches()) {
++            throw new InvalidClaimException("An amount must be 0.00 or more with at most two decimals");
++        }
++        quickAdd.set(new ValidQuickAdd(name, new BigDecimal(amount).setScale(2)));
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml
+new file mode 100644
+index 00000000..bef5a6a1
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/quick-add.POST.yml
+@@ -0,0 +1,11 @@
++# Quick-add a DRAFT claim by person name, adding the person (grade A) when not on the sheet. Validate the body
++# first; the build is one transaction, so a refused claim leaves no new person behind.
++validate:
++  class: net.officefloor.hq.app.sheet.ValidateQuickAdd
++  next: build
++build:
++  class: net.officefloor.hq.app.sheet.BuildQuickAdd
++  govern: [ transaction ]
++  next: respond
++respond:
++  class: net.officefloor.hq.app.sheet.RespondWithSheet
