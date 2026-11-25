@@ -1,0 +1,3 @@
+# GET /api/sheets/{sheetId}/activity: per user and event in the sheet's audit lines, "<user> <EVENT> <count>", sorted by user then event.
+count:
+  class: net.officefloor.hq.app.audit.CountActivity

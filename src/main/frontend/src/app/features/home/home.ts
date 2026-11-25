@@ -16,6 +16,7 @@ import { SheetHeader } from '../summary/sheet-header';
 import { StewardDashboard } from '../summary/steward-dashboard';
 import { ConsolidatedFigures } from '../summary/consolidated-figures';
 import { AuditPanel } from '../audit/audit-panel';
+import { ActivityPanel } from '../audit/activity-panel';
 import { TemplatePanel } from '../claims/template-panel';
 import { PoolPanel } from '../pools/pool-panel';
 import { CrewPanel } from '../crews/crew-panel';
@@ -25,7 +26,7 @@ import { TreeSearch } from '../search/tree-search';
 // The one screen: sign in by name, then choose a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [LocalePicker, SheetHeader, StewardDashboard, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, CrewPanel, NotePanel, PeopleList, SummaryPanel, AuditPanel],
+  imports: [LocalePicker, SheetHeader, StewardDashboard, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, CrewPanel, NotePanel, PeopleList, SummaryPanel, AuditPanel, ActivityPanel],
   template: `
     <app-sheet-header />
     <app-steward-dashboard />
@@ -50,6 +51,7 @@ import { TreeSearch } from '../search/tree-search';
         <app-people-list />
         <app-summary-panel />
         <app-audit-panel />
+        <app-activity-panel />
       }
     } @else {
       <app-sign-in />
