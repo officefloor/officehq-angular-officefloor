@@ -18,8 +18,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 /**
  * POST /api/sheets/{sheetId}/grades/merge: a steward merges one grade into another. Every person whose grade in force on
- * the sheet's today is the merged grade is given the other from the sheet's today, in list order, each exactly as the
- * person form would edit them (PERSON_EDITED and the rollup lines). The same grade twice, an unknown grade, or a user
+ * the sheet's today is the merged grade is given the other from the sheet's today, in list order,
+ * each exactly as the person form would edit them (PERSON_EDITED and the rollup lines); then, the merge being
+ * retroactive, every grade record of theirs on the merged grade, whatever its date, becomes the other. The same grade twice, an unknown grade, or a user
  * who is not a steward is refused, writing nothing. Writes GRADE_MERGED first, and after the people's lines the
  * rollup lines of the merge as a whole.
  */
@@ -57,6 +58,9 @@ public class MergeGrade {
                 rollup.audit(sheet, user, before);
                 changed.add(saved);
             }
+            // the merge is retroactive: every grade record of a moved person on the merged grade
+            // becomes the other, so all their claims, whatever their date, use the other grade
+            for (Person p : changed) people.regradeAll(sheet, p.id(), from, into, user);
             // then the figures the merge as a whole moved
             rollup.audit(sheet, user, beforeMerge);
             response.send(new GradeMerged(changed.size(), changed));

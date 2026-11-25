@@ -232,6 +232,14 @@ public class PersonStore {
                 treeNames(sheetId));
     }
 
+    /** A retroactive grade merge: every grade record of the person on {@code from}, whatever its
+     *  date, becomes {@code into} (and the first grade they were given too); returns how many changed. */
+    public int regradeAll(String sheetId, long id, String from, String into, String user) {
+        jdbc.update("UPDATE person SET grade = ? WHERE sheet_id = ? AND id = ? AND grade = ?", into, sheetId, id, from);
+        return jdbc.update("UPDATE person_grade SET grade = ?, set_by = ?, set_at = CURRENT_TIMESTAMP"
+                + " WHERE sheet_id = ? AND person_id = ? AND grade = ?", into, user, sheetId, id, from);
+    }
+
     /** Record the person's grade from {@code from} (null: from the beginning of time), replacing the
      *  one recorded from the same date. */
     private void recordGrade(String sheetId, long id, String grade, java.time.LocalDate from, String user) {
