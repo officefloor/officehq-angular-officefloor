@@ -1,0 +1,104 @@
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index ab5169dd..7bb26cad 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -4,7 +4,7 @@ import { Rates, claimDueCents, lateFrom } from '../rates/rates';
+ import { Settings } from '../settings/settings';
+ import { People, Person, gradeOn } from '../people/people';
+ import { Periods, periodOf } from '../periods/periods';
+-import { Claim, ClaimAction, Claims, deferred, money, overdue } from './claims';
++import { Claim, ClaimAction, Claims, money, overdue } from './claims';
+ import { VoidReasons } from '../settings/void-reasons';
+ import { Templates } from './templates';
+ 
+@@ -670,9 +670,11 @@ export class PersonClaims {
+     }
+   }
+ 
+-  /** True when the claim is OPEN and deferred until after the sheet's today. */
++  /** True when the claim was last deferred until a date after the sheet's today (whatever its
++   *  status now); only an OPEN one is held out of the totals (see `deferred` in claims.ts). */
+   protected isDeferred(c: Claim): boolean {
+-    return deferred(c, this.session.today());
++    const today = this.session.today();
++    return c.deferredUntil !== null && today !== null && today < c.deferredUntil;
+   }
+ 
+   protected readonly voidReasons = inject(VoidReasons);
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index ff2a043f..0c730db3 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -38,6 +38,15 @@ import { Session, errorMessage } from '../../core/session';
+         />
+         Show retired
+       </label>
++      <label>
++        Sort by
++        <select data-testid="sort-by" [value]="sortKey()" (change)="sortKey.set(sortValue($event))">
++          <option value="added">Added</option>
++          <option value="name">Name</option>
++          <option value="grade">Grade</option>
++          <option value="due-total">Due-total</option>
++        </select>
++      </label>
+       <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
+       <button type="button" data-testid="export-claims" (click)="exportClaims()">Export claims (CSV)</button>
+       <table data-testid="people-list">
+@@ -587,9 +596,18 @@ export class PeopleList {
+   }
+ 
+   /** The people listed: retired people only when "show retired" is on. Totals count everyone. */
+-  protected readonly shown = computed(() =>
+-    this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retiredFrom),
+-  );
++  protected readonly shown = computed(() => {
++    const listed = this.people.showRetired() ? this.people.list() : this.people.list().filter((p) => !p.retiredFrom);
++    return sortPeople(listed, this.sortKey(), (p) => this.gradeToday(p), (id) => this.dueTotals().get(id));
++  });
++
++  /** How this user's screen orders the list; only what is shown changes, never the list order. */
++  protected readonly sortKey = signal<SortKey>('added');
++
++  protected sortValue(e: Event): SortKey {
++    const v = (e.target as HTMLSelectElement).value;
++    return v === 'name' || v === 'grade' || v === 'due-total' ? v : 'added';
++  }
+ 
+   protected checked(e: Event): boolean {
+     return (e.target as HTMLInputElement).checked;
+@@ -1023,3 +1041,34 @@ function downloadCsv(lines: string[], fileName: string): void {
+ function csvField(v: string): string {
+   return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+ }
++
++type SortKey = 'added' | 'name' | 'grade' | 'due-total';
++
++/** The people in the order of the key; equal keys keep list order (the sort is stable). Names
++ *  compare trimmed and lower-cased; a due-total of n/a goes last. */
++function sortPeople(
++  list: Person[],
++  key: SortKey,
++  grade: (p: Person) => string,
++  due: (id: number) => number | null | undefined,
++): Person[] {
++  if (key === 'added') return list;
++  const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
++  const out = [...list];
++  if (key === 'name') {
++    out.sort((a, b) => cmp(a.name.trim().toLowerCase(), b.name.trim().toLowerCase()));
++  } else if (key === 'grade') {
++    out.sort((a, b) => cmp(grade(a), grade(b)));
++  } else {
++    const val = (p: Person) => {
++      const v = due(p.id);
++      return v === null || v === undefined ? Number.POSITIVE_INFINITY : v;
++    };
++    out.sort((a, b) => {
++      const x = val(a);
++      const y = val(b);
++      return x === y ? 0 : x < y ? -1 : 1;
++    });
++  }
++  return out;
++}
