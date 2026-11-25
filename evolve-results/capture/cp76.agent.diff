@@ -1,0 +1,43 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+index 24534af4..4b9220b3 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyToday.java
+@@ -10,7 +10,7 @@ import net.officefloor.web.HttpHeaderParameter;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+- * Stores the sheet's new today (creating the sheet when never loaded), then, while grace days are on, closes every
++ * Snapshots each person's due-total when today moves, stores the sheet's new today (creating the sheet when never loaded), then, while grace days are on, closes every
+  * open period whose to-date plus the grace days is before the new today, in to-date order, as a close by hand would;
+  * audits the rollups it moved and publishes the sheet.
+  */
+@@ -23,6 +23,8 @@ public class ApplyToday {
+         repository.ensure(id);
+         repository.lockSheet(id);
+         if (!today.equals(repository.today(id))) {
++            // each person's due-total as it stood on the day being left, before the change takes effect
++            audit.snapshot(id, user, before);
+             // a change of today ends every open editor's lock on the sheet's claims
+             repository.unlockClaims(id);
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+index 086bdaf5..88916682 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetAudit.java
+@@ -162,6 +162,16 @@ public class SheetAudit {
+         record(event, sheetId, user, claimFields(person, amount, date) + numberField(number) + extra);
+     }
+ 
++    /** One SNAPSHOT line per person, in list order, with the due-total as it stands in {@code sheet}. */
++    public void snapshot(String sheetId, String user, Sheet sheet) {
++        if (sheet == null) {
++            return;
++        }
++        for (Person p : sheet.people()) {
++            record("SNAPSHOT", sheetId, user, "name=" + p.name() + " due-total=" + p.dueTotal());
++        }
++    }
++
+     /**
+      * After a change's own lines: one ROLLUP line per person whose claimed, due-total or overdue-total moved (a person new to
+      * the sheet counts as moved), in the order they were added; then TOTALS when the sheet's claimed-total,
