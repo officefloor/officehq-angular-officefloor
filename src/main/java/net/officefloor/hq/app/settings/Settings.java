@@ -24,12 +24,13 @@ import java.util.List;
  *  {@code fiscalStartMonth} (1 to 12, 1 unless set, not dated) is the month a fiscal year starts;
  *  {@code alertThreshold} (two decimals; blank when off, not dated) is the due-total above which a person crossing it is alerted;
  *  {@code escalateAfter} (whole days; blank when off, not dated) is the gap since a claim's previous reminder at which reminding it escalates it;
- *  {@code reviewSla} (whole days; blank when none, not dated): a REVIEW claim whose review day plus it is before the sheet's today is review-late. */
+ *  {@code reviewSla} (whole days; blank when none, not dated): a REVIEW claim whose review day plus it is before the sheet's today is review-late;
+ *  {@code proofKinds} (comma separated kinds, receipt or photo; blank when none, not dated): while set, a claim above the proof threshold needs a proof of each. */
 public record Settings(String clerkLimit, List<Role> roles, String floor, int terms, String latePct,
         String policyDate, String periodNumberingFrom, java.util.Map<String, Integer> gradeTerms,
         String cap, java.util.Map<String, List<Dated>> dated, java.util.Map<String, String> permissions,
         String graceDays, List<Delegation> delegations, String entryDate, String pot, String parent,
-        int fiscalStartMonth, String alertThreshold, String escalateAfter, String reviewSla) implements java.io.Serializable {
+        int fiscalStartMonth, String alertThreshold, String escalateAfter, String reviewSla, String proofKinds) implements java.io.Serializable {
 
     /** A delegation of the steward role to a user for an inclusive range (yyyy-mm-dd), by a steward. */
     public record Delegation(String user, String from, String to, String by) implements java.io.Serializable {

@@ -12,6 +12,7 @@ const ROLES = ['clerk', 'steward', 'viewer'];
 const ROUNDING_MODES = ['half-up', 'half-even'];
 /** The roles a permission matrix entry may name: a viewer is never permitted a change. */
 const PERM_ROLES = ['clerk', 'steward'];
+const PROOF_KINDS = ['receipt', 'photo'];
 /** The settings saved from a from-date. */
 const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct'];
 
@@ -358,6 +359,15 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
           [value]="reviewSla()"
           (input)="onReviewSla($event)"
         />
+        <label for="setting-proof-kinds">Proof kinds (comma separated: receipt, photo; blank: none; a claim above the proof threshold needs one of each)</label>
+        <input
+          id="setting-proof-kinds"
+          data-testid="setting-proof-kinds"
+          (focus)="focused = 'proof-kinds'"
+          type="text"
+          [value]="proofKinds()"
+          (input)="onProofKinds($event)"
+        />
         <fieldset>
           <legend>Permissions: which roles may take each action (comma separated; blank: the standing rule)</legend>
           @for (a of permActions; track a) {
@@ -505,6 +515,13 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
         }}</span>
       </p>
 
+      <p>
+        Proof kinds (blank: none):
+        <span data-testid="setting-proof-kinds-current">{{
+          settings.pending() ? '' : (settings.proofKinds() ?? '')
+        }}</span>
+      </p>
+
       @for (a of permActions; track a) {
         <p>
           Who may {{ a }} (blank: the standing rule, {{ standing[a] }}):
@@ -618,6 +635,8 @@ export class SettingsPanel {
   protected readonly escalateAfter = linkedSignal(() => this.settings.escalateAfter() ?? '');
   /** The review SLA typed; shows the one set until typed into. */
   protected readonly reviewSla = linkedSignal(() => this.settings.reviewSla() ?? '');
+  /** The proof kinds typed; shows the ones set until typed into. */
+  protected readonly proofKinds = linkedSignal(() => this.settings.proofKinds() ?? '');
   /** The parent sheet id typed; shows the one set until typed into. */
   protected readonly parent = linkedSignal(() => this.settings.parent() ?? '');
   /** The fiscal year start month typed; shows the one set until typed into. */
@@ -766,6 +785,12 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected onProofKinds(e: Event): void {
+    this.proofKinds.set((e.target as HTMLInputElement).value);
+    this.edited.add('proof-kinds');
+    this.settingsError.set('');
+  }
+
   protected onEscalateAfter(e: Event): void {
     this.escalateAfter.set((e.target as HTMLInputElement).value);
     this.edited.add('escalate-after');
@@ -804,7 +829,7 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'alert-threshold', 'parent', 'fiscal-start-month', 'grace-days', 'escalate-after', 'review-sla', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'alert-threshold', 'parent', 'fiscal-start-month', 'grace-days', 'escalate-after', 'review-sla', 'proof-kinds', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const cap = this.cap().trim();
@@ -912,6 +937,11 @@ export class SettingsPanel {
       this.settingsError.set('Enter a review SLA as a whole number of days, 0 or more, or leave it blank.');
       return;
     }
+    const proofKinds = this.proofKinds().trim();
+    if (keys.includes('proof-kinds') && proofKinds && proofKinds.split(',').some((k) => !PROOF_KINDS.includes(k.trim()))) {
+      this.settingsError.set('Enter proof kinds as a comma separated list of receipt and photo, or leave it blank.');
+      return;
+    }
     if (keys.includes('grace-days') && graceDays && !DAYS.test(graceDays)) {
       this.settingsError.set('Enter grace days as a whole number of days, 0 or more, or leave them blank.');
       return;
@@ -949,6 +979,7 @@ export class SettingsPanel {
       'grace-days': graceDays,
       'escalate-after': escalateAfter,
       'review-sla': reviewSla,
+      'proof-kinds': proofKinds,
       'fiscal-start-month': fiscalStartMonth,
     };
     for (const g of GRADES) values['terms-' + g] = (this.gradeTerms()[g] ?? '').trim();

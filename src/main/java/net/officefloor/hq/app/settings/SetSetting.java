@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  parent: a sheet id, blank for none, whose rates (then its parent's, up to three levels up) serve a grade with no rate
  *  in force on a date here; not this sheet, nor one with this sheet as an ancestor, and a sheet that has been loaded (not dated);
  *  alert-threshold: an amount with up to two decimals, blank for off, above which a person whose due-total crosses it is alerted (not dated);
+ *  proof-kinds: a comma separated list of proof kinds (receipt, photo), blank for none, each of which a claim above the proof threshold needs a proof of (not dated);
  *  review-sla: a whole number of days, blank for none, a REVIEW claim's allowance before it is review-late (not dated);
  *  escalate-after: a whole number of days, blank for off, the gap since a claim's previous reminder at which reminding it escalates it (not dated);
  *  fiscal-start-month: a whole number from 1 to 12, the month a fiscal year starts (not dated);
@@ -40,6 +41,7 @@ public class SetSetting {
 
     private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final java.util.Set<String> GRADES = java.util.Set.of("A", "B", "C");
+    private static final java.util.Set<String> PROOF_KINDS = java.util.Set.of("receipt", "photo");
     private static final Pattern MONTH = Pattern.compile("0?[1-9]|1[0-2]");
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
     private static final Pattern MONEY = Pattern.compile("\\d{1,9}(\\.\\d{1,2})?");
@@ -167,6 +169,19 @@ public class SetSetting {
             int month = Integer.parseInt(value);
             store.setFiscalStartMonth(sheet, month);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + month);
+        } else if ("proof-kinds".equals(key)) {
+            java.util.List<String> kinds = new java.util.ArrayList<>();
+            if (!value.isEmpty()) {
+                for (String part : value.split(",", -1)) {
+                    String kind = part.trim();
+                    if (!PROOF_KINDS.contains(kind))
+                        throw new InvalidSettingException("Enter proof kinds as a comma separated list of receipt and photo, or leave it blank.");
+                    if (!kinds.contains(kind)) kinds.add(kind);
+                }
+            }
+            String list = String.join(",", kinds);
+            store.setProofKinds(sheet, list.isEmpty() ? null : list);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + list);
         } else if ("review-sla".equals(key)) {
             Integer days = null;
             if (!value.isEmpty()) {

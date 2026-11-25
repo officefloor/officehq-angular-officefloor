@@ -171,7 +171,7 @@ final class ClaimStatusChanger {
         if (numbers) number = store.number(sheet, id, numberingSequence(sheet, claim, periods, settings));
         String openedBy = "open".equals(action) ? user : claim.openedBy();
         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
-                number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), claim.comments(), claim.batch(), claim.lines(), claim.added(), claim.waived(), claim.statedWhole());
+                number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), claim.comments(), claim.batch(), claim.lines(), claim.added(), claim.waived(), claim.statedWhole(), claim.photoProofs());
         Claim moved = store.find(sheet, id);
         store.log(sheet, id, to, user, store.today(sheet), rollup.dueText(sheet, moved));
         Claim saved = store.find(sheet, id);
@@ -236,16 +236,21 @@ final class ClaimStatusChanger {
     }
 
     /** Refuse settling or approving a claim with no proof while its due is above the proof threshold
-     *  in force on its date (its person's grade's, on that date, when one is set, else the sheet's); a due of n/a is above no threshold. */
+     *  in force on its date (its person's grade's, on that date, when one is set, else the sheet's); a due of n/a is above no threshold.
+     *  While the sheet's proof kinds are set, such a claim needs at least one proof of each listed kind. */
     private static void needsProof(String sheet, Claim claim, ClaimStore store, SettingsStore settings, Rollup rollup)
             throws InvalidClaimException {
-        if (claim.proofs() > 0) return;
+        java.util.List<String> kinds = settings.proofKinds(sheet);
+        if (kinds.isEmpty() && claim.proofs() > 0) return;
+        if (!kinds.isEmpty() && kinds.stream().allMatch(k -> claim.proofsOf(k) > 0)) return;
         LocalDate date = LocalDate.parse(claim.date());
         Long threshold = settings.proofThresholdFor(sheet, store.gradeOn(sheet, claim.personId(), date), date);
         if (threshold == null) return;
         Long due = rollup.settleCents(sheet, claim);
         if (due != null && due > threshold)
-            throw new InvalidClaimException("The claim's due is above the proof threshold; add a proof first.");
+            throw new InvalidClaimException(kinds.isEmpty()
+                    ? "The claim's due is above the proof threshold; add a proof first."
+                    : "The claim's due is above the proof threshold; it needs a proof of each kind: " + String.join(", ", kinds) + ".");
     }
 
     /** Refuse opening a claim in a period (the one holding its due-by) with a cap while its person already has
@@ -296,7 +301,7 @@ final class ClaimStatusChanger {
         long id = claim.id();
         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
                 claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.roundOn(), claim.dueBy(),
-                claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), claim.comments(), claim.batch(), claim.lines(), claim.added(), claim.waived(), false);
+                claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), claim.comments(), claim.batch(), claim.lines(), claim.added(), claim.waived(), false, claim.photoProofs());
         Long fixed = rollup.settleCents(sheet, asOpen);
         Rollup.Snapshot before = rollup.snapshot(sheet);
         if (!store.resettle(sheet, id, fixed))

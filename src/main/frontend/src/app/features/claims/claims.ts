@@ -42,6 +42,8 @@ export interface Claim {
   /** How many proofs the claim carries: one with none cannot be settled or approved while its due
    *  is above the proof threshold in force on its date. */
   proofs: number;
+  /** How many of the claim's proofs are photos; the rest are receipts. */
+  photoProofs: number;
   /** The number of the claim this one was split off; null unless it was split off another claim. */
   splitFrom: string | null;
   /** Who holds the claim's editor open, locking it for every other user; null when no one does. */
@@ -360,11 +362,11 @@ export class Claims {
     }
   }
 
-  /** Add one proof to a claim (not a SETTLED or VOID one). */
-  async addProof(id: number): Promise<void> {
+  /** Add one proof of a kind (receipt or photo; blank: a receipt, none chosen) to a claim (not a SETTLED or VOID one). */
+  async addProof(id: number, kind = ''): Promise<void> {
     const sheet = this.requireSheet();
     const c = await firstValueFrom(
-      this.http.post<Claim>(`${this.url(sheet)}/claims/${id}/proofs`, { user: this.session.user() ?? '' }),
+      this.http.post<Claim>(`${this.url(sheet)}/claims/${id}/proofs`, { user: this.session.user() ?? '', kind }),
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));

@@ -24,7 +24,7 @@ public class SettingsStore {
         Settings base = new Settings(null, roles, null, 0, null, policyDateSet(sheetId), periodNumberingFromSet(sheetId),
                 null, null, null, permissions(sheetId), graceDaysSet(sheetId), delegations(sheetId),
                 entryDateSet(sheetId), potSet(sheetId), parentSet(sheetId), fiscalStartMonth(sheetId), alertThresholdSet(sheetId),
-                escalateAfterSet(sheetId), reviewSlaSet(sheetId));
+                escalateAfterSet(sheetId), reviewSlaSet(sheetId), String.join(",", proofKinds(sheetId)));
         return on(base, dated, today);
     }
 
@@ -55,7 +55,8 @@ public class SettingsStore {
                 base.fiscalStartMonth() < 1 || base.fiscalStartMonth() > 12 ? 1 : base.fiscalStartMonth(),
                 base.alertThreshold() == null ? "" : base.alertThreshold(),
                 base.escalateAfter() == null ? "" : base.escalateAfter(),
-                base.reviewSla() == null ? "" : base.reviewSla());
+                base.reviewSla() == null ? "" : base.reviewSla(),
+                base.proofKinds() == null ? "" : base.proofKinds());
     }
 
     /** The actions the permission matrix covers, and the roles allowed each when its entry is blank. */
@@ -239,6 +240,18 @@ public class SettingsStore {
     /** Set the alert threshold in cents; null for off. */
     public void setAlertThreshold(String sheetId, Long cents) {
         jdbc.update("UPDATE sheet SET alert_threshold = ? WHERE id = ?", cents, sheetId);
+    }
+
+    /** The sheet's proof kinds (receipt or photo), in the order set; empty when none. */
+    public List<String> proofKinds(String sheetId) {
+        List<String> found = jdbc.query("SELECT proof_kinds FROM sheet WHERE id = ?", (rs, i) -> rs.getString("proof_kinds"), sheetId);
+        String v = found.isEmpty() || found.get(0) == null ? "" : found.get(0);
+        return v.isBlank() ? List.of() : List.of(v.split(","));
+    }
+
+    /** Set the proof kinds (comma separated); null for none. */
+    public void setProofKinds(String sheetId, String kinds) {
+        jdbc.update("UPDATE sheet SET proof_kinds = ? WHERE id = ?", kinds, sheetId);
     }
 
     /** The review SLA as set (whole days), blank when none. */

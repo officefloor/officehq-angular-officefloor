@@ -146,6 +146,12 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
             c.batch ?? ''
           }}</span>
           <span data-testid="claim-proofs" [attr.aria-label]="'Proofs ' + c.proofs">{{ c.proofs }}</span>
+          <span data-testid="claim-proofs-receipt" [attr.aria-label]="'Receipt proofs ' + (c.proofs - c.photoProofs)">{{
+            c.proofs - c.photoProofs
+          }}</span>
+          <span data-testid="claim-proofs-photo" [attr.aria-label]="'Photo proofs ' + c.photoProofs">{{
+            c.photoProofs
+          }}</span>
           <span data-testid="claim-number" [attr.aria-label]="c.number === null ? 'No number' : 'Number ' + c.number">{{
             c.number ?? ''
           }}</span>
@@ -399,6 +405,14 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
           >
             Split
           </button>
+          <label>
+            <span class="visually-hidden">Kind of proof to add to claim of {{ c.amount }} on {{ c.date }}</span>
+            <select data-testid="claim-proof-kind" (change)="setProofKind(c.id, selected($event))">
+              <option value="" [selected]="!proofKinds().get(c.id)">Proof kind (receipt)</option>
+              <option value="receipt" [selected]="proofKinds().get(c.id) === 'receipt'">receipt</option>
+              <option value="photo" [selected]="proofKinds().get(c.id) === 'photo'">photo</option>
+            </select>
+          </label>
           <button
             type="button"
             data-testid="claim-proof"
@@ -830,13 +844,27 @@ export class PersonClaims {
     }
   }
 
-  /** Add one proof to the claim; a refusal is shown on the row. */
+  /** The proof kind chosen per claim id (blank: none chosen, a receipt). */
+  protected readonly proofKinds = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setProofKind(id: number, kind: string): void {
+    this.proofKinds.update((m) => new Map(m).set(id, kind));
+    this.rowError.update((e) => (e?.id === id ? null : e));
+  }
+
+  /** Add one proof of the chosen kind to the claim; a refusal is shown on the row. The choice is
+   *  cleared once the proof is added. */
   protected async addProof(c: Claim): Promise<void> {
     if (this.acting() !== null) return;
     this.rowError.set(null);
     this.acting.set(c.id);
     try {
-      await this.claims.addProof(c.id);
+      await this.claims.addProof(c.id, this.proofKinds().get(c.id) ?? '');
+      this.proofKinds.update((m) => {
+        const next = new Map(m);
+        next.delete(c.id);
+        return next;
+      });
     } catch (err) {
       this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not add a proof.') });
     } finally {
