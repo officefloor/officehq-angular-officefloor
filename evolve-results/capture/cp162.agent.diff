@@ -1,0 +1,144 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 0f137fcf..78dcfaaf 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -393,6 +393,12 @@ export class Claims {
+     }
+   }
+ 
++  /** The claim's timeline: the audit lines about it, newest first, as the file holds them. */
++  async timeline(id: number): Promise<string[]> {
++    const sheet = this.requireSheet();
++    return firstValueFrom(this.http.get<string[]>(`${this.url(sheet)}/claims/${id}/timeline`));
++  }
++
+   /** Remind an OPEN or PENDING claim (once per sheet-today): it shows the sheet's today as its reminded date. */
+   async remind(id: number): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 7e37e8b1..43142275 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -313,6 +313,21 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
+           >
+             Remind
+           </button>
++          <button
++            type="button"
++            data-testid="claim-timeline"
++            [attr.aria-label]="'Show timeline of claim of ' + c.amount + ' on ' + c.date"
++            (click)="showTimeline(c)"
++          >
++            Timeline
++          </button>
++          @if (timelines().get(c.id); as lines) {
++            <ol class="claim-timeline" [attr.aria-label]="'Timeline of claim of ' + c.amount + ' on ' + c.date">
++              @for (line of lines; track $index) {
++                <li data-testid="claim-timeline-line">{{ line }}</li>
++              }
++            </ol>
++          }
+           <label>
+             <span class="visually-hidden">Date to defer claim of {{ c.amount }} on {{ c.date }} until</span>
+             <input
+@@ -575,6 +590,25 @@ export class PersonClaims {
+     }
+   }
+ 
++  /** The timeline shown for each claim (its audit lines, newest first), by claim id. */
++  protected readonly timelines = signal<ReadonlyMap<number, readonly string[]>>(new Map());
++
++  /** Show a claim's timeline, re-read from the audit; a refusal is shown on the row. */
++  protected async showTimeline(c: Claim): Promise<void> {
++    this.rowError.update((e) => (e?.id === c.id ? null : e));
++    this.timelines.update((m) => {
++      const next = new Map(m);
++      next.delete(c.id);
++      return next;
++    });
++    try {
++      const lines = await this.claims.timeline(c.id);
++      this.timelines.update((m) => new Map(m).set(c.id, lines));
++    } catch (err) {
++      this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not show the claim timeline.') });
++    }
++  }
++
+   /** Remind an OPEN or PENDING claim; a refusal is shown on the row. */
+   protected async remind(c: Claim): Promise<void> {
+     if (this.acting() !== null) return;
+diff --git a/src/main/java/net/officefloor/hq/app/audit/ClaimTimeline.java b/src/main/java/net/officefloor/hq/app/audit/ClaimTimeline.java
+new file mode 100644
+index 00000000..eb883cc1
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/audit/ClaimTimeline.java
+@@ -0,0 +1,60 @@
++package net.officefloor.hq.app.audit;
++
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.regex.Pattern;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.claim.ClaimStore;
++import net.officefloor.hq.app.claim.InvalidClaimException;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++
++/**
++ * GET /api/sheets/{sheetId}/claims/{claimId}/timeline: the sheet's audit lines about one claim,
++ * newest first, exactly as the file holds them. For a claim with a number: the lines carrying
++ * number=&lt;its number&gt;. For a claim with no number: the lines carrying no number that name its
++ * person, amount and date together (person=, amount=, date=).
++ */
++public class ClaimTimeline {
++
++    /** Where a field starts: a space before a key=. A value runs up to the next field. */
++    private static final Pattern FIELD = Pattern.compile(" (?=[A-Za-z][A-Za-z0-9_-]*=)");
++
++    public void timeline(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
++            ClaimStore store, Audit audit, ObjectResponse<List<String>> response) throws InvalidClaimException {
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        long id;
++        try {
++            id = Long.parseLong(claimId == null ? "" : claimId.trim());
++        } catch (NumberFormatException e) {
++            throw new InvalidClaimException("No such claim on this sheet.");
++        }
++        Claim claim = store.find(sheet, id);
++        if (claim == null) throw new InvalidClaimException("No such claim on this sheet.");
++        String number = claim.number();
++        String person = store.personName(sheet, claim.personId());
++        List<String> out = new ArrayList<>();
++        for (String line : audit.lines(sheet)) {
++            Map<String, String> f = fields(line);
++            boolean about = number != null
++                    ? number.equals(f.get("number"))
++                    : !f.containsKey("number") && person != null && person.equals(f.get("person"))
++                            && claim.amount().equals(f.get("amount")) && claim.date().equals(f.get("date"));
++            if (about) out.add(line);
++        }
++        java.util.Collections.reverse(out);
++        response.send(out);
++    }
++
++    private static Map<String, String> fields(String line) {
++        Map<String, String> out = new HashMap<>();
++        for (String field : FIELD.split(line)) {
++            int eq = field.indexOf('=');
++            if (eq > 0) out.putIfAbsent(field.substring(0, eq), field.substring(eq + 1).trim());
++        }
++        return out;
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/timeline.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/timeline.GET.yml
+new file mode 100644
+index 00000000..8184ac7b
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/claims/{claimId}/timeline.GET.yml
+@@ -0,0 +1,3 @@
++# GET /api/sheets/{sheetId}/claims/{claimId}/timeline: the audit lines about the claim, newest first, as the file holds them.
++timeline:
++  class: net.officefloor.hq.app.audit.ClaimTimeline
