@@ -14,7 +14,9 @@ public class ApplySetting {
         String id = SheetIds.valid(sheetId);
         repository.ensure(id);
         Sheet before = repository.find(id);
-        if (ValidateSetting.FLOOR.equals(setting.key())) {
+        if (ValidateSetting.POLICY_DATE.equals(setting.key())) {
+            repository.setPolicyDate(id, setting.date());
+        } else if (ValidateSetting.FLOOR.equals(setting.key())) {
             repository.setFloor(id, setting.value());
         } else if (ValidateSetting.LATE_PCT.equals(setting.key())) {
             repository.setLatePct(id, setting.value());
@@ -23,8 +25,7 @@ public class ApplySetting {
         } else {
             repository.setClerkLimit(id, setting.value());
         }
-        audit.settingChanged(id, user, setting.key(),
-                setting.value() == null ? "" : setting.value().toPlainString());
+        audit.settingChanged(id, user, setting.key(), setting.text());
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
         sheet.set(after);

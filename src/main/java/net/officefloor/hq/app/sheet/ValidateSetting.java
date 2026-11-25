@@ -14,6 +14,7 @@ public class ValidateSetting {
     public static final String FLOOR = "floor";
     public static final String TERMS = "terms";
     public static final String LATE_PCT = "late-pct";
+    public static final String POLICY_DATE = "policy-date";
 
     public void validate(@RequestBody SettingRequest request, Out<ValidSetting> setting)
             throws InvalidSettingException {
@@ -24,6 +25,21 @@ public class ValidateSetting {
                 throw new InvalidSettingException("Terms must be a whole number of days, 0 to 9999");
             }
             setting.set(new ValidSetting(key, new BigDecimal(Integer.parseInt(text))));
+            return;
+        }
+        if (POLICY_DATE.equals(key)) {
+            if (text.isEmpty()) {
+                setting.set(new ValidSetting(key, null, null));
+                return;
+            }
+            try {
+                if (!text.matches("\\d{4}-\\d{2}-\\d{2}")) {
+                    throw new java.time.format.DateTimeParseException("bad", text, 0);
+                }
+                setting.set(new ValidSetting(key, null, java.time.LocalDate.parse(text)));
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidSettingException("A policy date must be blank or a date (yyyy-mm-dd)");
+            }
             return;
         }
         if (LATE_PCT.equals(key)) {

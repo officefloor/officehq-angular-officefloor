@@ -73,7 +73,8 @@ public class SheetRepository {
         return new Sheet(id, today.toString(), people, total.toPlainString(), rates.current(today),
                 dueTotal.toPlainString(), rates.all(), periods, roles(id),
                 clerkLimit(id) == null ? null : clerkLimit(id).toPlainString(), floor(id).toPlainString(),
-                terms(id), overdueCount, overdueTotal.toPlainString(), latePct(id).toPlainString());
+                terms(id), overdueCount, overdueTotal.toPlainString(), latePct(id).toPlainString(),
+                policyDate(id) == null ? null : policyDate(id).toString());
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -130,15 +131,57 @@ public class SheetRepository {
 
     /**
      * The late charge on a figure overdue by {@code days}: the late percent of the figure for every full 30 days,
-     * rounded half to even to two decimals.
+     * rounded to two decimals by the claim's rounding.
      */
-    static BigDecimal lateCharge(BigDecimal figure, BigDecimal latePct, long days) {
+    static BigDecimal lateCharge(BigDecimal figure, BigDecimal latePct, long days, RoundingMode mode) {
         long periods = days / 30;
         if (periods <= 0 || latePct.signum() == 0) {
             return BigDecimal.ZERO.setScale(2);
         }
         return figure.multiply(latePct).multiply(BigDecimal.valueOf(periods)).divide(BigDecimal.valueOf(100))
-                .setScale(2, RoundingMode.HALF_EVEN);
+                .setScale(2, mode);
+    }
+
+    /** The sheet's policy date, or null when blank (then the sheet's today is the policy date). */
+    public LocalDate policyDate(String sheetId) {
+        List<Date> d = jdbc.queryForList("SELECT policy_date FROM sheet WHERE id = ?", Date.class, sheetId);
+        return d.isEmpty() || d.get(0) == null ? null : d.get(0).toLocalDate();
+    }
+
+    public void setPolicyDate(String sheetId, LocalDate date) {
+        jdbc.update("UPDATE sheet SET policy_date = ? WHERE id = ?", date == null ? null : Date.valueOf(date), sheetId);
+    }
+
+    /** How a claim's live figures round: half up when its rounding date is before the policy date (blank: the
+     *  sheet's today), half to even on or after it. */
+    static RoundingMode rounding(LocalDate roundingDate, LocalDate policyDate, LocalDate today) {
+        LocalDate policy = policyDate == null ? today : policyDate;
+        return roundingDate.isBefore(policy) ? RoundingMode.HALF_UP : RoundingMode.HALF_EVEN;
+    }
+
+    /** The claim dates of the sheet by claim number: a correction rounds by the date of the claim it corrects. */
+    private Map<Integer, LocalDate> datesByNumber(String sheetId) {
+        Map<Integer, LocalDate> dates = new java.util.HashMap<>();
+        jdbc.query("SELECT number, claim_date FROM claim WHERE sheet_id = ? AND number IS NOT NULL",
+                rs -> {
+                    dates.put(rs.getInt("number"), rs.getDate("claim_date").toLocalDate());
+                }, sheetId);
+        return dates;
+    }
+
+    /** The date a claim rounds by: the date of the claim it corrects, else its own. */
+    private static LocalDate roundingDate(LocalDate date, Integer corrects, Map<Integer, LocalDate> byNumber) {
+        return corrects != null && byNumber.containsKey(corrects) ? byNumber.get(corrects) : date;
+    }
+
+    /** The rounding of a claim of the sheet's live figures. */
+    public RoundingMode claimRounding(String sheetId, long claimId) {
+        LocalDate today = today(sheetId);
+        Map<Integer, LocalDate> byNumber = datesByNumber(sheetId);
+        List<LocalDate> d = jdbc.query("SELECT claim_date, corrects FROM claim WHERE id = ? AND sheet_id = ?",
+                (rs, n) -> roundingDate(rs.getDate("claim_date").toLocalDate(), (Integer) rs.getObject("corrects"),
+                        byNumber), claimId, sheetId);
+        return d.isEmpty() || today == null ? RoundingMode.HALF_EVEN : rounding(d.get(0), policyDate(sheetId), today);
     }
 
     public void setTerms(String sheetId, int terms) {
@@ -246,13 +289,13 @@ public class SheetRepository {
         }
     }
 
-    /** An amount times a percent rate divided by 100, rounded half to even to two decimals, raised to the floor when
-     *  below it (a correction, a negative amount, has no floor); n/a without a rate. */
-    static String due(BigDecimal amount, BigDecimal rate, BigDecimal floor) {
+    /** An amount times a percent rate divided by 100, rounded to two decimals by the claim's rounding, raised to the
+     *  floor when below it (a correction, a negative amount, has no floor); n/a without a rate. */
+    static String due(BigDecimal amount, BigDecimal rate, BigDecimal floor, RoundingMode mode) {
         if (rate == null) {
             return NA;
         }
-        BigDecimal due = amount.multiply(rate).divide(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_EVEN);
+        BigDecimal due = amount.multiply(rate).divide(BigDecimal.valueOf(100)).setScale(2, mode);
         return (floor != null && amount.signum() >= 0 && due.compareTo(floor) < 0 ? floor.setScale(2) : due).toPlainString();
     }
 
@@ -319,6 +362,8 @@ public class SheetRepository {
         BigDecimal floor = floor(sheetId);
         int terms = terms(sheetId);
         BigDecimal latePct = latePct(sheetId);
+        LocalDate policyDate = policyDate(sheetId);
+        Map<Integer, LocalDate> byNumber = datesByNumber(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
                 + " stated_due, corrects FROM claim"
                 + " WHERE sheet_id = ? ORDER BY id DESC",
@@ -334,7 +379,9 @@ public class SheetRepository {
                     boolean stated = rs.getBoolean("stated");
                     BigDecimal statedDue = rs.getBigDecimal("stated_due");
                     BigDecimal bound = fixed != null ? fixed : stated && statedDue != null ? statedDue.setScale(2) : null;
-                    String figure = bound != null ? bound.toPlainString() : stated ? NA : due(amount, rate, floor);
+                    RoundingMode mode = rounding(roundingDate(date, (Integer) rs.getObject("corrects"), byNumber),
+                            policyDate, today);
+                    String figure = bound != null ? bound.toPlainString() : stated ? NA : due(amount, rate, floor, mode);
                     LocalDate dueBy = date.plusDays(terms);
                     boolean overdue = status == ClaimStatus.OPEN && dueBy.isBefore(today);
                     String due = figure;
@@ -342,7 +389,7 @@ public class SheetRepository {
                         // a correction (negative amount) takes no late charge
                         // the late charge is never bound: it follows the sheet's today until settling freezes it in
                         due = new BigDecimal(figure).add(lateCharge(new BigDecimal(figure), latePct,
-                                java.time.temporal.ChronoUnit.DAYS.between(dueBy, today))).toPlainString();
+                                java.time.temporal.ChronoUnit.DAYS.between(dueBy, today), mode)).toPlainString();
                     }
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),

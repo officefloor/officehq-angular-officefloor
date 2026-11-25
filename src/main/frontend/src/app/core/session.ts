@@ -146,6 +146,9 @@ export interface Sheet {
   overdueTotal: string;
   /** The late percent, two decimals (0.00 unless changed): an overdue claim's due gains it of its figure every full 30 days. */
   latePct: string;
+  /** The policy date (yyyy-mm-dd), null when blank (the sheet's today): a claim dated before it rounds half up,
+   *  one dated on or after it half to even. */
+  policyDate: string | null;
 }
 
 // Who is signed in and which sheet is active. Signing in is by name only (no password).
@@ -424,6 +427,18 @@ export class Session {
     if (!/^\d{1,4}$/.test(v)) throw new Error('Terms must be a whole number of days, 0 to 9999.');
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'terms', value: v },
+        this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set the active sheet's policy date (blank: the sheet's today). Rejects with a message when refused. */
+  async setPolicyDate(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (v !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error('A policy date must be blank or a date (yyyy-mm-dd).');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'policy-date', value: v },
         this.byUser()),
       'The setting could not be saved.',
     );
