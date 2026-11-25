@@ -1,0 +1,102 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyRetire.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyRetire.java
+index 57406ef9..d2de7fbb 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyRetire.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyRetire.java
+@@ -7,8 +7,8 @@ import net.officefloor.web.HttpHeaderParameter;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /**
+- * Retires a person of the sheet from the validated date (blank: the sheet's today) and publishes the sheet. Their
+- * claims keep counting in every total.
++ * Retires a person of the sheet from the validated date (blank: the sheet's today) and publishes the sheet. From the
++ * day the date is reached their OPEN and PENDING claims not bound by a statement leave every live total.
+  */
+ public class ApplyRetire {
+     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyStatement.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyStatement.java
+index 25231b35..199211e4 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyStatement.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyStatement.java
+@@ -29,7 +29,7 @@ public class ApplyStatement {
+         for (Claim c : person.claims()) {
+             // a deferred claim is left unbound
+             boolean counts = !c.deferred()
+-                    && SheetRepository.counts(ClaimStatus.valueOf(c.status()), person.holdsOut(c));
++                    && SheetRepository.counts(ClaimStatus.valueOf(c.status()), person.holdsOut(c, today));
+             // a statement binds the figure under the due, never the late charge
+             BigDecimal due = counts && !SheetRepository.NA.equals(c.figure()) ? new BigDecimal(c.figure()) : null;
+             repository.bindClaim(id, c.id(), counts, due);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Person.java b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+index 9d16b2b1..f36be03a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Person.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Person.java
+@@ -12,7 +12,8 @@ import java.util.List;
+  * with none); {@code retired} is whether a retirement date is set (whatever the date), {@code retiredFrom}
+  * that date (null when not retired); {@code held} is whether they have any hold, {@code holds} those holds (oldest first): their OPEN
+  * claims dated within a hold and not bound by a statement count in neither claimed nor due-total (nor any sheet or
+- * period total); their other claims still count; {@code overdueCount}
++ * period total), and from the day their retirement date is reached (the sheet's today on or after it) neither do their
++ * OPEN and PENDING claims not bound by a statement; their other claims still count; {@code overdueCount}
+  * and {@code overdueTotal} are how many of their counting claims are overdue and those claims' dues added up (n/a
+  * skipped), two decimals; {@code patrons} are the names of the people they named as patrons, sorted, and
+  * {@code backing} those patrons' frozen dues of their SETTLED claims dated within the 90 days up to and including the sheet's today (n/a skipped), 0.00 with none. With a cap on the sheet the
+@@ -28,10 +29,12 @@ public record Person(long id, String name, String grade, String claimed, String
+         List<String> patrons, String backing, List<Hold> holds, String excess, List<PeriodDue> periodDues, Integer terms,
+         boolean active) {
+ 
+-    /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), dated within one of their holds and
+-     *  not bound by a statement. */
+-    public boolean holdsOut(Claim claim) {
+-        return SheetRepository.heldOut(holds, ClaimStatus.valueOf(claim.status()), claim.stated(),
+-                java.time.LocalDate.parse(claim.date()));
++    /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), not bound by a statement, and
++     *  dated within one of their holds or their retirement date reached on the sheet's today. */
++    public boolean holdsOut(Claim claim, java.time.LocalDate today) {
++        ClaimStatus status = ClaimStatus.valueOf(claim.status());
++        return SheetRepository.heldOut(holds, status, claim.stated(), java.time.LocalDate.parse(claim.date()))
++                || SheetRepository.retiredOut(retiredFrom == null ? null : java.time.LocalDate.parse(retiredFrom),
++                        status, claim.stated(), today);
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index eb10a79e..b375d81a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -551,6 +551,11 @@ public class SheetRepository {
+     public List<Person> people(String sheetId, Rates rates, LocalDate today, List<StoredPeriod> periods) {
+         Grades grades = grades(sheetId);
+         Map<Long, List<Hold>> holds = holds(sheetId);
++        Map<Long, LocalDate> retirements = new LinkedHashMap<>();
++        jdbc.query("SELECT id, retired_from FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL",
++                rs -> {
++                    retirements.put(rs.getLong("id"), rs.getDate("retired_from").toLocalDate());
++                }, sheetId);
+         Map<Long, List<Claim>> claims = new LinkedHashMap<>();
+         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
+         Map<Long, BigDecimal> dueSums = new LinkedHashMap<>();
+@@ -617,7 +622,8 @@ public class SheetRepository {
+                     // a period counts the claim by the status its log records at the end of the period's last day
+                     // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
+                     long claimId = rs.getLong("id");
+-                    boolean liveHeld = heldOut(holds.getOrDefault(pid, List.of()), status, stated, date);
++                    boolean liveHeld = heldOut(holds.getOrDefault(pid, List.of()), status, stated, date)
++                            || retiredOut(retirements.get(pid), status, stated, today);
+                     String shown = due;
+                     if (!deferred && !liveHeld && !NA.equals(due)) {
+                         periods.stream().filter(p -> p.contains(date)).findFirst().ifPresent(p -> {
+@@ -807,6 +813,15 @@ public class SheetRepository {
+         return holds.stream().anyMatch(h -> h.covers(date));
+     }
+ 
++    /** Whether a claim is left out of the live totals by its person's retirement: OPEN (or PENDING), not bound by a
++     *  statement (a PENDING claim is never bound), and the sheet's today on or after the retirement date. */
++    public static boolean retiredOut(LocalDate retiredFrom, ClaimStatus status, boolean stated, LocalDate today) {
++        if (retiredFrom == null || today == null || today.isBefore(retiredFrom)) {
++            return false;
++        }
++        return status.live() && !(stated && status != ClaimStatus.PENDING);
++    }
++
+     /** The holds of the people of the sheet, by person id, each person's oldest first. */
+     public Map<Long, List<Hold>> holds(String sheetId) {
+         Map<Long, List<Hold>> holds = new LinkedHashMap<>();
