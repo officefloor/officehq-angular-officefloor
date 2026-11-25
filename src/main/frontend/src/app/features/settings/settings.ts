@@ -60,6 +60,8 @@ export interface SheetSettings {
   parent: string;
   /** The month (1 to 12) a fiscal year starts; 1 unless set (not dated). */
   fiscalStartMonth: number;
+  /** The alert threshold with two decimals, blank when off (not dated). */
+  alertThreshold: string;
 }
 
 /** The actions the permission matrix covers. */
@@ -195,6 +197,8 @@ export class Settings {
   readonly entryDate = signal<string | null>(null);
   /** The pot as set; '' when none, null until read. */
   readonly pot = signal<string | null>(null);
+  /** The alert threshold as set; '' when off, null until read. */
+  readonly alertThreshold = signal<string | null>(null);
   /** The parent sheet's id as set; '' when none, null until read. */
   readonly parent = signal<string | null>(null);
   /** The month (1 to 12) a fiscal year starts; null until read. */
@@ -243,6 +247,7 @@ export class Settings {
     this.graceDays.set(s.graceDays ?? '');
     this.entryDate.set(s.entryDate ?? '');
     this.pot.set(s.pot ?? '');
+    this.alertThreshold.set(s.alertThreshold ?? '');
     this.parent.set(s.parent ?? '');
     this.fiscalStartMonth.set(s.fiscalStartMonth || 1);
   }
@@ -258,6 +263,7 @@ export class Settings {
     this.graceDays.set(null);
     this.entryDate.set(null);
     this.pot.set(null);
+    this.alertThreshold.set(null);
     this.parent.set(null);
     this.fiscalStartMonth.set(null);
     if (!sheet) return;

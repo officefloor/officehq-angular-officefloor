@@ -24,7 +24,8 @@ import org.springframework.stereotype.Service;
  * sheet's claimed-total and due-total (trimmed: see {@link #trimmedSum}). A change takes a {@link #snapshot} before it alters
  * anything and calls {@link #audit} after its own audit lines: one ROLLUP line per person whose
  * figures moved (in the order they were added; a new person counts as moved), then a TOTALS line
- * when the sheet's totals moved. A person's overdue-total is the due (with late charge) of their
+ * when the sheet's totals moved, then an ALERT line per person (in list order) whose due-total went
+ * from at or below the alert threshold (or none) to above it. A person's overdue-total is the due (with late charge) of their
  * counting OPEN or PENDING claims past their due-by on the sheet's today.
  */
 @Service
@@ -210,5 +211,20 @@ public class Rollup {
                 || !Objects.equals(before.overdueTotal(), after.overdueTotal()))
             audit.change("TOTALS", sheetId, user, "claimed-total=" + after.claimedTotal(),
                     "due-total=" + after.dueTotal(), "overdue-total=" + after.overdueTotal());
+        Long threshold = settings.alertThreshold(sheetId);
+        if (threshold == null) return;
+        for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+            Figures now = e.getValue();
+            Figures was = before.people().get(e.getKey());
+            if (!above(now.dueTotal(), threshold)) continue;
+            if (was != null && above(was.dueTotal(), threshold)) continue;
+            audit.change("ALERT", sheetId, user, "name=" + now.name(), "due-total=" + now.dueTotal());
+        }
+    }
+
+    /** True when the due-total shown (two decimals, or n/a for none) is above the threshold in cents. */
+    private static boolean above(String dueTotal, long threshold) {
+        if (dueTotal == null || "n/a".equals(dueTotal)) return false;
+        return Dues.cents(dueTotal) > threshold;
     }
 }

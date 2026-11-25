@@ -23,7 +23,7 @@ public class SettingsStore {
         LocalDate today = today(sheetId);
         Settings base = new Settings(null, roles, null, 0, null, policyDateSet(sheetId), periodNumberingFromSet(sheetId),
                 null, null, null, permissions(sheetId), graceDaysSet(sheetId), delegations(sheetId),
-                entryDateSet(sheetId), potSet(sheetId), parentSet(sheetId), fiscalStartMonth(sheetId));
+                entryDateSet(sheetId), potSet(sheetId), parentSet(sheetId), fiscalStartMonth(sheetId), alertThresholdSet(sheetId));
         return on(base, dated, today);
     }
 
@@ -49,7 +49,8 @@ public class SettingsStore {
                 cap == null ? null : money(cap), history, base.permissions(), base.graceDays(),
                 base.delegations(), base.entryDate() == null ? "" : base.entryDate(),
                 base.pot() == null ? "" : base.pot(), base.parent() == null ? "" : base.parent(),
-                base.fiscalStartMonth() < 1 || base.fiscalStartMonth() > 12 ? 1 : base.fiscalStartMonth());
+                base.fiscalStartMonth() < 1 || base.fiscalStartMonth() > 12 ? 1 : base.fiscalStartMonth(),
+                base.alertThreshold() == null ? "" : base.alertThreshold());
     }
 
     /** The actions the permission matrix covers, and the roles allowed each when its entry is blank. */
@@ -208,6 +209,26 @@ public class SettingsStore {
     /** Set the month (1 to 12) a fiscal year starts. */
     public void setFiscalStartMonth(String sheetId, int month) {
         jdbc.update("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?", month, sheetId);
+    }
+
+    /** The alert threshold as set (two decimals), blank when off. */
+    private String alertThresholdSet(String sheetId) {
+        Long cents = alertThreshold(sheetId);
+        return cents == null ? "" : money(cents);
+    }
+
+    /** The sheet's alert threshold in cents; null when off. */
+    public Long alertThreshold(String sheetId) {
+        List<Long> found = jdbc.query("SELECT alert_threshold FROM sheet WHERE id = ?", (rs, i) -> {
+            long v = rs.getLong("alert_threshold");
+            return rs.wasNull() ? null : v;
+        }, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Set the alert threshold in cents; null for off. */
+    public void setAlertThreshold(String sheetId, Long cents) {
+        jdbc.update("UPDATE sheet SET alert_threshold = ? WHERE id = ?", cents, sheetId);
     }
 
     /** The pot as set (two decimals), blank when none. */

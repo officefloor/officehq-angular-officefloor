@@ -257,6 +257,16 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor
           [value]="pot()"
           (input)="onPot($event)"
         />
+        <label for="setting-alert-threshold">Alert threshold (blank: off; a person whose due-total rises above it is alerted)</label>
+        <input
+          id="setting-alert-threshold"
+          data-testid="setting-alert-threshold"
+          (focus)="focused = 'alert-threshold'"
+          type="text"
+          inputmode="decimal"
+          [value]="alertThreshold()"
+          (input)="onAlertThreshold($event)"
+        />
         <label for="setting-parent">Parent sheet (blank: none; its rates serve a grade with none in force here)</label>
         <input
           id="setting-parent"
@@ -395,6 +405,11 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor
       </p>
 
       <p>
+        Alert threshold (blank: off):
+        <span data-testid="setting-alert-threshold-current">{{ settings.pending() ? '' : (settings.alertThreshold() ?? '') }}</span>
+      </p>
+
+      <p>
         Parent sheet (blank: none):
         <span data-testid="setting-parent-current">{{ settings.pending() ? '' : (settings.parent() ?? '') }}</span>
       </p>
@@ -519,6 +534,8 @@ export class SettingsPanel {
   protected readonly entryDate = linkedSignal(() => this.settings.entryDate() ?? '');
   /** The pot typed; shows the one set until typed into. */
   protected readonly pot = linkedSignal(() => this.settings.pot() ?? '');
+  /** The alert threshold typed; shows the one set until typed into. */
+  protected readonly alertThreshold = linkedSignal(() => this.settings.alertThreshold() ?? '');
   /** The parent sheet id typed; shows the one set until typed into. */
   protected readonly parent = linkedSignal(() => this.settings.parent() ?? '');
   /** The fiscal year start month typed; shows the one set until typed into. */
@@ -625,6 +642,12 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected onAlertThreshold(e: Event): void {
+    this.alertThreshold.set((e.target as HTMLInputElement).value);
+    this.edited.add('alert-threshold');
+    this.settingsError.set('');
+  }
+
   protected onPot(e: Event): void {
     this.pot.set((e.target as HTMLInputElement).value);
     this.edited.add('pot');
@@ -675,7 +698,7 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'parent', 'fiscal-start-month', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'alert-threshold', 'parent', 'fiscal-start-month', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const cap = this.cap().trim();
@@ -688,6 +711,7 @@ export class SettingsPanel {
     const graceDays = this.graceDays().trim();
     const entryDate = this.entryDate().trim();
     const pot = this.pot().trim();
+    const alertThreshold = this.alertThreshold().trim();
     if (keys.includes('clerk-limit') && value && !MONEY.test(value)) {
       this.settingsError.set('Enter a clerk limit of 0.00 or more, with up to two decimals, or leave it blank.');
       return;
@@ -753,6 +777,10 @@ export class SettingsPanel {
       this.settingsError.set('Enter a pot of 0.00 or more, with up to two decimals, or leave it blank.');
       return;
     }
+    if (keys.includes('alert-threshold') && alertThreshold && !MONEY.test(alertThreshold)) {
+      this.settingsError.set('Enter an alert threshold of 0.00 or more, with up to two decimals, or leave it blank.');
+      return;
+    }
     const fiscalStartMonth = this.fiscalStartMonth().trim();
     if (keys.includes('fiscal-start-month') && !/^(0?[1-9]|1[0-2])$/.test(fiscalStartMonth)) {
       this.settingsError.set('Enter a fiscal year start month as a whole number from 1 to 12.');
@@ -788,6 +816,7 @@ export class SettingsPanel {
       'period-numbering-from': periodNumberingFrom,
       'entry-date': entryDate,
       pot,
+      'alert-threshold': alertThreshold,
       parent: this.parent().trim(),
       'grace-days': graceDays,
       'fiscal-start-month': fiscalStartMonth,

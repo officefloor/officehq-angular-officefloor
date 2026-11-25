@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  pot: an amount with up to two decimals, blank for none, split among each balanced pool's members (not dated);
  *  parent: a sheet id, blank for none, whose rates (then its parent's, up to three levels up) serve a grade with no rate
  *  in force on a date here; not this sheet, nor one with this sheet as an ancestor, and a sheet that has been loaded (not dated);
+ *  alert-threshold: an amount with up to two decimals, blank for off, above which a person whose due-total crosses it is alerted (not dated);
  *  fiscal-start-month: a whole number from 1 to 12, the month a fiscal year starts (not dated);
  *  grace-days: a whole number of days, blank for off, after a period's to-date before a today change closes it (not dated);
  *  perm-<action> for open, settle, void, reassign, close and reopen: a comma separated list of roles that may take it,
@@ -117,6 +118,15 @@ public class SetSetting {
                 cents = cents(value);
             }
             store.setPot(sheet, cents);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (cents == null ? "" : SettingsStore.money(cents)));
+        } else if ("alert-threshold".equals(key)) {
+            Long cents = null;
+            if (!value.isEmpty()) {
+                if (!MONEY.matcher(value).matches())
+                    throw new InvalidSettingException("Enter an alert threshold of 0.00 or more, with up to two decimals, or leave it blank.");
+                cents = cents(value);
+            }
+            store.setAlertThreshold(sheet, cents);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (cents == null ? "" : SettingsStore.money(cents)));
         } else if ("parent".equals(key)) {
             String parent = value.isEmpty() ? null : value;
