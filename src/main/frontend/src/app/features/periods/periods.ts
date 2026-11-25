@@ -147,6 +147,22 @@ export class Periods {
     return r.made;
   }
 
+  /** Undo the sheet's last rollover (the steward who made it, on the same sheet-today): its periods
+   *  are removed and its opening balances taken back. */
+  async undoRollover(): Promise<void> {
+    const sheet = this.session.sheetId();
+    if (!sheet) throw new Error('No sheet loaded.');
+    const r = await firstValueFrom(
+      this.http.post<{ made: number; periods: Period[] }>(`${this.url(sheet)}/rollover/undo`, {
+        user: this.session.user() ?? '',
+      }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.seq++;
+      this.list.set([...r.periods].sort((a, b) => a.from.localeCompare(b.from)));
+    }
+  }
+
   /** Paste opening balances (lines of name,period,amount), each adding to a person's carried figure
    *  for a period; the whole paste is refused on any bad line. Resolves to how many lines went through. */
   async importOpenings(text: string): Promise<number> {

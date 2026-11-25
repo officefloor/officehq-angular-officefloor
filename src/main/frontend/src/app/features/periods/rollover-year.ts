@@ -4,7 +4,7 @@ import { Periods } from './periods';
 
 /** Year-end rollover (a steward only): a fiscal year (yyyy) and a button. Makes the next fiscal year's
  *  monthly periods and carries each person's open figure into its first period; shows how many
- *  periods were made. */
+ *  periods were made. The steward who made the last rollover can undo it on the same sheet-today. */
 @Component({
   selector: 'app-rollover-year',
   template: `
@@ -19,6 +19,9 @@ import { Periods } from './periods';
         (input)="onYear($event)"
       />
       <button type="submit" data-testid="rollover" [disabled]="busy()">Roll year over</button>
+      <button type="button" data-testid="rollover-undo" [disabled]="busy()" (click)="undo()">
+        Undo last rollover
+      </button>
       @if (made() !== null) {
         <p role="status">Periods made: <span data-testid="rollover-made">{{ made() }}</span></p>
       }
@@ -38,6 +41,20 @@ export class RolloverYear {
   protected onYear(e: Event): void {
     this.year.set((e.target as HTMLInputElement).value);
     this.error.set('');
+  }
+
+  protected async undo(): Promise<void> {
+    if (this.busy()) return;
+    this.error.set('');
+    this.made.set(null);
+    this.busy.set(true);
+    try {
+      await this.periods.undoRollover();
+    } catch (err) {
+      this.error.set(errorMessage(err, 'Could not undo the rollover.'));
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   protected async submit(e: Event): Promise<void> {

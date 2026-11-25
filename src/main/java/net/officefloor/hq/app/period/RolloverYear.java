@@ -21,7 +21,8 @@ import org.springframework.web.bind.annotation.RequestBody;
  * (each written as PERIOD_ADDED); then each person's open figure at the end of the old year's last
  * period (the due of their claims that count, belonging to a period of the old year, OPEN or PENDING
  * at that period's end) is added to their opening balance for the new year's first period (OPENING_SET),
- * and ROLLOVER fy=&lt;old FY&gt; periods=&lt;made&gt; is written. A year with no periods, anyone but a
+ * and ROLLOVER fy=&lt;old FY&gt; periods=&lt;made&gt; is written. Rolling over a year already rolled over
+ * (and not undone) carries nothing again. A year with no periods, anyone but a
  * steward, or a bad year is refused.
  */
 public class RolloverYear {
@@ -54,16 +55,19 @@ public class RolloverYear {
         Map<Long, Long> open = rollup.openCentsByPersonAt(sheet, oldPeriods, end);
 
         YearMonth first = oldFirst.plusYears(1);
+        boolean carried = store.rolledOver(sheet, "FY" + year);
         List<Period> made = store.generateMonths(sheet, first, first.plusMonths(11), user);
+        long rolloverId = store.startRollover(sheet, "FY" + year, user, sheets.today(sheet));
+        store.markRolloverPeriods(sheet, rolloverId, made);
         for (Period p : made)
             audit.change("PERIOD_ADDED", sheet, user, "period=" + p.name(), "from=" + p.from(), "to=" + p.to());
 
         Period target = store.on(sheet, first.atDay(1));
-        if (target != null) {
+        if (target != null && !carried) {
             for (Person p : people.list(sheet)) {
                 long cents = open.getOrDefault(p.id(), 0L);
                 if (cents <= 0) continue;
-                store.addOpening(sheet, target.name(), p.id(), cents, user);
+                store.addRolloverOpening(sheet, target.name(), p.id(), cents, user, rolloverId);
                 audit.change("OPENING_SET", sheet, user, "name=" + p.name(), "period=" + target.name(),
                         "amount=" + money(cents));
             }

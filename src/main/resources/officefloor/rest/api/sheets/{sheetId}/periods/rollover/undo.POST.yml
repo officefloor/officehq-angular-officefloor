@@ -1,0 +1,5 @@
+# POST /api/sheets/{sheetId}/periods/rollover/undo: the steward who made the sheet's last rollover
+# undoes it on the same sheet-today — its periods removed, its opening balances taken back.
+undo:
+  class: net.officefloor.hq.app.period.UndoRollover
+  govern: [ transaction ]

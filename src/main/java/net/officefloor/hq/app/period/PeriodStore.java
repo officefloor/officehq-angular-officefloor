@@ -234,4 +234,74 @@ public class PeriodStore {
         }
         return made;
     }
+
+    /** A sheet's last rollover: its id, old fiscal year (FY&lt;yyyy&gt;), who made it, on which
+     *  sheet-today, and whether it has been undone. */
+    public record Rollover(long id, String fy, String by, LocalDate on, boolean undone) {
+    }
+
+    /** Record a rollover of the old fiscal year made by the user on the sheet-today; its id. */
+    public long startRollover(String sheetId, String fy, String user, LocalDate on) {
+        org.springframework.jdbc.support.GeneratedKeyHolder keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
+        jdbc.update(c -> {
+            java.sql.PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO rollover (sheet_id, fy, rolled_by, rolled_on) VALUES (?, ?, ?, ?)", new String[] { "id" });
+            ps.setString(1, sheetId);
+            ps.setString(2, fy);
+            ps.setString(3, user);
+            ps.setDate(4, Date.valueOf(on));
+            return ps;
+        }, keys);
+        return keys.getKey().longValue();
+    }
+
+    /** Mark the sheet's named periods as made by the rollover. */
+    public void markRolloverPeriods(String sheetId, long rolloverId, List<Period> made) {
+        for (Period p : made)
+            jdbc.update("UPDATE period SET rollover_id = ? WHERE sheet_id = ? AND name = ?", rolloverId, sheetId, p.name());
+    }
+
+    /** Add an opening balance as {@link #addOpening} does, set by the rollover. */
+    public void addRolloverOpening(String sheetId, String name, long personId, long cents, String user, long rolloverId) {
+        Long periodId = jdbc.queryForObject("SELECT id FROM period WHERE sheet_id = ? AND name = ?", Long.class,
+                sheetId, name);
+        jdbc.update("INSERT INTO opening_balance (period_id, person_id, cents, added_by, rollover_id) VALUES (?, ?, ?, ?, ?)",
+                periodId, personId, cents, user, rolloverId);
+    }
+
+    /** Whether the sheet's fiscal year (FY&lt;yyyy&gt;) has been rolled over and not undone. */
+    public boolean rolledOver(String sheetId, String fy) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM rollover WHERE sheet_id = ? AND fy = ? AND undone = FALSE",
+                Integer.class, sheetId, fy);
+        return n != null && n > 0;
+    }
+
+    /** The sheet's last rollover; null when none. */
+    public Rollover lastRollover(String sheetId) {
+        List<Rollover> found = jdbc.query("SELECT id, fy, rolled_by, rolled_on, undone FROM rollover WHERE sheet_id = ?"
+                + " ORDER BY id DESC LIMIT 1", (rs, i) -> new Rollover(rs.getLong("id"), rs.getString("fy"),
+                        rs.getString("rolled_by"), rs.getDate("rolled_on").toLocalDate(), rs.getBoolean("undone")),
+                sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** How many claims (not deleted) of the sheet belong to a period the rollover made. */
+    public int claimsInRolloverPeriods(String sheetId, long rolloverId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM claim c WHERE c.sheet_id = ? AND c.status <> 'DELETED'"
+                + " AND EXISTS (SELECT 1 FROM period p WHERE p.sheet_id = c.sheet_id AND p.rollover_id = ?"
+                + " AND p.from_date <= c.claim_date AND p.to_date >= c.claim_date)", Integer.class, sheetId, rolloverId);
+        return n == null ? 0 : n;
+    }
+
+    /** Undo the rollover: take back the opening balances it set, remove the periods it made (with
+     *  everything fixed on them) and mark it undone. */
+    public void undoRollover(String sheetId, long rolloverId) {
+        jdbc.update("DELETE FROM opening_balance WHERE rollover_id = ?", rolloverId);
+        String made = " IN (SELECT id FROM period WHERE sheet_id = ? AND rollover_id = ?)";
+        jdbc.update("DELETE FROM opening_balance WHERE period_id" + made, sheetId, rolloverId);
+        jdbc.update("DELETE FROM period_person_total WHERE period_id" + made, sheetId, rolloverId);
+        jdbc.update("DELETE FROM period_pool_cut WHERE period_id" + made, sheetId, rolloverId);
+        jdbc.update("DELETE FROM period WHERE sheet_id = ? AND rollover_id = ?", sheetId, rolloverId);
+        jdbc.update("UPDATE rollover SET undone = TRUE WHERE id = ?", rolloverId);
+    }
 }
