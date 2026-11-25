@@ -1,4 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
+import { csvField, downloadCsv } from '../../core/csv';
 import { errorMessage } from '../../core/session';
 import { PoolRow } from './pool-row';
 import { Pools } from './pools';
@@ -18,6 +19,7 @@ import { Pools } from './pools';
           <p role="alert" data-testid="pool-form-error">{{ error() }}</p>
         }
       </form>
+      <button type="button" data-testid="export-pools" (click)="exportCsv()">Export pools (CSV)</button>
       <div role="list" aria-labelledby="pools-heading">
         @for (p of pools.list(); track p.name) {
           <app-pool-row [pool]="p" />
@@ -35,6 +37,20 @@ export class PoolPanel {
   protected onName(e: Event): void {
     this.name.set((e.target as HTMLInputElement).value);
     this.error.set('');
+  }
+
+  /** Download the pools as CSV, re-read first so cuts are current: one line per member, pools and
+   *  members in the order added, a member pool as pool:<name>, the cut as shown (empty when none). */
+  protected async exportCsv(): Promise<void> {
+    await this.pools.reload();
+    const lines = ['pool,member,share,cut'];
+    for (const p of this.pools.list()) {
+      for (const m of p.members) {
+        const member = m.pool !== null ? 'pool:' + m.pool : m.name;
+        lines.push([p.name, member, m.share, m.cut ?? ''].map(csvField).join(','));
+      }
+    }
+    downloadCsv(lines, 'pools.csv');
   }
 
   protected async add(e: Event): Promise<void> {

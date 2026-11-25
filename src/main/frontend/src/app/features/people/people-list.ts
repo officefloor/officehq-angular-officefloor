@@ -1,3 +1,4 @@
+import { csvField, downloadCsv } from '../../core/csv';
 import { Component, computed, inject, signal } from '@angular/core';
 import { Claims, money, toCents } from '../claims/claims';
 import { PersonClaims } from '../claims/person-claims';
@@ -1023,23 +1024,6 @@ function divHalfEven(n: bigint, d: bigint): number {
   const q = n / d;
   const r2 = (n % d) * 2n;
   return Number(r2 > d || (r2 === d && q % 2n === 1n) ? q + 1n : q);
-}
-
-/** Hand the lines to the browser as a downloaded CSV file, each line ending in a line feed. */
-function downloadCsv(lines: string[], fileName: string): void {
-  const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function csvField(v: string): string {
-  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
 }
 
 type SortKey = 'added' | 'name' | 'grade' | 'due-total';
