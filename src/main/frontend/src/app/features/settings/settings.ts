@@ -1,7 +1,7 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { GRADES, Grade, Session } from '../../core/session';
 
-// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the terms (and each grade's own terms), the late percent, the policy date, period numbering from, the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
+// The sheet's settings: the permission matrix (not dated), the clerk limit, the floor, the terms (and each grade's own terms), the late percent, the policy date, period numbering from, the grace days (not dated), the cap, the proof threshold, and the roles assigned to user names (clerk by default, steward or viewer).
 // All but the policy date and period numbering from are dated: each is saved from its from-date (blank: the sheet's
 // today), and the value shown in force is the one in force on the sheet's today.
 /** The actions of the permission matrix. */
@@ -113,6 +113,15 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
           (focus)="periodNumberingFromDirty = true"
           (input)="periodNumberingFromInput.set($any($event.target).value); periodNumberingFromDirty = true; settingsError.set(null)"
         />
+        <label for="setting-grace-days">Grace days (blank: off; open periods are closed once today is past their end plus these days)</label>
+        <input
+          id="setting-grace-days"
+          data-testid="setting-grace-days"
+          inputmode="numeric"
+          [value]="graceDaysInput()"
+          (focus)="graceDaysDirty = true"
+          (input)="graceDaysInput.set($any($event.target).value); graceDaysDirty = true; settingsError.set(null)"
+        />
         <label for="setting-cap">Cap (most a person's due-total is; blank: none)</label>
         <input
           id="setting-cap"
@@ -174,7 +183,7 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
       <p>Late percent in force: <strong data-testid="setting-late-pct-current">{{ latePct() }}</strong></p>
       <p>Policy date in force (blank: today): <strong data-testid="setting-policy-date-current">{{ policyDate() }}</strong></p>
       <p>Period numbering from (blank: off): <strong data-testid="setting-period-numbering-from-current">{{ periodNumberingFrom() }}</strong></p>
-
+      <p>Grace days (blank: off): <strong data-testid="setting-grace-days-current">{{ graceDays() }}</strong></p>
       <p>Cap in force (blank: none): <strong data-testid="setting-cap-current">{{ cap() }}</strong></p>
       <p>Proof threshold in force (blank: none):
         <strong data-testid="setting-proof-threshold-current">{{ proofThreshold() }}</strong></p>
@@ -289,6 +298,10 @@ export class Settings {
   /** Starts at the date in force, so clearing it is an edit. */
   protected readonly periodNumberingFromInput = linkedSignal(() => this.periodNumberingFrom());
   protected periodNumberingFromDirty = false;
+  protected readonly graceDays = computed(() => this.session.sheet()?.graceDays?.toString() ?? '');
+  /** Starts at the grace days in force, so clearing them is an edit; focusing it marks it to be saved. */
+  protected readonly graceDaysInput = linkedSignal(() => this.graceDays());
+  protected graceDaysDirty = false;
   protected readonly cap = computed(() => this.session.sheet()?.cap ?? '');
   /** Starts at the cap in force, so clearing it is an edit; focusing it marks it to be saved. */
   protected readonly capInput = linkedSignal(() => this.cap());
@@ -337,11 +350,12 @@ export class Settings {
       const savePolicyDate = this.policyDateDirty;
       const savePeriodNumbering = this.periodNumberingFromDirty;
       const saveCap = this.capDirty;
+      const saveGraceDays = this.graceDaysDirty;
       const saveProofThreshold = this.proofThresholdDirty;
       const saveGradeTerms = GRADES.filter((g) => this.gradeTermsDirty.has(g));
       const savePerms = PERM_ACTIONS.filter((a) => this.permDirty.has(a));
       const saveLimit = this.limitDirty
-        || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !savePeriodNumbering && !saveCap && !saveProofThreshold
+        || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !savePeriodNumbering && !saveGraceDays && !saveCap && !saveProofThreshold
           && saveGradeTerms.length === 0 && savePerms.length === 0);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
@@ -375,6 +389,10 @@ export class Settings {
       if (savePeriodNumbering) {
         await this.session.setPeriodNumberingFrom(this.periodNumberingFromInput());
         this.periodNumberingFromDirty = false;
+      }
+      if (saveGraceDays) {
+        await this.session.setGraceDays(this.graceDaysInput());
+        this.graceDaysDirty = false;
       }
       if (saveCap) {
         await this.session.setCap(this.capInput(), this.from('cap'));

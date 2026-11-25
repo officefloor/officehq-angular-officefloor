@@ -82,7 +82,7 @@ public class SheetRepository {
                 policyDate(id) == null ? null : policyDate(id).toString(),
                 periodNumberingFrom(id) == null ? null : periodNumberingFrom(id).toString(),
                 cap == null ? null : cap.toPlainString(),
-                proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(id));
+                proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(id), graceDays(id));
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -180,6 +180,16 @@ public class SheetRepository {
     public LocalDate policyDate(String sheetId) {
         List<Date> d = jdbc.queryForList("SELECT policy_date FROM sheet WHERE id = ?", Date.class, sheetId);
         return d.isEmpty() || d.get(0) == null ? null : d.get(0).toLocalDate();
+    }
+
+    /** The sheet's grace days, or null when off. */
+    public Integer graceDays(String sheetId) {
+        List<Integer> d = jdbc.queryForList("SELECT grace_days FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return d.isEmpty() ? null : d.get(0);
+    }
+
+    public void setGraceDays(String sheetId, Integer days) {
+        jdbc.update("UPDATE sheet SET grace_days = ? WHERE id = ?", days, sheetId);
     }
 
     public void setPolicyDate(String sheetId, LocalDate date) {

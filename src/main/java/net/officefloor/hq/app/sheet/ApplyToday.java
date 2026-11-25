@@ -1,12 +1,19 @@
 package net.officefloor.hq.app.sheet;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Comparator;
+import java.util.List;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import net.officefloor.web.HttpHeaderParameter;
 import org.springframework.web.bind.annotation.PathVariable;
 
-/** Stores the sheet's new today (creating the sheet when never loaded) and publishes the sheet. */
+/**
+ * Stores the sheet's new today (creating the sheet when never loaded), then, while grace days are on, closes every
+ * open period whose to-date plus the grace days is before the new today, in to-date order, as a close by hand would;
+ * audits the rollups it moved and publishes the sheet.
+ */
 public class ApplyToday {
     public void apply(@PathVariable("sheetId") String sheetId, @Val LocalDate today,
             @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
@@ -14,7 +21,21 @@ public class ApplyToday {
         String id = SheetIds.valid(sheetId);
         Sheet before = repository.find(id);
         repository.ensure(id);
+        repository.lockSheet(id);
         repository.setToday(id, today);
+        Integer grace = repository.graceDays(id);
+        if (grace != null) {
+            List<SheetRepository.StoredPeriod> due = repository.periods(id).stream()
+                    .filter(p -> !p.closed() && p.to().plusDays(grace).isBefore(today))
+                    .sorted(Comparator.comparing(SheetRepository.StoredPeriod::to)).toList();
+            for (SheetRepository.StoredPeriod stored : due) {
+                Sheet current = repository.find(id);
+                Period period = current.periods().stream().filter(p -> p.name().equals(stored.name())).findFirst()
+                        .orElseThrow();
+                repository.closePeriod(id, period.name(), new BigDecimal(period.dueTotal()), current.people());
+                audit.periodAutoClosed(id, user, period.name(), period.dueTotal());
+            }
+        }
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
         sheet.set(after);

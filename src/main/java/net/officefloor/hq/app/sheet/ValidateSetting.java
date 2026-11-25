@@ -12,7 +12,8 @@ import org.springframework.web.bind.annotation.RequestBody;
  * period-numbering-from, blank or a date (yyyy-mm-dd); or cap or proof-threshold, blank (none) or 0 or more with at most two decimals.
  * Or perm-open, perm-settle, perm-void, perm-reassign, perm-close or perm-reopen: blank (the standing rule) or a comma
  * separated list of roles (clerk, steward) that may take that action.
- * All but the policy date, period numbering from and permissions may carry a from-date (blank or yyyy-mm-dd).
+ * Or grace-days, blank (off) or a whole number of days (0 to 9999).
+ * All but the policy date, grace days, period numbering from and permissions may carry a from-date (blank or yyyy-mm-dd).
  */
 public class ValidateSetting {
     public static final String CLERK_LIMIT = "clerk-limit";
@@ -23,6 +24,7 @@ public class ValidateSetting {
     public static final String LATE_PCT = "late-pct";
     public static final String POLICY_DATE = "policy-date";
     public static final String PERIOD_NUMBERING_FROM = "period-numbering-from";
+    public static final String GRACE_DAYS = "grace-days";
 
     public void validate(@RequestBody SettingRequest request, Out<ValidSetting> setting)
             throws InvalidSettingException {
@@ -35,7 +37,7 @@ public class ValidateSetting {
             return;
         }
         if (!valid.dated()) {
-            throw new InvalidSettingException("The policy date, period numbering from and permissions are not dated");
+            throw new InvalidSettingException("The policy date, period numbering from, grace days and permissions are not dated");
         }
         try {
             if (!fromText.matches("\\d{4}-\\d{2}-\\d{2}")) {
@@ -61,6 +63,15 @@ public class ValidateSetting {
                 roles.add(role);
             }
             return ValidSetting.permission(key, String.join(",", roles));
+        }
+        if (GRACE_DAYS.equals(key)) {
+            if (text.isEmpty()) {
+                return new ValidSetting(key, null);
+            }
+            if (!text.matches("\\d{1,4}")) {
+                throw new InvalidSettingException("Grace days must be blank or a whole number of days, 0 to 9999");
+            }
+            return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
         }
         if (TERMS.equals(key)) {
             if (!text.matches("\\d{1,4}")) {

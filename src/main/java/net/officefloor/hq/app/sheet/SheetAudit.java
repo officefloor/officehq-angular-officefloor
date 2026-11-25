@@ -66,6 +66,11 @@ public class SheetAudit {
         record("PERIOD_CLOSED", sheetId, user, "period=" + name + " total=" + total);
     }
 
+    /** A period closed of itself when the sheet's today moved past its to-date plus the grace days. */
+    public void periodAutoClosed(String sheetId, String user, String name, String total) {
+        record("PERIOD_CLOSED", sheetId, user, "period=" + name + " total=" + total + " auto=yes");
+    }
+
     public void periodReopened(String sheetId, String user, String name) {
         record("PERIOD_REOPENED", sheetId, user, "period=" + name);
     }

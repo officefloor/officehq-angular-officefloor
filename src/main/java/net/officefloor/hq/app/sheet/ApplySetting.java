@@ -19,6 +19,8 @@ public class ApplySetting {
             repository.setPeriodNumberingFrom(id, setting.date());
         } else if (Permissions.actionOf(setting.key()) != null) {
             repository.setPermission(id, Permissions.actionOf(setting.key()), setting.roles());
+        } else if (ValidateSetting.GRACE_DAYS.equals(setting.key())) {
+            repository.setGraceDays(id, setting.value() == null ? null : setting.value().intValue());
         } else if (ValidateSetting.POLICY_DATE.equals(setting.key())) {
             repository.setPolicyDate(id, setting.date());
         } else {

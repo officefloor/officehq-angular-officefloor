@@ -27,6 +27,7 @@ public record ValidSetting(String key, BigDecimal value, LocalDate date, LocalDa
     /** Whether the setting is recorded by from-date (all but the policy date and period numbering from). */
     public boolean dated() {
         return !ValidateSetting.POLICY_DATE.equals(key) && !ValidateSetting.PERIOD_NUMBERING_FROM.equals(key)
+                && !ValidateSetting.GRACE_DAYS.equals(key)
                 && Permissions.actionOf(key) == null;
     }
 

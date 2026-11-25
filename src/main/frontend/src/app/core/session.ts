@@ -207,6 +207,8 @@ export interface Sheet {
   proofThreshold: string | null;
   /** The roles (comma separated) set for each action of the permission matrix; an action on its standing rule is left out. */
   permissions?: Record<string, string>;
+  /** The grace days (not dated); null when off. */
+  graceDays?: number | null;
 }
 
 // Who is signed in and which sheet is active. Signing in is by name only (no password).
@@ -673,6 +675,17 @@ export class Session {
   }
 
   /** Set the date period numbering starts from (blank: off). Rejects with a message when refused. */
+  async setGraceDays(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (v !== '' && !/^\d{1,4}$/.test(v)) throw new Error('Grace days must be blank or a whole number of days, 0 to 9999.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`,
+        { key: 'grace-days', value: v }, this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
   async setPeriodNumberingFrom(value: string): Promise<void> {
     const sheet = this.requireSheet();
     const v = value.trim();
