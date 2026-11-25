@@ -103,6 +103,14 @@ export class Claims {
 
   protected edit(c: Claim): void {
     this.clearRowError(c.id);
+    if (c.status !== 'DRAFT') {
+      // Only a DRAFT can be edited; to change an open claim, void it and add a new one.
+      this.rowErrors.update((errs) => ({
+        ...errs,
+        [c.id]: `A ${c.status} claim cannot be edited; void it and add a new one`,
+      }));
+      return;
+    }
     this.editingId.set(c.id);
     this.amount.set(c.amount);
     this.date.set(c.date);

@@ -42,9 +42,7 @@ public class ApplyClaimStatus {
         if (status == ClaimStatus.OPEN) {
             number = repository.numberClaim(id, cid);
             repository.setOpenedBy(id, cid, by);
-        } else if (status == ClaimStatus.VOID && number != null) {
-            repository.clearClaimNumber(id, cid); // the audit still carries the number it had
-        }
+        } // a voided claim keeps its number; the number is never given again
         audit.claimStatus(id, user, status, claim.person(), claim.amount(), claim.date(), number, due);
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);

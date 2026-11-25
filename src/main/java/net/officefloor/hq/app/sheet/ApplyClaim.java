@@ -6,17 +6,22 @@ import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
 import net.officefloor.web.HttpHeaderParameter;
 
-/** Stores the validated amount, date (blank: the sheet's today) and note on a claim of the sheet and publishes the sheet. */
+/** Stores (on a DRAFT claim only) the validated amount, date (blank: the sheet's today) and note on a claim of the sheet and publishes the sheet. */
 public class ApplyClaim {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @Val ValidClaim claim, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository, Out<Sheet> sheet)
-            throws InvalidSheetIdException, ClaimNotFoundException, ClosedPeriodException {
+            throws InvalidSheetIdException, ClaimNotFoundException, ClosedPeriodException,
+            InvalidClaimStatusException {
         String id = SheetIds.valid(sheetId);
         Sheet before = repository.find(id);
         long cid = Ids.parse(claimId);
         LocalDate today = repository.today(id);
         LocalDate date = claim.date() == null ? today : claim.date();
-        if (today != null && cid >= 0 && repository.claimStatus(id, cid) != null) {
+        ClaimStatus current = cid < 0 ? null : repository.claimStatus(id, cid);
+        if (current != null && current != ClaimStatus.DRAFT) {
+            throw new InvalidClaimStatusException("Only a DRAFT claim can be edited; void it and add a new one", true);
+        }
+        if (today != null && current != null) {
             repository.checkOpenPeriod(id, repository.claim(id, cid).date());
             repository.checkOpenPeriod(id, date);
         }

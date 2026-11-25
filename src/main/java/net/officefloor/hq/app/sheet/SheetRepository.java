@@ -318,14 +318,10 @@ public class SheetRepository {
         jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ? AND sheet_id = ?", user, claimId, sheetId);
     }
 
-    /** Clear the number of a claim of the sheet (when voided); the number is never given again. */
-    public void clearClaimNumber(String sheetId, long claimId) {
-        jdbc.update("UPDATE claim SET number = NULL WHERE id = ? AND sheet_id = ?", claimId, sheetId);
-    }
-
-    /** Change a claim of the sheet; false when the sheet has no such claim. */
+    /** Change a DRAFT claim of the sheet; false when the sheet has no such DRAFT claim. */
     public boolean updateClaim(String sheetId, long claimId, BigDecimal amount, LocalDate date, String note) {
-        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?",
+        return jdbc.update("UPDATE claim SET amount = ?, claim_date = ?, note = ? WHERE id = ? AND sheet_id = ?"
+                + " AND status = 'DRAFT'",
                 amount, Date.valueOf(date), note, claimId, sheetId) == 1;
     }
 

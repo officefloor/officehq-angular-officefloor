@@ -5,7 +5,7 @@ package net.officefloor.hq.app.sheet;
  * empty), and due: amount times the rate of the person's grade divided by 100, rounded half to even to two
  * decimals, or "n/a" when the grade has no rate (shown whatever the status) — for a SETTLED claim, the due
  * fixed when it was settled (live if no rate applied then); the rate is the one in force on the claim's date, and status (DRAFT, OPEN,
- * SETTLED or VOID), number: given when opened, null for a draft or a voided claim, and openedBy: the user who
+ * SETTLED or VOID), number: given when opened, null for a draft (a voided claim keeps the one it had), and openedBy: the user who
  * opened it, null when it was never opened (or opened before this was recorded); stated: bound by the person's last
  * statement to the due it had then (shown and totalled instead of the live due; a settled claim's fixed due wins);
  * period: the name of the sheet's period whose dates contain the claim's date, null when none does.
