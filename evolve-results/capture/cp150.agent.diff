@@ -1,0 +1,215 @@
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 96894bdf..3eabcfe3 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -16,11 +16,12 @@ import { ConsolidatedFigures } from '../summary/consolidated-figures';
+ import { AuditPanel } from '../audit/audit-panel';
+ import { TemplatePanel } from '../claims/template-panel';
+ import { PoolPanel } from '../pools/pool-panel';
++import { TreeSearch } from '../search/tree-search';
+ 
+ // The one screen: sign in by name, then choose a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [SheetHeader, ConsolidatedFigures, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, PeopleList, SummaryPanel, AuditPanel],
++  imports: [SheetHeader, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, TemplatePanel, PoolPanel, PeopleList, SummaryPanel, AuditPanel],
+   template: `
+     <app-sheet-header />
+     @if (session.user(); as user) {
+@@ -29,6 +30,7 @@ import { PoolPanel } from '../pools/pool-panel';
+       @if (session.sheetId()) {
+         <app-sheet-today />
+         <app-consolidated-figures />
++        <app-tree-search />
+         <app-as-of />
+         <app-rate-panel />
+         <app-period-panel />
+diff --git a/src/main/frontend/src/app/features/search/tree-search.ts b/src/main/frontend/src/app/features/search/tree-search.ts
+new file mode 100644
+index 00000000..f84e8f40
+--- /dev/null
++++ b/src/main/frontend/src/app/features/search/tree-search.ts
+@@ -0,0 +1,80 @@
++import { HttpClient } from '@angular/common/http';
++import { Component, effect, inject, signal } from '@angular/core';
++import { firstValueFrom } from 'rxjs';
++import { errorMessage, Session } from '../../core/session';
++
++/** The server's answer: one line per person found, in order. */
++interface SearchResult {
++  lines: string[];
++}
++
++/** Search over the sheet and every other sheet of its tree: every person whose name or an alias
++ *  contains the typed text (case ignored), one line per person as "<sheet id> <name> <due-total>",
++ *  this sheet's people first in list order, then the other sheets' by sheet id. */
++@Component({
++  selector: 'app-tree-search',
++  template: `
++    <form (submit)="submit($event)" aria-label="Search the tree">
++      <label for="search-name">Search the tree by name or alias</label>
++      <input id="search-name" data-testid="search-name" type="search" [value]="text()" (input)="onText($event)" />
++      <button type="submit" data-testid="search" [disabled]="busy()">Search</button>
++      @if (lines() !== null) {
++        <p aria-live="polite">Found: <span data-testid="search-count">{{ lines()!.length }}</span></p>
++        <ul>
++          @for (line of lines(); track $index) {
++            <li data-testid="search-line">{{ line }}</li>
++          }
++        </ul>
++      }
++      @if (error()) {
++        <p role="alert" data-testid="search-error">{{ error() }}</p>
++      }
++    </form>
++  `,
++})
++export class TreeSearch {
++  private readonly http = inject(HttpClient);
++  private readonly session = inject(Session);
++  protected readonly text = signal('');
++  protected readonly lines = signal<string[] | null>(null);
++  protected readonly error = signal('');
++  protected readonly busy = signal(false);
++  private seq = 0;
++
++  constructor() {
++    effect(() => {
++      this.session.sheetId();
++      this.session.loads();
++      this.seq++;
++      this.lines.set(null);
++      this.error.set('');
++    });
++  }
++
++  protected onText(e: Event): void {
++    this.text.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    const sheet = this.session.sheetId();
++    if (!sheet || this.busy()) return;
++    const seq = ++this.seq;
++    this.error.set('');
++    this.lines.set(null);
++    this.busy.set(true);
++    try {
++      const r = await firstValueFrom(
++        this.http.get<SearchResult>(`/api/sheets/${encodeURIComponent(sheet)}/search`, {
++          params: { text: this.text() },
++        }),
++      );
++      if (seq === this.seq) this.lines.set(r.lines);
++    } catch (err) {
++      if (seq === this.seq) this.error.set(errorMessage(err, 'Could not search.'));
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SearchTree.java b/src/main/java/net/officefloor/hq/app/sheet/SearchTree.java
+new file mode 100644
+index 00000000..4c265d62
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/sheet/SearchTree.java
+@@ -0,0 +1,87 @@
++package net.officefloor.hq.app.sheet;
++
++import java.util.ArrayDeque;
++import java.util.ArrayList;
++import java.util.LinkedHashSet;
++import java.util.List;
++import java.util.Locale;
++import java.util.Set;
++import java.util.TreeSet;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonStore;
++import net.officefloor.hq.app.statement.Rollup;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestParam;
++
++/**
++ * GET /api/sheets/{sheetId}/search?text=: over the sheet and every other sheet of its tree (up the
++ * parent links to the root, then the root and all its descendants), every person whose name or an
++ * alias contains the text, ignoring case; one line per person as {@code <sheet id> <name> <due-total>}
++ * (the due-total as that sheet shows it now), the sheet's own people first in list order, then the
++ * other sheets' by sheet id, each sheet's in list order.
++ */
++public class SearchTree {
++
++    /** The result lines, in order. */
++    public record SearchResult(List<String> lines) {
++    }
++
++    public void search(@PathVariable("sheetId") String sheetId,
++            @RequestParam(value = "text", required = false) String text, JdbcTemplate jdbc, PersonStore people,
++            Rollup rollup, ObjectResponse<SearchResult> response) {
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        String needle = text == null ? "" : text.toLowerCase(Locale.ROOT);
++        List<String> lines = new ArrayList<>();
++        addMatches(sheet, needle, people, rollup, lines);
++        for (String other : new TreeSet<>(treeOf(sheet, jdbc))) {
++            if (other.equals(sheet)) continue;
++            addMatches(other, needle, people, rollup, lines);
++        }
++        response.send(new SearchResult(lines));
++    }
++
++    private static void addMatches(String sheet, String needle, PersonStore people, Rollup rollup, List<String> out) {
++        List<Person> list = people.list(sheet);
++        if (list.isEmpty()) return;
++        Rollup.Snapshot snapshot = rollup.snapshot(sheet);
++        for (Person p : list) {
++            if (!matches(p, needle)) continue;
++            Rollup.Figures f = snapshot.people().get(p.id());
++            out.add(sheet + " " + p.name() + " " + (f == null ? "n/a" : f.dueTotal()));
++        }
++    }
++
++    private static boolean matches(Person p, String needle) {
++        if (p.name() != null && p.name().toLowerCase(Locale.ROOT).contains(needle)) return true;
++        if (p.aliases() != null)
++            for (String a : p.aliases()) if (a.toLowerCase(Locale.ROOT).contains(needle)) return true;
++        return false;
++    }
++
++    /** Every sheet of the sheet's tree, the sheet included: up the parent links to the root, then the
++     *  root and all its descendants. */
++    private static Set<String> treeOf(String sheetId, JdbcTemplate jdbc) {
++        Set<String> up = new LinkedHashSet<>();
++        String root = sheetId;
++        up.add(root);
++        while (true) {
++            List<String> found = jdbc.queryForList("SELECT parent_id FROM sheet WHERE id = ?", String.class, root);
++            String parent = found.isEmpty() ? null : found.get(0);
++            if (parent == null || !up.add(parent)) break;
++            root = parent;
++        }
++        Set<String> tree = new LinkedHashSet<>();
++        tree.add(root);
++        ArrayDeque<String> queue = new ArrayDeque<>();
++        queue.add(root);
++        while (!queue.isEmpty()) {
++            String at = queue.poll();
++            for (String child : jdbc.queryForList("SELECT id FROM sheet WHERE parent_id = ?", String.class, at))
++                if (tree.add(child)) queue.add(child);
++        }
++        tree.add(sheetId);
++        return tree;
++    }
++}
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/search.GET.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/search.GET.yml
+new file mode 100644
+index 00000000..00c131cd
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/search.GET.yml
+@@ -0,0 +1,4 @@
++# GET /api/sheets/{sheetId}/search?text=: the people of the sheet's tree whose name or an alias contains the text.
++search:
++  class: net.officefloor.hq.app.sheet.SearchTree
++  govern: [ readonly-transaction ]
