@@ -79,6 +79,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
               [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
             <button type="button" data-testid="claim-approve" (click)="act(c, 'approve')"
               [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
+            <button type="button" data-testid="claim-resettle" (click)="act(c, 'resettle')"
+              [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date">Re-settle</button>
             <input type="text" data-testid="claim-reject-reason" [value]="reasons()[c.id] ?? ''"
               (input)="setReason(c.id, $any($event.target).value)"
               [attr.aria-label]="'Reason to reject claim of ' + c.amount + ' on ' + c.date" />

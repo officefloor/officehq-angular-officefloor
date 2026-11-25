@@ -31,6 +31,9 @@ public class ApplyClaimStatus {
         repository.checkOpenPeriod(id, repository.claim(id, cid).date());
         String by = user == null ? "" : user.trim();
         boolean steward = "steward".equals(repository.role(id, by));
+        if (action.kind() == ClaimAction.Kind.RESETTLE) {
+            return resettle(id, cid, current, steward, by, user, audit, repository, before);
+        }
         ClaimStatus target;
         Set<ClaimStatus> from;
         switch (action.kind()) {
@@ -105,10 +108,33 @@ public class ApplyClaimStatus {
             case APPROVE -> "CLAIM_APPROVED";
             case REJECT -> "CLAIM_REJECTED";
             case VOID -> "CLAIM_VOIDED";
+            case RESETTLE -> "CLAIM_RESETTLED";
         };
         String extra = due != null ? " due=" + due
                 : action.kind() == ClaimAction.Kind.REJECT ? " reason=" + action.reason() : "";
         audit.claimEvent(id, user, event, claim.person(), claim.amount(), claim.date(), number, extra);
+        Sheet after = repository.find(id);
+        audit.rollup(id, user, before, after);
+        return after;
+    }
+
+    /** Re-settles a SETTLED claim (a steward only): freezes it again at the figure it would show today as an open
+     *  claim bound by no statement, logs a SETTLED line and writes CLAIM_RESETTLED with the old and new figures. */
+    private static Sheet resettle(String id, long cid, ClaimStatus current, boolean steward, String by, String user,
+            SheetAudit audit, SheetRepository repository, Sheet before) throws InvalidClaimStatusException {
+        if (!steward) {
+            throw new InvalidClaimStatusException("Only a steward can re-settle a claim", true);
+        }
+        if (current != ClaimStatus.SETTLED) {
+            throw new InvalidClaimStatusException("A " + current + " claim cannot be re-settled", true);
+        }
+        String old = repository.currentDue(id, cid);
+        String figure = repository.openDue(id, cid);
+        repository.setSettledDue(id, cid, SheetRepository.NA.equals(figure) ? null : new BigDecimal(figure));
+        repository.logClaimStatus(id, cid, by);
+        StoredClaim claim = repository.claim(id, cid);
+        audit.claimEvent(id, user, "CLAIM_RESETTLED", claim.person(), claim.amount(), claim.date(), claim.number(),
+                " old=" + (old == null ? SheetRepository.NA : old) + " new=" + figure);
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
         return after;
@@ -133,6 +159,7 @@ public class ApplyClaimStatus {
             case APPROVE -> "approved";
             case REJECT -> "rejected";
             case VOID -> "voided";
+            case RESETTLE -> "re-settled";
         };
         return "A " + current + " claim cannot be " + verb;
     }

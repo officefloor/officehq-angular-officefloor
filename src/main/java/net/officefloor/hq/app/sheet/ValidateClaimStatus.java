@@ -14,10 +14,11 @@ public class ValidateClaimStatus {
             case "VOID" -> ClaimAction.Kind.VOID;
             case "APPROVE" -> ClaimAction.Kind.APPROVE;
             case "REJECT" -> ClaimAction.Kind.REJECT;
+            case "RESETTLE" -> ClaimAction.Kind.RESETTLE;
             default -> null;
         };
         if (kind == null) {
-            throw new InvalidClaimStatusException("A claim can only be opened, settled, voided, approved or rejected",
+            throw new InvalidClaimStatusException("A claim can only be opened, settled, voided, approved, rejected or re-settled",
                     false);
         }
         String reason = request.reason() == null ? "" : request.reason().trim();

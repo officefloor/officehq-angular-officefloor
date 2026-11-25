@@ -53,11 +53,11 @@ export function statusCounts(sheet: Sheet | null): { status: ClaimStatus; count:
 }
 
 /** A change of a claim's status a person can ask for. */
-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
 
 /** The action as the server names it. */
 const ACTION_STATUS: Record<ClaimAction, string> = {
-  open: 'OPEN', settle: 'SETTLED', void: 'VOID', approve: 'APPROVE', reject: 'REJECT',
+  open: 'OPEN', settle: 'SETTLED', void: 'VOID', approve: 'APPROVE', reject: 'REJECT', resettle: 'RESETTLE',
 };
 
 /** A grade's rate on the sheet: a percent with two decimals, applying from a date (null: from the beginning). */
@@ -410,7 +410,7 @@ export class Session {
     }
   }
 
-  /** Open, settle, void, approve or reject (with a reason) a claim of the active sheet. Rejects with a message and
+  /** Open, settle, void, approve, reject (with a reason) or re-settle (a steward, a SETTLED claim) a claim of the active sheet. Rejects with a message and
    *  changes nothing when refused. */
   async changeClaimStatus(claimId: number, action: ClaimAction, reason = ''): Promise<void> {
     const sheet = this.requireSheet();

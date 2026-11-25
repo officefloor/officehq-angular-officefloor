@@ -360,6 +360,37 @@ public class SheetRepository {
         return null;
     }
 
+    /** The due a claim of the sheet would show today as an open claim bound by no statement: its figure at today's
+     *  rates, grades and floor, plus the late charge when past its due-by (a correction takes none), or n/a. */
+    public String openDue(String sheetId, long claimId) {
+        LocalDate today = today(sheetId);
+        Grades grades = grades(sheetId);
+        Rates rates = rates(sheetId);
+        BigDecimal floor = floor(sheetId);
+        int terms = terms(sheetId);
+        BigDecimal latePct = latePct(sheetId);
+        LocalDate policyDate = policyDate(sheetId);
+        Map<String, LocalDate> byNumber = datesByNumber(sheetId);
+        List<String> due = jdbc.query("SELECT person_id, amount, claim_date, corrects, due_by FROM claim"
+                + " WHERE id = ? AND sheet_id = ?",
+                (rs, n) -> {
+                    BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
+                    LocalDate date = rs.getDate("claim_date").toLocalDate();
+                    BigDecimal rate = rates.on(grades.on(rs.getLong("person_id"), date), date);
+                    RoundingMode mode = rounding(roundingDate(date, rs.getString("corrects"), byNumber),
+                            policyDate, today);
+                    String figure = due(amount, rate, floor, mode);
+                    Date storedDueBy = rs.getDate("due_by");
+                    LocalDate dueBy = storedDueBy != null ? storedDueBy.toLocalDate() : date.plusDays(terms);
+                    if (dueBy.isBefore(today) && !NA.equals(figure) && amount.signum() >= 0) {
+                        return new BigDecimal(figure).add(lateCharge(new BigDecimal(figure), latePct,
+                                java.time.temporal.ChronoUnit.DAYS.between(dueBy, today), mode)).toPlainString();
+                    }
+                    return figure;
+                }, claimId, sheetId);
+        return due.isEmpty() ? NA : due.get(0);
+    }
+
     /** Fix the due of a just-settled claim of the sheet (null when its grade has no rate: it stays live). */
     public void setSettledDue(String sheetId, long claimId, BigDecimal due) {
         jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?", due, claimId, sheetId);
