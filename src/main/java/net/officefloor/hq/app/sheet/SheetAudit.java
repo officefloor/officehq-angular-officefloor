@@ -42,16 +42,20 @@ public class SheetAudit {
         record("CLAIM_EDITED", sheetId, user, claimFields(person, amount, date) + numberField(number));
     }
 
-    /** CLAIM_OPENED, CLAIM_SETTLED or CLAIM_VOIDED, as the claim moves to that status; number is the claim's (when voided: the one it had). */
+    /**
+     * CLAIM_OPENED, CLAIM_SETTLED or CLAIM_VOIDED, as the claim moves to that status; number is the claim's (when
+     * voided: the one it had); due (CLAIM_SETTLED only, else null) is the due fixed on settling, or n/a.
+     */
     public void claimStatus(String sheetId, String user, ClaimStatus status, String person, BigDecimal amount,
-            LocalDate date, Integer number) {
+            LocalDate date, Integer number, String due) {
         String event = switch (status) {
             case OPEN -> "CLAIM_OPENED";
             case SETTLED -> "CLAIM_SETTLED";
             case VOID -> "CLAIM_VOIDED";
             case DRAFT -> throw new IllegalArgumentException("A claim never moves back to DRAFT");
         };
-        record(event, sheetId, user, claimFields(person, amount, date) + numberField(number));
+        record(event, sheetId, user, claimFields(person, amount, date) + numberField(number)
+                + (due == null ? "" : " due=" + due));
     }
 
     private static String claimFields(String person, BigDecimal amount, LocalDate date) {

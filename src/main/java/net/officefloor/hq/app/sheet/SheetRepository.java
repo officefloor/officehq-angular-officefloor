@@ -85,6 +85,19 @@ public class SheetRepository {
         return amount.multiply(rate).divide(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 
+    /** Fix the due of a just-settled claim of the sheet (null when its grade has no rate: it stays live). */
+    public void setSettledDue(String sheetId, long claimId, BigDecimal due) {
+        jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?", due, claimId, sheetId);
+    }
+
+    /** The current rate of the grade of the person a claim of the sheet belongs to, or null when it has none. */
+    public BigDecimal claimRate(String sheetId, long claimId) {
+        List<BigDecimal> r = jdbc.queryForList("SELECT r.rate FROM claim c JOIN person p ON p.id = c.person_id"
+                + " JOIN rate r ON r.sheet_id = c.sheet_id AND r.grade = p.grade WHERE c.id = ? AND c.sheet_id = ?",
+                BigDecimal.class, claimId, sheetId);
+        return r.isEmpty() ? null : r.get(0).setScale(2);
+    }
+
     /**
      * The people of the sheet in the order they were added, each with their claims (newest first), claimed and
      * dues. Claimed and due-total count only OPEN and SETTLED claims.
@@ -97,16 +110,19 @@ public class SheetRepository {
                 }, sheetId);
         Map<Long, List<Claim>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
-        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number FROM claim WHERE sheet_id = ? ORDER BY id DESC",
+        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due FROM claim"
+                + " WHERE sheet_id = ? ORDER BY id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
                     BigDecimal rate = rates.get(grades.get(pid));
                     ClaimStatus status = ClaimStatus.valueOf(rs.getString("status"));
+                    BigDecimal settledDue = rs.getBigDecimal("settled_due");
+                    BigDecimal fixed = status == ClaimStatus.SETTLED && settledDue != null ? settledDue.setScale(2) : null;
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
                             amount.toPlainString(), rs.getDate("claim_date").toLocalDate().toString(),
-                            rs.getString("note"), due(amount, rate), status.name(),
-                            (Integer) rs.getObject("number")));
+                            rs.getString("note"), fixed != null ? fixed.toPlainString() : due(amount, rate),
+                            status.name(), (Integer) rs.getObject("number")));
                     if (status.counts()) {
                         claimed.merge(pid, amount, BigDecimal::add);
                     }
