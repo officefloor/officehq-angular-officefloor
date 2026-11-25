@@ -1,0 +1,199 @@
+diff --git a/src/main/frontend/src/app/features/summary/consolidated-figures.ts b/src/main/frontend/src/app/features/summary/consolidated-figures.ts
+index 845492c9..f1f0c439 100644
+--- a/src/main/frontend/src/app/features/summary/consolidated-figures.ts
++++ b/src/main/frontend/src/app/features/summary/consolidated-figures.ts
+@@ -4,7 +4,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+ import { money } from '../claims/claims';
+-import { People } from '../people/people';
++import { GRADES, People } from '../people/people';
+ import { DueTotals } from './due-totals';
+ 
+ /** The figures of the sheet's descendants added up, as the server reports them. */
+@@ -16,8 +16,15 @@ interface DescendantFigures {
+   ownPeople: number;
+   ownDueTotal: string;
+   ownOverdueTotal: string;
++  /** Over the whole tree (the sheet included): per grade, the due-totals of the people on it
++   *  (retired people left out) added up. */
++  gradeDueTotals?: Record<string, string>;
++  /** Over the whole tree (the sheet included): per status, how many claims have it. */
++  statusCounts?: Record<string, number>;
+ }
+ 
++const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'] as const;
++
+ /** Cents from a two-decimal amount. */
+ function cents(v: string): number {
+   const neg = v.startsWith('-');
+@@ -48,9 +55,26 @@ function cents(v: string): number {
+           <dd data-testid="consolidated-overdue-total">{{ (money(overdueCents())) | fig }}</dd>
+         </div>
+       </dl>
++      <dl class="counters">
++        @for (g of byGrade(); track g.grade) {
++          <div>
++            <dt>Consolidated grade {{ g.grade }} due total</dt>
++            <dd [attr.data-testid]="'consolidated-grade-' + g.grade + '-due-total'">{{ (money(g.cents)) | fig }}</dd>
++          </div>
++        }
++      </dl>
++      <dl class="counters">
++        @for (s of byStatus(); track s.status) {
++          <div>
++            <dt>Consolidated {{ s.status }} claims</dt>
++            <dd [attr.data-testid]="'consolidated-status-' + s.status + '-count'">{{ s.count }}</dd>
++          </div>
++        }
++      </dl>
+     </section>
+   `,
+   styles: `
++    .counters + .counters { margin-top: 0.4rem; }
+     .counters { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin: 0; }
+     .counters div { display: flex; gap: 0.4rem; }
+     dt { font-weight: normal; }
+@@ -70,6 +94,17 @@ export class ConsolidatedFigures {
+    *  of a date (the whole tree is then taken as it stood at the end of that day). */
+   private readonly own = signal<{ people: number; due: number; overdue: number } | null>(null);
+ 
++  private readonly tree = signal<{ grades: Record<string, string>; statuses: Record<string, number> }>({ grades: {}, statuses: {} });
++
++  protected readonly byGrade = computed(() => {
++    const g = this.tree().grades;
++    return GRADES.map((grade) => ({ grade, cents: g[grade] ? cents(g[grade]) : 0 }));
++  });
++  protected readonly byStatus = computed(() => {
++    const st = this.tree().statuses;
++    return STATUSES.map((status) => ({ status, count: st[status] ?? 0 }));
++  });
++
+   private readonly live = computed(() => !this.session.asOf());
+ 
+   protected readonly peopleCount = computed(() =>
+@@ -93,6 +128,7 @@ export class ConsolidatedFigures {
+     const seq = ++this.seq;
+     this.descendants.set({ people: 0, due: 0, overdue: 0 });
+     this.own.set(null);
++    this.tree.set({ grades: {}, statuses: {} });
+     if (!sheet) return;
+     try {
+       const d = await firstValueFrom(
+@@ -100,6 +136,7 @@ export class ConsolidatedFigures {
+       );
+       if (seq === this.seq) {
+         this.descendants.set({ people: d.people, due: cents(d.dueTotal), overdue: cents(d.overdueTotal) });
++        this.tree.set({ grades: d.gradeDueTotals ?? {}, statuses: d.statusCounts ?? {} });
+         this.own.set({ people: d.ownPeople, due: cents(d.ownDueTotal), overdue: cents(d.ownOverdueTotal) });
+       }
+     } catch {
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/DescendantFigures.java b/src/main/java/net/officefloor/hq/app/sheet/DescendantFigures.java
+index f00ce9d5..9eb00b2c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/DescendantFigures.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/DescendantFigures.java
+@@ -2,7 +2,10 @@ package net.officefloor.hq.app.sheet;
+ 
+ /** The figures of a sheet's descendants added up: their people, due-totals and overdue-totals (two
+  *  decimals); and the sheet's own figures (ownPeople, ownDueTotal, ownOverdueTotal); all as they stand
+- *  now, or as of the date asked for. */
++ *  now, or as of the date asked for. Over the whole tree (the sheet and its descendants): per grade,
++ *  the due-totals of the people on it (retired people left out) added up (gradeDueTotals); per claim
++ *  status, how many claims have it (statusCounts). */
+ public record DescendantFigures(int sheets, int people, String dueTotal, String overdueTotal, int ownPeople,
+-        String ownDueTotal, String ownOverdueTotal) {
++        String ownDueTotal, String ownOverdueTotal, java.util.Map<String, String> gradeDueTotals,
++        java.util.Map<String, Integer> statusCounts) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ListDescendantFigures.java b/src/main/java/net/officefloor/hq/app/sheet/ListDescendantFigures.java
+index 391bd752..885a55ec 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ListDescendantFigures.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ListDescendantFigures.java
+@@ -4,7 +4,11 @@ import java.math.BigDecimal;
+ import java.util.ArrayDeque;
+ import java.util.Deque;
+ import java.util.HashSet;
++import java.util.LinkedHashMap;
+ import java.util.List;
++import java.util.Map;
++import net.officefloor.hq.app.claim.Claim;
++import net.officefloor.hq.app.person.Person;
+ import java.util.Set;
+ import java.time.LocalDate;
+ import net.officefloor.hq.app.statement.Rollup;
+@@ -24,13 +28,18 @@ import org.springframework.web.bind.annotation.PathVariable;
+ public class ListDescendantFigures {
+     public void list(@PathVariable("sheetId") String sheetId,
+             @RequestParam(value = "asOf", required = false) String asOf, JdbcTemplate jdbc, Rollup rollup,
+-            SheetHistory history, ObjectResponse<DescendantFigures> response) {
++            SheetHistory history, net.officefloor.hq.app.person.PersonStore personStore,
++            net.officefloor.hq.app.claim.ClaimStore claimStore, SheetStore sheetStore, ObjectResponse<DescendantFigures> response) {
+         LocalDate on = SheetHistory.asOfParam(asOf);
+         String root = sheetId == null ? "" : sheetId.trim();
+         Set<String> seen = new HashSet<>();
+         seen.add(root);
+         Deque<String> queue = new ArrayDeque<>();
+         queue.add(root);
++        Map<String, BigDecimal> gradeCents = new LinkedHashMap<>();
++        for (String g : GRADES) gradeCents.put(g, BigDecimal.ZERO);
++        Map<String, Integer> statusCounts = new LinkedHashMap<>();
++        for (String st : STATUSES) statusCounts.put(st, 0);
+         int sheets = 0;
+         int people = 0;
+         BigDecimal due = BigDecimal.ZERO;
+@@ -44,6 +53,7 @@ public class ListDescendantFigures {
+                 queue.add(child);
+                 Rollup.Snapshot s = on == null ? rollup.snapshot(child) : rollup.snapshotAsOf(child, on, history);
+                 sheets++;
++                breakdown(child, s, on, history, personStore, claimStore, sheetStore, gradeCents, statusCounts);
+                 people += s.people().size();
+                 due = due.add(new BigDecimal(s.dueTotal()));
+                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
+@@ -51,7 +61,46 @@ public class ListDescendantFigures {
+         }
+         // the sheet's own figures, as they stand now or as of the date asked for
+         Rollup.Snapshot own = on == null ? rollup.snapshot(root) : rollup.snapshotAsOf(root, on, history);
++        breakdown(root, own, on, history, personStore, claimStore, sheetStore, gradeCents, statusCounts);
++        Map<String, String> gradeDue = new LinkedHashMap<>();
++        gradeCents.forEach((g, c) -> gradeDue.put(g, c.setScale(2).toPlainString()));
+         response.send(new DescendantFigures(sheets, people, due.setScale(2).toPlainString(),
+-                overdue.setScale(2).toPlainString(), own.people().size(), own.dueTotal(), own.overdueTotal()));
++                overdue.setScale(2).toPlainString(), own.people().size(), own.dueTotal(), own.overdueTotal(), gradeDue,
++                statusCounts));
++    }
++
++    private static final List<String> GRADES = List.of("A", "B", "C");
++    private static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
++
++    /** Adds one sheet's per-grade due-totals (people not retired, on their grade on the sheet's today)
++     *  and per-status claim counts into the tree's. */
++    private static void breakdown(String sheetId, Rollup.Snapshot snap, LocalDate on, SheetHistory history,
++            net.officefloor.hq.app.person.PersonStore personStore, net.officefloor.hq.app.claim.ClaimStore claimStore,
++            SheetStore sheetStore, Map<String, BigDecimal> gradeCents, Map<String, Integer> statusCounts) {
++        List<Person> people;
++        List<Claim> claims;
++        LocalDate today;
++        if (on == null) {
++            people = personStore.list(sheetId);
++            claims = claimStore.list(sheetId);
++            today = sheetStore.today(sheetId);
++        } else {
++            SheetHistory.State then = history.view(sheetId, on);
++            people = then.people();
++            claims = then.claims();
++            today = on;
++        }
++        String day = today == null ? null : today.toString();
++        for (Person p : people) {
++            if (p.retiredFrom() != null) continue;
++            String grade = p.grades() == null ? p.grade() : p.gradeOn(day);
++            if (!gradeCents.containsKey(grade)) continue;
++            Rollup.Figures f = snap.people().get(p.id());
++            if (f == null || "n/a".equals(f.dueTotal())) continue;
++            gradeCents.merge(grade, new BigDecimal(f.dueTotal()), BigDecimal::add);
++        }
++        for (Claim c : claims) {
++            if (statusCounts.containsKey(c.status())) statusCounts.merge(c.status(), 1, Integer::sum);
++        }
+     }
+ }
