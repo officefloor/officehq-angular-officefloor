@@ -30,9 +30,11 @@ public class ApplyPerson {
         if (repository.nameInUse(id, person.name(), pid)) {
             throw new InvalidPersonException("That name is already in use on this sheet");
         }
+        Integer termsBefore = repository.personTerms(id, pid);
+        Integer terms = PersonTerms.of(person.terms());
         boolean updated;
         try {
-            updated = repository.updatePerson(id, pid, person.name(), person.version());
+            updated = repository.updatePerson(id, pid, person.name(), terms, person.version());
         } catch (DuplicateKeyException e) {
             throw new InvalidPersonException("That name is already in use on this sheet");
         }
@@ -46,7 +48,8 @@ public class ApplyPerson {
             repository.setGrade(id, pid, person.grade(), blank ? today : LocalDate.parse(person.gradeFrom()));
         }
         Sheet after = repository.find(id);
-        audit.personEdited(id, user, person.name(), repository.grades(id).on(pid, today));
+        audit.personEdited(id, user, person.name(), repository.grades(id).on(pid, today),
+                java.util.Objects.equals(termsBefore, terms) ? null : terms == null ? "" : terms.toString());
         audit.rollup(id, user, before, after);
         sheet.set(after);
     }

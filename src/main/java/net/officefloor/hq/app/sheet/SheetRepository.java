@@ -603,7 +603,7 @@ public class SheetRepository {
                     }
                 }, sheetId);
         List<Person> people = jdbc.query("SELECT id, name, grade, version, statement_count, statement_total, statement_date,"
-                + " retired_from FROM person WHERE sheet_id = ? ORDER BY id",
+                + " retired_from, terms FROM person WHERE sheet_id = ? ORDER BY id",
                 (rs, n) -> {
                     long pid = rs.getLong("id");
                     String grade = grades.on(pid, today);
@@ -639,7 +639,7 @@ public class SheetRepository {
                             overdueSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
                             List.of(), BigDecimal.ZERO.setScale(2).toPlainString(),
                             List.copyOf(holds.getOrDefault(pid, List.of())), excess.toPlainString(),
-                            List.copyOf(periodDues));
+                            List.copyOf(periodDues), (Integer) rs.getObject("terms", Integer.class));
                 }, sheetId);
         return withPatrons(sheetId, people);
     }
@@ -671,7 +671,7 @@ public class SheetRepository {
             result.add(new Person(p.id(), p.name(), p.grade(), p.claimed(), p.dueTotal(), p.claims(), p.version(),
                     p.statementCount(), p.statedTotal(), p.statementDate(), p.retired(), p.retiredFrom(), p.held(),
                     p.overdueCount(), p.overdueTotal(), List.copyOf(names), backing.toPlainString(), p.holds(),
-                    p.excess(), p.periodDues()));
+                    p.excess(), p.periodDues(), p.terms()));
         }
         return result;
     }
@@ -874,8 +874,11 @@ public class SheetRepository {
 
     /** Add a claim; {@code corrects} is the number of the SETTLED claim a correction corrects (null for none). */
     public long addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects) {
-        // the due-by is fixed now: the claim's date plus the terms of the person's grade in force on that date
-        LocalDate dueBy = date.plusDays(settings(sheetId).termsFor(grades(sheetId).on(personId, date), date));
+        // the due-by is fixed now: the claim's date plus the person's own terms, else the terms of their grade in force
+        // on that date, else the sheet's
+        Integer own = personTerms(sheetId, personId);
+        LocalDate dueBy = date.plusDays(own != null ? own
+                : settings(sheetId).termsFor(grades(sheetId).on(personId, date), date));
         org.springframework.jdbc.support.GeneratedKeyHolder keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
         jdbc.update(con -> {
             java.sql.PreparedStatement ps = con.prepareStatement(
@@ -1053,18 +1056,26 @@ public class SheetRepository {
         return ids.isEmpty() ? null : ids.get(0);
     }
 
-    public void addPerson(String sheetId, String name, String grade) {
-        jdbc.update("INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)", sheetId, name, grade);
+    /** Add a person with their own terms (null: none). */
+    public void addPerson(String sheetId, String name, String grade, Integer terms) {
+        jdbc.update("INSERT INTO person (sheet_id, name, grade, terms) VALUES (?, ?, ?, ?)", sheetId, name, grade, terms);
+    }
+
+    /** A person's own terms, null when they have none. */
+    public Integer personTerms(String sheetId, long personId) {
+        List<Integer> t = jdbc.query("SELECT terms FROM person WHERE id = ? AND sheet_id = ?",
+                (rs, n) -> (Integer) rs.getObject("terms", Integer.class), personId, sheetId);
+        return t.isEmpty() ? null : t.get(0);
     }
 
     /**
      * Change a person of the sheet and bump their version, only while they are still at {@code version} (null:
      * any) — checked in the same update, so two editors racing cannot both save; false when not changed.
      */
-    public boolean updatePerson(String sheetId, long personId, String name, Integer version) {
-        return jdbc.update("UPDATE person SET name = ?, version = version + 1"
+    public boolean updatePerson(String sheetId, long personId, String name, Integer terms, Integer version) {
+        return jdbc.update("UPDATE person SET name = ?, terms = ?, version = version + 1"
                 + " WHERE id = ? AND sheet_id = ? AND (CAST(? AS INT) IS NULL OR version = ?)",
-                name, personId, sheetId, version, version) == 1;
+                name, terms, personId, sheetId, version, version) == 1;
     }
 
     /** The grades of the people of the sheet: each one's first grade from the beginning, then every dated one. */

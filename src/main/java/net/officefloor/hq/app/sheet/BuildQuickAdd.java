@@ -29,7 +29,7 @@ public class BuildQuickAdd {
         boolean added = pid == null;
         if (added) {
             try {
-                repository.addPerson(id, quickAdd.name(), GRADE);
+                repository.addPerson(id, quickAdd.name(), GRADE, null);
             } catch (DuplicateKeyException e) {
                 throw new InvalidPersonException("That name is already in use on this sheet");
             }
@@ -42,7 +42,7 @@ public class BuildQuickAdd {
         String name = repository.personName(id, pid);
         Sheet after = repository.find(id);
         if (added) {
-            audit.personAdded(id, user, name, GRADE);
+            audit.personAdded(id, user, name, GRADE, null);
             audit.rollup(id, user, before, mid);
         }
         audit.claimAdded(id, user, name, quickAdd.amount(), today);

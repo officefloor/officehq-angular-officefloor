@@ -17,11 +17,11 @@ public class BuildPerson {
             throw new InvalidPersonException("That name is already in use on this sheet");
         }
         try {
-            repository.addPerson(id, person.name(), person.grade());
+            repository.addPerson(id, person.name(), person.grade(), PersonTerms.of(person.terms()));
         } catch (DuplicateKeyException e) {
             throw new InvalidPersonException("That name is already in use on this sheet");
         }
-        audit.personAdded(id, user, person.name(), person.grade());
+        audit.personAdded(id, user, person.name(), person.grade(), PersonTerms.of(person.terms()));
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
         sheet.set(after);

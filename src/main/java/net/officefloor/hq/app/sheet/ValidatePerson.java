@@ -8,7 +8,7 @@ import java.util.Set;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Validates a person: a name is required (stored trimmed; unique on the sheet ignoring case, checked when stored) the grade is A, B or C, and the grade's from-date, when given, is a date. */
+/** Validates a person: a name is required (stored trimmed; unique on the sheet ignoring case, checked when stored) the grade is A, B or C, the grade's from-date, when given, is a date, and the terms, when given, a whole number of days 0 to 9999. */
 public class ValidatePerson {
     private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("uuuu-MM-dd")
@@ -34,6 +34,13 @@ public class ValidatePerson {
                 throw new InvalidPersonException("Enter a grade from-date as yyyy-mm-dd");
             }
         }
-        person.set(new PersonRequest(name, grade, request.version(), from));
+        String terms = request.terms() == null ? "" : request.terms().trim();
+        if (!terms.isEmpty()) {
+            if (!terms.matches("\\d{1,4}")) {
+                throw new InvalidPersonException("Terms must be blank or a whole number of days, 0 to 9999");
+            }
+            terms = Integer.toString(Integer.parseInt(terms));
+        }
+        person.set(new PersonRequest(name, grade, request.version(), from, terms));
     }
 }

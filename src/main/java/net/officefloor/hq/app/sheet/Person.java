@@ -18,12 +18,13 @@ import java.util.List;
  * {@code backing} those patrons' due-totals added up (n/a skipped), 0.00 with none. With a cap on the sheet the
  * due-total is at most the cap and {@code excess} is what the sum of their dues is above it (0.00 otherwise, and with
  * a due-total of n/a, which is not capped). {@code periodDues} are their due-totals for each period of the sheet, in
- * period order (see {@link PeriodDue}).
+ * period order (see {@link PeriodDue}). {@code terms} are their own terms in days, null when none (a claim of theirs is
+ * then due by their grade's terms, else the sheet's).
  */
 public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
         int statementCount, String statedTotal, String statementDate,
         boolean retired, String retiredFrom, boolean held, int overdueCount, String overdueTotal,
-        List<String> patrons, String backing, List<Hold> holds, String excess, List<PeriodDue> periodDues) {
+        List<String> patrons, String backing, List<Hold> holds, String excess, List<PeriodDue> periodDues, Integer terms) {
 
     /** Whether a claim of theirs is held out of the live totals: OPEN (or PENDING), dated within one of their holds and
      *  not bound by a statement. */

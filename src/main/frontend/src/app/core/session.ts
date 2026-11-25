@@ -119,6 +119,8 @@ export interface Person {
   retired: boolean;
   /** The date the person is retired from (yyyy-MM-dd); null when not retired. No claim may be dated after it. */
   retiredFrom: string | null;
+  /** The person's own terms in days (their claims are due by these), null when none: their grade's, else the sheet's apply. */
+  terms: number | null;
   /** Whether the person has any hold. */
   held: boolean;
   /** Their holds, oldest first: their OPEN claims dated within one (and not bound by a statement) count in no live
@@ -294,11 +296,12 @@ export class Session {
   }
 
   /** Add a person to the active sheet. Rejects with a message and changes nothing when refused. */
-  async addPerson(name: string, grade: string): Promise<void> {
+  async addPerson(name: string, grade: string, terms = ''): Promise<void> {
     const sheet = this.requireSheet();
     checkPerson(name, grade);
+    terms = checkTerms(terms);
     await this.putSheet(
-      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people`, { name, grade }, this.byUser()),
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people`, { name, grade, terms }, this.byUser()),
       'The person could not be added.',
     );
   }
@@ -308,14 +311,15 @@ export class Session {
    * sheet's today; nothing is recorded when the grade is unchanged and the date blank). Rejects with a message and changes nothing when
    * refused; when someone else saved the person meanwhile, re-reads the sheet and rejects with a ConflictError.
    */
-  async updatePerson(id: number, name: string, grade: string, gradeFrom: string, version: number): Promise<void> {
+  async updatePerson(id: number, name: string, grade: string, gradeFrom: string, version: number, terms = ''): Promise<void> {
     const sheet = this.requireSheet();
     checkPerson(name, grade);
+    terms = checkTerms(terms);
     const from = gradeFrom.trim();
     if (from && !/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new Error('Enter a grade from-date as yyyy-mm-dd.');
     try {
       const updated = await firstValueFrom(
-        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade, version, gradeFrom: from },
+        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade, version, gradeFrom: from, terms },
           this.byUser()),
       );
       if (this.sheet()?.id === updated.id) this.sheet.set(updated);
@@ -835,6 +839,13 @@ export class Session {
 function checkPerson(name: string, grade: string): void {
   if (!name.trim()) throw new Error('Enter a name.');
   if (!(GRADES as readonly string[]).includes(grade)) throw new Error('Choose a grade of A, B or C.');
+}
+
+/** A person's own terms as entered: blank (none) or a whole number of days, 0 to 9999; returned trimmed. */
+function checkTerms(terms: string): string {
+  const t = terms.trim();
+  if (t && !/^\d{1,4}$/.test(t)) throw new Error('Terms must be blank or a whole number of days, 0 to 9999.');
+  return t;
 }
 
 function checkClaim(claim: ClaimInput): ClaimInput {
