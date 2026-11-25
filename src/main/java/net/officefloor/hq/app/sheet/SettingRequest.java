@@ -1,5 +1,6 @@
 package net.officefloor.hq.app.sheet;
 
-/** Body of changing a sheet setting: its key (clerk-limit, floor, terms, terms-<grade>, late-pct, policy-date, period-numbering-from or cap) and value (blank: no value). */
-public record SettingRequest(String key, String value) {
+/** Body of changing a sheet setting: its key (clerk-limit, floor, terms, terms-<grade>, late-pct, policy-date, period-numbering-from or cap) and value (blank: no value); {@code from} is the date a dated setting's value applies from (blank or absent: the
+ *  sheet's today), never given for policy-date or period-numbering-from. */
+public record SettingRequest(String key, String value, String from) {
 }

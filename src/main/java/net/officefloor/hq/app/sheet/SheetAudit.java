@@ -53,8 +53,9 @@ public class SheetAudit {
         record("ROLE_SET", sheetId, user, "user=" + name + " role=" + role);
     }
 
-    public void settingChanged(String sheetId, String user, String key, String value) {
-        record("SETTING_CHANGED", sheetId, user, "key=" + key + " value=" + value);
+    /** A setting saved; {@code from} is the from-date given for it (left off the record when none was). */
+    public void settingChanged(String sheetId, String user, String key, String value, LocalDate from) {
+        record("SETTING_CHANGED", sheetId, user, "key=" + key + " value=" + value + (from == null ? "" : " from=" + from));
     }
 
     public void periodAdded(String sheetId, String user, String name, LocalDate from, LocalDate to) {

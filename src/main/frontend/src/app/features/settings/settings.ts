@@ -2,6 +2,8 @@ import { Component, computed, inject, linkedSignal, signal } from '@angular/core
 import { GRADES, Grade, Session } from '../../core/session';
 
 // The sheet's settings: the clerk limit, the floor, the terms (and each grade's own terms), the late percent, the policy date, period numbering from, the cap, and the roles assigned to user names (clerk by default, or steward).
+// All but the policy date and period numbering from are dated: each is saved from its from-date (blank: the sheet's
+// today), and the value shown in force is the one in force on the sheet's today.
 @Component({
   selector: 'app-settings',
   template: `
@@ -16,6 +18,14 @@ import { GRADES, Grade, Session } from '../../core/session';
           [value]="limit()"
           (input)="limit.set($any($event.target).value); limitDirty = true; settingsError.set(null)"
         />
+        <label for="setting-clerk-limit-from">Clerk limit from (yyyy-mm-dd; blank: today)</label>
+        <input
+          id="setting-clerk-limit-from"
+          data-testid="setting-clerk-limit-from"
+          placeholder="yyyy-mm-dd"
+          [value]="fromInput()['clerk-limit'] ?? ''"
+          (input)="setFrom('clerk-limit', $any($event.target).value)"
+        />
         <label for="setting-floor">Floor (least live due)</label>
         <input
           id="setting-floor"
@@ -24,6 +34,14 @@ import { GRADES, Grade, Session } from '../../core/session';
           [value]="floorInput()"
           (input)="floorInput.set($any($event.target).value); floorDirty = true; settingsError.set(null)"
         />
+        <label for="setting-floor-from">Floor from (yyyy-mm-dd; blank: today)</label>
+        <input
+          id="setting-floor-from"
+          data-testid="setting-floor-from"
+          placeholder="yyyy-mm-dd"
+          [value]="fromInput()['floor'] ?? ''"
+          (input)="setFrom('floor', $any($event.target).value)"
+        />
         <label for="setting-terms">Terms (days a claim is due by)</label>
         <input
           id="setting-terms"
@@ -31,6 +49,14 @@ import { GRADES, Grade, Session } from '../../core/session';
           inputmode="numeric"
           [value]="termsInput()"
           (input)="termsInput.set($any($event.target).value); termsDirty = true; settingsError.set(null)"
+        />
+        <label for="setting-terms-from">Terms from (yyyy-mm-dd; blank: today)</label>
+        <input
+          id="setting-terms-from"
+          data-testid="setting-terms-from"
+          placeholder="yyyy-mm-dd"
+          [value]="fromInput()['terms'] ?? ''"
+          (input)="setFrom('terms', $any($event.target).value)"
         />
         @for (g of grades; track g) {
           <label [for]="'setting-terms-' + g">Terms for grade {{ g }} (blank: the sheet's terms)</label>
@@ -41,6 +67,14 @@ import { GRADES, Grade, Session } from '../../core/session';
             [value]="gradeTermsInput()[g]"
             (input)="setGradeTermsInput(g, $any($event.target).value)"
           />
+          <label [for]="'setting-terms-' + g + '-from'">Terms for grade {{ g }} from (yyyy-mm-dd; blank: today)</label>
+          <input
+            [id]="'setting-terms-' + g + '-from'"
+            [attr.data-testid]="'setting-terms-' + g + '-from'"
+            placeholder="yyyy-mm-dd"
+            [value]="fromInput()['terms-' + g] ?? ''"
+            (input)="setFrom('terms-' + g, $any($event.target).value)"
+          />
         }
         <label for="setting-late-pct">Late percent (per full 30 days overdue)</label>
         <input
@@ -49,6 +83,14 @@ import { GRADES, Grade, Session } from '../../core/session';
           inputmode="decimal"
           [value]="latePctInput()"
           (input)="latePctInput.set($any($event.target).value); latePctDirty = true; settingsError.set(null)"
+        />
+        <label for="setting-late-pct-from">Late percent from (yyyy-mm-dd; blank: today)</label>
+        <input
+          id="setting-late-pct-from"
+          data-testid="setting-late-pct-from"
+          placeholder="yyyy-mm-dd"
+          [value]="fromInput()['late-pct'] ?? ''"
+          (input)="setFrom('late-pct', $any($event.target).value)"
         />
         <label for="setting-policy-date">Policy date (blank: today; before it rounds half up, on or after half to even)</label>
         <input
@@ -76,6 +118,14 @@ import { GRADES, Grade, Session } from '../../core/session';
           [value]="capInput()"
           (focus)="capDirty = true"
           (input)="capInput.set($any($event.target).value); capDirty = true; settingsError.set(null)"
+        />
+        <label for="setting-cap-from">Cap from (yyyy-mm-dd; blank: today)</label>
+        <input
+          id="setting-cap-from"
+          data-testid="setting-cap-from"
+          placeholder="yyyy-mm-dd"
+          [value]="fromInput()['cap'] ?? ''"
+          (input)="setFrom('cap', $any($event.target).value)"
         />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError(); as err) {
@@ -157,6 +207,31 @@ export class Settings {
   /** The grades whose terms were edited since the last save. */
   private readonly gradeTermsDirty = new Set<Grade>();
 
+  /** The from-date typed for each dated setting, by key; cleared once that setting is saved. */
+  protected readonly fromInput = signal<Record<string, string>>({});
+
+  /** A from-date typed: that setting is saved with it. */
+  protected setFrom(key: string, value: string): void {
+    this.fromInput.update((v) => ({ ...v, [key]: value }));
+    switch (key) {
+      case 'clerk-limit': this.limitDirty = true; break;
+      case 'floor': this.floorDirty = true; break;
+      case 'terms': this.termsDirty = true; break;
+      case 'late-pct': this.latePctDirty = true; break;
+      case 'cap': this.capDirty = true; break;
+      default: this.gradeTermsDirty.add(key.slice('terms-'.length) as Grade);
+    }
+    this.settingsError.set(null);
+  }
+
+  private from(key: string): string {
+    return this.fromInput()[key] ?? '';
+  }
+
+  private clearFrom(key: string): void {
+    this.fromInput.update((v) => ({ ...v, [key]: '' }));
+  }
+
   protected setGradeTermsInput(grade: Grade, value: string): void {
     this.gradeTermsInput.update((v) => ({ ...v, [grade]: value }));
     this.gradeTermsDirty.add(grade);
@@ -208,24 +283,29 @@ export class Settings {
         || (!saveFloor && !saveTerms && !saveLatePct && !savePolicyDate && !savePeriodNumbering && !saveCap
           && saveGradeTerms.length === 0);
       if (saveLimit) {
-        await this.session.setClerkLimit(this.limit());
+        await this.session.setClerkLimit(this.limit(), this.from('clerk-limit'));
         this.limitDirty = false;
+        this.clearFrom('clerk-limit');
       }
       if (saveFloor) {
-        await this.session.setFloor(this.floorInput());
+        await this.session.setFloor(this.floorInput(), this.from('floor'));
         this.floorDirty = false;
+        this.clearFrom('floor');
       }
       if (saveTerms) {
-        await this.session.setTerms(this.termsInput());
+        await this.session.setTerms(this.termsInput(), this.from('terms'));
         this.termsDirty = false;
+        this.clearFrom('terms');
       }
       for (const g of saveGradeTerms) {
-        await this.session.setGradeTerms(g, this.gradeTermsInput()[g]);
+        await this.session.setGradeTerms(g, this.gradeTermsInput()[g], this.from('terms-' + g));
         this.gradeTermsDirty.delete(g);
+        this.clearFrom('terms-' + g);
       }
       if (saveLatePct) {
-        await this.session.setLatePct(this.latePctInput());
+        await this.session.setLatePct(this.latePctInput(), this.from('late-pct'));
         this.latePctDirty = false;
+        this.clearFrom('late-pct');
       }
       if (savePolicyDate) {
         await this.session.setPolicyDate(this.policyDateInput());
@@ -236,8 +316,9 @@ export class Settings {
         this.periodNumberingFromDirty = false;
       }
       if (saveCap) {
-        await this.session.setCap(this.capInput());
+        await this.session.setCap(this.capInput(), this.from('cap'));
         this.capDirty = false;
+        this.clearFrom('cap');
       }
     } catch (e) {
       this.settingsError.set(e instanceof Error ? e.message : String(e));

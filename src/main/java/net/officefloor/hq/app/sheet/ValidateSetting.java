@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  * (0 to 9999, never blank); or terms-A, terms-B or terms-C, a grade's own terms (0 to 9999 days; blank clears them,
  * so the grade uses the sheet's terms); or late-pct, a percent 0 or more with at most two decimals (never blank); or policy-date or
  * period-numbering-from, blank or a date (yyyy-mm-dd); or cap, blank (no cap) or 0 or more with at most two decimals.
+ * All but the policy date and period numbering from may carry a from-date (blank or yyyy-mm-dd).
  */
 public class ValidateSetting {
     public static final String CLERK_LIMIT = "clerk-limit";
@@ -24,75 +25,85 @@ public class ValidateSetting {
             throws InvalidSettingException {
         String key = request == null || request.key() == null ? "" : request.key().trim();
         String text = request == null || request.value() == null ? "" : request.value().trim();
+        String fromText = request == null || request.from() == null ? "" : request.from().trim();
+        ValidSetting valid = parse(key, text);
+        if (fromText.isEmpty()) {
+            setting.set(valid);
+            return;
+        }
+        if (!valid.dated()) {
+            throw new InvalidSettingException("The policy date and period numbering from are not dated");
+        }
+        try {
+            if (!fromText.matches("\\d{4}-\\d{2}-\\d{2}")) {
+                throw new java.time.format.DateTimeParseException("bad", fromText, 0);
+            }
+            setting.set(new ValidSetting(valid.key(), valid.value(), valid.date(), java.time.LocalDate.parse(fromText)));
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new InvalidSettingException("A from-date must be blank or a date (yyyy-mm-dd)");
+        }
+    }
+
+    private static ValidSetting parse(String key, String text) throws InvalidSettingException {
         if (TERMS.equals(key)) {
             if (!text.matches("\\d{1,4}")) {
                 throw new InvalidSettingException("Terms must be a whole number of days, 0 to 9999");
             }
-            setting.set(new ValidSetting(key, new BigDecimal(Integer.parseInt(text))));
-            return;
+            return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
         }
         if (GradeTerms.gradeOf(key) != null) {
             if (text.isEmpty()) {
-                setting.set(new ValidSetting(key, null));
-                return;
+                return new ValidSetting(key, null);
             }
             if (!text.matches("\\d{1,4}")) {
                 throw new InvalidSettingException("Terms must be blank or a whole number of days, 0 to 9999");
             }
-            setting.set(new ValidSetting(key, new BigDecimal(Integer.parseInt(text))));
-            return;
+            return new ValidSetting(key, new BigDecimal(Integer.parseInt(text)));
         }
         if (POLICY_DATE.equals(key) || PERIOD_NUMBERING_FROM.equals(key)) {
             if (text.isEmpty()) {
-                setting.set(new ValidSetting(key, null, null));
-                return;
+                return new ValidSetting(key, null, null);
             }
             try {
                 if (!text.matches("\\d{4}-\\d{2}-\\d{2}")) {
                     throw new java.time.format.DateTimeParseException("bad", text, 0);
                 }
-                setting.set(new ValidSetting(key, null, java.time.LocalDate.parse(text)));
+                return new ValidSetting(key, null, java.time.LocalDate.parse(text));
             } catch (java.time.format.DateTimeParseException e) {
                 throw new InvalidSettingException((POLICY_DATE.equals(key) ? "A policy date" : "Period numbering from")
                         + " must be blank or a date (yyyy-mm-dd)");
             }
-            return;
         }
         if (LATE_PCT.equals(key)) {
             if (!text.matches("\\d{1,15}(\\.\\d{1,2})?")) {
                 throw new InvalidSettingException("A late percent must be 0.00 or more with at most two decimals");
             }
-            setting.set(new ValidSetting(key, new BigDecimal(text).setScale(2)));
-            return;
+            return new ValidSetting(key, new BigDecimal(text).setScale(2));
         }
         if (CAP.equals(key)) {
             if (text.isEmpty()) {
-                setting.set(new ValidSetting(key, null));
-                return;
+                return new ValidSetting(key, null);
             }
             if (!text.matches("\\d{1,15}(\\.\\d{1,2})?")) {
                 throw new InvalidSettingException("A cap must be blank or 0.00 or more with at most two decimals");
             }
-            setting.set(new ValidSetting(key, new BigDecimal(text).setScale(2)));
-            return;
+            return new ValidSetting(key, new BigDecimal(text).setScale(2));
         }
         if (FLOOR.equals(key)) {
             if (!text.matches("\\d+(\\.\\d{1,2})?")) {
                 throw new InvalidSettingException("A floor must be 0.00 or more with at most two decimals");
             }
-            setting.set(new ValidSetting(key, new BigDecimal(text).setScale(2)));
-            return;
+            return new ValidSetting(key, new BigDecimal(text).setScale(2));
         }
         if (!CLERK_LIMIT.equals(key)) {
             throw new InvalidSettingException("Unknown setting");
         }
         if (text.isEmpty()) {
-            setting.set(new ValidSetting(key, null));
-            return;
+            return new ValidSetting(key, null);
         }
         if (!text.matches("\\d+(\\.\\d{1,2})?")) {
             throw new InvalidSettingException("A clerk limit must be 0.00 or more with at most two decimals");
         }
-        setting.set(new ValidSetting(key, new BigDecimal(text).setScale(2)));
+        return new ValidSetting(key, new BigDecimal(text).setScale(2));
     }
 }

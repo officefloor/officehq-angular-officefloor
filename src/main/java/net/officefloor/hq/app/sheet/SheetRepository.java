@@ -70,13 +70,17 @@ public class SheetRepository {
             periods.add(new Period(sp.name(), sp.from().toString(), sp.to().toString(), sum.toPlainString(),
                     sp.closed()));
         }
+        DatedSettings settings = settings(id);
+        BigDecimal clerkLimit = settings.clerkLimit(today);
+        BigDecimal cap = settings.cap(today);
         return new Sheet(id, today.toString(), people, total.toPlainString(), rates.current(today),
                 dueTotal.toPlainString(), rates.all(), periods, roles(id),
-                clerkLimit(id) == null ? null : clerkLimit(id).toPlainString(), floor(id).toPlainString(),
-                terms(id), gradeTerms(id), overdueCount, overdueTotal.toPlainString(), latePct(id).toPlainString(),
+                clerkLimit == null ? null : clerkLimit.toPlainString(), settings.floor(today).toPlainString(),
+                settings.terms(today), settings.gradeTerms(today), overdueCount, overdueTotal.toPlainString(),
+                settings.latePct(today).toPlainString(),
                 policyDate(id) == null ? null : policyDate(id).toString(),
                 periodNumberingFrom(id) == null ? null : periodNumberingFrom(id).toString(),
-                cap(id) == null ? null : cap(id).toPlainString());
+                cap == null ? null : cap.toPlainString());
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -101,64 +105,31 @@ public class SheetRepository {
         }
     }
 
-    /** The sheet's clerk limit, two decimals, or null for no limit. */
-    public BigDecimal clerkLimit(String sheetId) {
-        List<BigDecimal> l = jdbc.queryForList("SELECT clerk_limit FROM sheet WHERE id = ?", BigDecimal.class, sheetId);
-        return l.isEmpty() || l.get(0) == null ? null : l.get(0).setScale(2);
-    }
-
-    /** The sheet's floor, two decimals: a claim's live due is at least it (1.00 unless changed). */
-    public BigDecimal floor(String sheetId) {
-        List<BigDecimal> l = jdbc.queryForList("SELECT floor FROM sheet WHERE id = ?", BigDecimal.class, sheetId);
-        return l.isEmpty() || l.get(0) == null ? DEFAULT_FLOOR : l.get(0).setScale(2);
-    }
-
-    /** The sheet's terms: the days after its date a claim is due by (14 unless changed). */
-    public int terms(String sheetId) {
-        List<Integer> t = jdbc.queryForList("SELECT terms FROM sheet WHERE id = ?", Integer.class, sheetId);
-        return t.isEmpty() || t.get(0) == null ? DEFAULT_TERMS : t.get(0);
-    }
-
-    public static final int DEFAULT_TERMS = 14;
-
-    /** The terms set for grades of the sheet, by grade (a grade without its own terms is left out). */
-    public Map<String, Integer> gradeTerms(String sheetId) {
-        Map<String, Integer> terms = new java.util.TreeMap<>();
-        jdbc.query("SELECT grade, terms FROM sheet_grade_terms WHERE sheet_id = ?",
+    /** The sheet's dated settings (floor, late percent, terms, grades' terms, clerk limit, cap). */
+    public DatedSettings settings(String sheetId) {
+        DatedSettings settings = new DatedSettings();
+        jdbc.query("SELECT setting_key, from_date, setting_value FROM sheet_setting WHERE sheet_id = ?",
                 rs -> {
-                    terms.put(rs.getString("grade"), rs.getInt("terms"));
+                    settings.put(rs.getString("setting_key"), rs.getDate("from_date").toLocalDate(),
+                            rs.getBigDecimal("setting_value"));
                 }, sheetId);
-        return terms;
+        return settings;
     }
 
-    /** Set a grade's own terms on the sheet; null clears them (the grade then uses the sheet's terms). */
-    public void setGradeTerms(String sheetId, String grade, Integer terms) {
-        if (terms == null) {
-            jdbc.update("DELETE FROM sheet_grade_terms WHERE sheet_id = ? AND grade = ?", sheetId, grade);
-            return;
-        }
-        int updated = jdbc.update("UPDATE sheet_grade_terms SET terms = ? WHERE sheet_id = ? AND grade = ?",
-                terms, sheetId, grade);
+    /** Record a dated setting's value (null: none) from a date; a value already recorded from that date is replaced. */
+    public void setSetting(String sheetId, String key, LocalDate from, BigDecimal value) {
+        int updated = jdbc.update("UPDATE sheet_setting SET setting_value = ? WHERE sheet_id = ? AND setting_key = ?"
+                + " AND from_date = ?", value, sheetId, key, Date.valueOf(from));
         if (updated == 0) {
-            jdbc.update("INSERT INTO sheet_grade_terms (sheet_id, grade, terms) VALUES (?, ?, ?)", sheetId, grade,
-                    terms);
+            jdbc.update("INSERT INTO sheet_setting (sheet_id, setting_key, from_date, setting_value) VALUES (?, ?, ?, ?)",
+                    sheetId, key, Date.valueOf(from), value);
         }
     }
 
-    /** The terms in force for a grade: its own, else the sheet's. */
-    public int termsFor(String sheetId, String grade) {
-        Integer own = grade == null ? null : gradeTerms(sheetId).get(grade);
-        return own != null ? own : terms(sheetId);
-    }
-
-    /** The sheet's late percent, two decimals (0.00 unless changed). */
-    public BigDecimal latePct(String sheetId) {
-        List<BigDecimal> l = jdbc.queryForList("SELECT late_pct FROM sheet WHERE id = ?", BigDecimal.class, sheetId);
-        return l.isEmpty() || l.get(0) == null ? BigDecimal.ZERO.setScale(2) : l.get(0).setScale(2);
-    }
-
-    public void setLatePct(String sheetId, BigDecimal pct) {
-        jdbc.update("UPDATE sheet SET late_pct = ? WHERE id = ?", pct, sheetId);
+    /** The sheet's clerk limit in force on its today, two decimals, or null for no limit. */
+    public BigDecimal clerkLimit(String sheetId) {
+        LocalDate today = today(sheetId);
+        return today == null ? null : settings(sheetId).clerkLimit(today);
     }
 
     /**
@@ -214,30 +185,6 @@ public class SheetRepository {
                 (rs, n) -> roundingDate(rs.getDate("claim_date").toLocalDate(), rs.getString("corrects"),
                         byNumber), claimId, sheetId);
         return d.isEmpty() || today == null ? RoundingMode.HALF_EVEN : rounding(d.get(0), policyDate(sheetId), today);
-    }
-
-    public void setTerms(String sheetId, int terms) {
-        jdbc.update("UPDATE sheet SET terms = ? WHERE id = ?", terms, sheetId);
-    }
-
-    public static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
-
-    public void setFloor(String sheetId, BigDecimal floor) {
-        jdbc.update("UPDATE sheet SET floor = ? WHERE id = ?", floor, sheetId);
-    }
-
-    /** The sheet's cap, two decimals, or null for no cap: a person's due-total is at most it. */
-    public BigDecimal cap(String sheetId) {
-        List<BigDecimal> l = jdbc.queryForList("SELECT cap FROM sheet WHERE id = ?", BigDecimal.class, sheetId);
-        return l.isEmpty() || l.get(0) == null ? null : l.get(0).setScale(2);
-    }
-
-    public void setCap(String sheetId, BigDecimal cap) {
-        jdbc.update("UPDATE sheet SET cap = ? WHERE id = ?", cap, sheetId);
-    }
-
-    public void setClerkLimit(String sheetId, BigDecimal limit) {
-        jdbc.update("UPDATE sheet SET clerk_limit = ? WHERE id = ?", limit, sheetId);
     }
 
     /** A period as stored. */
@@ -384,9 +331,7 @@ public class SheetRepository {
         LocalDate today = today(sheetId);
         Grades grades = grades(sheetId);
         Rates rates = rates(sheetId);
-        BigDecimal floor = floor(sheetId);
-        int terms = terms(sheetId);
-        BigDecimal latePct = latePct(sheetId);
+        DatedSettings settings = settings(sheetId);
         LocalDate policyDate = policyDate(sheetId);
         Map<String, LocalDate> byNumber = datesByNumber(sheetId);
         List<String> due = jdbc.query("SELECT person_id, amount, claim_date, corrects, due_by FROM claim"
@@ -397,11 +342,12 @@ public class SheetRepository {
                     BigDecimal rate = rates.on(grades.on(rs.getLong("person_id"), date), date);
                     RoundingMode mode = rounding(roundingDate(date, rs.getString("corrects"), byNumber),
                             policyDate, today);
-                    String figure = due(amount, rate, floor, mode);
+                    String figure = due(amount, rate, settings.floor(date), mode);
                     Date storedDueBy = rs.getDate("due_by");
-                    LocalDate dueBy = storedDueBy != null ? storedDueBy.toLocalDate() : date.plusDays(terms);
+                    LocalDate dueBy = storedDueBy != null ? storedDueBy.toLocalDate()
+                            : date.plusDays(settings.terms(date));
                     if (dueBy.isBefore(today) && !NA.equals(figure) && amount.signum() >= 0) {
-                        return new BigDecimal(figure).add(lateCharge(new BigDecimal(figure), latePct,
+                        return new BigDecimal(figure).add(lateCharge(new BigDecimal(figure), settings.latePct(date),
                                 java.time.temporal.ChronoUnit.DAYS.between(dueBy, today), mode)).toPlainString();
                     }
                     return figure;
@@ -449,10 +395,8 @@ public class SheetRepository {
         Set<Long> frozen = new HashSet<>();
         Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
         Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
-        BigDecimal floor = floor(sheetId);
-        int terms = terms(sheetId);
-        BigDecimal latePct = latePct(sheetId);
-        BigDecimal cap = cap(sheetId);
+        DatedSettings settings = settings(sheetId);
+        BigDecimal cap = settings.cap(today);
         LocalDate policyDate = policyDate(sheetId);
         Map<String, LocalDate> byNumber = datesByNumber(sheetId);
         Map<Long, List<String>> logs = claimLogs(sheetId);
@@ -475,15 +419,16 @@ public class SheetRepository {
                     BigDecimal bound = fixed != null ? fixed : binding && statedDue != null ? statedDue.setScale(2) : null;
                     RoundingMode mode = rounding(roundingDate(date, rs.getString("corrects"), byNumber),
                             policyDate, today);
-                    String figure = bound != null ? bound.toPlainString() : binding ? NA : due(amount, rate, floor, mode);
+                    String figure = bound != null ? bound.toPlainString() : binding ? NA : due(amount, rate, settings.floor(date), mode);
                     Date storedDueBy = rs.getDate("due_by");
-                    LocalDate dueBy = storedDueBy != null ? storedDueBy.toLocalDate() : date.plusDays(terms);
+                    LocalDate dueBy = storedDueBy != null ? storedDueBy.toLocalDate()
+                            : date.plusDays(settings.terms(date));
                     boolean overdue = status.live() && dueBy.isBefore(today);
                     String due = figure;
                     if (overdue && fixed == null && !NA.equals(figure) && amount.signum() >= 0) {
                         // a correction (negative amount) takes no late charge
                         // the late charge is never bound: it follows the sheet's today until settling freezes it in
-                        due = new BigDecimal(figure).add(lateCharge(new BigDecimal(figure), latePct,
+                        due = new BigDecimal(figure).add(lateCharge(new BigDecimal(figure), settings.latePct(date),
                                 java.time.temporal.ChronoUnit.DAYS.between(dueBy, today), mode)).toPlainString();
                     }
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
@@ -688,7 +633,7 @@ public class SheetRepository {
     /** Add a claim; {@code corrects} is the number of the SETTLED claim a correction corrects (null for none). */
     public long addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects) {
         // the due-by is fixed now: the claim's date plus the terms of the person's grade in force on that date
-        LocalDate dueBy = date.plusDays(termsFor(sheetId, grades(sheetId).on(personId, date)));
+        LocalDate dueBy = date.plusDays(settings(sheetId).termsFor(grades(sheetId).on(personId, date), date));
         org.springframework.jdbc.support.GeneratedKeyHolder keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
         jdbc.update(con -> {
             java.sql.PreparedStatement ps = con.prepareStatement(

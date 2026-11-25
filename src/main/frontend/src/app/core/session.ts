@@ -173,6 +173,8 @@ export interface Sheet {
   periods: Period[];
   /** The roles assigned on the sheet, by user name. */
   roles: Role[];
+  // The dated settings below (clerk limit, floor, terms, grades' terms, late percent, cap) are those in force on
+  // the sheet's today.
   /** The most a clerk may settle a claim's due at, two decimals; null for no limit. */
   clerkLimit: string | null;
   /** The least a claim's live due is, two decimals (1.00 unless changed). */
@@ -518,48 +520,52 @@ export class Session {
   }
 
   /** Set the active sheet's clerk limit (blank: no limit). Rejects with a message when refused. */
-  async setClerkLimit(value: string): Promise<void> {
+  async setClerkLimit(value: string, from = ''): Promise<void> {
     const sheet = this.requireSheet();
     const v = value.trim();
+    const f = this.settingFrom(from);
     if (v && !/^\d+(\.\d{1,2})?$/.test(v)) throw new Error('A clerk limit must be 0.00 or more with at most two decimals.');
     await this.putSheet(
-      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'clerk-limit', value: v },
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'clerk-limit', value: v, from: f },
         this.byUser()),
       'The setting could not be saved.',
     );
   }
 
   /** Set the active sheet's cap (blank: no cap). Rejects with a message when refused. */
-  async setCap(value: string): Promise<void> {
+  async setCap(value: string, from = ''): Promise<void> {
     const sheet = this.requireSheet();
     const v = value.trim();
+    const f = this.settingFrom(from);
     if (v && !/^\d+(\.\d{1,2})?$/.test(v)) throw new Error('A cap must be blank or 0.00 or more with at most two decimals.');
     await this.putSheet(
-      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'cap', value: v },
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'cap', value: v, from: f },
         this.byUser()),
       'The setting could not be saved.',
     );
   }
 
   /** Set the active sheet's floor: the least a claim's live due is. Rejects with a message when refused. */
-  async setFloor(value: string): Promise<void> {
+  async setFloor(value: string, from = ''): Promise<void> {
     const sheet = this.requireSheet();
     const v = value.trim();
+    const f = this.settingFrom(from);
     if (!/^\d+(\.\d{1,2})?$/.test(v)) throw new Error('A floor must be 0.00 or more with at most two decimals.');
     await this.putSheet(
-      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'floor', value: v },
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'floor', value: v, from: f },
         this.byUser()),
       'The setting could not be saved.',
     );
   }
 
   /** Set the active sheet's terms: the days after its date a claim is due by. Rejects with a message when refused. */
-  async setTerms(value: string): Promise<void> {
+  async setTerms(value: string, from = ''): Promise<void> {
     const sheet = this.requireSheet();
     const v = value.trim();
+    const f = this.settingFrom(from);
     if (!/^\d{1,4}$/.test(v)) throw new Error('Terms must be a whole number of days, 0 to 9999.');
     await this.putSheet(
-      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'terms', value: v },
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'terms', value: v, from: f },
         this.byUser()),
       'The setting could not be saved.',
     );
@@ -567,12 +573,13 @@ export class Session {
 
   /** Set a grade's own terms on the active sheet (blank: the grade uses the sheet's terms). Rejects with a message
    *  when refused. */
-  async setGradeTerms(grade: Grade, value: string): Promise<void> {
+  async setGradeTerms(grade: Grade, value: string, from = ''): Promise<void> {
     const sheet = this.requireSheet();
     const v = value.trim();
+    const f = this.settingFrom(from);
     if (v !== '' && !/^\d{1,4}$/.test(v)) throw new Error('Terms must be blank or a whole number of days, 0 to 9999.');
     await this.putSheet(
-      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: `terms-${grade}`, value: v },
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: `terms-${grade}`, value: v, from: f },
         this.byUser()),
       'The setting could not be saved.',
     );
@@ -603,15 +610,23 @@ export class Session {
   }
 
   /** Set the active sheet's late percent. Rejects with a message when refused. */
-  async setLatePct(value: string): Promise<void> {
+  async setLatePct(value: string, from = ''): Promise<void> {
     const sheet = this.requireSheet();
     const v = value.trim();
+    const f = this.settingFrom(from);
     if (!/^\d+(\.\d{1,2})?$/.test(v)) throw new Error('A late percent must be 0.00 or more with at most two decimals.');
     await this.putSheet(
-      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'late-pct', value: v },
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'late-pct', value: v, from: f },
         this.byUser()),
       'The setting could not be saved.',
     );
+  }
+
+  /** A dated setting's from-date, trimmed (blank: the sheet's today). Throws when it is not a date. */
+  private settingFrom(from: string): string {
+    const f = from.trim();
+    if (f !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(f)) throw new Error('A from-date must be blank or a date (yyyy-mm-dd).');
+    return f;
   }
 
   /** Request options naming the signed-in user, who is recorded as making the change. */

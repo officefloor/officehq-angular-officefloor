@@ -1,11 +1,12 @@
 package net.officefloor.hq.app.sheet;
 
+import java.time.LocalDate;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import net.officefloor.web.HttpHeaderParameter;
 import org.springframework.web.bind.annotation.PathVariable;
 
-/** Stores the validated setting on the sheet (creating the sheet when never loaded), audits the rollups it moved
+/** Stores the validated setting on the sheet (a dated one from its from-date, else the sheet's today) (creating the sheet when never loaded), audits the rollups it moved
  *  (a floor moves live dues), and publishes the sheet. */
 public class ApplySetting {
     public void apply(@PathVariable("sheetId") String sheetId, @Val ValidSetting setting,
@@ -18,21 +19,12 @@ public class ApplySetting {
             repository.setPeriodNumberingFrom(id, setting.date());
         } else if (ValidateSetting.POLICY_DATE.equals(setting.key())) {
             repository.setPolicyDate(id, setting.date());
-        } else if (ValidateSetting.CAP.equals(setting.key())) {
-            repository.setCap(id, setting.value());
-        } else if (ValidateSetting.FLOOR.equals(setting.key())) {
-            repository.setFloor(id, setting.value());
-        } else if (ValidateSetting.LATE_PCT.equals(setting.key())) {
-            repository.setLatePct(id, setting.value());
-        } else if (GradeTerms.gradeOf(setting.key()) != null) {
-            repository.setGradeTerms(id, GradeTerms.gradeOf(setting.key()),
-                    setting.value() == null ? null : setting.value().intValueExact());
-        } else if (ValidateSetting.TERMS.equals(setting.key())) {
-            repository.setTerms(id, setting.value().intValueExact());
         } else {
-            repository.setClerkLimit(id, setting.value());
+            // a dated setting: recorded from its from-date (the sheet's today when none was given)
+            LocalDate from = setting.from() != null ? setting.from() : repository.today(id);
+            repository.setSetting(id, setting.key(), from, setting.value());
         }
-        audit.settingChanged(id, user, setting.key(), setting.text());
+        audit.settingChanged(id, user, setting.key(), setting.text(), setting.from());
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
         sheet.set(after);

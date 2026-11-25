@@ -149,7 +149,7 @@ public class ApplyClaimStatus {
         }
         // shown n/a (bound to n/a or no rate): settles at its live due, as before
         return SheetRepository.due(repository.claim(id, cid).amount(), repository.claimRate(id, cid),
-                repository.floor(id), repository.claimRounding(id, cid));
+                repository.settings(id).floor(repository.claim(id, cid).date()), repository.claimRounding(id, cid));
     }
 
     private static String refusal(ClaimStatus current, ClaimAction.Kind kind) {

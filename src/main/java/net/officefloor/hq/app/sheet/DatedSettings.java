@@ -1,0 +1,89 @@
+package net.officefloor.hq.app.sheet;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+/**
+ * The dated settings of a sheet: for each key (floor, late-pct, terms, terms-&lt;grade&gt;, clerk-limit, cap) its values
+ * by from-date. The value in force on a date is the one with the latest from-date on or before it; before every
+ * from-date the starting value applies (floor 1.00, late-pct 0.00, terms 14; none for the others).
+ */
+public final class DatedSettings {
+    public static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
+    public static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
+    public static final int DEFAULT_TERMS = 14;
+
+    /** A recorded value; {@code value} null records "none". */
+    private record Entry(BigDecimal value) {
+    }
+
+    private final Map<String, TreeMap<LocalDate, Entry>> byKey = new HashMap<>();
+
+    void put(String key, LocalDate from, BigDecimal value) {
+        byKey.computeIfAbsent(key, k -> new TreeMap<>()).put(from, new Entry(value == null ? null : value.setScale(2)));
+    }
+
+    /** The value of a key in force on a date, or null when none is (nothing recorded, or "none" recorded). */
+    public BigDecimal on(String key, LocalDate date) {
+        TreeMap<LocalDate, Entry> values = byKey.get(key);
+        if (values == null) {
+            return null;
+        }
+        Map.Entry<LocalDate, Entry> e = values.floorEntry(date);
+        return e == null ? null : e.getValue().value();
+    }
+
+    public BigDecimal floor(LocalDate date) {
+        BigDecimal v = on(ValidateSetting.FLOOR, date);
+        return v == null ? DEFAULT_FLOOR : v;
+    }
+
+    public BigDecimal latePct(LocalDate date) {
+        BigDecimal v = on(ValidateSetting.LATE_PCT, date);
+        return v == null ? DEFAULT_LATE_PCT : v;
+    }
+
+    public int terms(LocalDate date) {
+        BigDecimal v = on(ValidateSetting.TERMS, date);
+        return v == null ? DEFAULT_TERMS : v.intValue();
+    }
+
+    /** A grade's own terms in force on a date, or null when it has none then (it uses the sheet's terms). */
+    public Integer gradeTerms(String grade, LocalDate date) {
+        BigDecimal v = grade == null ? null : on(GradeTerms.PREFIX + grade, date);
+        return v == null ? null : v.intValue();
+    }
+
+    /** The terms in force for a grade on a date: its own, else the sheet's. */
+    public int termsFor(String grade, LocalDate date) {
+        Integer own = gradeTerms(grade, date);
+        return own != null ? own : terms(date);
+    }
+
+    /** The grades' own terms in force on a date, by grade (a grade without its own is left out). */
+    public Map<String, Integer> gradeTerms(LocalDate date) {
+        Map<String, Integer> out = new TreeMap<>();
+        for (String key : new TreeSet<>(byKey.keySet())) {
+            String grade = GradeTerms.gradeOf(key);
+            if (grade != null) {
+                Integer t = gradeTerms(grade, date);
+                if (t != null) {
+                    out.put(grade, t);
+                }
+            }
+        }
+        return out;
+    }
+
+    public BigDecimal clerkLimit(LocalDate date) {
+        return on(ValidateSetting.CLERK_LIMIT, date);
+    }
+
+    public BigDecimal cap(LocalDate date) {
+        return on(ValidateSetting.CAP, date);
+    }
+}
