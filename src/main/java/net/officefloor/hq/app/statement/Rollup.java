@@ -13,6 +13,9 @@ import net.officefloor.hq.app.claim.ClaimStore;
 import net.officefloor.hq.app.period.Period;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonStore;
+import net.officefloor.hq.app.pool.Pool;
+import net.officefloor.hq.app.pool.PoolMember;
+import net.officefloor.hq.app.pool.PoolStore;
 import net.officefloor.hq.app.rate.RateChain;
 import net.officefloor.hq.app.rate.RateStore;
 import net.officefloor.hq.app.settings.DatedSettings;
@@ -46,10 +49,12 @@ public class Rollup {
     private final RateStore rates;
     private final Audit audit;
     private final SettingsStore settings;
+    private final PoolStore pools;
 
     public Rollup(SheetStore sheets, PersonStore people, ClaimStore claims, RateStore rates, Audit audit,
-            SettingsStore settings) {
+            SettingsStore settings, PoolStore pools) {
         this.settings = settings;
+        this.pools = pools;
         this.sheets = sheets;
         this.people = people;
         this.claims = claims;
@@ -60,7 +65,7 @@ public class Rollup {
     /** The sheet's figures as they stand now. */
     public Snapshot snapshot(String sheetId) {
         return snapshot(people.list(sheetId), claims.list(sheetId), rates.chain(sheetId), settings.dated(sheetId),
-                settings.policyDate(sheetId), sheets.today(sheetId));
+                settings.policyDate(sheetId), sheets.today(sheetId), cutTotals(sheetId));
     }
 
     /** The sheet's figures as a screen viewing it as of {@code date} shows them: the sheet as it stood
@@ -69,7 +74,37 @@ public class Rollup {
     public Snapshot snapshotAsOf(String sheetId, LocalDate date, SheetHistory history) {
         SheetHistory.State then = history.view(sheetId, date);
         RateChain chain = rates.chain(sheetId, then.rates(), ancestor -> history.view(ancestor, date).rates());
-        return snapshot(then.people(), then.claims(), chain, then.dated(), then.policyDate(date), date);
+        return snapshot(then.people(), then.claims(), chain, then.dated(), then.policyDate(date), date,
+                cutTotalsAsOf(then, date));
+    }
+
+    /** Each person's cut total in cents now. */
+    public Map<Long, Long> cutTotals(String sheetId) {
+        return cutTotals(pools.list(sheetId));
+    }
+
+    /** Each person's cut total in cents as the sheet stood in {@code then} (see {@link SheetHistory#view}),
+     *  with {@code date} as its today. */
+    public static Map<Long, Long> cutTotalsAsOf(SheetHistory.State then, LocalDate date) {
+        PoolStore.PoolData data = then.pools() == null ? PoolStore.PoolData.empty() : then.pools();
+        String day = date.toString();
+        java.util.Set<Long> held = new java.util.HashSet<>();
+        for (Person p : then.people()) if (p.heldOn(day)) held.add(p.id());
+        String pot = then.settings() == null ? null : then.settings().pot();
+        java.math.BigDecimal sheetPot = pot == null || pot.isBlank() ? null : new java.math.BigDecimal(pot).setScale(2);
+        return cutTotals(PoolStore.compute(data, date, sheetPot, held));
+    }
+
+    /** Each person's cut total in cents: their cuts across every pool they are a direct member of (a
+     *  pool showing no cut adds nothing). */
+    static Map<Long, Long> cutTotals(List<Pool> list) {
+        Map<Long, Long> out = new HashMap<>();
+        for (Pool pool : list)
+            for (PoolMember m : pool.members()) {
+                if (m.pool() != null || m.cut() == null || m.cut().isBlank()) continue;
+                out.merge(m.personId(), Dues.cents(m.cut()), Long::sum);
+            }
+        return out;
     }
 
     /** How many of the sheet's claims are overdue and count (as the dashboard counts them), now. */
@@ -99,7 +134,7 @@ public class Rollup {
     /** The figures of the given people and claims, going by the rates, dated settings and policy date
      *  given, on {@code today}. */
     private static Snapshot snapshot(List<Person> peopleList, List<Claim> claimList, RateChain rateList,
-            DatedSettings dated, LocalDate policy, LocalDate today) {
+            DatedSettings dated, LocalDate policy, LocalDate today, Map<Long, Long> cuts) {
         Long cap = dated.capOn(today);
         Map<Long, List<Claim>> byPerson = new HashMap<>();
         for (Claim c : claimList) byPerson.computeIfAbsent(c.personId(), k -> new ArrayList<>()).add(c);
@@ -144,7 +179,7 @@ public class Rollup {
             overdueFigures.add(overdue);
             String shownDue = "n/a";
             if (rated || figured) {
-                due = capped(due, cap);
+                due = capped(due, cap, cuts.getOrDefault(p.id(), 0L));
                 dueFigures.add(due);
                 shownDue = TakeStatement.money(due);
             }
@@ -212,9 +247,11 @@ public class Rollup {
         return Dues.lateFrom(c, grade, dated).isBefore(today);
     }
 
-    /** A due-total held to the cap (in cents; null for no cap). */
-    static long capped(long due, Long cap) {
-        return cap != null && due > cap ? cap : due;
+    /** A due-total held to the cap less the person's cut total (in cents; null for no cap), not below 0. */
+    static long capped(long due, Long cap, long cut) {
+        if (cap == null) return due;
+        long room = Math.max(0, cap - cut);
+        return due > room ? room : due;
     }
 
     /** The due-total of the claims that counted at the end of {@code to} (by their status log; OPEN, PENDING and SETTLED, but not OPEN ones held on their date) with a due-by from {@code from} to {@code to}

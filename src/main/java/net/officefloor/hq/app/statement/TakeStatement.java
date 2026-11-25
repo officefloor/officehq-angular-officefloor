@@ -77,7 +77,9 @@ public class TakeStatement {
             RateChain rateList;
             DatedSettings dated;
             LocalDate policy;
+            long cut;
             if (asOf == null) {
+                cut = rollup.cutTotals(sheet).getOrDefault(id, 0L);
                 rateList = rates.chain(sheet);
                 dated = settings.dated(sheet);
                 policy = settings.policyDate(sheet);
@@ -91,6 +93,7 @@ public class TakeStatement {
                 rateList = rates.chain(sheet, then.rates(), ancestor -> history.view(ancestor, thenOn).rates());
                 dated = then.dated();
                 policy = then.policyDate(asOf);
+                cut = Rollup.cutTotalsAsOf(history.view(sheet, asOf), asOf).getOrDefault(id, 0L);
             }
             Rollup.Snapshot before = rollup.snapshot(sheet);
             Map<Long, Long> bound = new LinkedHashMap<>();
@@ -116,7 +119,7 @@ public class TakeStatement {
                 else if (c.stated()) claims.bind(sheet, c.id(), false, null);
             }
             boolean rated = Dues.rateOn(rateList, person.gradeOn(on.toString()), on.toString()) != null;
-            String dueTotal = rated || figured ? money(Rollup.capped(sum, dated.capOn(on))) : "n/a";
+            String dueTotal = rated || figured ? money(Rollup.capped(sum, dated.capOn(on), cut)) : "n/a";
             statements.add(sheet, id, dueTotal, counted, on, user);
             if (asOf == null)
                 audit.change("STATEMENT", sheet, user, "name=" + current.name(), "due-total=" + dueTotal,

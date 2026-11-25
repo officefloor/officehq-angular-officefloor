@@ -142,8 +142,11 @@ public class SetSetting {
                     throw new InvalidSettingException("Enter a pot of 0.00 or more, with up to two decimals, or leave it blank.");
                 cents = cents(value);
             }
+            // the pot moves the cuts, which the cap covers
+            Rollup.Snapshot before = rollup.snapshot(sheet);
             store.setPot(sheet, cents);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (cents == null ? "" : SettingsStore.money(cents)));
+            rollup.audit(sheet, user, before);
         } else if ("alert-threshold".equals(key)) {
             Long cents = null;
             if (!value.isEmpty()) {

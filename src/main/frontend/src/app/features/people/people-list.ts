@@ -2,7 +2,7 @@ import { SheetReads } from '../../core/sheet-reads';
 import { FigPipe } from '../../core/locale';
 import { csvField, downloadCsv } from '../../core/csv';
 import { Component, computed, inject, signal } from '@angular/core';
-import { Claims, bound, money, toCents } from '../claims/claims';
+import { Claims, bound, money } from '../claims/claims';
 import { PersonClaims } from '../claims/person-claims';
 import { PersonForm } from './person-form';
 import { QuickAdd } from './quick-add';
@@ -717,18 +717,8 @@ export class PeopleList {
     }
   }
 
-  /** Each person's cut total in cents: their cuts across every pool they are a member of (a pool
-   *  showing no cut adds nothing). */
-  protected readonly cutTotals = computed(() => {
-    const totals = new Map<number, number>();
-    for (const pool of this.pools.list()) {
-      for (const m of pool.members) {
-        if (m.pool !== null || !m.cut) continue;
-        totals.set(m.personId, (totals.get(m.personId) ?? 0) + toCents(m.cut));
-      }
-    }
-    return totals;
-  });
+  /** Each person's cut total in cents (see DueTotals.cutByPerson). */
+  protected readonly cutTotals = inject(DueTotals).cutByPerson;
 
   /** The sheet's cut total in cents: everyone's cut totals added up. */
   protected readonly cutRollup = computed(() => {

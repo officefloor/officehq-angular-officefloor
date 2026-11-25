@@ -3,6 +3,7 @@ import { Session } from '../../core/session';
 import { Claim, Claims, counts, countsAsOf, isOpen, money, overdue, ownPart, sharePart, statusAsOf, toCents } from '../claims/claims';
 import { People, gradeOn } from '../people/people';
 import { Period, Periods, fixed, periodOf } from '../periods/periods';
+import { Pools } from '../pools/pools';
 import { Rates, addDays, claimDueCents, lateFrom } from '../rates/rates';
 import { Settings } from '../settings/settings';
 
@@ -29,21 +30,52 @@ export class DueTotals {
   private readonly periods = inject(Periods);
   private readonly rates = inject(Rates);
   private readonly settings = inject(Settings);
+  private readonly pools = inject(Pools);
 
-  /** Each person's due-total in cents held to the sheet's cap: the sum, at most the cap; null (n/a)
-   *  as in the sum, which is not capped. Everything that adds up due-totals uses this. */
-  readonly byPerson = computed(() => {
+  /** Each person's cut total in cents: their cuts across every pool they are a member of (a pool
+   *  showing no cut adds nothing). */
+  readonly cutByPerson = computed(() => {
+    const totals = new Map<number, number>();
+    for (const pool of this.pools.list()) {
+      for (const m of pool.members) {
+        if (m.pool !== null || !m.cut) continue;
+        totals.set(m.personId, (totals.get(m.personId) ?? 0) + toCents(m.cut));
+      }
+    }
+    return totals;
+  });
+
+  /** Each person's room under the cap in cents: the cap less their cut total, not below 0; null with no cap. */
+  private readonly roomByPerson = computed(() => {
     const cap = this.settings.capCents();
     const out = new Map<number, number | null>();
-    for (const [id, v] of this.sumByPerson()) out.set(id, v !== null && cap !== null && v > cap ? cap : v);
+    const cuts = this.cutByPerson();
+    for (const id of this.sumByPerson().keys()) out.set(id, cap === null ? null : Math.max(0, cap - (cuts.get(id) ?? 0)));
     return out;
   });
 
-  /** Each person's excess in cents: how far the sum of their figures is above the cap; 0 otherwise. */
+  /** Each person's due-total in cents held to the sheet's cap less their cut total (not below 0):
+   *  the sum, at most that; null (n/a) as in the sum, which is not capped. Everything that adds up
+   *  due-totals uses this. */
+  readonly byPerson = computed(() => {
+    const room = this.roomByPerson();
+    const out = new Map<number, number | null>();
+    for (const [id, v] of this.sumByPerson()) {
+      const r = room.get(id) ?? null;
+      out.set(id, v !== null && r !== null && v > r ? r : v);
+    }
+    return out;
+  });
+
+  /** Each person's excess in cents: how far the sum of their figures is above the cap less their
+   *  cut total (not below 0); 0 otherwise. */
   readonly excessByPerson = computed(() => {
-    const cap = this.settings.capCents();
+    const room = this.roomByPerson();
     const out = new Map<number, number>();
-    for (const [id, v] of this.sumByPerson()) out.set(id, v !== null && cap !== null && v > cap ? v - cap : 0);
+    for (const [id, v] of this.sumByPerson()) {
+      const r = room.get(id) ?? null;
+      out.set(id, v !== null && r !== null && v > r ? v - r : 0);
+    }
     return out;
   });
 
