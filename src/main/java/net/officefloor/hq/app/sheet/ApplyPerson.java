@@ -2,13 +2,14 @@ package net.officefloor.hq.app.sheet;
 
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.web.bind.annotation.PathVariable;
 
 /** Stores the validated name and grade on an existing person of the sheet and publishes the sheet. */
 public class ApplyPerson {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
             @Val PersonRequest person, SheetRepository repository, Out<Sheet> sheet)
-            throws InvalidSheetIdException, PersonNotFoundException {
+            throws InvalidSheetIdException, PersonNotFoundException, InvalidPersonException {
         String id = SheetIds.valid(sheetId);
         long pid;
         try {
@@ -16,7 +17,16 @@ public class ApplyPerson {
         } catch (NumberFormatException e) {
             throw new PersonNotFoundException("No such person on this sheet");
         }
-        if (!repository.updatePerson(id, pid, person.name(), person.grade())) {
+        if (repository.nameInUse(id, person.name(), pid)) {
+            throw new InvalidPersonException("That name is already in use on this sheet");
+        }
+        boolean updated;
+        try {
+            updated = repository.updatePerson(id, pid, person.name(), person.grade());
+        } catch (DuplicateKeyException e) {
+            throw new InvalidPersonException("That name is already in use on this sheet");
+        }
+        if (!updated) {
             throw new PersonNotFoundException("No such person on this sheet");
         }
         sheet.set(repository.find(id));

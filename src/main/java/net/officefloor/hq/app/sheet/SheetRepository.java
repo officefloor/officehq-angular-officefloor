@@ -44,6 +44,14 @@ public class SheetRepository {
                 (rs, n) -> new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade")), sheetId);
     }
 
+    /** Whether another person of the sheet (not {@code exceptId}) already has this name, ignoring case. */
+    public boolean nameInUse(String sheetId, String name, Long exceptId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND (? IS NULL OR id <> ?)",
+                Integer.class, sheetId, name, exceptId, exceptId);
+        return n != null && n > 0;
+    }
+
     public void addPerson(String sheetId, String name, String grade) {
         jdbc.update("INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)", sheetId, name, grade);
     }

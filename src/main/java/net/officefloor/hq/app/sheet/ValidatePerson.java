@@ -4,7 +4,7 @@ import java.util.Set;
 import net.officefloor.plugin.variable.Out;
 import org.springframework.web.bind.annotation.RequestBody;
 
-/** Validates a person: a name is required (stored trimmed) and the grade is A, B or C. */
+/** Validates a person: a name is required (stored trimmed; unique on the sheet ignoring case, checked when stored) and the grade is A, B or C. */
 public class ValidatePerson {
     private static final Set<String> GRADES = Set.of("A", "B", "C");
 
