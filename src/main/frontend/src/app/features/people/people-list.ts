@@ -17,6 +17,7 @@ import { DueTotals } from '../summary/due-totals';
 import { Periods, periodOf } from '../periods/periods';
 import { Rates, claimDueCents } from '../rates/rates';
 import { Settings } from '../settings/settings';
+import { VoidReasons } from '../settings/void-reasons';
 import { Pools } from '../pools/pools';
 import { Session, errorMessage } from '../../core/session';
 
@@ -518,6 +519,29 @@ import { Session, errorMessage } from '../../core/session';
         }
         @if (bulkSettleError()) {
           <p role="alert" data-testid="bulk-settle-error">{{ bulkSettleError() }}</p>
+        }
+      </div>
+      <div class="bulk-void">
+        @if (voidReasons.list().length) {
+          <label for="bulk-void-reason">Void reason</label>
+          <select id="bulk-void-reason" data-testid="bulk-void-reason" (change)="setBulkVoidReason($any($event.target).value)">
+            <option value="">Choose a reason…</option>
+            @for (r of voidReasons.list(); track r.reason) {
+              <option [value]="r.reason" [selected]="bulkVoidReason() === r.reason">{{ r.reason }}</option>
+            }
+          </select>
+        }
+        <button type="button" data-testid="bulk-void" [disabled]="bulkVoiding()" (click)="bulkVoid()">
+          Void selected claims
+        </button>
+        @if (bulkVoidResult(); as r) {
+          <p role="status">
+            Voided: <strong data-testid="bulk-voided">{{ r.voided }}</strong>
+            Refused: <strong data-testid="bulk-void-refused">{{ r.refused }}</strong>
+          </p>
+        }
+        @if (bulkVoidError()) {
+          <p role="alert" data-testid="bulk-void-error">{{ bulkVoidError() }}</p>
         }
       </div>
       <div class="bulk-reassign">
@@ -1089,6 +1113,35 @@ export class PeopleList {
       this.bulkSettleError.set(errorMessage(err, 'Could not settle the claims.'));
     } finally {
       this.bulkSettling.set(false);
+    }
+  }
+  protected readonly voidReasons = inject(VoidReasons);
+  /** How many the last bulk void voided and refused; cleared while the next one runs. */
+  protected readonly bulkVoidResult = signal<{ voided: number; refused: number } | null>(null);
+  protected readonly bulkVoidError = signal('');
+  protected readonly bulkVoiding = signal(false);
+  /** The reason chosen for the next bulk void; blank for none. */
+  protected readonly bulkVoidReason = signal('');
+
+  protected setBulkVoidReason(reason: string): void {
+    this.bulkVoidReason.set(reason);
+    this.bulkVoidError.set('');
+  }
+
+  /** Void the selected claims together with the chosen reason; a failure of the whole request is shown as an error. */
+  protected async bulkVoid(): Promise<void> {
+    const reason = this.voidReasons.list().some((r) => r.reason === this.bulkVoidReason()) ? this.bulkVoidReason() : '';
+    if (this.bulkVoiding()) return;
+    this.bulkVoidResult.set(null);
+    this.bulkVoidError.set('');
+    this.bulkVoiding.set(true);
+    try {
+      this.bulkVoidResult.set(await this.claims.bulkVoid(reason));
+      void this.voidReasons.reload();
+    } catch (err) {
+      this.bulkVoidError.set(errorMessage(err, 'Could not void the claims.'));
+    } finally {
+      this.bulkVoiding.set(false);
     }
   }
   /** How many the last bulk move moved and refused; cleared while the next one runs. */

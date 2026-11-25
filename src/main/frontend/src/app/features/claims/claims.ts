@@ -566,6 +566,25 @@ export class Claims {
     return { settled: r.settled, refused: r.refused };
   }
 
+  /** Void the ticked claims together, in list order, by the signed-in user, each as the row's void with
+   *  the one reason (blank for none); how many were voided and refused. */
+  async bulkVoid(reason: string): Promise<{ voided: number; refused: number }> {
+    const sheet = this.requireSheet();
+    const r = await firstValueFrom(
+      this.http.post<{ voided: number; refused: number; claims: Claim[] }>(`${this.url(sheet)}/claims/void`, {
+        claimIds: [...this.selected()],
+        reason,
+        user: this.session.user() ?? '',
+      }),
+    );
+    if (this.session.sheetId() === sheet) {
+      const byId = new Map(r.claims.map((c) => [c.id, c]));
+      this.list.update((l) => l.map((x) => byId.get(x.id) ?? x));
+      this.selected.set(new Set());
+    }
+    return { voided: r.voided, refused: r.refused };
+  }
+
   /** Move the ticked claims to one person together, in list order, by the signed-in user; how many
    *  were moved and refused. Each moved claim is listed first under its new person. */
   async bulkReassign(personId: number): Promise<{ reassigned: number; refused: number }> {

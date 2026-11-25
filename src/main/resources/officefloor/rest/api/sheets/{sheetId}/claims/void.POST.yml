@@ -1,0 +1,6 @@
+# POST /api/sheets/{sheetId}/claims/void: void the selected claims together, in list order.
+void:
+  class: net.officefloor.hq.app.claim.BulkVoidClaims
+  govern: [ transaction ]
+handle:
+  class: net.officefloor.hq.app.claim.HandleInvalidClaim
