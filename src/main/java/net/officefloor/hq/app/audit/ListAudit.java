@@ -8,6 +8,7 @@ import net.officefloor.hq.app.Audit;
 import net.officefloor.hq.app.person.Person;
 import net.officefloor.hq.app.person.PersonStore;
 import net.officefloor.web.ObjectResponse;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 
@@ -16,7 +17,9 @@ import org.springframework.web.bind.annotation.RequestParam;
  * first. With a name, only the lines carrying name=&lt;name&gt; or person=&lt;name&gt;, names
  * compared with case and surrounding spaces ignored. When the person of that name on the sheet was
  * transferred to it, their lines from the sheet they came from follow, newest first, exactly as
- * written there, up to the line recording their transfer to this sheet.
+ * written there, up to the line recording their transfer to this sheet. With a name, the matching
+ * lines of the sheet's descendants come between the two: each descendant's lines newest first, the
+ * descendants ordered by id.
  */
 public class ListAudit {
 
@@ -25,14 +28,43 @@ public class ListAudit {
 
     public void list(@PathVariable("sheetId") String sheetId,
             @RequestParam(value = "name", required = false) String name, Audit audit, PersonStore people,
-            ObjectResponse<List<String>> response) {
+            JdbcTemplate jdbc, ObjectResponse<List<String>> response) {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String wanted = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
         List<String> lines = new ArrayList<>(audit.lines(sheet));
         if (!wanted.isEmpty()) lines.removeIf(l -> !about(l, wanted));
         java.util.Collections.reverse(lines);
+        if (!wanted.isEmpty()) {
+            for (String descendant : descendants(sheet, jdbc)) {
+                List<String> there = new ArrayList<>(audit.lines(descendant));
+                there.removeIf(l -> !about(l, wanted));
+                java.util.Collections.reverse(there);
+                lines.addAll(there);
+            }
+        }
         if (!wanted.isEmpty()) lines.addAll(fromOrigin(sheet, wanted, audit, people));
         response.send(lines);
+    }
+
+    /** The sheet's descendants (its children, theirs and so on, each once, the sheet itself never),
+     *  ordered by id. */
+    private static List<String> descendants(String sheet, JdbcTemplate jdbc) {
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        seen.add(sheet);
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
+        queue.add(sheet);
+        List<String> out = new ArrayList<>();
+        while (!queue.isEmpty()) {
+            String parent = queue.poll();
+            for (String child : jdbc.queryForList("SELECT id FROM sheet WHERE parent_id = ? ORDER BY id",
+                    String.class, parent))
+                if (seen.add(child)) {
+                    queue.add(child);
+                    out.add(child);
+                }
+        }
+        java.util.Collections.sort(out);
+        return out;
     }
 
     /** The lines about the person named {@code wanted} on the sheet they were transferred from, up to
