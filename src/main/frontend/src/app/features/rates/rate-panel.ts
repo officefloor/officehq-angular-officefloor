@@ -1,5 +1,5 @@
 import { FigPipe } from '../../core/locale';
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { Session, errorMessage } from '../../core/session';
 import { GRADES } from '../people/people';
 import { money } from '../claims/claims';
@@ -71,6 +71,29 @@ const RATE = /^\d+(\.\d{1,2})?$/;
           }
         </tbody>
       </table>
+      @if (calendarYear(); as year) {
+        <table data-testid="rate-calendar">
+          <caption>Rate on the first of each month of {{ year }}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Grade</th>
+              @for (m of months(); track m) {
+                <th scope="col">{{ m.slice(5) }}</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (g of grades; track g) {
+              <tr>
+                <th scope="row">{{ g }}</th>
+                @for (m of months(); track m) {
+                  <td [attr.data-testid]="'rate-month-' + g + '-' + m">{{ (onFirst(g, m)) | fig }}</td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
       <app-rate-preview />
       <table data-testid="rate-list">
         <caption>All rates</caption>
@@ -108,6 +131,20 @@ export class RatePanel {
   protected readonly to = signal('');
   protected readonly error = signal('');
   protected readonly busy = signal(false);
+
+  /** The calendar year of the sheet's today; null before it is known. */
+  protected readonly calendarYear = computed(() => this.today()?.slice(0, 4) ?? null);
+  /** The months (yyyy-mm) of that year. */
+  protected readonly months = computed(() => {
+    const y = this.calendarYear();
+    return y ? Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`) : [];
+  });
+
+  /** The grade's rate in force on the first day of a month (yyyy-mm), as a percent; n/a when none is. */
+  protected onFirst(grade: string, month: string): string {
+    const bp = this.rates.on(grade, month + '-01');
+    return bp === undefined ? 'n/a' : money(bp);
+  }
 
   /** The grade's rate in force on the sheet's today, as a percent; n/a when none is. */
   protected current(grade: string): string {
