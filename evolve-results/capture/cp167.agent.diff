@@ -1,0 +1,103 @@
+diff --git a/src/main/frontend/src/app/features/crews/crew-row.ts b/src/main/frontend/src/app/features/crews/crew-row.ts
+index 443bd483..23f19530 100644
+--- a/src/main/frontend/src/app/features/crews/crew-row.ts
++++ b/src/main/frontend/src/app/features/crews/crew-row.ts
+@@ -4,7 +4,7 @@ import { errorMessage } from '../../core/session';
+ import { money } from '../claims/claims';
+ import { People } from '../people/people';
+ import { DueTotals } from '../summary/due-totals';
+-import { Crew, Crews } from './crews';
++import { Crew, Crews, crewDueCents } from './crews';
+ 
+ /** One crew: its lead, its due-total (the lead's and the members' due-totals added up, n/a skipped),
+  *  its members, and a form to add a member. */
+@@ -52,12 +52,7 @@ export class CrewRow {
+ 
+   /** The lead's and the members' due-totals added up, those shown as n/a skipped. */
+   protected readonly dueTotal = computed(() => {
+-    const totals = this.dueTotals();
+-    const c = this.crew();
+-    const ids = [...(c.lead ? [c.lead.personId] : []), ...c.members.map((m) => m.personId)];
+-    let sum = 0;
+-    for (const id of ids) sum += totals.get(id) ?? 0;
+-    return money(sum);
++    return money(crewDueCents(this.crew(), this.dueTotals()));
+   });
+ 
+   protected onPerson(e: Event): void {
+diff --git a/src/main/frontend/src/app/features/crews/crews.ts b/src/main/frontend/src/app/features/crews/crews.ts
+index a5b7d0e3..ff6c26c1 100644
+--- a/src/main/frontend/src/app/features/crews/crews.ts
++++ b/src/main/frontend/src/app/features/crews/crews.ts
+@@ -17,6 +17,15 @@ export interface Crew {
+   members: CrewMember[];
+ }
+ 
++/** A crew's due-total in cents: its lead's and its members' due-totals added up, n/a (null) and
++ *  unknown skipped. */
++export function crewDueCents(crew: Crew, totals: ReadonlyMap<number, number | null>): number {
++  const ids = [...(crew.lead ? [crew.lead.personId] : []), ...crew.members.map((m) => m.personId)];
++  let sum = 0;
++  for (const id of ids) sum += totals.get(id) ?? 0;
++  return sum;
++}
++
+ /** The sheet's crews, in the order added; re-read on every sheet load. */
+ @Injectable({ providedIn: 'root' })
+ export class Crews {
+diff --git a/src/main/frontend/src/app/features/summary/sheet-header.ts b/src/main/frontend/src/app/features/summary/sheet-header.ts
+index a3920898..aba5339b 100644
+--- a/src/main/frontend/src/app/features/summary/sheet-header.ts
++++ b/src/main/frontend/src/app/features/summary/sheet-header.ts
+@@ -4,11 +4,13 @@ import { Session } from '../../core/session';
+ import { money } from '../claims/claims';
+ import { People } from '../people/people';
+ import { DueTotals } from './due-totals';
++import { Crews, crewDueCents } from '../crews/crews';
+ 
+ /** The sheet's counters, shown at all times: its people (retired included), its claims per status,
+  *  its due-total and its overdue-total — the same figures the summary and the totals show — and
+  *  the signed-in user's own figures when a person on the sheet has the user's name (by name or
+- *  alias, as names are compared): that person's due-total and overdue-total; nothing otherwise. */
++ *  alias, as names are compared): that person's due-total and overdue-total; nothing otherwise — and, when that person leads a
++ *  crew, the due-totals of the crews they lead added up; nothing otherwise. */
+ @Component({
+   selector: 'app-sheet-header',
+   imports: [FigPipe],
+@@ -41,6 +43,10 @@ import { DueTotals } from './due-totals';
+           <dt>My overdue total</dt>
+           <dd data-testid="my-overdue-total">{{ (mine()?.overdue ?? '') | fig }}</dd>
+         </div>
++        <div>
++          <dt>My crew due total</dt>
++          <dd data-testid="my-crew-due-total">{{ (myCrewDue() ?? '') | fig }}</dd>
++        </div>
+       </dl>
+     </header>
+   `,
+@@ -56,6 +62,7 @@ export class SheetHeader {
+   protected readonly dueTotals = inject(DueTotals);
+   protected readonly money = money;
+   private readonly session = inject(Session);
++  private readonly crews = inject(Crews);
+ 
+   /** The person on the sheet who has the signed-in user's name, by name or alias (trimmed, case
+    *  ignored); undefined when there is none. */
+@@ -78,6 +85,17 @@ export class SheetHeader {
+       overdue: money(this.dueTotals.overdueByPerson().get(p.id)?.cents ?? 0),
+     };
+   });
++
++  /** The due-totals of the crews the signed-in user's person leads, added up; null when that
++   *  person leads no crew (or there is no such person). */
++  protected readonly myCrewDue = computed(() => {
++    const p = this.me();
++    if (!p) return null;
++    const led = this.crews.list().filter((c) => c.lead?.personId === p.id);
++    if (led.length === 0) return null;
++    const totals = this.dueTotals.byPerson();
++    return money(led.reduce((sum, c) => sum + crewDueCents(c, totals), 0));
++  });
+ }
+ 
+ /** A name as names are compared: trimmed, case ignored. */
