@@ -402,6 +402,7 @@ public class SheetRepository {
         LocalDate policyDate = policyDate(sheetId);
         Map<String, LocalDate> byNumber = datesByNumber(sheetId);
         Map<Long, List<String>> logs = claimLogs(sheetId);
+        Map<Long, List<LoggedStatus>> statusLogs = statusLogs(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
                 + " stated_due, corrects, due_by, deferred_until, proofs FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
@@ -444,14 +445,24 @@ public class SheetRepository {
                                     .orElse(null), dueBy.toString(), overdue, figure,
                             rs.getString("corrects"), List.copyOf(logs.getOrDefault(rs.getLong("id"), List.of())),
                             deferred, deferredUntil == null ? null : deferredUntil.toString(), rs.getInt("proofs")));
-                    if (!deferred && counts(status, heldOut(holds.getOrDefault(pid, List.of()), status, stated, date))) {
+                    // a period counts the claim by the status its log records at the end of the period's last day
+                    // (none: added after the end), at the due it shows now; deferral and holds follow the live rules
+                    long claimId = rs.getLong("id");
+                    boolean liveHeld = heldOut(holds.getOrDefault(pid, List.of()), status, stated, date);
+                    String shown = due;
+                    if (!deferred && !liveHeld && !NA.equals(due)) {
+                        periods.stream().filter(p -> p.contains(date)).findFirst().ifPresent(p -> {
+                            ClaimStatus atEnd = statusOn(statusLogs.getOrDefault(claimId, List.of()), p.to());
+                            if (atEnd != null && atEnd.counts()) {
+                                periodSums.computeIfAbsent(pid, k -> new LinkedHashMap<>())
+                                        .merge(p.name(), new BigDecimal(shown), BigDecimal::add);
+                            }
+                        });
+                    }
+                    if (!deferred && counts(status, liveHeld)) {
                         claimed.merge(pid, amount, BigDecimal::add);
                         if (!NA.equals(due)) {
                             dueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
-                            BigDecimal dueValue = new BigDecimal(due);
-                            periods.stream().filter(p -> p.contains(date)).findFirst().ifPresent(p -> periodSums
-                                    .computeIfAbsent(pid, k -> new LinkedHashMap<>())
-                                    .merge(p.name(), dueValue, BigDecimal::add));
                         }
                         if (bound != null) {
                             frozen.add(pid);
@@ -668,6 +679,33 @@ public class SheetRepository {
                             + " due=" + rs.getString("due"));
                 }, sheetId);
         return logs;
+    }
+
+    /** A status a claim's log records, with the sheet's today when it was taken. */
+    private record LoggedStatus(ClaimStatus status, LocalDate on) {
+    }
+
+    /** The status logs of the claims of the sheet, by claim id, oldest first. */
+    private Map<Long, List<LoggedStatus>> statusLogs(String sheetId) {
+        Map<Long, List<LoggedStatus>> logs = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, status, log_date FROM claim_log WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    logs.computeIfAbsent(rs.getLong("claim_id"), k -> new ArrayList<>()).add(new LoggedStatus(
+                            ClaimStatus.valueOf(rs.getString("status")), rs.getDate("log_date").toLocalDate()));
+                }, sheetId);
+        return logs;
+    }
+
+    /** The status a claim had at the end of a day, as its log records it (the latest entry dated on or before the
+     *  day); null when the log has none then (the claim was added after). */
+    private static ClaimStatus statusOn(List<LoggedStatus> log, LocalDate day) {
+        ClaimStatus status = null;
+        for (LoggedStatus l : log) {
+            if (!l.on().isAfter(day)) {
+                status = l.status();
+            }
+        }
+        return status;
     }
 
     /** Log the status a claim of the sheet now has, by a user, on the sheet's today, with the due it shows now. */
