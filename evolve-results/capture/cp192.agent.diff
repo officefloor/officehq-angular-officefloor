@@ -1,0 +1,124 @@
+diff --git a/src/main/frontend/src/app/features/crews/crew-row.ts b/src/main/frontend/src/app/features/crews/crew-row.ts
+index 23f19530..75a68071 100644
+--- a/src/main/frontend/src/app/features/crews/crew-row.ts
++++ b/src/main/frontend/src/app/features/crews/crew-row.ts
+@@ -1,8 +1,8 @@
+ import { FigPipe } from '../../core/locale';
+ import { Component, computed, inject, input, signal } from '@angular/core';
+-import { errorMessage } from '../../core/session';
++import { errorMessage, Session } from '../../core/session';
+ import { money } from '../claims/claims';
+-import { People } from '../people/people';
++import { People, gradeOn } from '../people/people';
+ import { DueTotals } from '../summary/due-totals';
+ import { Crew, Crews, crewDueCents } from './crews';
+ 
+@@ -15,7 +15,7 @@ import { Crew, Crews, crewDueCents } from './crews';
+   template: `
+     <h3 [id]="'crew-heading-' + uid">{{ crew().name }}</h3>
+     <p>
+-      Lead <span data-testid="crew-lead">{{ crew().lead?.name ?? '' }}</span>
++      Lead <span data-testid="crew-lead">{{ leadName() }}</span>
+       · Due total <span data-testid="crew-due-total">{{ dueTotal() | fig }}</span>
+     </p>
+     <ul [attr.aria-labelledby]="'crew-heading-' + uid">
+@@ -50,6 +50,16 @@ export class CrewRow {
+   protected readonly error = signal('');
+   protected readonly busy = signal(false);
+ 
++  private readonly session = inject(Session);
++
++  /** The lead as "<name> (<grade in force today>)"; the plain name when the lead is not on the sheet. */
++  protected readonly leadName = computed(() => {
++    const lead = this.crew().lead;
++    if (!lead) return '';
++    const p = this.people.list().find((x) => x.id === lead.personId);
++    return p ? `${lead.name} (${gradeOn(p, this.session.today())})` : lead.name;
++  });
++
+   /** The lead's and the members' due-totals added up, those shown as n/a skipped. */
+   protected readonly dueTotal = computed(() => {
+     return money(crewDueCents(this.crew(), this.dueTotals()));
+diff --git a/src/main/frontend/src/app/features/people/people-list.ts b/src/main/frontend/src/app/features/people/people-list.ts
+index b0f052ea..c345d583 100644
+--- a/src/main/frontend/src/app/features/people/people-list.ts
++++ b/src/main/frontend/src/app/features/people/people-list.ts
+@@ -125,7 +125,7 @@ import { Session, errorMessage } from '../../core/session';
+                   (change)="people.select(p.id, checked($event)); bulkGradeError.set(''); bulkRetireError.set('')"
+                 />
+               </td>
+-              <td data-testid="person-name">{{ p.name }}</td>
++              <td data-testid="person-name">{{ p.name }} ({{ gradeToday(p) }})</td>
+               <td data-testid="person-origin">{{ p.origin ?? '' }}</td>
+               <td data-testid="person-grade">{{ gradeToday(p) }}</td>
+               @if (col('terms')) { <td data-testid="person-terms">{{ p.terms ?? '' }}</td> }
+@@ -710,15 +710,16 @@ export class PeopleList {
+     return this.people.list().filter((o) => o.id !== p.id && !p.patrons.includes(o.id));
+   }
+ 
+-  /** The person's patrons as "<name> <share>", sorted by name, comma and space separated. */
++  /** The person's patrons as "<name> (<grade in force today>) <share>", sorted by name, comma and
++   *  space separated. */
+   protected patronNames(p: Person): string {
+     const byId = this.byId();
+     const shares = patronShares(p.patrons.length);
+     return p.patrons
+-      .map((id, i) => ({ name: byId.get(id)?.name, share: shares[i] }))
+-      .filter((x): x is { name: string; share: number } => !!x.name)
+-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+-      .map((x) => `${x.name} ${money(x.share)}`)
++      .map((id, i) => ({ patron: byId.get(id), share: shares[i] }))
++      .filter((x): x is { patron: Person; share: number } => !!x.patron?.name)
++      .sort((a, b) => (a.patron.name < b.patron.name ? -1 : a.patron.name > b.patron.name ? 1 : 0))
++      .map((x) => `${x.patron.name} (${this.gradeToday(x.patron)}) ${money(x.share)}`)
+       .join(', ');
+   }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SearchTree.java b/src/main/java/net/officefloor/hq/app/sheet/SearchTree.java
+index 4c265d62..5a21c1c4 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SearchTree.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SearchTree.java
+@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestParam;
+ /**
+  * GET /api/sheets/{sheetId}/search?text=: over the sheet and every other sheet of its tree (up the
+  * parent links to the root, then the root and all its descendants), every person whose name or an
+- * alias contains the text, ignoring case; one line per person as {@code <sheet id> <name> <due-total>}
++ * alias contains the text, ignoring case; one line per person as {@code <sheet id> <name> (<grade in force on that sheet's today>) <due-total>}
+  * (the due-total as that sheet shows it now), the sheet's own people first in list order, then the
+  * other sheets' by sheet id, each sheet's in list order.
+  */
+@@ -30,26 +30,29 @@ public class SearchTree {
+ 
+     public void search(@PathVariable("sheetId") String sheetId,
+             @RequestParam(value = "text", required = false) String text, JdbcTemplate jdbc, PersonStore people,
+-            Rollup rollup, ObjectResponse<SearchResult> response) {
++            Rollup rollup, SheetStore sheets, ObjectResponse<SearchResult> response) {
+         String sheet = sheetId == null ? "" : sheetId.trim();
+         String needle = text == null ? "" : text.toLowerCase(Locale.ROOT);
+         List<String> lines = new ArrayList<>();
+-        addMatches(sheet, needle, people, rollup, lines);
++        addMatches(sheet, needle, people, rollup, sheets, lines);
+         for (String other : new TreeSet<>(treeOf(sheet, jdbc))) {
+             if (other.equals(sheet)) continue;
+-            addMatches(other, needle, people, rollup, lines);
++            addMatches(other, needle, people, rollup, sheets, lines);
+         }
+         response.send(new SearchResult(lines));
+     }
+ 
+-    private static void addMatches(String sheet, String needle, PersonStore people, Rollup rollup, List<String> out) {
++    private static void addMatches(String sheet, String needle, PersonStore people, Rollup rollup, SheetStore sheets,
++            List<String> out) {
+         List<Person> list = people.list(sheet);
+         if (list.isEmpty()) return;
++        java.time.LocalDate today = sheets.today(sheet);
++        String on = today == null ? null : today.toString();
+         Rollup.Snapshot snapshot = rollup.snapshot(sheet);
+         for (Person p : list) {
+             if (!matches(p, needle)) continue;
+             Rollup.Figures f = snapshot.people().get(p.id());
+-            out.add(sheet + " " + p.name() + " " + (f == null ? "n/a" : f.dueTotal()));
++            out.add(sheet + " " + p.name() + " (" + p.gradeOn(on) + ") " + (f == null ? "n/a" : f.dueTotal()));
+         }
+     }
+ 
