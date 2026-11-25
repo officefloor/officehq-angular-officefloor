@@ -17,10 +17,20 @@ public class SheetAudit {
     /** The request header carrying the signed-in user's name. */
     public static final String USER_HEADER = "X-User";
 
-    private final Audit audit;
+    /** Lines that only report figures: they never say whom a delegated steward acted for. */
+    private static final java.util.Set<String> REPORTS = java.util.Set.of("ROLLUP", "TOTALS", "ALERT");
 
-    public SheetAudit(Audit audit) {
+    private final Audit audit;
+    private final SheetRepository repository;
+
+    public SheetAudit(Audit audit, SheetRepository repository) {
         this.audit = audit;
+        this.repository = repository;
+    }
+
+    /** DELEGATED: a steward delegated the steward role to a user from a date to a date, inclusive. */
+    public void delegated(String sheetId, String user, String name, LocalDate from, LocalDate to) {
+        record("DELEGATED", sheetId, user, "user=" + name + " from=" + from + " to=" + to);
     }
 
     public void personAdded(String sheetId, String user, String name, String grade) {
@@ -169,6 +179,9 @@ public class SheetAudit {
 
     private void record(String event, String sheetId, String user, String fields) {
         String by = user == null ? "" : user.trim();
-        audit.record(event + " sheet=" + sheetId + " by=" + by + " " + fields);
+        // a change by a user acting as a steward through a delegation ends with the steward they act for
+        String delegator = REPORTS.contains(event) ? null : repository.delegator(sheetId, by);
+        audit.record(event + " sheet=" + sheetId + " by=" + by + " " + fields
+                + (delegator == null ? "" : " for=" + delegator));
     }
 }

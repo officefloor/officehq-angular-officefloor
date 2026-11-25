@@ -23,7 +23,8 @@ import java.util.List;
  * settled or approved, two decimals, null for none; {@code permissions} are the roles (comma separated) set for
  * each action of the permission matrix, by action (an action on its standing rule is left out); {@code graceDays}
  * is the grace days (not dated), null when off; {@code watchers} are the users watching each person, by person id,
- * in the order they started watching (a person no one watches is left out).
+ * in the order they started watching (a person no one watches is left out); {@code delegations} are the delegations of
+ * the steward role made on the sheet, in the order they were made.
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
         String dueTotal, List<Rate> rateHistory, List<Period> periods,
@@ -31,5 +32,5 @@ public record Sheet(String id, String today, List<Person> people, String claimed
         int terms, java.util.Map<String, Integer> gradeTerms, int overdueCount, String overdueTotal, String latePct, String policyDate,
         String periodNumberingFrom, String cap, String proofThreshold,
         java.util.Map<String, String> permissions, Integer graceDays,
-        java.util.Map<Long, List<String>> watchers) {
+        java.util.Map<Long, List<String>> watchers, List<Delegation> delegations) {
 }

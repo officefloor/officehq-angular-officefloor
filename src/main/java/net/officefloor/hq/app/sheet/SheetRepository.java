@@ -101,7 +101,8 @@ public class SheetRepository {
                 policyDate(id) == null ? null : policyDate(id).toString(),
                 periodNumberingFrom(id) == null ? null : periodNumberingFrom(id).toString(),
                 cap == null ? null : cap.toPlainString(),
-                proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(id), graceDays(id), watchers(id));
+                proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(id), graceDays(id), watchers(id),
+                delegations(id));
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -110,11 +111,55 @@ public class SheetRepository {
                 (rs, n) -> new Role(rs.getString("user_name"), rs.getString("role")), sheetId);
     }
 
-    /** The role of a user name on the sheet (case ignored): clerk unless assigned another. */
+    /** The role a user name acts in on the sheet (case ignored): steward while a steward's delegation to them covers
+     *  the sheet's today, else the role assigned to them (clerk unless assigned another). */
     public String role(String sheetId, String user) {
+        String stored = storedRole(sheetId, user);
+        if (!"steward".equals(stored) && delegator(sheetId, user) != null) {
+            return "steward";
+        }
+        return stored;
+    }
+
+    /** The role assigned to a user name on the sheet (case ignored), ignoring delegations: clerk unless assigned another. */
+    public String storedRole(String sheetId, String user) {
         List<String> r = jdbc.queryForList("SELECT role FROM sheet_role WHERE sheet_id = ? AND user_key = LOWER(?)",
-                String.class, sheetId, user);
+                String.class, sheetId, user == null ? "" : user.trim());
         return r.isEmpty() ? "clerk" : r.get(0);
+    }
+
+    /**
+     * The steward a user acts for on the sheet: the delegating steward of the earliest delegation to the user whose
+     * range covers the sheet's today and whose steward still holds the role; null when none does, or when the user is
+     * a steward in their own right.
+     */
+    public String delegator(String sheetId, String user) {
+        String u = user == null ? "" : user.trim();
+        if (u.isEmpty()) {
+            return null;
+        }
+        List<String> by = jdbc.queryForList("SELECT d.delegator FROM sheet_delegation d JOIN sheet s ON s.id = d.sheet_id"
+                + " WHERE d.sheet_id = ? AND d.user_key = LOWER(?) AND s.today BETWEEN d.from_date AND d.to_date"
+                + " AND EXISTS (SELECT 1 FROM sheet_role r WHERE r.sheet_id = d.sheet_id"
+                + " AND r.user_key = d.delegator_key AND r.role = 'steward')"
+                + " AND NOT EXISTS (SELECT 1 FROM sheet_role m WHERE m.sheet_id = d.sheet_id"
+                + " AND m.user_key = d.user_key AND m.role = 'steward')"
+                + " ORDER BY d.id", String.class, sheetId, u);
+        return by.isEmpty() ? null : by.get(0);
+    }
+
+    /** Record a delegation of the steward role on the sheet. */
+    public void addDelegation(String sheetId, String user, String delegator, LocalDate from, LocalDate to) {
+        jdbc.update("INSERT INTO sheet_delegation (sheet_id, user_name, delegator, from_date, to_date) VALUES (?, ?, ?, ?, ?)",
+                sheetId, user, delegator, Date.valueOf(from), Date.valueOf(to));
+    }
+
+    /** The delegations of the steward role made on the sheet, in the order they were made. */
+    public List<Delegation> delegations(String sheetId) {
+        return jdbc.query("SELECT user_name, delegator, from_date, to_date FROM sheet_delegation WHERE sheet_id = ? ORDER BY id",
+                (rs, n) -> new Delegation(rs.getString("user_name"), rs.getString("delegator"),
+                        rs.getDate("from_date").toLocalDate().toString(), rs.getDate("to_date").toLocalDate().toString()),
+                sheetId);
     }
 
     /** Whether the user's role on the sheet is viewer (who may change nothing). */

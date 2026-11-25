@@ -233,12 +233,53 @@ const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
           }
         </tbody>
       </table>
+
+      <h3>Delegations</h3>
+      <form (submit)="saveDelegation($event)" aria-label="Delegate the steward role">
+        <label for="delegate-user">User</label>
+        <input
+          id="delegate-user"
+          data-testid="delegate-user"
+          [value]="delegateUser()"
+          (input)="delegateUser.set($any($event.target).value); delegateError.set(null)"
+        />
+        <label for="delegate-from">From (blank: today)</label>
+        <input
+          id="delegate-from"
+          data-testid="delegate-from"
+          placeholder="yyyy-mm-dd"
+          [value]="delegateFrom()"
+          (input)="delegateFrom.set($any($event.target).value); delegateError.set(null)"
+        />
+        <label for="delegate-to">To</label>
+        <input
+          id="delegate-to"
+          data-testid="delegate-to"
+          placeholder="yyyy-mm-dd"
+          [value]="delegateTo()"
+          (input)="delegateTo.set($any($event.target).value); delegateError.set(null)"
+        />
+        <button type="submit" data-testid="delegate-submit">Delegate steward role</button>
+        @if (delegateError(); as err) {
+          <p role="alert" data-testid="delegate-error">{{ err }}</p>
+        }
+      </form>
+      <ul aria-label="Delegations of the steward role">
+        @for (d of delegations(); track $index) {
+          <li data-testid="delegate-line">{{ d.user }} acts as steward for {{ d.by }} from {{ d.from }} to {{ d.to }}</li>
+        }
+      </ul>
     </section>
   `,
 })
 export class Settings {
   private readonly session = inject(Session);
   protected readonly roles = computed(() => this.session.sheet()?.roles ?? []);
+  protected readonly delegations = computed(() => this.session.sheet()?.delegations ?? []);
+  protected readonly delegateUser = signal('');
+  protected readonly delegateFrom = signal('');
+  protected readonly delegateTo = signal('');
+  protected readonly delegateError = signal<string | null>(null);
   protected readonly clerkLimit = computed(() => this.session.sheet()?.clerkLimit ?? '');
   protected readonly floor = computed(() => this.session.sheet()?.floor ?? '');
   protected readonly terms = computed(() => this.session.sheet()?.terms?.toString() ?? '');
@@ -424,6 +465,20 @@ export class Settings {
       await this.session.setRole(this.user(), this.role());
     } catch (e) {
       this.roleError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  protected async saveDelegation(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
+    this.delegateError.set(null);
+    try {
+      await this.session.delegate(this.delegateUser(), this.delegateFrom(), this.delegateTo());
+    } catch (e) {
+      this.delegateError.set(e instanceof Error ? e.message : String(e));
     } finally {
       this.busy = false;
     }

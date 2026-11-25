@@ -214,6 +214,16 @@ export interface Sheet {
   /** The users watching each person, by person id, in the order they started watching; a person no one watches is
    *  left out. */
   watchers?: Record<string, string[]>;
+  /** The delegations of the steward role made on the sheet, in the order they were made. */
+  delegations?: Delegation[];
+}
+
+/** A steward's delegation of the steward role to a user, from a date to a date (yyyy-MM-dd, inclusive). */
+export interface Delegation {
+  user: string;
+  by: string;
+  from: string;
+  to: string;
 }
 
 // Who is signed in and which sheet is active. Signing in is by name only (no password).
@@ -625,6 +635,18 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/roles`, body, this.byUser()),
       'The role could not be set.',
+    );
+  }
+
+  /** Delegate the steward role to a user from a date (blank: the sheet's today) to a date (stewards only). Rejects
+   *  with a message and changes nothing when refused. */
+  async delegate(user: string, from: string, to: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const body = { user: user.trim(), from: from.trim(), to: to.trim() };
+    if (!body.user) throw new Error('Enter a user name.');
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/delegations`, body, this.byUser()),
+      'The steward role could not be delegated.',
     );
   }
 
