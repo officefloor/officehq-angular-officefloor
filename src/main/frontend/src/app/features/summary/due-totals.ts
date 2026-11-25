@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { Claims, counts, countsAsOf, isOpen, money, overdue } from '../claims/claims';
+import { Claims, counts, countsAsOf, isOpen, money, overdue, statusAsOf } from '../claims/claims';
 import { People, gradeOn } from '../people/people';
 import { Period, Periods, fixed, periodOf } from '../periods/periods';
 import { Rates, addDays, claimDueCents, lateFrom } from '../rates/rates';
@@ -129,6 +129,46 @@ export class DueTotals {
     }
     return out;
   });
+
+  /** Each period's carried figure per person in cents: the due figures (as shown now) of the
+   *  person's claims that count, belong to a period ending before this one starts, and were OPEN or
+   *  PENDING (by their status log) at the end of this period's last day. Every person has an entry
+   *  (0 with none) for every period. */
+  readonly carriedByPeriodPerson = computed(() => {
+    const periods = this.periods.list();
+    const rates = this.rates.chain();
+    const floor = this.settings.floorOn();
+    const late = this.settings.late();
+    const peopleList = this.people.list();
+    const people = new Map(peopleList.map((p) => [p.id, p]));
+    const out = new Map<string, Map<number, number>>(
+      periods.map((p) => [p.name, new Map(peopleList.map((x) => [x.id, 0]))]),
+    );
+    const held = this.people.holdsById();
+    const retired = this.people.retiredById();
+    const today = this.session.today();
+    for (const c of this.claims.list()) {
+      const home = periodOf(periods, c.dueBy);
+      const person = people.get(c.personId);
+      if (!home || person === undefined) continue;
+      const cents = claimDueCents(c, gradeOn(person, c.date), rates, floor, late);
+      if (cents === undefined) continue;
+      for (const period of periods) {
+        if (home.to >= period.from) continue;
+        const status = statusAsOf(c, period.to);
+        if (status !== 'OPEN' && status !== 'PENDING') continue;
+        if (!countsAsOf(c, period.to, held, today, retired)) continue;
+        const byPerson = out.get(period.name);
+        if (byPerson) byPerson.set(person.id, (byPerson.get(person.id) ?? 0) + cents);
+      }
+    }
+    return out;
+  });
+
+  /** A person's carried figure for a period, as money. */
+  personPeriodCarried(p: Period, personId: number): string {
+    return money(this.carriedByPeriodPerson().get(p.name)?.get(personId) ?? 0);
+  }
 
   /** Each period's live due-total in cents: the sum of the people's live figures for it. */
   readonly byPeriodLive = computed(() => {

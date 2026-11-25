@@ -85,6 +85,7 @@ import { Session, errorMessage } from '../../core/session';
             <th scope="col">Due aged 61+ days</th>
             @for (pd of periods.list(); track pd.name) {
               <th scope="col">Due in {{ pd.name }}</th>
+              <th scope="col">Carried into {{ pd.name }}</th>
             }
             @if (col('excess')) { <th scope="col">Excess</th> }
             <th scope="col">Cut total</th>
@@ -136,6 +137,7 @@ import { Session, errorMessage } from '../../core/session';
               <td data-testid="person-aged-61">{{ (money(agedOf(p.id).d61)) | fig }}</td>
               @for (pd of periods.list(); track pd.name) {
                 <td [attr.data-testid]="'person-period-' + pd.name + '-due-total'">{{ (periodTotals.personPeriodShown(pd, p.id)) | fig }}</td>
+                <td [attr.data-testid]="'person-period-' + pd.name + '-carried'">{{ (periodTotals.personPeriodCarried(pd, p.id)) | fig }}</td>
               }
               @if (col('excess')) { <td data-testid="person-excess">{{ (money(excessOf(p.id))) | fig }}</td> }
               <td data-testid="person-cut-total">{{ (money(cutTotals().get(p.id) ?? 0)) | fig }}</td>
