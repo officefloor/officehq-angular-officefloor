@@ -393,6 +393,12 @@ export class Claims {
     }
   }
 
+  /** The claim's timeline: the audit lines about it, newest first, as the file holds them. */
+  async timeline(id: number): Promise<string[]> {
+    const sheet = this.requireSheet();
+    return firstValueFrom(this.http.get<string[]>(`${this.url(sheet)}/claims/${id}/timeline`));
+  }
+
   /** Remind an OPEN or PENDING claim (once per sheet-today): it shows the sheet's today as its reminded date. */
   async remind(id: number): Promise<void> {
     const sheet = this.requireSheet();

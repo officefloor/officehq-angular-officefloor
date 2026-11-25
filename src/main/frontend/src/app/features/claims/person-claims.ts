@@ -313,6 +313,21 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
           >
             Remind
           </button>
+          <button
+            type="button"
+            data-testid="claim-timeline"
+            [attr.aria-label]="'Show timeline of claim of ' + c.amount + ' on ' + c.date"
+            (click)="showTimeline(c)"
+          >
+            Timeline
+          </button>
+          @if (timelines().get(c.id); as lines) {
+            <ol class="claim-timeline" [attr.aria-label]="'Timeline of claim of ' + c.amount + ' on ' + c.date">
+              @for (line of lines; track $index) {
+                <li data-testid="claim-timeline-line">{{ line }}</li>
+              }
+            </ol>
+          }
           <label>
             <span class="visually-hidden">Date to defer claim of {{ c.amount }} on {{ c.date }} until</span>
             <input
@@ -572,6 +587,25 @@ export class PersonClaims {
       this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not defer the claim.') });
     } finally {
       this.acting.set(null);
+    }
+  }
+
+  /** The timeline shown for each claim (its audit lines, newest first), by claim id. */
+  protected readonly timelines = signal<ReadonlyMap<number, readonly string[]>>(new Map());
+
+  /** Show a claim's timeline, re-read from the audit; a refusal is shown on the row. */
+  protected async showTimeline(c: Claim): Promise<void> {
+    this.rowError.update((e) => (e?.id === c.id ? null : e));
+    this.timelines.update((m) => {
+      const next = new Map(m);
+      next.delete(c.id);
+      return next;
+    });
+    try {
+      const lines = await this.claims.timeline(c.id);
+      this.timelines.update((m) => new Map(m).set(c.id, lines));
+    } catch (err) {
+      this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not show the claim timeline.') });
     }
   }
 

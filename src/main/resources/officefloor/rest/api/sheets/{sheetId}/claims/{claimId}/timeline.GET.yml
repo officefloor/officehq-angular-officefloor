@@ -1,0 +1,3 @@
+# GET /api/sheets/{sheetId}/claims/{claimId}/timeline: the audit lines about the claim, newest first, as the file holds them.
+timeline:
+  class: net.officefloor.hq.app.audit.ClaimTimeline
