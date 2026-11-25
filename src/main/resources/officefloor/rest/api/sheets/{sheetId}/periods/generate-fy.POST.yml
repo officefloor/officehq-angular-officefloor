@@ -1,0 +1,5 @@
+# POST /api/sheets/{sheetId}/periods/generate-fy: make a fiscal year's twelve monthly periods (named
+# yyyy-mm, first to last day), leaving out months whose name is taken or whose days overlap.
+generate:
+  class: net.officefloor.hq.app.period.GenerateFiscalYear
+  govern: [ transaction ]

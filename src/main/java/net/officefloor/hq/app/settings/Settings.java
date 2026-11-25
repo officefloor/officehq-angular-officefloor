@@ -20,11 +20,13 @@ import java.util.List;
  *  {@code delegations} lists the steward role's delegations in the order made; {@code entryDate}
  *  (yyyy-mm-dd; blank when off) is the default date of a new claim, in place of the sheet's today; {@code pot} (two decimals;
  *  blank when none, not dated) is the sum the balanced pools that are members of none split among their members by share (a member pool splits its cut); {@code parent}
- *  (blank when none, not dated) is the id of the parent sheet whose rates serve a grade with none in force here. */
+ *  (blank when none, not dated) is the id of the parent sheet whose rates serve a grade with none in force here;
+ *  {@code fiscalStartMonth} (1 to 12, 1 unless set, not dated) is the month a fiscal year starts. */
 public record Settings(String clerkLimit, List<Role> roles, String floor, int terms, String latePct,
         String policyDate, String periodNumberingFrom, java.util.Map<String, Integer> gradeTerms,
         String cap, java.util.Map<String, List<Dated>> dated, java.util.Map<String, String> permissions,
-        String graceDays, List<Delegation> delegations, String entryDate, String pot, String parent) implements java.io.Serializable {
+        String graceDays, List<Delegation> delegations, String entryDate, String pot, String parent,
+        int fiscalStartMonth) implements java.io.Serializable {
 
     /** A delegation of the steward role to a user for an inclusive range (yyyy-mm-dd), by a steward. */
     public record Delegation(String user, String from, String to, String by) implements java.io.Serializable {

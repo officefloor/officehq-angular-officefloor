@@ -58,6 +58,8 @@ export interface SheetSettings {
   delegations: Delegation[];
   /** The parent sheet's id, blank when none (not dated): its rates serve a grade with none in force here. */
   parent: string;
+  /** The month (1 to 12) a fiscal year starts; 1 unless set (not dated). */
+  fiscalStartMonth: number;
 }
 
 /** The actions the permission matrix covers. */
@@ -195,6 +197,8 @@ export class Settings {
   readonly pot = signal<string | null>(null);
   /** The parent sheet's id as set; '' when none, null until read. */
   readonly parent = signal<string | null>(null);
+  /** The month (1 to 12) a fiscal year starts; null until read. */
+  readonly fiscalStartMonth = signal<number | null>(null);
   /** What a late charge and rounding need: the sheet's today, the late percent in force on a
    *  claim's date (0.00 before any, or until read) and the policy date in force (the one set, else
    *  the sheet's today). */
@@ -240,6 +244,7 @@ export class Settings {
     this.entryDate.set(s.entryDate ?? '');
     this.pot.set(s.pot ?? '');
     this.parent.set(s.parent ?? '');
+    this.fiscalStartMonth.set(s.fiscalStartMonth || 1);
   }
 
   private async reload(sheet: string | null): Promise<void> {
@@ -254,6 +259,7 @@ export class Settings {
     this.entryDate.set(null);
     this.pot.set(null);
     this.parent.set(null);
+    this.fiscalStartMonth.set(null);
     if (!sheet) return;
     this.pending.set(true);
     try {

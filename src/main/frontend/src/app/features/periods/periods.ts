@@ -28,6 +28,14 @@ export function periodOf(periods: Period[], date: string): Period | undefined {
   return periods.find((p) => p.from <= date && date <= p.to);
 }
 
+/** The fiscal year (FY<yyyy>, named by the calendar year its first day falls in) a date (yyyy-mm-dd)
+ *  falls in, for fiscal years starting in month {@code startMonth} (1 to 12). */
+export function fiscalYearOf(date: string, startMonth: number): string {
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(5, 7));
+  return 'FY' + String(month >= startMonth ? year : year - 1).padStart(4, '0');
+}
+
 /** The active sheet's periods, by from-date; re-read on every sheet load. */
 @Injectable({ providedIn: 'root' })
 export class Periods {
@@ -78,6 +86,20 @@ export class Periods {
       this.http.post<{ made: number; periods: Period[] }>(`${this.url(sheet)}/generate`, {
         from,
         to,
+        user: this.session.user() ?? '',
+      }),
+    );
+    for (const p of r.periods) this.put(sheet, p);
+    return r.made;
+  }
+
+  /** Make the fiscal year's twelve monthly periods as {@link generate} does; resolves to how many were made. */
+  async generateFiscalYear(year: string): Promise<number> {
+    const sheet = this.session.sheetId();
+    if (!sheet) throw new Error('No sheet loaded.');
+    const r = await firstValueFrom(
+      this.http.post<{ made: number; periods: Period[] }>(`${this.url(sheet)}/generate-fy`, {
+        year,
         user: this.session.user() ?? '',
       }),
     );

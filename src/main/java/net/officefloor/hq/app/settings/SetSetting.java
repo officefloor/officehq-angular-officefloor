@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  pot: an amount with up to two decimals, blank for none, split among each balanced pool's members (not dated);
  *  parent: a sheet id, blank for none, whose rates (then its parent's, up to three levels up) serve a grade with no rate
  *  in force on a date here; not this sheet, nor one with this sheet as an ancestor, and a sheet that has been loaded (not dated);
+ *  fiscal-start-month: a whole number from 1 to 12, the month a fiscal year starts (not dated);
  *  grace-days: a whole number of days, blank for off, after a period's to-date before a today change closes it (not dated);
  *  perm-<action> for open, settle, void, reassign, close and reopen: a comma separated list of roles that may take it,
  *  blank for the standing rule, not dated) and return the sheet's settings.
@@ -33,6 +34,7 @@ public class SetSetting {
 
     private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final java.util.Set<String> GRADES = java.util.Set.of("A", "B", "C");
+    private static final Pattern MONTH = Pattern.compile("0?[1-9]|1[0-2]");
     private static final Pattern DAYS = Pattern.compile("\\d{1,4}");
     private static final Pattern MONEY = Pattern.compile("\\d{1,9}(\\.\\d{1,2})?");
 
@@ -132,6 +134,12 @@ public class SetSetting {
             store.setParent(sheet, parent);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (parent == null ? "" : parent));
             rollup.audit(sheet, user, before);
+        } else if ("fiscal-start-month".equals(key)) {
+            if (!MONTH.matcher(value).matches())
+                throw new InvalidSettingException("Enter a fiscal year start month as a whole number from 1 to 12.");
+            int month = Integer.parseInt(value);
+            store.setFiscalStartMonth(sheet, month);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + month);
         } else if ("grace-days".equals(key)) {
             Integer days = null;
             if (!value.isEmpty()) {

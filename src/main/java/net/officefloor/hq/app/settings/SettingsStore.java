@@ -23,7 +23,7 @@ public class SettingsStore {
         LocalDate today = today(sheetId);
         Settings base = new Settings(null, roles, null, 0, null, policyDateSet(sheetId), periodNumberingFromSet(sheetId),
                 null, null, null, permissions(sheetId), graceDaysSet(sheetId), delegations(sheetId),
-                entryDateSet(sheetId), potSet(sheetId), parentSet(sheetId));
+                entryDateSet(sheetId), potSet(sheetId), parentSet(sheetId), fiscalStartMonth(sheetId));
         return on(base, dated, today);
     }
 
@@ -48,7 +48,8 @@ public class SettingsStore {
                 money(dated.latePctOn(on)), base.policyDate(), base.periodNumberingFrom(), gradeTerms,
                 cap == null ? null : money(cap), history, base.permissions(), base.graceDays(),
                 base.delegations(), base.entryDate() == null ? "" : base.entryDate(),
-                base.pot() == null ? "" : base.pot(), base.parent() == null ? "" : base.parent());
+                base.pot() == null ? "" : base.pot(), base.parent() == null ? "" : base.parent(),
+                base.fiscalStartMonth() < 1 || base.fiscalStartMonth() > 12 ? 1 : base.fiscalStartMonth());
     }
 
     /** The actions the permission matrix covers, and the roles allowed each when its entry is blank. */
@@ -194,6 +195,19 @@ public class SettingsStore {
     /** Set the sheet's parent sheet id; null for none. */
     public void setParent(String sheetId, String parent) {
         jdbc.update("UPDATE sheet SET parent_id = ? WHERE id = ?", parent, sheetId);
+    }
+
+    /** The month (1 to 12) a fiscal year starts; 1 unless set. */
+    public int fiscalStartMonth(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT fiscal_start_month FROM sheet WHERE id = ?",
+                (rs, i) -> rs.getObject("fiscal_start_month", Integer.class), sheetId);
+        Integer m = found.isEmpty() ? null : found.get(0);
+        return m == null || m < 1 || m > 12 ? 1 : m;
+    }
+
+    /** Set the month (1 to 12) a fiscal year starts. */
+    public void setFiscalStartMonth(String sheetId, int month) {
+        jdbc.update("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?", month, sheetId);
     }
 
     /** The pot as set (two decimals), blank when none. */

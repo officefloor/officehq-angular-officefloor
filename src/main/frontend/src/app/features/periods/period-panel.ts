@@ -1,7 +1,8 @@
 import { Component, inject, signal } from '@angular/core';
 import { errorMessage } from '../../core/session';
 import { DueTotals } from '../summary/due-totals';
-import { Periods } from './periods';
+import { Settings } from '../settings/settings';
+import { Periods, fiscalYearOf } from './periods';
 
 /** The sheet's periods with each one's due-total, and the form that adds a period. */
 @Component({
@@ -27,13 +28,18 @@ import { Periods } from './periods';
         <label for="period-generate-to">Generate to</label>
         <input id="period-generate-to" data-testid="period-generate-to" type="date" [value]="genTo()" (input)="genTo.set(value($event)); genError.set('')" />
         <button type="submit" data-testid="period-generate" [disabled]="generating()">Generate monthly periods</button>
-        @if (generated() !== null) {
-          <p role="status">Made <span data-testid="period-generated">{{ generated() }}</span></p>
-        }
-        @if (genError()) {
-          <p role="alert" data-testid="period-generate-error">{{ genError() }}</p>
-        }
       </form>
+      <form (submit)="generateFy($event)" aria-label="Generate a fiscal year's monthly periods">
+        <label for="period-generate-fy-year">Fiscal year (yyyy)</label>
+        <input id="period-generate-fy-year" data-testid="period-generate-fy-year" type="text" inputmode="numeric" [value]="fyYear()" (input)="fyYear.set(value($event)); genError.set('')" />
+        <button type="submit" data-testid="period-generate-fy" [disabled]="generating()">Generate fiscal year</button>
+      </form>
+      @if (generated() !== null) {
+        <p role="status">Made <span data-testid="period-generated">{{ generated() }}</span></p>
+      }
+      @if (genError()) {
+        <p role="alert" data-testid="period-generate-error">{{ genError() }}</p>
+      }
       <table data-testid="period-list">
         <caption>Periods and the due of the claims that count in each</caption>
         <thead>
@@ -43,6 +49,7 @@ import { Periods } from './periods';
             <th scope="col">To</th>
             <th scope="col">Due total</th>
             <th scope="col">Closed</th>
+            <th scope="col">Fiscal year</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
@@ -54,6 +61,7 @@ import { Periods } from './periods';
               <td data-testid="period-to">{{ p.to }}</td>
               <td data-testid="period-due-total">{{ dueTotals.periodShown(p) }}</td>
               <td data-testid="period-closed">{{ p.closed ? 'yes' : p.soft ? 'soft' : 'no' }}</td>
+              <td data-testid="period-fy">{{ fiscalYear(p.from) }}</td>
               <td>
                 @if (!p.closed) {
                   <button
@@ -98,6 +106,8 @@ import { Periods } from './periods';
 export class PeriodPanel {
   protected readonly periods = inject(Periods);
   protected readonly dueTotals = inject(DueTotals);
+  private readonly settings = inject(Settings);
+  protected readonly fyYear = signal('');
   protected readonly name = signal('');
   protected readonly from = signal('');
   protected readonly to = signal('');
@@ -170,6 +180,32 @@ export class PeriodPanel {
       this.generated.set(await this.periods.generate(from, to));
     } catch (err) {
       this.genError.set(errorMessage(err, 'Could not generate the periods.'));
+    } finally {
+      this.generating.set(false);
+    }
+  }
+
+  /** The fiscal year a from-date falls in; blank until the fiscal start month is read. */
+  protected fiscalYear(from: string): string {
+    const start = this.settings.fiscalStartMonth();
+    return start === null ? '' : fiscalYearOf(from, start);
+  }
+
+  protected async generateFy(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.generating()) return;
+    this.genError.set('');
+    this.generated.set(null);
+    const year = this.fyYear().trim();
+    if (!/^\d{4}$/.test(year)) {
+      this.genError.set('Enter a fiscal year as yyyy.');
+      return;
+    }
+    this.generating.set(true);
+    try {
+      this.generated.set(await this.periods.generateFiscalYear(year));
+    } catch (err) {
+      this.genError.set(errorMessage(err, 'Could not generate the fiscal year.'));
     } finally {
       this.generating.set(false);
     }
