@@ -38,9 +38,9 @@ public class SheetCloner {
      *  they are to be numbered (the today when each was opened, then the order added on the clone). */
     public synchronized List<ToNumber> copy(String from, String to, String user) {
         jdbc.update("INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days,"
-                + " entry_date, settle_batches, pot, parent_id, fiscal_start_month, alert_threshold)"
+                + " entry_date, settle_batches, pot, parent_id, fiscal_start_month, alert_threshold, escalate_after)"
                 + " SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, settle_batches,"
-                + " pot, parent_id, fiscal_start_month, alert_threshold FROM sheet WHERE id = ?", to, user, from);
+                + " pot, parent_id, fiscal_start_month, alert_threshold, escalate_after FROM sheet WHERE id = ?", to, user, from);
         jdbc.update("INSERT INTO setting_value (sheet_id, setting_key, from_date, amount)"
                 + " SELECT ?, setting_key, from_date, amount FROM setting_value WHERE sheet_id = ?", to, from);
         jdbc.update("INSERT INTO sheet_permission (sheet_id, action, roles)"
@@ -139,11 +139,11 @@ public class SheetCloner {
                 long oldId = ((Number) c.get("ID")).longValue();
                 long newId = insert("INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by,"
                         + " created_at, status, due_cents, opened_by, stated, stated_cents, corrects_number, due_by,"
-                        + " deferred_until, proofs, split_from, late_entry, reminded_on, ref, tags, void_reason, edited_by,"
+                        + " deferred_until, proofs, split_from, late_entry, reminded_on, escalated, ref, tags, void_reason, edited_by,"
                         + " terms_days, settle_batch, list_seq, added_seq)"
                         + " SELECT ?, ?, amount_cents, claim_date, note, created_by, created_at, status, due_cents,"
                         + " opened_by, FALSE, NULL, corrects_number, due_by, deferred_until, proofs, split_from,"
-                        + " late_entry, reminded_on, ref, tags, void_reason, edited_by, terms_days, settle_batch, list_seq,"
+                        + " late_entry, reminded_on, escalated, ref, tags, void_reason, edited_by, terms_days, settle_batch, list_seq,"
                         + " COALESCE(added_seq, id) FROM claim WHERE sheet_id = ? AND id = ?", to, newPerson, from, oldId);
                 jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due)"
                         + " SELECT ?, ?, status, by_user, on_date, due FROM claim_log WHERE sheet_id = ? AND claim_id = ?"

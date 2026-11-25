@@ -162,6 +162,12 @@ public class ClaimStore {
                 + " AND (reminded_on IS NULL OR reminded_on <> ?)", Date.valueOf(today), id, sheetId, Date.valueOf(today)) == 1;
     }
 
+    /** Mark a claim escalated; false when it already was (a claim is escalated once ever). */
+    public boolean escalate(String sheetId, long id) {
+        return jdbc.update("UPDATE claim SET escalated = TRUE WHERE id = ? AND sheet_id = ? AND escalated = FALSE",
+                id, sheetId) == 1;
+    }
+
     /** Re-date a claim still at {@code status} and dated {@code from}; its due-by and any bound figure stay. */
     public boolean redate(String sheetId, long id, String status, java.time.LocalDate from, java.time.LocalDate to) {
         return jdbc.update("UPDATE claim SET claim_date = ? WHERE id = ? AND sheet_id = ? AND status = ? AND claim_date = ?",

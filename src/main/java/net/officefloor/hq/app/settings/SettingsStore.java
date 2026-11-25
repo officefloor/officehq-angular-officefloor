@@ -23,7 +23,8 @@ public class SettingsStore {
         LocalDate today = today(sheetId);
         Settings base = new Settings(null, roles, null, 0, null, policyDateSet(sheetId), periodNumberingFromSet(sheetId),
                 null, null, null, permissions(sheetId), graceDaysSet(sheetId), delegations(sheetId),
-                entryDateSet(sheetId), potSet(sheetId), parentSet(sheetId), fiscalStartMonth(sheetId), alertThresholdSet(sheetId));
+                entryDateSet(sheetId), potSet(sheetId), parentSet(sheetId), fiscalStartMonth(sheetId), alertThresholdSet(sheetId),
+                escalateAfterSet(sheetId));
         return on(base, dated, today);
     }
 
@@ -52,7 +53,8 @@ public class SettingsStore {
                 base.delegations(), base.entryDate() == null ? "" : base.entryDate(),
                 base.pot() == null ? "" : base.pot(), base.parent() == null ? "" : base.parent(),
                 base.fiscalStartMonth() < 1 || base.fiscalStartMonth() > 12 ? 1 : base.fiscalStartMonth(),
-                base.alertThreshold() == null ? "" : base.alertThreshold());
+                base.alertThreshold() == null ? "" : base.alertThreshold(),
+                base.escalateAfter() == null ? "" : base.escalateAfter());
     }
 
     /** The actions the permission matrix covers, and the roles allowed each when its entry is blank. */
@@ -236,6 +238,26 @@ public class SettingsStore {
     /** Set the alert threshold in cents; null for off. */
     public void setAlertThreshold(String sheetId, Long cents) {
         jdbc.update("UPDATE sheet SET alert_threshold = ? WHERE id = ?", cents, sheetId);
+    }
+
+    /** The escalation gap as set (whole days), blank when off. */
+    private String escalateAfterSet(String sheetId) {
+        Integer days = escalateAfter(sheetId);
+        return days == null ? "" : days.toString();
+    }
+
+    /** The sheet's escalation gap in days; null when off. */
+    public Integer escalateAfter(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT escalate_after FROM sheet WHERE id = ?", (rs, i) -> {
+            int v = rs.getInt("escalate_after");
+            return rs.wasNull() ? null : v;
+        }, sheetId);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Set the escalation gap in days; null for off. */
+    public void setEscalateAfter(String sheetId, Integer days) {
+        jdbc.update("UPDATE sheet SET escalate_after = ? WHERE id = ?", days, sheetId);
     }
 
     /** The pot as set (two decimals), blank when none. */

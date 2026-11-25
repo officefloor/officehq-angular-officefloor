@@ -12,7 +12,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  * POST /api/sheets/{sheetId}/claims/{claimId}/remind: remind an OPEN or PENDING claim, recording the
  * sheet's today as its reminded date. A claim is reminded at most once per sheet-today; a second
  * reminder that day, a claim in any other status, a viewer or an archived sheet is refused and writes
- * nothing. Writes REMIND (the claim's fields).
+ * nothing. Writes REMIND (the claim's fields). When the sheet's escalation gap is set and the claim's
+ * previous reminder was at least that many days before the sheet's today, the claim is escalated: ESCALATE
+ * (the claim's fields) is written after the REMIND line, once per claim ever.
  */
 public class RemindClaim {
     public void remind(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
@@ -34,7 +36,13 @@ public class RemindClaim {
             throw new InvalidClaimException("This claim was already reminded today.");
         if (!store.remind(sheet, id, today))
             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
-        audit.change("REMIND", sheet, user, claim.auditFields(store.personName(sheet, claim.personId())));
+        Integer gap = roles.escalateAfter(sheet);
+        boolean escalate = gap != null && claim.remindedOn() != null
+                && !LocalDate.parse(claim.remindedOn()).plusDays(gap).isAfter(today)
+                && store.escalate(sheet, id);
+        String[] fields = claim.auditFields(store.personName(sheet, claim.personId()));
+        audit.change("REMIND", sheet, user, fields);
+        if (escalate) audit.change("ESCALATE", sheet, user, fields);
         response.send(store.find(sheet, id));
     }
 }

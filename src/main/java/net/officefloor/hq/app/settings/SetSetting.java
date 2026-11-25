@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  parent: a sheet id, blank for none, whose rates (then its parent's, up to three levels up) serve a grade with no rate
  *  in force on a date here; not this sheet, nor one with this sheet as an ancestor, and a sheet that has been loaded (not dated);
  *  alert-threshold: an amount with up to two decimals, blank for off, above which a person whose due-total crosses it is alerted (not dated);
+ *  escalate-after: a whole number of days, blank for off, the gap since a claim's previous reminder at which reminding it escalates it (not dated);
  *  fiscal-start-month: a whole number from 1 to 12, the month a fiscal year starts (not dated);
  *  grace-days: a whole number of days, blank for off, after a period's to-date before a today change closes it (not dated);
  *  perm-<action> for open, settle, void, reassign, close and reopen: a comma separated list of roles that may take it,
@@ -165,6 +166,15 @@ public class SetSetting {
             int month = Integer.parseInt(value);
             store.setFiscalStartMonth(sheet, month);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + month);
+        } else if ("escalate-after".equals(key)) {
+            Integer days = null;
+            if (!value.isEmpty()) {
+                if (!DAYS.matcher(value).matches())
+                    throw new InvalidSettingException("Enter an escalation gap as a whole number of days, 0 or more, or leave it blank.");
+                days = Integer.parseInt(value);
+            }
+            store.setEscalateAfter(sheet, days);
+            audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + (days == null ? "" : days.toString()));
         } else if ("grace-days".equals(key)) {
             Integer days = null;
             if (!value.isEmpty()) {

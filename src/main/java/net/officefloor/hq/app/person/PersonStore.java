@@ -496,6 +496,8 @@ public class PersonStore {
             if (n > 0) jdbc.update("DELETE FROM pool_member WHERE id = ?", memberId);
             else jdbc.update("UPDATE pool_member SET person_id = ? WHERE id = ?", intoId, memberId);
         }
+        // plans go on for the other person
+        jdbc.update("UPDATE plan SET person_id = ? WHERE sheet_id = ? AND person_id = ?", intoId, sheetId, fromId);
         // fixed period figures
         List<java.util.Map<String, Object>> totals = jdbc.queryForList(
                 "SELECT period_id, cents, carried_cents FROM period_person_total WHERE person_id = ?", fromId);
@@ -687,10 +689,10 @@ public class PersonStore {
                 PreparedStatement ps = con.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, created_at,"
                         + " status, due_cents, opened_by, stated, stated_cents, corrects_number, due_by, deferred_until,"
-                        + " proofs, split_from, late_entry, reminded_on, tags, void_reason, edited_by, terms_days, list_seq, added_seq)"
+                        + " proofs, split_from, late_entry, reminded_on, escalated, tags, void_reason, edited_by, terms_days, list_seq, added_seq)"
                         + " SELECT ?, ?, amount_cents, claim_date, note, created_by, created_at,"
                         + " status, due_cents, opened_by, stated, stated_cents, corrects_number, due_by, deferred_until,"
-                        + " proofs, split_from, late_entry, reminded_on, tags, void_reason, edited_by, terms_days, ?, COALESCE(added_seq, id)"
+                        + " proofs, split_from, late_entry, reminded_on, escalated, tags, void_reason, edited_by, terms_days, ?, COALESCE(added_seq, id)"
                         + " FROM claim WHERE id = ? AND sheet_id = ?",
                         new String[] {"ID"});
                 ps.setString(1, to);

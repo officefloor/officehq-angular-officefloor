@@ -63,6 +63,9 @@ export interface SheetSettings {
   fiscalStartMonth: number;
   /** The alert threshold with two decimals, blank when off (not dated). */
   alertThreshold: string;
+  /** The escalation gap in whole days, blank when off (not dated): reminding a claim whose previous
+   *  reminder was at least this many days before the sheet's today escalates it. */
+  escalateAfter: string;
 }
 
 /** The actions the permission matrix covers. */
@@ -205,6 +208,8 @@ export class Settings {
   readonly pot = signal<string | null>(null);
   /** The alert threshold as set; '' when off, null until read. */
   readonly alertThreshold = signal<string | null>(null);
+  /** The escalation gap in days as set; '' when off, null until read. */
+  readonly escalateAfter = signal<string | null>(null);
   /** The parent sheet's id as set; '' when none, null until read. */
   readonly parent = signal<string | null>(null);
   /** The month (1 to 12) a fiscal year starts; null until read. */
@@ -258,6 +263,7 @@ export class Settings {
     this.entryDate.set(s.entryDate ?? '');
     this.pot.set(s.pot ?? '');
     this.alertThreshold.set(s.alertThreshold ?? '');
+    this.escalateAfter.set(s.escalateAfter ?? '');
     this.parent.set(s.parent ?? '');
     this.fiscalStartMonth.set(s.fiscalStartMonth || 1);
   }
@@ -274,6 +280,7 @@ export class Settings {
     this.entryDate.set(null);
     this.pot.set(null);
     this.alertThreshold.set(null);
+    this.escalateAfter.set(null);
     this.parent.set(null);
     this.fiscalStartMonth.set(null);
     if (!sheet) return;
