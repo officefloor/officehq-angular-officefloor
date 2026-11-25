@@ -185,6 +185,13 @@ public class ClaimStore {
                 Date.valueOf(until), id, sheetId) == 1;
     }
 
+    /** Set a claim still at {@code status} with due-by {@code old} to due-by {@code dueBy}, marking it as set
+     *  directly so a holiday added later leaves it; false when it has moved on. */
+    public boolean setDueBy(String sheetId, long id, String status, java.time.LocalDate old, java.time.LocalDate dueBy) {
+        return jdbc.update("UPDATE claim SET due_by = ?, due_by_set = TRUE WHERE id = ? AND sheet_id = ? AND status = ? AND due_by = ?",
+                Date.valueOf(dueBy), id, sheetId, status, Date.valueOf(old)) == 1;
+    }
+
     /** Record {@code today} as an OPEN or PENDING claim's reminded date; false when it is in another
      *  status or was already reminded on that day. */
     public boolean remind(String sheetId, long id, java.time.LocalDate today) {
@@ -503,13 +510,14 @@ public class ClaimStore {
     /**
      * A holiday was added on {@code holiday}: every claim on the sheet that is not SETTLED or VOID and
      * whose due-by is on or after it has its due-by worked out again from its date, with the terms it
-     * was fixed with, over the sheet's holidays as they now stand. Returns how many due-bys moved.
+     * was fixed with, over the sheet's holidays as they now stand (a due-by a steward set directly stays
+     * as set). Returns how many due-bys moved.
      */
     public int refixDueBys(String sheetId, java.time.LocalDate holiday) {
         record Row(long id, java.time.LocalDate date, int terms, java.time.LocalDate dueBy) {
         }
         List<Row> rows = jdbc.query("SELECT id, claim_date, terms_days, due_by FROM claim WHERE sheet_id = ?"
-                + " AND status NOT IN ('SETTLED', 'VOID') AND due_by >= ?",
+                + " AND status NOT IN ('SETTLED', 'VOID') AND due_by_set = FALSE AND due_by >= ?",
                 (rs, i) -> new Row(rs.getLong(1), rs.getDate(2).toLocalDate(), rs.getInt(3), rs.getDate(4).toLocalDate()),
                 sheetId, Date.valueOf(holiday));
         int moved = 0;

@@ -146,10 +146,10 @@ public class SheetCloner {
                 long oldId = ((Number) c.get("ID")).longValue();
                 long newId = insert("INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by,"
                         + " created_at, status, due_cents, opened_by, stated, stated_cents, corrects_number, due_by,"
-                        + " deferred_until, proofs, photo_proofs, split_from, late_entry, reminded_on, escalated, waived, held, review_user, ref, tags, void_reason, edited_by,"
+                        + " due_by_set, deferred_until, proofs, photo_proofs, split_from, late_entry, reminded_on, escalated, waived, held, review_user, ref, tags, void_reason, edited_by,"
                         + " terms_days, settle_batch, list_seq, added_seq)"
                         + " SELECT ?, ?, amount_cents, claim_date, note, created_by, created_at, status, due_cents,"
-                        + " opened_by, FALSE, NULL, corrects_number, due_by, deferred_until, proofs, photo_proofs, split_from,"
+                        + " opened_by, FALSE, NULL, corrects_number, due_by, due_by_set, deferred_until, proofs, photo_proofs, split_from,"
                         + " late_entry, reminded_on, escalated, waived, held, review_user, ref, tags, void_reason, edited_by, terms_days, settle_batch, list_seq,"
                         + " COALESCE(added_seq, id) FROM claim WHERE sheet_id = ? AND id = ?", to, newPerson, from, oldId);
                 jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, by_user, on_date, due)"

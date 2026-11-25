@@ -438,6 +438,24 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
             Re-date
           </button>
           <label>
+            <span class="visually-hidden">New due-by for claim of {{ c.amount }} on {{ c.date }}</span>
+            <input
+              type="date"
+              data-testid="claim-due-by-new"
+              [value]="dueBys().get(c.id) ?? ''"
+              (input)="setDueByDate(c.id, value($event))"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="claim-set-due-by"
+            [attr.aria-label]="'Set due-by of claim of ' + c.amount + ' on ' + c.date"
+            [disabled]="acting() === c.id"
+            (click)="setDueBy(c)"
+          >
+            Set due-by
+          </button>
+          <label>
             <span class="visually-hidden">Amount to split off claim of {{ c.amount }} on {{ c.date }}</span>
             <input
               data-testid="claim-split-amount"
@@ -881,6 +899,33 @@ export class PersonClaims {
       await this.claims.redate(c.id, date);
     } catch (err) {
       this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not re-date the claim.') });
+    } finally {
+      this.acting.set(null);
+    }
+  }
+
+  /** The new due-by typed for each claim, by claim id. */
+  protected readonly dueBys = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setDueByDate(id: number, date: string): void {
+    this.rowError.update((e) => (e?.id === id ? null : e));
+    this.dueBys.update((m) => new Map(m).set(id, date));
+  }
+
+  /** Set a DRAFT, OPEN or PENDING claim's due-by to the date typed for it; a refusal is shown on the row. */
+  protected async setDueBy(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    const date = (this.dueBys().get(c.id) ?? '').trim();
+    if (!date) {
+      this.rowError.set({ id: c.id, message: "Enter the claim's new due-by." });
+      return;
+    }
+    this.acting.set(c.id);
+    try {
+      await this.claims.setDueBy(c.id, date);
+    } catch (err) {
+      this.rowError.set({ id: c.id, message: errorMessage(err, "Could not set the claim's due-by.") });
     } finally {
       this.acting.set(null);
     }

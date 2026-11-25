@@ -537,6 +537,17 @@ export class Claims {
     }
   }
 
+  /** Set a DRAFT, OPEN or PENDING claim's due-by directly (a steward only). */
+  async setDueBy(id: number, dueBy: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const c = await firstValueFrom(
+      this.http.put<Claim>(`${this.url(sheet)}/claims/${id}/due-by`, { dueBy, user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
+    }
+  }
+
   /** Split an amount off an OPEN claim: the claim keeps the rest, and the new OPEN claim is listed first. */
   async split(id: number, amount: string): Promise<void> {
     const sheet = this.requireSheet();
