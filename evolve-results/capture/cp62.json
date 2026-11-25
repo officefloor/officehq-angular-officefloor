@@ -1,0 +1,64 @@
+{
+  "checkpoint": 62,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp62_archive-sheet",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can archive the sheet (a button; SHEET_ARCHIVED; anyone else is refused with an error\non the sheet). Show archived yes/no. On an archived sheet everything stays visible and every\nchange is refused with its usual error, including changing the sheet's today, every bulk action,\nthe paste box and the quick-add bar.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can archive the sheet (a button; SHEET_ARCHIVED; anyone else is refused with an error\non the sheet). Show archived yes/no. On an archived sheet everything stays visible and every\nchange is refused with its usual error, including changing the sheet's today, every bulk action,\nthe paste box and the quick-add bar.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "df8c2d171e46323eb3473c763ce2458c65a10ccd",
+  "reset_sha": "",
+  "preagent_sha": "579421cb205a2dce79ca18357e6ce9b2234216a0",
+  "prev_sha": "579421cb205a2dce79ca18357e6ce9b2234216a0",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8668830000000001,
+    "input_tokens": 38,
+    "output_tokens": 9560,
+    "cache_read_tokens": 929015,
+    "cache_creation_tokens": 61216,
+    "num_turns": 21,
+    "duration_ms": 245430,
+    "duration_api_ms": 86587,
+    "model": "claude-opus-5-5",
+    "session_id": "791169d7-7733-492c-8c95-0734bddc94f4",
+    "stop_reason": "success",
+    "result_text": "A steward can now archive a sheet, and once it's archived every change to it is refused. `bin/e2e` passes all 4 tests in the spec: the main archive test and the three other scenarios.\n\n**How it behaves**\n- The sheet header has an **Archive sheet** button (`sheet-archive`) and shows **Archived: yes/no** (`sheet-archived`).\n- Only someone acting as a steward can archive, and that includes a user the steward role has been delegated to. Anyone else, or a second archive of a sheet that's already archived, gets the error on the sheet (`sheet-error`). A successful archive writes `SHEET_ARCHIVED sheet=<id> by=<user>` to the audit file.\n- On an archived sheet everything stays visible, and every change comes back with its usual error. That covers changing today, people, claims, statements, holds, settings, rates, periods, roles, delegations, quick-add and the paste box. Nothing is stored and nothing is written to the audit file.\n- The two bulk actions refuse every selected claim, so they report \"0 done, N refused\", the same as they do for a viewer.\n\n**How it's built**\n- A new database migration, `V44__sheet_archived.sql`, adds an `archived` column to the sheet table, and the sheet sent to the screen now includes it.\n- The archive itself is a new endpoint, `PUT /api/sheets/{id}/archive`.\n- Most change endpoints already run a shared check that refuses viewers before anything is read or written (`AuthorizeChange`). I added the archived check there, so they all pick it up at once.\n- The bulk actions don't go through that check, so `ApplyBulkOpen` now also refuses on an archived sheet.\n- A change to an archived sheet returns HTTP 409, and a non-steward trying to archive gets HTTP 403.\n\nWatching or unwatching a person also goes through the shared check, so that is refused on an archived sheet too. The spec doesn't test this.\n\nThere's no way to un-archive a sheet, because the request didn't ask for one.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8668830000000001,
+        "num_turns": 21,
+        "duration_ms": 245430,
+        "duration_api_ms": 86587,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp62.agent.jsonl",
+  "agent_diff_file": "cp62.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
