@@ -1,0 +1,147 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 3c53ed2c..4f6c02bc 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -3,7 +3,7 @@ import { HttpClient } from '@angular/common/http';
+ import { Injectable, computed, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+-import { Hold, People, heldOn } from '../people/people';
++import { Hold, People } from '../people/people';
+ 
+ export interface Claim {
+   id: number;
+@@ -113,12 +113,12 @@ export function deferred(c: Claim, today: string | null): boolean {
+ }
+ 
+ /** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; a deferred
+- *  OPEN claim counts in none, nor does a held OPEN or PENDING claim, nor an OPEN or PENDING claim dated within one of its person's
+- *  holds, nor an OPEN or PENDING claim of a person retired on or before the sheet's today, unless a
+- *  statement binds it. */
++ *  OPEN claim counts in none, nor does an OPEN or PENDING claim of a person retired on or before the
++ *  sheet's today, unless a statement binds it. A hold (the claim's own or its person's) takes a claim
++ *  out of no total; holds only matter to pool cuts. */
+ export function counts(
+   c: Claim,
+-  holds: ReadonlyMap<number, readonly Hold[]>,
++  _holds: ReadonlyMap<number, readonly Hold[]>,
+   today: string | null,
+   retired: ReadonlyMap<number, string | null> = new Map(),
+ ): boolean {
+@@ -126,9 +126,7 @@ export function counts(
+   if (!isOpen(c)) return false;
+   if (deferred(c, today)) return false;
+   if (bound(c)) return true;
+-  if (c.held) return false;
+-  if (retiredOn(retired.get(c.personId), today)) return false;
+-  return !heldOn(holds.get(c.personId), c.date);
++  return !retiredOn(retired.get(c.personId), today);
+ }
+ 
+ /** True when the claim counts toward claimed and the claimed-total: as {@link counts}, but a hold
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index 72017d30..379b253a 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -21,8 +21,8 @@ package net.officefloor.hq.app.claim;
+  * added after it was saved), and whether a steward waived its late charge (a waived claim bears no
+  * late charge from then on), and whether its bound figure is its whole due as shown (late charge and
+  * floor included; a statement binds that now) rather than a rate figure its late charge is added to,
+- * and how many of its proofs are photos (the rest are receipts), and whether it is held (an OPEN or
+- * PENDING held claim, unless a statement binds it, counts in no live total).
++ * and how many of its proofs are photos (the rest are receipts), and whether it is held (a held claim
++ * still counts in every total).
+  */
+ public record Claim(long id, long personId, String amount, String date, String note, String status,
+         String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
+diff --git a/src/main/java/net/officefloor/hq/app/claim/HoldClaim.java b/src/main/java/net/officefloor/hq/app/claim/HoldClaim.java
+index 028a3134..dc524b46 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/HoldClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/HoldClaim.java
+@@ -11,8 +11,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+  * PUT /api/sheets/{sheetId}/claims/{claimId}/hold: toggle an OPEN or PENDING claim's hold — hold it
+- * when it is not held, release it when it is. A held claim, unless a statement binds it, counts in no
+- * live total (as a claim dated within its person's hold). A claim in any other status, a viewer, a
++ * when it is not held, release it when it is. A held claim still counts in every total; the hold
++ * only shows on the claim. A claim in any other status, a viewer, a
+  * claim in a closed period or an archived sheet is refused and writes nothing. Writes CLAIM_HELD or
+  * CLAIM_RELEASED (the claim's fields) and the figures that moved.
+  */
+diff --git a/src/main/java/net/officefloor/hq/app/person/Person.java b/src/main/java/net/officefloor/hq/app/person/Person.java
+index a540bfb6..549537bd 100644
+--- a/src/main/java/net/officefloor/hq/app/person/Person.java
++++ b/src/main/java/net/officefloor/hq/app/person/Person.java
+@@ -4,8 +4,8 @@ package net.officefloor.hq.app.person;
+  *  sheet's today, the version of it that is stored (raised by one on every edit) and the date they
+  *  are retired from (yyyy-mm-dd; null when not retired), whether they have any hold, the ids of the
+  *  people they have named as patrons, in the order named, every grade recorded for them with its
+- *  from-date (the first one null), and their holds in the order placed (their OPEN claims dated
+- *  within a hold, unless bound by a statement, count in no live total), and their own terms in days
++ *  from-date (the first one null), and their holds in the order placed (while held on a day they get
++ *  no pool cut; their claims still count in every total), and their own terms in days
+  *  (null for none), and their contact (trimmed, lower-cased; null for none), and their aliases
+  *  (trimmed, sorted as names are compared), and whether their name or an alias is a name or alias
+  *  on another sheet of the sheet's tree (people who clashed before the rule came in), and the id of
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index 038334d0..d7f9fe98 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -89,7 +89,7 @@ public class Rollup {
+             boolean figured = false;
+             long overdue = 0;
+             for (Claim c : byPerson.getOrDefault(p.id(), List.of())) {
+-                // a hold leaves a claim in claimed; only its due leaves the totals while held
++                // a hold takes a claim out of no total (only out of pool cuts)
+                 // claimed leaves out corrections; their due still counts
+                 if (c.corrects() == null && countsClaimed(c, p, today)) claimed += Dues.cents(c.amount());
+                 if (!counts(c, p, today)) continue;
+@@ -253,19 +253,17 @@ public class Rollup {
+     }
+ 
+     /** True when the claim counts in live totals: OPEN, PENDING or SETTLED, but not an OPEN one
+-     *  deferred past the sheet's {@code today}, nor a held OPEN or PENDING one, nor an OPEN or PENDING one dated within one of its
+-     *  person's holds, nor an OPEN or PENDING one of a person retired on or before {@code today},
+-     *  unless a statement binds it. */
++     *  deferred past the sheet's {@code today}, nor an OPEN or PENDING one of a person retired on or before
++     *  {@code today}, unless a statement binds it. A hold (the claim's own or its person's) takes it out of no
++     *  total; holds only matter to pool cuts. */
+     static boolean counts(Claim c, Person p, LocalDate today) {
+         if ("SETTLED".equals(c.status())) return true;
+         if (!"OPEN".equals(c.status()) && !"PENDING".equals(c.status())) return false;
+         if (c.deferredOn(today)) return false;
+         boolean bound = Dues.bound(c);
+         if (bound) return true;
+-        if (c.held()) return false;
+         if (p == null) return true;
+-        if (p.retiredOn(today)) return false;
+-        return !p.heldOn(c.date());
++        return !p.retiredOn(today);
+     }
+ 
+     /** True when the claim counts toward claimed and the claimed-total: as {@link #counts}, but a hold
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index f0f5a5d1..614eb4c9 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -23,8 +23,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+  * POST /api/sheets/{sheetId}/people/{personId}/statement: take the person's statement. Records
+- * their due-total as it stands, binds every claim of theirs that counts (OPEN, PENDING or SETTLED, but not
+- * OPEN ones dated within a hold and not yet bound) to the
++ * their due-total as it stands, binds every claim of theirs that counts (OPEN, PENDING or SETTLED, held or not, but not
++ * OPEN ones deferred and not yet bound) to the
+  * due it shows now, late charge and floor included (while bound, the claim shows and totals that
+  * figure and its late charge no longer follows the sheet's today; a settled claim keeps its frozen figure), and unbinds those that do not count.
+  *
+@@ -98,7 +98,7 @@ public class TakeStatement {
+             int counted = 0;
+             boolean figured = false;
+             for (Claim c : theirs) {
+-                // A deferred OPEN claim, like an OPEN claim dated within a hold, counts in nothing, so a statement neither counts nor
++                // A deferred OPEN claim counts in nothing, so a statement neither counts nor
+                 // binds it — unless an earlier statement already binds it.
+                 if (!Rollup.counts(c, person, on)) continue;
+                 counted++;
