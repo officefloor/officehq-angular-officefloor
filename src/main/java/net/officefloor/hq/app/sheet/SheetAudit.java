@@ -33,6 +33,11 @@ public class SheetAudit {
         record("DELEGATED", sheetId, user, "user=" + name + " from=" + from + " to=" + to);
     }
 
+    /** SHEET_ARCHIVED: a steward archived the sheet. */
+    public void sheetArchived(String sheetId, String user) {
+        record("SHEET_ARCHIVED", sheetId, user, "");
+    }
+
     public void personAdded(String sheetId, String user, String name, String grade) {
         record("PERSON_ADDED", sheetId, user, "name=" + name + " grade=" + grade);
     }
@@ -181,7 +186,7 @@ public class SheetAudit {
         String by = user == null ? "" : user.trim();
         // a change by a user acting as a steward through a delegation ends with the steward they act for
         String delegator = REPORTS.contains(event) ? null : repository.delegator(sheetId, by);
-        audit.record(event + " sheet=" + sheetId + " by=" + by + " " + fields
+        audit.record(event + " sheet=" + sheetId + " by=" + by + (fields.isEmpty() ? "" : " " + fields)
                 + (delegator == null ? "" : " for=" + delegator));
     }
 }

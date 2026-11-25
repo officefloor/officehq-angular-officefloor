@@ -216,6 +216,8 @@ export interface Sheet {
   watchers?: Record<string, string[]>;
   /** The delegations of the steward role made on the sheet, in the order they were made. */
   delegations?: Delegation[];
+  /** Archived by a steward: everything stays visible, every change is refused. */
+  archived?: boolean;
 }
 
 /** A steward's delegation of the steward role to a user, from a date to a date (yyyy-MM-dd, inclusive). */
@@ -275,6 +277,19 @@ export class Session {
       if (this.sheet()?.id === updated.id) this.sheet.set(updated);
     } catch (e) {
       throw new Error(errorMessage(e, 'The date could not be changed.'));
+    }
+  }
+
+  /** Archive the active sheet (a steward only). Rejects with a message and changes nothing when refused. */
+  async archive(): Promise<void> {
+    const sheet = this.requireSheet();
+    try {
+      const updated = await firstValueFrom(
+        this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/archive`, null, this.byUser()),
+      );
+      if (this.sheet()?.id === updated.id) this.sheet.set(updated);
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The sheet could not be archived.'));
     }
   }
 

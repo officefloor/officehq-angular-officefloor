@@ -32,6 +32,8 @@ import { Summary } from '../summary/summary';
         @if (session.sheet(); as sheet) {
           <p>Sheet: <strong data-testid="sheet-current-id">{{ sheet.id }}</strong></p>
           <p>Today: <strong data-testid="sheet-today">{{ sheet.today }}</strong></p>
+          <p>Archived: <strong data-testid="sheet-archived">{{ sheet.archived ? 'yes' : 'no' }}</strong></p>
+          <button type="button" data-testid="sheet-archive" (click)="archive()">Archive sheet</button>
           <form (submit)="saveToday($event)" aria-label="Sheet today">
             <label for="sheet-today-input">Change today</label>
             <input
@@ -95,6 +97,22 @@ export class Home {
       await this.session.loadSheet(this.sheetInput());
     } catch (e) {
       this.sheetError.set(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  /** An archive is waiting for its answer; a second press meanwhile is ignored. */
+  private archiving = false;
+
+  protected async archive(): Promise<void> {
+    if (this.archiving) return;
+    this.archiving = true;
+    this.sheetActionError.set(null);
+    try {
+      await this.session.archive();
+    } catch (e) {
+      this.sheetActionError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.archiving = false;
     }
   }
 

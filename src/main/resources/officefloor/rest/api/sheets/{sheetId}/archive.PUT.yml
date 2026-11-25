@@ -1,0 +1,10 @@
+# Archive the sheet: only a steward may. A viewer, or a sheet already archived, is refused before anything is written.
+authorize:
+  class: net.officefloor.hq.app.sheet.AuthorizeChange
+  next: apply
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyArchive
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet

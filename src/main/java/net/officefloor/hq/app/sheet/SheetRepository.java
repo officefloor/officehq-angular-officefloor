@@ -102,7 +102,7 @@ public class SheetRepository {
                 periodNumberingFrom(id) == null ? null : periodNumberingFrom(id).toString(),
                 cap == null ? null : cap.toPlainString(),
                 proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(id), graceDays(id), watchers(id),
-                delegations(id));
+                delegations(id), isArchived(id));
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -160,6 +160,17 @@ public class SheetRepository {
                 (rs, n) -> new Delegation(rs.getString("user_name"), rs.getString("delegator"),
                         rs.getDate("from_date").toLocalDate().toString(), rs.getDate("to_date").toLocalDate().toString()),
                 sheetId);
+    }
+
+    /** Whether the sheet has been archived (false when it does not exist). */
+    public boolean isArchived(String sheetId) {
+        List<Boolean> a = jdbc.queryForList("SELECT archived FROM sheet WHERE id = ?", Boolean.class, sheetId);
+        return !a.isEmpty() && Boolean.TRUE.equals(a.get(0));
+    }
+
+    /** Mark the sheet archived. */
+    public void archive(String sheetId) {
+        jdbc.update("UPDATE sheet SET archived = TRUE WHERE id = ?", sheetId);
     }
 
     /** Whether the user's role on the sheet is viewer (who may change nothing). */

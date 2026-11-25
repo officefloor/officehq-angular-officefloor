@@ -37,8 +37,8 @@ public class ApplyBulkOpen {
         Sheet sheet = repository.find(id);
         int done = 0;
         int refused = 0;
-        if (sheet != null && repository.isViewer(id, user)) {
-            refused = selected.size(); // a viewer changes nothing: every selected claim is refused
+        if (sheet != null && (repository.isViewer(id, user) || sheet.archived())) {
+            refused = selected.size(); // a viewer, or anyone on an archived sheet, changes nothing
         } else if (sheet != null) {
             Set<Long> listed = new LinkedHashSet<>();
             for (Person p : sheet.people()) {
