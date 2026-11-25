@@ -29,13 +29,13 @@ public class PlanStore {
                 (rs, i) -> new Plan(rs.getLong(1), rs.getLong(2), Claim.money(rs.getLong(3)),
                         rs.getDate(4).toLocalDate().toString(), (Integer) rs.getObject(5, Integer.class),
                         (Integer) rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(),
-                        rs.getInt(8), "", false),
+                        rs.getInt(8), "", false, List.of()),
                 sheetId);
         return plans.stream().map(p -> {
             List<Plan.Pause> pauses = pauses(p.id());
             boolean paused = pauses.stream().anyMatch(x -> x.to() == null);
             return new Plan(p.id(), p.personId(), p.amount(), p.start(), p.every(), p.day(), p.end(),
-                    p.generated(), today == null ? "" : nextDates(p, today, pauses), paused);
+                    p.generated(), today == null ? "" : nextDates(p, today, pauses), paused, changes(p.id()));
         }).toList();
     }
 
@@ -109,5 +109,18 @@ public class PlanStore {
     public void resume(long planId, LocalDate on, String user) {
         jdbc.update("UPDATE plan_pause SET resumed_on = ?, resumed_by = ? WHERE plan_id = ? AND resumed_on IS NULL",
                 Date.valueOf(on), user, planId);
+    }
+
+    /** Change the plan's amount on the day: claims generated from then on take the new amount. */
+    public void changeAmount(long planId, LocalDate on, long cents, String user) {
+        jdbc.update("UPDATE plan SET cents = ? WHERE id = ?", cents, planId);
+        jdbc.update("INSERT INTO plan_change (plan_id, changed_on, cents, changed_by) VALUES (?, ?, ?, ?)",
+                planId, Date.valueOf(on), cents, user);
+    }
+
+    /** The plan's amount changes, oldest first, each as "<date> amount=<amount>". */
+    public List<String> changes(long planId) {
+        return jdbc.query("SELECT changed_on, cents FROM plan_change WHERE plan_id = ? ORDER BY id",
+                (rs, i) -> rs.getDate(1).toLocalDate() + " amount=" + Claim.money(rs.getLong(2)), planId);
     }
 }

@@ -24,6 +24,13 @@ import { Plans } from './plans';
           paused <span data-testid="plan-paused">{{ p.paused ? 'yes' : 'no' }}</span>
           <button type="button" data-testid="plan-pause" [disabled]="busy()" (click)="pause(p.id, true)">Pause</button>
           <button type="button" data-testid="plan-resume" [disabled]="busy()" (click)="pause(p.id, false)">Resume</button>
+          <label>New amount <input data-testid="plan-amount" inputmode="decimal" [value]="newAmount().get(p.id) ?? ''" (input)="setNewAmount(p.id, v($event))" /></label>
+          <button type="button" data-testid="plan-amount-save" [disabled]="busy()" (click)="changeAmount(p.id)">Save amount</button>
+          <ul [attr.aria-label]="'Amount changes of the plan from ' + p.start">
+            @for (c of p.changes; track $index) {
+              <li data-testid="plan-change-line">{{ c }}</li>
+            }
+          </ul>
           @if (error() && errorPlan() === p.id) {
             <p role="alert" data-testid="plan-error">{{ error() }}</p>
           }
@@ -57,6 +64,28 @@ export class PersonPlans {
   /** The plan whose pause or resume the error belongs to; null for the add form. */
   protected readonly errorPlan = signal<number | null>(null);
   protected readonly busy = signal(false);
+  /** The new amount typed on each plan. */
+  protected readonly newAmount = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setNewAmount(planId: number, value: string): void {
+    this.newAmount.update((m) => new Map(m).set(planId, value));
+    if (this.errorPlan() === planId) this.error.set('');
+  }
+
+  protected async changeAmount(planId: number): Promise<void> {
+    if (this.busy()) return;
+    this.error.set('');
+    this.errorPlan.set(planId);
+    this.busy.set(true);
+    try {
+      await this.store.changeAmount(planId, (this.newAmount().get(planId) ?? '').trim());
+      this.setNewAmount(planId, '');
+    } catch (err) {
+      this.error.set(errorMessage(err, 'Could not change the plan amount.'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
 
   protected v(e: Event): string {
     return (e.target as HTMLInputElement).value;

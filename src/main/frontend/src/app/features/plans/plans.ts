@@ -19,6 +19,8 @@ export interface Plan {
   nextDates: string;
   /** Whether the plan is paused now. */
   paused: boolean;
+  /** Its amount changes, oldest first, each as "<date> amount=<amount>". */
+  changes: string[];
 }
 
 /** The values of the plan form, as typed. */
@@ -102,6 +104,16 @@ export class Plans {
     if (!sheet) throw new Error('No sheet loaded.');
     const list = await firstValueFrom(
       this.http.post<Plan[]>(`${this.url(sheet)}/plans/${planId}/pause`, { paused, user: this.session.user() ?? '' }),
+    );
+    this.show(sheet, list);
+  }
+
+  /** Change a plan's amount from the sheet's today on; throws with the refusal. */
+  async changeAmount(planId: number, amount: string): Promise<void> {
+    const sheet = this.session.sheetId();
+    if (!sheet) throw new Error('No sheet loaded.');
+    const list = await firstValueFrom(
+      this.http.post<Plan[]>(`${this.url(sheet)}/plans/${planId}/amount`, { amount, user: this.session.user() ?? '' }),
     );
     this.show(sheet, list);
   }
