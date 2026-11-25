@@ -1,0 +1,64 @@
+{
+  "checkpoint": 53,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp53_permission-matrix",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The settings gain a permission matrix: for each of open, settle, void, reassign, close and\nreopen, which roles may do it, as a comma separated list of roles (SETTING_CHANGED\nkey=perm-<action> value=<roles>; not dated). A blank entry keeps the standing rule: open, settle,\nvoid and close by clerk and steward; reassign and reopen by steward. An action a role is not\nallowed is refused with its usual error. The opener still cannot settle their own claim, the\nclerk limit and the proof threshold still apply, and approving or rejecting stays with stewards.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe settings gain a permission matrix: for each of open, settle, void, reassign, close and\nreopen, which roles may do it, as a comma separated list of roles (SETTING_CHANGED\nkey=perm-<action> value=<roles>; not dated). A blank entry keeps the standing rule: open, settle,\nvoid and close by clerk and steward; reassign and reopen by steward. An action a role is not\nallowed is refused with its usual error. The opener still cannot settle their own claim, the\nclerk limit and the proof threshold still apply, and approving or rejecting stays with stewards.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "2eacf6e224b83c8f8afa858d0d34220343c23b24",
+  "reset_sha": "",
+  "preagent_sha": "d0b51b9f2476657f96047303bd2e0b6aca36a848",
+  "prev_sha": "d0b51b9f2476657f96047303bd2e0b6aca36a848",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9165853999999999,
+    "input_tokens": 38,
+    "output_tokens": 10966,
+    "cache_read_tokens": 934847,
+    "cache_creation_tokens": 63768,
+    "num_turns": 20,
+    "duration_ms": 830965,
+    "duration_api_ms": 106445,
+    "model": "claude-opus-5-5",
+    "session_id": "f6fd9b9c-cccf-4647-a223-f696e441b5ad",
+    "stop_reason": "success",
+    "result_text": "I added the permission matrix to the settings, and `bin/e2e` passes all 4 tests in the spec on the first run.\n\n**Stored data:** a new migration, `V38__permission.sql`, adds a `sheet_permission` table holding one comma separated list of roles per action on each sheet. The setting isn't dated. Saving a blank entry deletes the row, so the action goes back to the standing rule.\n\n**Server:**\n- `ValidateSetting` now accepts `perm-open`, `perm-settle`, `perm-void`, `perm-reassign`, `perm-close` and `perm-reopen`. A value is either blank or a list of `clerk`/`steward`. Each role is trimmed and lowercased, and duplicates are dropped. Anything else is refused with an error, and so is a from-date on a permission.\n- Saving one writes `SETTING_CHANGED key=perm-<action> value=<roles>` to the audit file.\n- The sheet now includes the permissions that have been set, keyed by action.\n- The new `Permissions.java` holds the standing rule and the check. It is applied where each action happens:\n  - **open, settle and void:** in `ApplyClaimStatus`. Bulk open and bulk settle go through the same code, so they are checked too.\n  - **reassign:** in `ApplyReassign`, replacing the old steward-only check.\n  - **close:** in `ClosePeriod`, which had no role check before.\n  - **reopen:** in `ReopenPeriod`, replacing the old steward-only check.\n  \n  A refusal goes through each form's existing error element, but the message text is new, e.g. \"Your role may not settle a claim\" instead of \"Only a steward can move a claim to another person\".\n- These checks are unchanged: the opener can't settle their own claim, the clerk limit, the proof threshold, and approve, reject and re-settle staying with stewards.\n\n**Front end:** the Settings form has a \"Permissions\" group with one `setting-perm-<action>` input per action and a `setting-perm-<action>-current` value showing what is set. A blank current value means the standing rule applies.\n\nOne thing to know: anyone can still change the matrix, as with every other setting today. That includes a clerk granting themselves an action that is currently steward-only. I left that alone because the request didn't ask to restrict it.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9165853999999999,
+        "num_turns": 20,
+        "duration_ms": 830965,
+        "duration_api_ms": 106445,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp53.agent.jsonl",
+  "agent_diff_file": "cp53.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
