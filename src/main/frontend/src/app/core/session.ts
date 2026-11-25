@@ -388,6 +388,28 @@ export class Session {
     }
   }
 
+  /**
+   * Settle the selected claims of the active sheet together by the signed-in user, in list order, each by the rules
+   * of settling one claim; a claim that goes to PENDING counts as settled, each that cannot be settled is left as it
+   * is. Resolves with how many were settled and refused, and clears the selection. Rejects with a message when the
+   * request itself fails.
+   */
+  async bulkSettle(): Promise<{ settled: number; refused: number }> {
+    const sheet = this.requireSheet();
+    const claimIds = [...this.selectedClaims()];
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet | null; settled: number; refused: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-settle`, { claimIds }, this.byUser()),
+      );
+      if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
+      this.selectedClaims.set(new Set());
+      return { settled: result.settled, refused: result.refused };
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The claims could not be settled.'));
+    }
+  }
+
   /** Open, settle, void, approve or reject (with a reason) a claim of the active sheet. Rejects with a message and
    *  changes nothing when refused. */
   async changeClaimStatus(claimId: number, action: ClaimAction, reason = ''): Promise<void> {

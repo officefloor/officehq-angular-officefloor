@@ -1,0 +1,7 @@
+# Settle the selected claims together, in list order, by the rules of settling one; each refused is left as it is.
+apply:
+  class: net.officefloor.hq.app.sheet.ApplyBulkSettle
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithBulkSettle

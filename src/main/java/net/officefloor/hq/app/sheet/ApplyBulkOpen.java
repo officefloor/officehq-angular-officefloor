@@ -17,12 +17,25 @@ public class ApplyBulkOpen {
             @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit,
             SheetRepository repository, Out<BulkOpenResult> result) throws InvalidSheetIdException {
         String id = SheetIds.valid(sheetId);
+        BulkOutcome outcome = run(id, request == null ? null : request.claimIds(), ClaimAction.Kind.OPEN, user, audit,
+                repository);
+        result.set(new BulkOpenResult(outcome.sheet(), outcome.done(), outcome.refused()));
+    }
+
+    /** What a bulk action did: the sheet after it, how many selected claims went through and how many were refused. */
+    record BulkOutcome(Sheet sheet, int done, int refused) {
+    }
+
+    /** Applies one action to each selected claim of the sheet, in list order (people in their order, newest claim
+     *  first within a person), exactly as applying it to the claim on its own; a claim refused is left as it is. */
+    static BulkOutcome run(String id, java.util.List<Long> claimIds, ClaimAction.Kind kind, String user,
+            SheetAudit audit, SheetRepository repository) {
         Set<Long> selected = new LinkedHashSet<>();
-        if (request != null && request.claimIds() != null) {
-            request.claimIds().stream().filter(c -> c != null).forEach(selected::add);
+        if (claimIds != null) {
+            claimIds.stream().filter(c -> c != null).forEach(selected::add);
         }
         Sheet sheet = repository.find(id);
-        int opened = 0;
+        int done = 0;
         int refused = 0;
         if (sheet != null) {
             Set<Long> listed = new LinkedHashSet<>();
@@ -36,8 +49,8 @@ public class ApplyBulkOpen {
             refused += selected.size() - listed.size(); // not a claim of this sheet
             for (long cid : listed) {
                 try {
-                    sheet = ApplyClaimStatus.change(id, cid, new ClaimAction(ClaimAction.Kind.OPEN, null), user, audit, repository);
-                    opened++;
+                    ApplyClaimStatus.change(id, cid, new ClaimAction(kind, null), user, audit, repository);
+                    done++;
                 } catch (ClaimNotFoundException | InvalidClaimStatusException | ClosedPeriodException e) {
                     refused++;
                 }
@@ -46,6 +59,6 @@ public class ApplyBulkOpen {
         } else {
             refused = selected.size();
         }
-        result.set(new BulkOpenResult(sheet, opened, refused));
+        return new BulkOutcome(sheet, done, refused);
     }
 }

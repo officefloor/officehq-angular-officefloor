@@ -91,6 +91,16 @@ import { Claims } from './claims';
           <span role="alert" data-testid="bulk-open-error">{{ err }}</span>
         }
       </p>
+      <p>
+        <button type="button" data-testid="bulk-settle" (click)="bulkSettle()">Settle selected claims</button>
+        @if (bulkSettleResult(); as r) {
+          <span role="status">Settled <span data-testid="bulk-settled">{{ r.settled }}</span>,
+            refused <span data-testid="bulk-settle-refused">{{ r.refused }}</span></span>
+        }
+        @if (bulkSettleError(); as err) {
+          <span role="alert" data-testid="bulk-settle-error">{{ err }}</span>
+        }
+      </p>
       @if (allPeople().length) {
         <table>
           <thead>
@@ -223,6 +233,24 @@ export class People {
       this.bulkError.set(e instanceof Error ? e.message : String(e));
     } finally {
       this.bulkBusy = false;
+    }
+  }
+  /** What the last bulk settle reported; cleared while the next one runs. */
+  protected readonly bulkSettleResult = signal<{ settled: number; refused: number } | null>(null);
+  protected readonly bulkSettleError = signal<string | null>(null);
+  private bulkSettleBusy = false;
+
+  protected async bulkSettle(): Promise<void> {
+    if (this.bulkSettleBusy) return;
+    this.bulkSettleBusy = true;
+    this.bulkSettleResult.set(null);
+    this.bulkSettleError.set(null);
+    try {
+      this.bulkSettleResult.set(await this.session.bulkSettle());
+    } catch (e) {
+      this.bulkSettleError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.bulkSettleBusy = false;
     }
   }
   /** The people listed: retired people only while "show retired" is on. */
