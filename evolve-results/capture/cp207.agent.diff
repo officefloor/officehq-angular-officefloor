@@ -1,0 +1,282 @@
+diff --git a/src/main/frontend/src/app/features/periods/period-panel.ts b/src/main/frontend/src/app/features/periods/period-panel.ts
+index ac190128..73fcd210 100644
+--- a/src/main/frontend/src/app/features/periods/period-panel.ts
++++ b/src/main/frontend/src/app/features/periods/period-panel.ts
+@@ -5,11 +5,12 @@ import { DueTotals } from '../summary/due-totals';
+ import { Settings } from '../settings/settings';
+ import { Periods, fiscalYearOf } from './periods';
+ import { ImportOpenings } from './import-openings';
++import { RolloverYear } from './rollover-year';
+ 
+ /** The sheet's periods with each one's due-total, and the form that adds a period. */
+ @Component({
+   selector: 'app-period-panel',
+-  imports: [FigPipe, ImportOpenings],
++  imports: [FigPipe, ImportOpenings, RolloverYear],
+   template: `
+     <section aria-labelledby="periods-heading">
+       <h2 id="periods-heading">Periods</h2>
+@@ -51,6 +52,7 @@ import { ImportOpenings } from './import-openings';
+         <p role="alert" data-testid="period-generate-error">{{ genError() }}</p>
+       }
+       <app-import-openings />
++      <app-rollover-year />
+       <table data-testid="period-list">
+         <caption>Periods and the due of the claims that count in each</caption>
+         <thead>
+diff --git a/src/main/frontend/src/app/features/periods/periods.ts b/src/main/frontend/src/app/features/periods/periods.ts
+index 373bb5e7..a6f39134 100644
+--- a/src/main/frontend/src/app/features/periods/periods.ts
++++ b/src/main/frontend/src/app/features/periods/periods.ts
+@@ -132,6 +132,21 @@ export class Periods {
+     return r.made;
+   }
+ 
++  /** Roll the fiscal year over (a steward only): make the next fiscal year's monthly periods and carry
++   *  each person's open figure into its first period. Resolves to how many periods were made. */
++  async rollover(year: string): Promise<number> {
++    const sheet = this.session.sheetId();
++    if (!sheet) throw new Error('No sheet loaded.');
++    const r = await firstValueFrom(
++      this.http.post<{ made: number; periods: Period[] }>(`${this.url(sheet)}/rollover`, {
++        year,
++        user: this.session.user() ?? '',
++      }),
++    );
++    for (const p of r.periods) this.put(sheet, p);
++    return r.made;
++  }
++
+   /** Paste opening balances (lines of name,period,amount), each adding to a person's carried figure
+    *  for a period; the whole paste is refused on any bad line. Resolves to how many lines went through. */
+   async importOpenings(text: string): Promise<number> {
+diff --git a/src/main/frontend/src/app/features/periods/rollover-year.ts b/src/main/frontend/src/app/features/periods/rollover-year.ts
+new file mode 100644
+index 00000000..6c80380b
+--- /dev/null
++++ b/src/main/frontend/src/app/features/periods/rollover-year.ts
+@@ -0,0 +1,62 @@
++import { Component, inject, signal } from '@angular/core';
++import { errorMessage } from '../../core/session';
++import { Periods } from './periods';
++
++/** Year-end rollover (a steward only): a fiscal year (yyyy) and a button. Makes the next fiscal year's
++ *  monthly periods and carries each person's open figure into its first period; shows how many
++ *  periods were made. */
++@Component({
++  selector: 'app-rollover-year',
++  template: `
++    <form (submit)="submit($event)" aria-label="Roll a fiscal year over">
++      <label for="rollover-year">Roll over fiscal year (yyyy)</label>
++      <input
++        id="rollover-year"
++        data-testid="rollover-year"
++        type="text"
++        inputmode="numeric"
++        [value]="year()"
++        (input)="onYear($event)"
++      />
++      <button type="submit" data-testid="rollover" [disabled]="busy()">Roll year over</button>
++      @if (made() !== null) {
++        <p role="status">Periods made: <span data-testid="rollover-made">{{ made() }}</span></p>
++      }
++      @if (error()) {
++        <p role="alert" data-testid="rollover-error">{{ error() }}</p>
++      }
++    </form>
++  `,
++})
++export class RolloverYear {
++  private readonly periods = inject(Periods);
++  protected readonly year = signal('');
++  protected readonly error = signal('');
++  protected readonly made = signal<number | null>(null);
++  protected readonly busy = signal(false);
++
++  protected onYear(e: Event): void {
++    this.year.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
++  protected async submit(e: Event): Promise<void> {
++    e.preventDefault();
++    if (this.busy()) return;
++    this.error.set('');
++    this.made.set(null);
++    const year = this.year().trim();
++    if (!/^\d{4}$/.test(year)) {
++      this.error.set('Enter a fiscal year as yyyy.');
++      return;
++    }
++    this.busy.set(true);
++    try {
++      this.made.set(await this.periods.rollover(year));
++    } catch (err) {
++      this.error.set(errorMessage(err, 'Could not roll the year over.'));
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/RolledOver.java b/src/main/java/net/officefloor/hq/app/period/RolledOver.java
+new file mode 100644
+index 00000000..bdfb5d14
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/RolledOver.java
+@@ -0,0 +1,7 @@
++package net.officefloor.hq.app.period;
++
++import java.util.List;
++
++/** The result of a rollover: how many periods of the new fiscal year were made, and the sheet's periods now. */
++public record RolledOver(int made, List<Period> periods) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/RolloverRequest.java b/src/main/java/net/officefloor/hq/app/period/RolloverRequest.java
+new file mode 100644
+index 00000000..243a411f
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/RolloverRequest.java
+@@ -0,0 +1,5 @@
++package net.officefloor.hq.app.period;
++
++/** The body of a year-end rollover: the fiscal year to roll over (yyyy) and who rolls it over. */
++public record RolloverRequest(String year, String user) {
++}
+diff --git a/src/main/java/net/officefloor/hq/app/period/RolloverYear.java b/src/main/java/net/officefloor/hq/app/period/RolloverYear.java
+new file mode 100644
+index 00000000..6e5fcf45
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/period/RolloverYear.java
+@@ -0,0 +1,78 @@
++package net.officefloor.hq.app.period;
++
++import java.time.YearMonth;
++import java.util.List;
++import java.util.Map;
++import java.util.regex.Pattern;
++import net.officefloor.hq.app.Audit;
++import net.officefloor.hq.app.person.Person;
++import net.officefloor.hq.app.person.PersonStore;
++import net.officefloor.hq.app.settings.Role;
++import net.officefloor.hq.app.settings.SettingsStore;
++import net.officefloor.hq.app.sheet.SheetStore;
++import net.officefloor.hq.app.statement.Rollup;
++import net.officefloor.web.ObjectResponse;
++import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestBody;
++
++/**
++ * POST /api/sheets/{sheetId}/periods/rollover: a steward rolls fiscal year FY&lt;yyyy&gt; over. The
++ * next fiscal year's twelve monthly periods are made exactly as the fiscal year generator does
++ * (each written as PERIOD_ADDED); then each person's open figure at the end of the old year's last
++ * period (the due of their claims that count, belonging to a period of the old year, OPEN or PENDING
++ * at that period's end) is added to their opening balance for the new year's first period (OPENING_SET),
++ * and ROLLOVER fy=&lt;old FY&gt; periods=&lt;made&gt; is written. A year with no periods, anyone but a
++ * steward, or a bad year is refused.
++ */
++public class RolloverYear {
++
++    private static final Pattern YEAR = Pattern.compile("\\d{4}");
++
++    public void rollover(@PathVariable("sheetId") String sheetId, @RequestBody RolloverRequest request,
++            SheetStore sheets, PeriodStore store, PersonStore people, Rollup rollup, Audit audit,
++            SettingsStore settings, ObjectResponse<RolledOver> response) throws InvalidPeriodException {
++        String user = request == null || request.user() == null ? "" : request.user().trim();
++        if (user.isEmpty()) throw new InvalidPeriodException("Sign in first.");
++        String sheet = sheetId == null ? "" : sheetId.trim();
++        if (sheets.today(sheet) == null) throw new InvalidPeriodException("Load the sheet first.");
++        if (settings.archived(sheet)) throw new InvalidPeriodException(Role.ARCHIVED_REFUSED);
++        if (!Role.STEWARD.equals(settings.role(sheet, user)))
++            throw new InvalidPeriodException("Only a steward can roll a year over.");
++        String year = request.year() == null ? "" : request.year().trim();
++        if (!YEAR.matcher(year).matches() || Integer.parseInt(year) < 1 || Integer.parseInt(year) >= 9999)
++            throw new InvalidPeriodException("Enter a fiscal year as yyyy.");
++
++        YearMonth oldFirst = YearMonth.of(Integer.parseInt(year), settings.fiscalStartMonth(sheet));
++        String oldFrom = oldFirst.atDay(1).toString();
++        String oldTo = oldFirst.plusMonths(11).atEndOfMonth().toString();
++        List<Period> oldPeriods = store.list(sheet).stream()
++                .filter(p -> p.from().compareTo(oldFrom) >= 0 && p.from().compareTo(oldTo) <= 0)
++                .toList();
++        if (oldPeriods.isEmpty())
++            throw new InvalidPeriodException("FY" + year + " has no periods to roll over.");
++        String end = oldPeriods.stream().map(Period::to).max(String::compareTo).orElseThrow();
++        Map<Long, Long> open = rollup.openCentsByPersonAt(sheet, oldPeriods, end);
++
++        YearMonth first = oldFirst.plusYears(1);
++        List<Period> made = store.generateMonths(sheet, first, first.plusMonths(11), user);
++        for (Period p : made)
++            audit.change("PERIOD_ADDED", sheet, user, "period=" + p.name(), "from=" + p.from(), "to=" + p.to());
++
++        Period target = store.on(sheet, first.atDay(1));
++        if (target != null) {
++            for (Person p : people.list(sheet)) {
++                long cents = open.getOrDefault(p.id(), 0L);
++                if (cents <= 0) continue;
++                store.addOpening(sheet, target.name(), p.id(), cents, user);
++                audit.change("OPENING_SET", sheet, user, "name=" + p.name(), "period=" + target.name(),
++                        "amount=" + money(cents));
++            }
++        }
++        audit.change("ROLLOVER", sheet, user, "fy=FY" + year, "periods=" + made.size());
++        response.send(new RolledOver(made.size(), store.list(sheet)));
++    }
++
++    private static String money(long cents) {
++        return String.format("%d.%02d", cents / 100, cents % 100);
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Rollup.java b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+index d7f9fe98..c26246d8 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Rollup.java
+@@ -177,6 +177,38 @@ public class Rollup {
+         return out;
+     }
+ 
++    /** Each person's open figure at the end of {@code end} (yyyy-mm-dd) in cents, for every person on
++     *  the sheet (0 with none), in the order added: the due figures (as shown now) of the person's
++     *  claims that count, belong to one of {@code periods} (the one containing their due-by), and were
++     *  OPEN or PENDING (by their status log) at the end of {@code end}. */
++    public Map<Long, Long> openCentsByPersonAt(String sheetId, List<Period> periods, String end) {
++        RateChain rateList = rates.chain(sheetId);
++        DatedSettings dated = settings.dated(sheetId);
++        LocalDate today = sheets.today(sheetId);
++        LocalDate policy = settings.policyDate(sheetId);
++        Map<Long, Person> byId = new HashMap<>();
++        Map<Long, Long> out = new LinkedHashMap<>();
++        for (Person p : people.list(sheetId)) {
++            byId.put(p.id(), p);
++            out.put(p.id(), 0L);
++        }
++        for (Claim c : claims.list(sheetId)) {
++            Person p = byId.get(c.personId());
++            if (p == null || c.dueBy() == null) continue;
++            boolean home = false;
++            for (Period x : periods)
++                if (x.from().compareTo(c.dueBy()) <= 0 && x.to().compareTo(c.dueBy()) >= 0) home = true;
++            if (!home) continue;
++            String asOf = c.statusAsOf(end);
++            if (!"OPEN".equals(asOf) && !"PENDING".equals(asOf)) continue;
++            boolean openNow = "OPEN".equals(c.status()) || "PENDING".equals(c.status());
++            if (openNow && !counts(c, p, today)) continue;
++            Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
++            if (cents != null) out.merge(p.id(), cents, Long::sum);
++        }
++        return out;
++    }
++
+     /** Each person's carried figure for {@code period} in cents, for every person on the sheet (0 with
+      *  none), in the order added: the due figures (as shown now) of the person's claims that count,
+      *  belong to one of {@code periods} (the one containing their due-by) ending before this one starts,
+diff --git a/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/rollover.POST.yml b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/rollover.POST.yml
+new file mode 100644
+index 00000000..5b3c361f
+--- /dev/null
++++ b/src/main/resources/officefloor/rest/api/sheets/{sheetId}/periods/rollover.POST.yml
+@@ -0,0 +1,5 @@
++# POST /api/sheets/{sheetId}/periods/rollover: a steward rolls a fiscal year over — the next fiscal
++# year's monthly periods, each person's open figure carried into its first period, ROLLOVER audited.
++rollover:
++  class: net.officefloor.hq.app.period.RolloverYear
++  govern: [ transaction ]
