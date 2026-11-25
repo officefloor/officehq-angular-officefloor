@@ -1,0 +1,123 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
+index a4f46f27..0a155e32 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyPerson.java
+@@ -2,13 +2,14 @@ package net.officefloor.hq.app.sheet;
+ 
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
++import org.springframework.dao.DuplicateKeyException;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /** Stores the validated name and grade on an existing person of the sheet and publishes the sheet. */
+ public class ApplyPerson {
+     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
+             @Val PersonRequest person, SheetRepository repository, Out<Sheet> sheet)
+-            throws InvalidSheetIdException, PersonNotFoundException {
++            throws InvalidSheetIdException, PersonNotFoundException, InvalidPersonException {
+         String id = SheetIds.valid(sheetId);
+         long pid;
+         try {
+@@ -16,7 +17,16 @@ public class ApplyPerson {
+         } catch (NumberFormatException e) {
+             throw new PersonNotFoundException("No such person on this sheet");
+         }
+-        if (!repository.updatePerson(id, pid, person.name(), person.grade())) {
++        if (repository.nameInUse(id, person.name(), pid)) {
++            throw new InvalidPersonException("That name is already in use on this sheet");
++        }
++        boolean updated;
++        try {
++            updated = repository.updatePerson(id, pid, person.name(), person.grade());
++        } catch (DuplicateKeyException e) {
++            throw new InvalidPersonException("That name is already in use on this sheet");
++        }
++        if (!updated) {
+             throw new PersonNotFoundException("No such person on this sheet");
+         }
+         sheet.set(repository.find(id));
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/BuildPerson.java b/src/main/java/net/officefloor/hq/app/sheet/BuildPerson.java
+index 53bf289c..14740657 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/BuildPerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/BuildPerson.java
+@@ -2,15 +2,23 @@ package net.officefloor.hq.app.sheet;
+ 
+ import net.officefloor.plugin.variable.Out;
+ import net.officefloor.plugin.variable.Val;
++import org.springframework.dao.DuplicateKeyException;
+ import org.springframework.web.bind.annotation.PathVariable;
+ 
+ /** Adds the validated person to the sheet (creating the sheet when never loaded) and publishes the sheet. */
+ public class BuildPerson {
+     public void build(@PathVariable("sheetId") String sheetId, @Val PersonRequest person, SheetRepository repository,
+-            Out<Sheet> sheet) throws InvalidSheetIdException {
++            Out<Sheet> sheet) throws InvalidSheetIdException, InvalidPersonException {
+         String id = SheetIds.valid(sheetId);
+         repository.ensure(id);
+-        repository.addPerson(id, person.name(), person.grade());
++        if (repository.nameInUse(id, person.name(), null)) {
++            throw new InvalidPersonException("That name is already in use on this sheet");
++        }
++        try {
++            repository.addPerson(id, person.name(), person.grade());
++        } catch (DuplicateKeyException e) {
++            throw new InvalidPersonException("That name is already in use on this sheet");
++        }
+         sheet.set(repository.find(id));
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/InvalidPersonException.java b/src/main/java/net/officefloor/hq/app/sheet/InvalidPersonException.java
+index d9bc2fe9..7fc346e9 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/InvalidPersonException.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/InvalidPersonException.java
+@@ -1,6 +1,6 @@
+ package net.officefloor.hq.app.sheet;
+ 
+-/** The person given has no name or a grade other than A, B or C. */
++/** The person given has no name, a name already in use on the sheet, or a grade other than A, B or C. */
+ public class InvalidPersonException extends Exception {
+     public InvalidPersonException(String message) {
+         super(message);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 40e87d3a..7325d36d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -44,6 +44,14 @@ public class SheetRepository {
+                 (rs, n) -> new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade")), sheetId);
+     }
+ 
++    /** Whether another person of the sheet (not {@code exceptId}) already has this name, ignoring case. */
++    public boolean nameInUse(String sheetId, String name, Long exceptId) {
++        Integer n = jdbc.queryForObject(
++                "SELECT COUNT(*) FROM person WHERE sheet_id = ? AND name_key = LOWER(?) AND (? IS NULL OR id <> ?)",
++                Integer.class, sheetId, name, exceptId, exceptId);
++        return n != null && n > 0;
++    }
++
+     public void addPerson(String sheetId, String name, String grade) {
+         jdbc.update("INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)", sheetId, name, grade);
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidatePerson.java b/src/main/java/net/officefloor/hq/app/sheet/ValidatePerson.java
+index 3bfd88d2..f7acb95d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidatePerson.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidatePerson.java
+@@ -4,7 +4,7 @@ import java.util.Set;
+ import net.officefloor.plugin.variable.Out;
+ import org.springframework.web.bind.annotation.RequestBody;
+ 
+-/** Validates a person: a name is required (stored trimmed) and the grade is A, B or C. */
++/** Validates a person: a name is required (stored trimmed; unique on the sheet ignoring case, checked when stored) and the grade is A, B or C. */
+ public class ValidatePerson {
+     private static final Set<String> GRADES = Set.of("A", "B", "C");
+ 
+diff --git a/src/main/resources/db/migration/V4__person_name_unique.sql b/src/main/resources/db/migration/V4__person_name_unique.sql
+new file mode 100644
+index 00000000..4ba05be8
+--- /dev/null
++++ b/src/main/resources/db/migration/V4__person_name_unique.sql
+@@ -0,0 +1,5 @@
++-- A person's name is unique on its sheet, compared without regard to case. Names are stored trimmed
++-- (see ValidatePerson); name_key is the case-folded name the uniqueness is enforced on.
++UPDATE person SET name = TRIM(name);
++ALTER TABLE person ADD COLUMN name_key VARCHAR(200) GENERATED ALWAYS AS (LOWER(name));
++CREATE UNIQUE INDEX person_sheet_name ON person (sheet_id, name_key);
