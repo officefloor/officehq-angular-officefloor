@@ -28,15 +28,20 @@ public class CompareSheets {
 
     public void compare(@PathVariable("sheetId") String sheetId,
             @RequestParam(value = "with", required = false) String with, Rollup rollup, PersonStore personStore,
-            SheetStore sheetStore, ObjectResponse<List<Line>> response) {
+            SheetStore sheetStore, net.officefloor.hq.app.settings.GradeStore grades, ObjectResponse<List<Line>> response) {
         String mine = sheetId == null ? "" : sheetId.trim();
         String other = with == null ? "" : with.trim();
         List<Line> lines = new ArrayList<>();
         if (!other.isEmpty() && sheetStore.today(other) != null && sheetStore.today(mine) != null) {
             Map<String, BigDecimal> a = gradeTotals(mine, rollup, personStore, sheetStore);
             Map<String, BigDecimal> b = gradeTotals(other, rollup, personStore, sheetStore);
-            for (String g : GRADES) {
-                lines.add(new Line(g, a.get(g).setScale(2).toPlainString(), b.get(g).setScale(2).toPlainString()));
+            java.util.LinkedHashSet<String> codes = new java.util.LinkedHashSet<>(grades.codes(mine));
+            codes.addAll(grades.codes(other));
+            codes.addAll(a.keySet());
+            codes.addAll(b.keySet());
+            for (String g : codes) {
+                lines.add(new Line(g, a.getOrDefault(g, BigDecimal.ZERO).setScale(2).toPlainString(),
+                        b.getOrDefault(g, BigDecimal.ZERO).setScale(2).toPlainString()));
             }
         }
         response.send(lines);
@@ -53,7 +58,8 @@ public class CompareSheets {
         for (Person p : personStore.list(sheetId)) {
             if (p.retiredFrom() != null) continue;
             String grade = p.grades() == null ? p.grade() : p.gradeOn(day);
-            if (!out.containsKey(grade)) continue;
+            if (grade == null) continue;
+            out.putIfAbsent(grade, BigDecimal.ZERO);
             Rollup.Figures f = snap.people().get(p.id());
             if (f == null || "n/a".equals(f.dueTotal())) continue;
             out.merge(grade, new BigDecimal(f.dueTotal()), BigDecimal::add);

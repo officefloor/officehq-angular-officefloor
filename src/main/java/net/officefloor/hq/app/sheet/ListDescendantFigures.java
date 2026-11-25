@@ -29,7 +29,8 @@ public class ListDescendantFigures {
     public void list(@PathVariable("sheetId") String sheetId,
             @RequestParam(value = "asOf", required = false) String asOf, JdbcTemplate jdbc, Rollup rollup,
             SheetHistory history, net.officefloor.hq.app.person.PersonStore personStore,
-            net.officefloor.hq.app.claim.ClaimStore claimStore, SheetStore sheetStore, ObjectResponse<DescendantFigures> response) {
+            net.officefloor.hq.app.claim.ClaimStore claimStore, SheetStore sheetStore,
+            net.officefloor.hq.app.settings.GradeStore grades, ObjectResponse<DescendantFigures> response) {
         LocalDate on = SheetHistory.asOfParam(asOf);
         String root = sheetId == null ? "" : sheetId.trim();
         Set<String> seen = new HashSet<>();
@@ -37,7 +38,7 @@ public class ListDescendantFigures {
         Deque<String> queue = new ArrayDeque<>();
         queue.add(root);
         Map<String, BigDecimal> gradeCents = new LinkedHashMap<>();
-        for (String g : GRADES) gradeCents.put(g, BigDecimal.ZERO);
+        for (String g : grades.codes(root)) gradeCents.put(g, BigDecimal.ZERO);
         Map<String, Integer> statusCounts = new LinkedHashMap<>();
         for (String st : STATUSES) statusCounts.put(st, 0);
         Map<String, Integer> descendantStatusCounts = new LinkedHashMap<>();
@@ -76,7 +77,6 @@ public class ListDescendantFigures {
                 statusCounts, descendantPeople, ownPeople, descendantStatusCounts, descendantOverdue));
     }
 
-    private static final List<String> GRADES = List.of("A", "B", "C");
     private static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
 
     /** Adds one sheet's per-grade due-totals (people not retired, on their grade on the sheet's today)
@@ -109,7 +109,8 @@ public class ListDescendantFigures {
         for (Person p : people) {
             if (p.retiredFrom() != null) continue;
             String grade = p.grades() == null ? p.grade() : p.gradeOn(day);
-            if (!gradeCents.containsKey(grade)) continue;
+            if (grade == null) continue;
+            gradeCents.putIfAbsent(grade, BigDecimal.ZERO);
             Rollup.Figures f = snap.people().get(p.id());
             if (f == null || "n/a".equals(f.dueTotal())) continue;
             gradeCents.merge(grade, new BigDecimal(f.dueTotal()), BigDecimal::add);

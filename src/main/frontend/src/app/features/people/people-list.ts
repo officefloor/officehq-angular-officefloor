@@ -1,3 +1,4 @@
+import { Grades } from '../grades/grades';
 import { SheetReads } from '../../core/sheet-reads';
 import { FigPipe } from '../../core/locale';
 import { csvField, downloadCsv } from '../../core/csv';
@@ -10,7 +11,7 @@ import { PasteClaims } from '../claims/paste-claims';
 import { PersonPlans } from '../plans/person-plans';
 import { GeneratePlans } from '../plans/generate-plans';
 import { ImportPeople } from './import-people';
-import { GRADES, People, Person, flagShownOn, gradeOn } from './people';
+import { People, Person, flagShownOn, gradeOn } from './people';
 import { Statements } from './statements';
 import { PeopleColumns } from './people-columns';
 import { SnapshotCompare } from './snapshot-compare';
@@ -255,7 +256,7 @@ import { Session, errorMessage } from '../../core/session';
                     [value]="gradeToday(p)"
                     (change)="clearRowError(p.id)"
                   >
-                    @for (g of grades; track g) {
+                    @for (g of grades(); track g) {
                       <option [value]="g" [selected]="g === gradeToday(p)">{{ g }}</option>
                     }
                   </select>
@@ -471,7 +472,7 @@ import { Session, errorMessage } from '../../core/session';
       <div class="bulk-grade">
         <label for="bulk-grade">Grade</label>
         <select id="bulk-grade" data-testid="bulk-grade" #bulkGradeSel (change)="bulkGradeError.set('')">
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g">{{ g }}</option>
           }
         </select>
@@ -1125,7 +1126,7 @@ export class PeopleList {
   protected readonly bulkSettling = signal(false);
 
   /** Settle the selected claims together; a failure of the whole request is shown as an error. */
-  protected readonly grades = GRADES;
+  protected readonly grades = inject(Grades).codes;
   /** How many people the last bulk grade changed; null while it runs or before the first. */
   protected readonly bulkGraded = signal<number | null>(null);
   protected readonly bulkGradeError = signal('');

@@ -1,6 +1,7 @@
+import { Grades } from '../grades/grades';
 import { Component, inject, signal } from '@angular/core';
 import { Session, errorMessage } from '../../core/session';
-import { GRADES, People, Person, PersonConflict, gradeOn } from './people';
+import { People, Person, PersonConflict, gradeOn } from './people';
 
 /** Adds a person, or edits the one whose editor was opened (the form is filled with their values). */
 @Component({
@@ -21,7 +22,7 @@ import { GRADES, People, Person, PersonConflict, gradeOn } from './people';
         [value]="grade()"
         (change)="onGrade($event)"
       >
-        @for (g of grades; track g) {
+        @for (g of grades(); track g) {
           <option [value]="g" [selected]="g === grade()">{{ g }}</option>
         }
       </select>
@@ -78,7 +79,7 @@ import { GRADES, People, Person, PersonConflict, gradeOn } from './people';
 export class PersonForm {
   private readonly people = inject(People);
   private readonly session = inject(Session);
-  protected readonly grades = GRADES;
+  protected readonly grades = inject(Grades).codes;
   protected readonly name = signal('');
   protected readonly grade = signal<string>('A');
   /** The date the grade is recorded from; blank for the sheet's today. */

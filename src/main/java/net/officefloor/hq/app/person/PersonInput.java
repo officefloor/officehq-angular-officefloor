@@ -13,8 +13,6 @@ public record PersonInput(String name, String grade, String user, LocalDate grad
         this(name, grade, user, gradeFrom, terms, contact, tags, null);
     }
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
-
     /** Validate the body, refusing an empty name, an unknown grade, a from-date that is not a date
      *  or no signed-in user. */
     public static PersonInput of(PersonRequest request) throws InvalidPersonException {
@@ -25,7 +23,8 @@ public record PersonInput(String name, String grade, String user, LocalDate grad
         if (user.isEmpty()) throw new InvalidPersonException("Sign in first.");
         if (name.isEmpty()) throw new InvalidPersonException("Enter a name.");
         if (name.length() > 200) throw new InvalidPersonException("The name is too long.");
-        if (!GRADES.contains(grade)) throw new InvalidPersonException("Choose a grade: A, B or C.");
+        if (!net.officefloor.hq.app.settings.GradeStore.CODE.matcher(grade).matches())
+            throw new InvalidPersonException("Choose one of the sheet's grades.");
         LocalDate gradeFrom = null;
         if (!from.isEmpty()) {
             try {

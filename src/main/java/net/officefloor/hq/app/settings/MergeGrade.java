@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public class MergeGrade {
     public void merge(@PathVariable("sheetId") String sheetId, @RequestBody GradeMergeRequest request,
-            SheetStore sheets, SettingsStore settings, PersonStore people, Audit audit, Rollup rollup,
+            SheetStore sheets, SettingsStore settings, GradeStore grades, PersonStore people, Audit audit, Rollup rollup,
             ObjectResponse<GradeMerged> response) throws InvalidSettingException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String from = request == null || request.from() == null ? "" : request.from().trim();
@@ -37,8 +37,8 @@ public class MergeGrade {
         if (today == null) throw new InvalidSettingException("Load the sheet first.");
         if (!Role.STEWARD.equals(settings.role(sheet, user)))
             throw new InvalidSettingException("Only a steward can merge grades.");
-        if (!GradeStore.GRADES.contains(from) || !GradeStore.GRADES.contains(into))
-            throw new InvalidSettingException("Choose two grades: A, B or C.");
+        if (!grades.exists(sheet, from) || !grades.exists(sheet, into))
+            throw new InvalidSettingException("Choose two of the sheet's grades.");
         if (from.equals(into)) throw new InvalidSettingException("Choose two different grades to merge.");
 
         List<Person> moving = new ArrayList<>();

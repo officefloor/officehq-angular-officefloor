@@ -1,3 +1,4 @@
+import { Grades } from '../grades/grades';
 import { FigPipe } from '../../core/locale';
 import { Component, inject, linkedSignal, signal } from '@angular/core';
 import { errorMessage } from '../../core/session';
@@ -714,6 +715,7 @@ export class SettingsPanel {
   protected readonly reviewThreshold = signal('');
   protected readonly terms = signal('');
   protected readonly grades = GRADES;
+  private readonly sheetGrades = inject(Grades);
   /** The terms typed per grade. */
   protected readonly gradeTerms = signal<Record<string, string>>({});
   /** The grace days typed per grade. */
@@ -1118,8 +1120,8 @@ export class SettingsPanel {
       return;
     }
     const defaultGrade = this.defaultGrade().trim();
-    if (keys.includes('default-grade') && defaultGrade && !(GRADES as readonly string[]).includes(defaultGrade)) {
-      this.settingsError.set('Choose a default grade: A, B or C, or leave it blank for A.');
+    if (keys.includes('default-grade') && defaultGrade && !this.sheetGrades.codes().includes(defaultGrade)) {
+      this.settingsError.set("Choose a default grade from the sheet's grades, or leave it blank for A.");
       return;
     }
     if (keys.includes('grace-days') && graceDays && !DAYS.test(graceDays)) {

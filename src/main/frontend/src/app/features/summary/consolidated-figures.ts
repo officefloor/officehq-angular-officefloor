@@ -1,10 +1,11 @@
+import { Grades } from '../grades/grades';
 import { FigPipe } from '../../core/locale';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { money } from '../claims/claims';
-import { GRADES, People } from '../people/people';
+import { People } from '../people/people';
 import { DueTotals, trimmedSum } from './due-totals';
 
 /** The figures of the sheet's descendants added up, as the server reports them. */
@@ -130,6 +131,7 @@ export class ConsolidatedFigures {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
   private readonly people = inject(People);
+  private readonly grades = inject(Grades);
   private readonly dueTotals = inject(DueTotals);
   protected readonly money = money;
   private seq = 0;
@@ -143,7 +145,9 @@ export class ConsolidatedFigures {
 
   protected readonly byGrade = computed(() => {
     const g = this.tree().grades;
-    return GRADES.map((grade) => ({ grade, cents: g[grade] ? cents(g[grade]) : 0 }));
+    const codes = [...this.grades.codes()];
+    for (const k of Object.keys(g)) if (!codes.includes(k)) codes.push(k);
+    return codes.map((grade) => ({ grade, cents: g[grade] ? cents(g[grade]) : 0 }));
   });
   protected readonly byStatus = computed(() => {
     const st = this.tree().statuses;

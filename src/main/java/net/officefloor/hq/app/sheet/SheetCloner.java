@@ -59,6 +59,8 @@ public class SheetCloner {
                 + " SELECT ?, holiday_date, added_by FROM sheet_holiday WHERE sheet_id = ?", to, from);
         jdbc.update("INSERT INTO sheet_void_reason (sheet_id, reason, added_by)"
                 + " SELECT ?, reason, added_by FROM sheet_void_reason WHERE sheet_id = ? ORDER BY id", to, from);
+        jdbc.update("INSERT INTO sheet_grade (sheet_id, grade, added_by)"
+                + " SELECT ?, grade, added_by FROM sheet_grade WHERE sheet_id = ? ORDER BY id", to, from);
         jdbc.update("INSERT INTO sheet_grade_retired (sheet_id, grade, retired_by)"
                 + " SELECT ?, grade, retired_by FROM sheet_grade_retired WHERE sheet_id = ? ORDER BY id", to, from);
         jdbc.update("INSERT INTO sheet_tag (sheet_id, tag) SELECT ?, tag FROM sheet_tag WHERE sheet_id = ?", to, from);

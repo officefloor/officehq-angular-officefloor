@@ -1,8 +1,9 @@
+import { Grades } from '../grades/grades';
 import { FigPipe } from '../../core/locale';
 import { Component, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
 import { money, toCents } from '../claims/claims';
-import { GRADES, People, gradeOn } from '../people/people';
+import { People, gradeOn } from '../people/people';
 import { Periods } from '../periods/periods';
 import { DueTotals } from './due-totals';
 import { VoidReasons } from '../settings/void-reasons';
@@ -158,13 +159,14 @@ export class SummaryPanel {
   protected readonly voidReasons = inject(VoidReasons);
   private readonly people = inject(People);
   private readonly session = inject(Session);
+  private readonly grades = inject(Grades);
   protected readonly money = money;
 
   protected readonly byGrade = computed(() => {
     const today = this.session.today();
     const totals = this.dueTotals.byPerson();
     const active = this.dueTotals.activeIds();
-    const out = GRADES.map((grade) => ({ grade, count: 0, cents: 0, active: 0 }));
+    const out = this.grades.codes().map((grade) => ({ grade, count: 0, cents: 0, active: 0 }));
     for (const p of this.people.list()) {
       if (p.retiredFrom) continue;
       const row = out.find((r) => r.grade === gradeOn(p, today));

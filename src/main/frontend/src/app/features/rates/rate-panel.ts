@@ -1,7 +1,7 @@
+import { Grades } from '../grades/grades';
 import { FigPipe } from '../../core/locale';
 import { Component, computed, inject, signal } from '@angular/core';
 import { Session, errorMessage } from '../../core/session';
-import { GRADES } from '../people/people';
 import { money } from '../claims/claims';
 import { Rates } from './rates';
 import { RatePreview } from './rate-preview';
@@ -20,7 +20,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
       <form (submit)="submit($event)" aria-label="Set rate">
         <label for="rate-form-grade">Grade</label>
         <select id="rate-form-grade" data-testid="rate-form-grade" (change)="onGrade($event)">
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <option [value]="g" [selected]="g === grade()">{{ g }}</option>
           }
         </select>
@@ -63,7 +63,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
           </tr>
         </thead>
         <tbody>
-          @for (g of grades; track g) {
+          @for (g of grades(); track g) {
             <tr>
               <th scope="row">{{ g }}</th>
               <td [attr.data-testid]="'rate-current-' + g">{{ (current(g)) | fig }}</td>
@@ -83,7 +83,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
             </tr>
           </thead>
           <tbody>
-            @for (g of grades; track g) {
+            @for (g of grades(); track g) {
               <tr>
                 <th scope="row">{{ g }}</th>
                 @for (m of months(); track m) {
@@ -124,7 +124,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
 export class RatePanel {
   protected readonly rates = inject(Rates);
   protected readonly today = inject(Session).today;
-  protected readonly grades = GRADES;
+  protected readonly grades = inject(Grades).codes;
   protected readonly grade = signal<string>('A');
   protected readonly pct = signal('');
   protected readonly from = signal('');

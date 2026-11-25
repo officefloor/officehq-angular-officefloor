@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public class ImportRates {
     public void importRates(@PathVariable("sheetId") String sheetId, @RequestBody RateImportRequest request,
-            SheetStore sheets, RateStore store, Audit audit, Rollup rollup, SettingsStore roles,
+            SheetStore sheets, net.officefloor.hq.app.settings.GradeStore grades, RateStore store, Audit audit, Rollup rollup, SettingsStore roles,
             ObjectResponse<List<Rate>> response) throws InvalidRateException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String text = request == null || request.text() == null ? "" : request.text();
@@ -37,8 +37,10 @@ public class ImportRates {
             String[] f = raw[i].split(",", -1);
             try {
                 if (f.length > 4) throw new InvalidRateException("Give at most grade,rate,from,to.");
-                lines.add(RateInput.of(new RateRequest(f[0], f.length > 1 ? f[1] : "",
-                        f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "", user)));
+                RateInput line = RateInput.of(new RateRequest(f[0], f.length > 1 ? f[1] : "",
+                        f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : "", user));
+                if (!grades.exists(sheet, line.grade())) throw new InvalidRateException("Choose one of the sheet's grades.");
+                lines.add(line);
             } catch (InvalidRateException e) {
                 throw new InvalidRateException("Line " + (i + 1) + ": " + e.getMessage());
             }

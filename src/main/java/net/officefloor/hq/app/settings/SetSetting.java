@@ -53,7 +53,7 @@ public class SetSetting {
     private static final Pattern MONEY = Pattern.compile("\\d{1,9}(\\.\\d{1,2})?");
 
     public void set(@PathVariable("sheetId") String sheetId, @RequestBody SettingRequest request,
-            SheetStore sheets, SettingsStore store, Rollup rollup, Audit audit, ObjectResponse<Settings> response)
+            SheetStore sheets, SettingsStore store, GradeStore grades, Rollup rollup, Audit audit, ObjectResponse<Settings> response)
             throws InvalidSettingException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String key = request == null || request.key() == null ? "" : request.key().trim();
@@ -192,8 +192,8 @@ public class SetSetting {
             store.setProofKinds(sheet, list.isEmpty() ? null : list);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + list);
         } else if ("default-grade".equals(key)) {
-            if (!value.isEmpty() && !GRADES.contains(value))
-                throw new InvalidSettingException("Choose a default grade: A, B or C, or leave it blank for A.");
+            if (!value.isEmpty() && !grades.exists(sheet, value))
+                throw new InvalidSettingException("Choose a default grade from the sheet's grades, or leave it blank for A.");
             store.setDefaultGrade(sheet, value.isEmpty() ? null : value);
             audit.change("SETTING_CHANGED", sheet, user, "key=" + key, "value=" + value);
         } else if ("score-mid".equals(key) || "score-high".equals(key)) {

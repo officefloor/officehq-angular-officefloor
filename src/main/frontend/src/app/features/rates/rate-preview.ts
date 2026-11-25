@@ -1,8 +1,9 @@
+import { Grades } from '../grades/grades';
 import { FigPipe } from '../../core/locale';
 import { Component, effect, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 import { Claims, money } from '../claims/claims';
-import { GRADES, People, gradeOn } from '../people/people';
+import { People, gradeOn } from '../people/people';
 import { Settings } from '../settings/settings';
 import { RateChain, Rates, claimDueCents } from './rates';
 
@@ -18,7 +19,7 @@ const RATE = /^\d+(\.\d{1,2})?$/;
     <form (submit)="submit($event)" aria-label="Preview rate">
       <label for="rate-preview-grade">Grade</label>
       <select id="rate-preview-grade" data-testid="rate-preview-grade" (change)="onGrade($event)" (input)="onGrade($event)">
-        @for (g of grades; track g) {
+        @for (g of grades(); track g) {
           <option [value]="g" [selected]="g === grade()">{{ g }}</option>
         }
       </select>
@@ -49,7 +50,7 @@ export class RatePreview {
   private readonly people = inject(People);
   private readonly claims = inject(Claims);
   private readonly settings = inject(Settings);
-  protected readonly grades = GRADES;
+  protected readonly grades = inject(Grades).codes;
   protected readonly grade = signal<string>('A');
   protected readonly pct = signal('');
   protected readonly error = signal('');

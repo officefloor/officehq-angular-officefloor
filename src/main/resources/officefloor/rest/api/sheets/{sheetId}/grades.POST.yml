@@ -1,0 +1,4 @@
+# POST /api/sheets/{sheetId}/grades: add a grade to the sheet.
+add:
+  class: net.officefloor.hq.app.settings.AddGrade
+  govern: [ transaction ]

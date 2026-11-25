@@ -20,7 +20,7 @@ public class RetireGrade {
         if (settings.viewer(sheet, user)) throw new InvalidSettingException(Role.VIEWER_REFUSED);
         if (settings.archived(sheet)) throw new InvalidSettingException(Role.ARCHIVED_REFUSED);
         if (sheets.today(sheet) == null) throw new InvalidSettingException("Load the sheet first.");
-        if (!GradeStore.GRADES.contains(grade)) throw new InvalidSettingException("Choose a grade: A, B or C.");
+        if (!store.exists(sheet, grade)) throw new InvalidSettingException("Choose one of the sheet's grades.");
         if (!store.retire(sheet, grade, user)) throw new InvalidSettingException("Grade " + grade + " is already retired.");
         audit.change("GRADE_RETIRED", sheet, user, "grade=" + grade);
         response.send(store.list(sheet));

@@ -9,7 +9,6 @@ import java.util.regex.Pattern;
  *  beginning of time) and user. */
 public record RateInput(String grade, long bp, LocalDate from, LocalDate to, String user) {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern RATE = Pattern.compile("\\d{1,7}(\\.\\d{1,2})?");
 
     public static RateInput of(RateRequest request) throws InvalidRateException {
@@ -19,7 +18,8 @@ public record RateInput(String grade, long bp, LocalDate from, LocalDate to, Str
         String toText = request == null || request.to() == null ? "" : request.to().trim();
         String user = request == null || request.user() == null ? "" : request.user().trim();
         if (user.isEmpty()) throw new InvalidRateException("Sign in first.");
-        if (!GRADES.contains(grade)) throw new InvalidRateException("Choose a grade: A, B or C.");
+        if (!net.officefloor.hq.app.settings.GradeStore.CODE.matcher(grade).matches())
+            throw new InvalidRateException("Choose one of the sheet's grades.");
         if (rate.isEmpty()) throw new InvalidRateException("Enter a rate.");
         if (!RATE.matcher(rate).matches())
             throw new InvalidRateException("Enter a rate of 0.00 or more, with up to two decimals.");

@@ -3,12 +3,7 @@ import { Component, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session, errorMessage } from '../../core/session';
 import { People } from '../people/people';
-
-/** A grade of the sheet and whether it is retired. */
-interface Grade {
-  grade: string;
-  retired: boolean;
-}
+import { GradeRow as Grade, Grades } from '../grades/grades';
 
 /** The sheet's grades, each shown retired or not, with a select and a button to retire one. A retired
  *  grade cannot be chosen for a new person or in an edit; people already on it keep it. */
@@ -17,6 +12,11 @@ interface Grade {
   template: `
     <section aria-labelledby="grades-heading">
       <h2 id="grades-heading">Grades</h2>
+      <form (submit)="add($event)" aria-label="Add a grade">
+        <label for="grade-add-code">New grade (one to three capital letters)</label>
+        <input id="grade-add-code" data-testid="grade-add-code" [value]="code()" (input)="onCode($event)" />
+        <button type="submit" data-testid="grade-add" [disabled]="busy()">Add grade</button>
+      </form>
       <form (submit)="retire($event)" aria-label="Retire a grade">
         <label for="grade-retire-select">Grade</label>
         <select id="grade-retire-select" data-testid="grade-retire-select" (change)="onSelect($event)">
@@ -66,9 +66,10 @@ interface Grade {
 export class GradePanel {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
-  private seq = 0;
+  private readonly store = inject(Grades);
 
-  protected readonly grades = signal<Grade[]>([]);
+  protected readonly grades = this.store.list;
+  protected readonly code = signal('');
   protected readonly chosen = signal('A');
   protected readonly error = signal('');
   protected readonly busy = signal(false);
@@ -80,27 +81,29 @@ export class GradePanel {
 
   constructor() {
     effect(() => {
-      const id = this.session.sheetId();
+      this.session.sheetId();
       this.session.loads();
-      this.grades.set([]);
       this.error.set('');
       this.merged.set(null);
-      void this.reload(id);
     });
   }
 
-  private url(sheet: string): string {
-    return `/api/sheets/${encodeURIComponent(sheet)}/grades`;
+  protected onCode(e: Event): void {
+    this.code.set((e.target as HTMLInputElement).value);
+    this.error.set('');
   }
 
-  private async reload(sheet: string | null): Promise<void> {
-    const seq = ++this.seq;
-    if (!sheet) return;
+  protected async add(e: Event): Promise<void> {
+    e.preventDefault();
+    if (this.busy()) return;
+    this.error.set('');
+    this.busy.set(true);
     try {
-      const list = await firstValueFrom(this.http.get<Grade[]>(this.url(sheet)));
-      if (seq === this.seq && this.session.sheetId() === sheet) this.grades.set(list);
-    } catch {
-      /* stays as it was; the next load tries again */
+      await this.store.add(this.code());
+    } catch (err) {
+      this.error.set(errorMessage(err, 'Could not add the grade.'));
+    } finally {
+      this.busy.set(false);
     }
   }
 
@@ -116,12 +119,11 @@ export class GradePanel {
     const sheet = this.session.sheetId();
     if (!sheet) return;
     this.busy.set(true);
-    const seq = ++this.seq;
     try {
       const list = await firstValueFrom(
-        this.http.post<Grade[]>(`${this.url(sheet)}/retire`, { grade: this.chosen(), user: this.session.user() ?? '' }),
+        this.http.post<Grade[]>(`${this.store.url(sheet)}/retire`, { grade: this.chosen(), user: this.session.user() ?? '' }),
       );
-      if (seq === this.seq && this.session.sheetId() === sheet) this.grades.set(list);
+      this.store.set(sheet, list);
     } catch (err) {
       this.error.set(errorMessage(err, 'Could not retire the grade.'));
     } finally {

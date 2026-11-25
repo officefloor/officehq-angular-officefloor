@@ -4,7 +4,9 @@ import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 
-export type Grade = 'A' | 'B' | 'C';
+/** A grade code: A, B, C or one added on the sheet (one to three capital letters). */
+export type Grade = string;
+/** The grades every sheet starts with; the sheet's own list is in {@link Grades}. */
 export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
 
 /** A grade recorded for a person from a date (yyyy-mm-dd); null for the first grade they were

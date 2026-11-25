@@ -384,6 +384,10 @@ public class PersonStore {
     /** Refuse a retired grade chosen for a new person ({@code current} null) or in an edit; an edit
      *  leaving the grade as the row showed it, with no from-date, is not a choice of it. */
     public void checkGrade(String sheetId, Person current, PersonInput in) throws InvalidPersonException {
+        Integer known = jdbc.queryForObject("SELECT COUNT(*) FROM sheet_grade WHERE sheet_id = ? AND grade = ?",
+                Integer.class, sheetId, in.grade());
+        if (!net.officefloor.hq.app.settings.GradeStore.GRADES.contains(in.grade()) && (known == null || known == 0))
+            throw new InvalidPersonException("Choose one of the sheet's grades.");
         if (current != null && in.gradeFrom() == null && in.grade().equals(current.grade())) return;
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM sheet_grade_retired WHERE sheet_id = ? AND grade = ?",
                 Integer.class, sheetId, in.grade());
