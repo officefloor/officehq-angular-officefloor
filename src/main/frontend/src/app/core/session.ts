@@ -18,6 +18,8 @@ export interface Claim {
   due: string;
   /** DRAFT when added; only OPEN and SETTLED claims count toward claimed, due-total and the totals. */
   status: ClaimStatus;
+  /** Given when the claim is opened (1, 2, ... per sheet); null for a draft or a voided claim. */
+  number: number | null;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';

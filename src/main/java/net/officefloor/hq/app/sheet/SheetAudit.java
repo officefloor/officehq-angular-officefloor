@@ -37,24 +37,30 @@ public class SheetAudit {
         record("CLAIM_ADDED", sheetId, user, claimFields(person, amount, date));
     }
 
-    public void claimEdited(String sheetId, String user, String person, BigDecimal amount, LocalDate date) {
-        record("CLAIM_EDITED", sheetId, user, claimFields(person, amount, date));
+    public void claimEdited(String sheetId, String user, String person, BigDecimal amount, LocalDate date,
+            Integer number) {
+        record("CLAIM_EDITED", sheetId, user, claimFields(person, amount, date) + numberField(number));
     }
 
-    /** CLAIM_OPENED, CLAIM_SETTLED or CLAIM_VOIDED, as the claim moves to that status. */
+    /** CLAIM_OPENED, CLAIM_SETTLED or CLAIM_VOIDED, as the claim moves to that status; number is the claim's (when voided: the one it had). */
     public void claimStatus(String sheetId, String user, ClaimStatus status, String person, BigDecimal amount,
-            LocalDate date) {
+            LocalDate date, Integer number) {
         String event = switch (status) {
             case OPEN -> "CLAIM_OPENED";
             case SETTLED -> "CLAIM_SETTLED";
             case VOID -> "CLAIM_VOIDED";
             case DRAFT -> throw new IllegalArgumentException("A claim never moves back to DRAFT");
         };
-        record(event, sheetId, user, claimFields(person, amount, date));
+        record(event, sheetId, user, claimFields(person, amount, date) + numberField(number));
     }
 
     private static String claimFields(String person, BigDecimal amount, LocalDate date) {
         return "person=" + person + " amount=" + amount.setScale(2).toPlainString() + " date=" + date;
+    }
+
+    /** " number=<n>" at the end of a line about a claim that has (or, when voided, had) a number. */
+    private static String numberField(Integer number) {
+        return number == null ? "" : " number=" + number;
     }
 
     private void record(String event, String sheetId, String user, String fields) {

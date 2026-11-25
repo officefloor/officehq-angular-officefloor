@@ -97,7 +97,7 @@ public class SheetRepository {
                 }, sheetId);
         Map<Long, List<Claim>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
-        jdbc.query("SELECT id, person_id, amount, claim_date, note, status FROM claim WHERE sheet_id = ? ORDER BY id DESC",
+        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number FROM claim WHERE sheet_id = ? ORDER BY id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
@@ -105,7 +105,8 @@ public class SheetRepository {
                     ClaimStatus status = ClaimStatus.valueOf(rs.getString("status"));
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
                             amount.toPlainString(), rs.getDate("claim_date").toLocalDate().toString(),
-                            rs.getString("note"), due(amount, rate), status.name()));
+                            rs.getString("note"), due(amount, rate), status.name(),
+                            (Integer) rs.getObject("number")));
                     if (status.counts()) {
                         claimed.merge(pid, amount, BigDecimal::add);
                     }
@@ -155,10 +156,11 @@ public class SheetRepository {
     /** A claim of the sheet as stored, with its person's name. */
     public StoredClaim claim(String sheetId, long claimId) {
         return jdbc.queryForObject(
-                "SELECT p.name, c.amount, c.claim_date, c.status FROM claim c JOIN person p ON p.id = c.person_id"
+                "SELECT p.name, c.amount, c.claim_date, c.status, c.number FROM claim c JOIN person p ON p.id = c.person_id"
                         + " WHERE c.id = ? AND c.sheet_id = ?",
                 (rs, n) -> new StoredClaim(rs.getString("name"), rs.getBigDecimal("amount").setScale(2),
-                        rs.getDate("claim_date").toLocalDate(), ClaimStatus.valueOf(rs.getString("status"))),
+                        rs.getDate("claim_date").toLocalDate(), ClaimStatus.valueOf(rs.getString("status")),
+                        (Integer) rs.getObject("number")),
                 claimId, sheetId);
     }
 
@@ -176,6 +178,23 @@ public class SheetRepository {
         args.addAll(from);
         return jdbc.update("UPDATE claim SET status = ? WHERE id = ? AND sheet_id = ? AND status IN (" + in + ")",
                 args.toArray()) == 1;
+    }
+
+    /**
+     * Give a just-opened claim of the sheet the sheet's next number. The counter is taken and bumped in one
+     * statement (and its row stays locked until the transaction ends), so two claims opened at once get
+     * different numbers, with no gaps.
+     */
+    public int numberClaim(String sheetId, long claimId) {
+        Integer number = jdbc.queryForObject("SELECT last_claim_number FROM FINAL TABLE"
+                + " (UPDATE sheet SET last_claim_number = last_claim_number + 1 WHERE id = ?)", Integer.class, sheetId);
+        jdbc.update("UPDATE claim SET number = ? WHERE id = ? AND sheet_id = ?", number, claimId, sheetId);
+        return number;
+    }
+
+    /** Clear the number of a claim of the sheet (when voided); the number is never given again. */
+    public void clearClaimNumber(String sheetId, long claimId) {
+        jdbc.update("UPDATE claim SET number = NULL WHERE id = ? AND sheet_id = ?", claimId, sheetId);
     }
 
     /** Change a claim of the sheet; false when the sheet has no such claim. */

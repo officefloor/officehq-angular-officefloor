@@ -21,7 +21,13 @@ public class ApplyClaimStatus {
             throw new InvalidClaimStatusException(refusal(current, status), true);
         }
         StoredClaim claim = repository.claim(id, cid);
-        audit.claimStatus(id, user, status, claim.person(), claim.amount(), claim.date());
+        Integer number = claim.number();
+        if (status == ClaimStatus.OPEN) {
+            number = repository.numberClaim(id, cid);
+        } else if (status == ClaimStatus.VOID && number != null) {
+            repository.clearClaimNumber(id, cid); // the audit still carries the number it had
+        }
+        audit.claimStatus(id, user, status, claim.person(), claim.amount(), claim.date(), number);
         sheet.set(repository.find(id));
     }
 

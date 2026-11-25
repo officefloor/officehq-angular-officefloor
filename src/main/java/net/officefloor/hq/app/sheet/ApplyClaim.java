@@ -18,7 +18,8 @@ public class ApplyClaim {
         if (today == null || cid < 0 || !repository.updateClaim(id, cid, claim.amount(), date, claim.note())) {
             throw new ClaimNotFoundException("No such claim on this sheet");
         }
-        audit.claimEdited(id, user, repository.claimPersonName(id, cid), claim.amount(), date);
+        audit.claimEdited(id, user, repository.claimPersonName(id, cid), claim.amount(), date,
+                repository.claim(id, cid).number());
         sheet.set(repository.find(id));
     }
 }
