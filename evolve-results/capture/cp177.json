@@ -1,0 +1,64 @@
+{
+  "checkpoint": 177,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp177_proof-kinds",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A proof has a kind, receipt or photo, chosen when it is added (receipt when none is chosen);\nCLAIM_PROOF_ADDED gains kind=<kind> at its end when a kind was chosen, and the claim shows a count\nper kind beside the total. The sheet gains proof kinds (settings, a comma separated list of kinds, not dated;\nSETTING_CHANGED key=proof-kinds value=<list>): while set, a claim above the proof threshold needs\nat least one proof of each listed kind before it can be settled or approved.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA proof has a kind, receipt or photo, chosen when it is added (receipt when none is chosen);\nCLAIM_PROOF_ADDED gains kind=<kind> at its end when a kind was chosen, and the claim shows a count\nper kind beside the total. The sheet gains proof kinds (settings, a comma separated list of kinds, not dated;\nSETTING_CHANGED key=proof-kinds value=<list>): while set, a claim above the proof threshold needs\nat least one proof of each listed kind before it can be settled or approved.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "d8d64f165cd26b20016b9c8b46a63caed667aa22",
+  "reset_sha": "",
+  "preagent_sha": "ebd50b2e8995b515c9b544e79d2ae66a9325b7bc",
+  "prev_sha": "ebd50b2e8995b515c9b544e79d2ae66a9325b7bc",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1710336000000001,
+    "input_tokens": 52,
+    "output_tokens": 15555,
+    "cache_read_tokens": 1401508,
+    "cache_creation_tokens": 72428,
+    "num_turns": 26,
+    "duration_ms": 308200,
+    "duration_api_ms": 130228,
+    "model": "claude-opus-5-5",
+    "session_id": "1b114ab9-d546-4236-bcba-b49e4716a0fb",
+    "stop_reason": "success",
+    "result_text": "Proof kinds are in, and `bin/e2e` passes all 4 tests in the spec.\n\n**What it does now**\n- **Choosing a kind:** each claim row has a proof-kind dropdown (`claim-proof-kind`) next to \"Add proof\", with the options receipt and photo. If nothing is chosen, the proof counts as a receipt and the audit line has no `kind=` field. If a kind is chosen, `kind=<kind>` goes at the end of `CLAIM_PROOF_ADDED`. The server rejects any kind other than receipt or photo. After a proof is added, the dropdown goes back to \"none chosen\".\n- **Counts:** the claim row shows `claim-proofs-receipt` and `claim-proofs-photo` beside the existing total, `claim-proofs`.\n- **The `proof-kinds` setting:** a comma-separated list of receipt and photo, not dated, and blank means none. Saving it writes `SETTING_CHANGED key=proof-kinds value=<list>`. It is checked when the form is submitted and again on the server. Repeated kinds are dropped, so the list is stored and shown in a clean form.\n- **Settling and approving:** while the setting is set, a claim above the proof threshold needs at least one proof of each listed kind before it can be settled or approved. When it is blank, the old rule applies: any one proof is enough.\n\n**How it's stored**\n- A new migration, `V94__proof_kinds.sql`, adds `claim.photo_proofs` and `sheet.proof_kinds`. The receipt count isn't stored; it is the total minus the photos.\n- The claim and settings records each gain one field at the end. Sheet cloning and the per-person claim copy in `PersonStore` now copy the new columns too.\n- Claims that already exist count all their proofs as receipts, because the new photo column starts at 0.\n\nThe main edits are in `AddProof.java`, the proof check in `ClaimStatusChanger.java`, `SetSetting.java` / `SettingsStore.java`, and on the front end in `person-claims.ts` and `settings-panel.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1710336000000001,
+        "num_turns": 26,
+        "duration_ms": 308200,
+        "duration_api_ms": 130228,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp177.agent.jsonl",
+  "agent_diff_file": "cp177.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
