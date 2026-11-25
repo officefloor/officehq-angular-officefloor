@@ -4,11 +4,12 @@ import java.time.LocalDate;
 import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.web.bind.annotation.PathVariable;
+import net.officefloor.web.HttpHeaderParameter;
 
 /** Adds the validated claim to a person of the sheet (a blank date takes the sheet's today) and publishes the sheet. */
 public class BuildClaim {
     public void build(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
-            @Val ValidClaim claim, SheetRepository repository, Out<Sheet> sheet)
+            @Val ValidClaim claim, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository, Out<Sheet> sheet)
             throws InvalidSheetIdException, PersonNotFoundException {
         String id = SheetIds.valid(sheetId);
         long pid = Ids.parse(personId);
@@ -16,7 +17,9 @@ public class BuildClaim {
         if (today == null || pid < 0 || !repository.personExists(id, pid)) {
             throw new PersonNotFoundException("No such person on this sheet");
         }
-        repository.addClaim(id, pid, claim.amount(), claim.date() == null ? today : claim.date(), claim.note());
+        LocalDate date = claim.date() == null ? today : claim.date();
+        repository.addClaim(id, pid, claim.amount(), date, claim.note());
+        audit.claimAdded(id, user, repository.personName(id, pid), claim.amount(), date);
         sheet.set(repository.find(id));
     }
 }

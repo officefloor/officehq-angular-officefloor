@@ -78,6 +78,19 @@ public class SheetRepository {
         return n != null && n > 0;
     }
 
+    /** The name of a person of the sheet. */
+    public String personName(String sheetId, long personId) {
+        return jdbc.queryForObject("SELECT name FROM person WHERE id = ? AND sheet_id = ?", String.class,
+                personId, sheetId);
+    }
+
+    /** The name of the person a claim of the sheet belongs to. */
+    public String claimPersonName(String sheetId, long claimId) {
+        return jdbc.queryForObject(
+                "SELECT p.name FROM claim c JOIN person p ON p.id = c.person_id WHERE c.id = ? AND c.sheet_id = ?",
+                String.class, claimId, sheetId);
+    }
+
     public void addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note) {
         jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note) VALUES (?, ?, ?, ?, ?)",
                 sheetId, personId, amount, Date.valueOf(date), note);

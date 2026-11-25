@@ -95,7 +95,7 @@ export class Session {
     const sheet = this.requireSheet();
     checkPerson(name, grade);
     await this.putSheet(
-      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people`, { name, grade }),
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people`, { name, grade }, this.byUser()),
       'The person could not be added.',
     );
   }
@@ -105,7 +105,7 @@ export class Session {
     const sheet = this.requireSheet();
     checkPerson(name, grade);
     await this.putSheet(
-      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade }),
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade }, this.byUser()),
       'The person could not be saved.',
     );
   }
@@ -115,7 +115,7 @@ export class Session {
     const sheet = this.requireSheet();
     const body = checkClaim(claim);
     await this.putSheet(
-      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/claims`, body),
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${personId}/claims`, body, this.byUser()),
       'The claim could not be added.',
     );
   }
@@ -125,9 +125,14 @@ export class Session {
     const sheet = this.requireSheet();
     const body = checkClaim(claim);
     await this.putSheet(
-      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}`, body),
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}`, body, this.byUser()),
       'The claim could not be saved.',
     );
+  }
+
+  /** Request options naming the signed-in user, who is recorded as making the change. */
+  private byUser(): { headers: Record<string, string> } {
+    return { headers: { 'X-User': this.user() ?? '' } };
   }
 
   private requireSheet(): Sheet {

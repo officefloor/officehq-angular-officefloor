@@ -4,11 +4,12 @@ import net.officefloor.plugin.variable.Out;
 import net.officefloor.plugin.variable.Val;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.web.bind.annotation.PathVariable;
+import net.officefloor.web.HttpHeaderParameter;
 
 /** Stores the validated name and grade on an existing person of the sheet and publishes the sheet. */
 public class ApplyPerson {
     public void apply(@PathVariable("sheetId") String sheetId, @PathVariable("personId") String personId,
-            @Val PersonRequest person, SheetRepository repository, Out<Sheet> sheet)
+            @Val PersonRequest person, @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository, Out<Sheet> sheet)
             throws InvalidSheetIdException, PersonNotFoundException, InvalidPersonException {
         String id = SheetIds.valid(sheetId);
         long pid;
@@ -29,6 +30,7 @@ public class ApplyPerson {
         if (!updated) {
             throw new PersonNotFoundException("No such person on this sheet");
         }
+        audit.personEdited(id, user, person.name(), person.grade());
         sheet.set(repository.find(id));
     }
 }
