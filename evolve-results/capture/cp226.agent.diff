@@ -1,0 +1,435 @@
+diff --git a/src/main/frontend/src/app/core/as-of.interceptor.ts b/src/main/frontend/src/app/core/as-of.interceptor.ts
+index 319f2be3..ec158fcd 100644
+--- a/src/main/frontend/src/app/core/as-of.interceptor.ts
++++ b/src/main/frontend/src/app/core/as-of.interceptor.ts
+@@ -1,4 +1,4 @@
+-import { HttpErrorResponse, HttpInterceptorFn, HttpParams } from '@angular/common/http';
++import { HttpErrorResponse, HttpHandlerFn, HttpInterceptorFn, HttpParams, HttpRequest } from '@angular/common/http';
+ import { inject } from '@angular/core';
+ import { throwError } from 'rxjs';
+ import { Session } from './session';
+@@ -20,8 +20,10 @@ function isRead(method: string, url: string): boolean {
+  * action shows for any refusal.
+  */
+ export const asOfInterceptor: HttpInterceptorFn = (req, next) => {
+-  const asOf = inject(Session).asOf();
+-  if (!asOf || !req.url.startsWith('/api/')) return next(req);
++  const session = inject(Session);
++  const asOf = session.asOf();
++  if (!asOf) return previewRead(req, next, session.preview());
++  if (!req.url.startsWith('/api/')) return next(req);
+   const path = req.url.split('?')[0];
+   if (!isRead(req.method, path)) {
+     return throwError(() => new HttpErrorResponse({
+@@ -35,3 +37,10 @@ export const asOfInterceptor: HttpInterceptorFn = (req, next) => {
+   const params: HttpParams = req.params.set('asOf', asOf);
+   return next(req.clone({ params }));
+ };
++
++/** While this user previews a date, every read of a sheet asks for its figures as if the sheet's today
++ *  were that date (`preview`); changes go through as they are, by the sheet's real today. */
++function previewRead(req: HttpRequest<unknown>, next: HttpHandlerFn, preview: string | null) {
++  if (!preview || req.method !== 'GET' || !req.url.startsWith('/api/sheets/')) return next(req);
++  return next(req.clone({ params: req.params.set('preview', preview) }));
++}
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index 84abd8cb..21ab477f 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -13,9 +13,14 @@ export class Session {
+   readonly sheetToday = signal<string | null>(null);
+   /** The as-of date this user's screen shows the sheet as of (yyyy-mm-dd); null for the sheet as it is. */
+   readonly asOf = signal<string | null>(null);
+-  /** The date every figure goes by (yyyy-mm-dd): the as-of date while one is set, else the sheet's
+-   *  today — never the real clock. */
+-  readonly today = computed(() => this.asOf() ?? this.sheetToday());
++  /** The preview date this user's screen works every figure out as of (yyyy-mm-dd), over the sheet's
++   *  current records; null for none. Changes still go by the sheet's real today. */
++  readonly preview = signal<string | null>(null);
++  /** The date every figure goes by (yyyy-mm-dd): the as-of date while one is set, else the preview
++   *  date while one is set, else the sheet's today — never the real clock. */
++  readonly today = computed(() => this.asOf() ?? this.preview() ?? this.sheetToday());
++  /** The sheet's today as changes go by it (the as-of date while one is set): never the preview date. */
++  readonly realToday = computed(() => this.asOf() ?? this.sheetToday());
+   /** Whether the active sheet is archived: everything stays visible and every change is refused. */
+   readonly archived = signal(false);
+   /** Bumped on every sheet load, so per-sheet data is re-read even when the same id is loaded. */
+@@ -67,6 +72,20 @@ export class Session {
+     }
+   }
+ 
++  /** Preview every figure as if the sheet's today were a date (null: clear it); every panel re-reads. */
++  async setPreview(date: string | null): Promise<void> {
++    const id = this.sheetId();
++    const was = this.preview();
++    this.preview.set(date);
++    if (!id) return;
++    try {
++      await this.loadSheet(id);
++    } catch (e) {
++      this.preview.set(was);
++      throw e;
++    }
++  }
++
+   /** Archive the active sheet (a steward only). */
+   async archive(): Promise<void> {
+     const id = this.sheetId();
+diff --git a/src/main/frontend/src/app/features/claims/person-claims.ts b/src/main/frontend/src/app/features/claims/person-claims.ts
+index 1c073e81..20c5e210 100644
+--- a/src/main/frontend/src/app/features/claims/person-claims.ts
++++ b/src/main/frontend/src/app/features/claims/person-claims.ts
+@@ -1181,7 +1181,7 @@ export class PersonClaims {
+     });
+     // A changed today releases every lock on the sheet, so an editor open here closes.
+     effect(() => {
+-      const today = this.session.today();
++      const today = this.session.realToday();
+       untracked(() => {
+         if (this.seenToday !== undefined && this.seenToday !== today && this.editing() !== null && this.lockPending === null) {
+           this.reset();
+diff --git a/src/main/frontend/src/app/features/home/home.ts b/src/main/frontend/src/app/features/home/home.ts
+index 21485b51..7f94cad3 100644
+--- a/src/main/frontend/src/app/features/home/home.ts
++++ b/src/main/frontend/src/app/features/home/home.ts
+@@ -4,6 +4,7 @@ import { Session } from '../../core/session';
+ import { SheetPicker } from '../session/sheet-picker';
+ import { SheetToday } from '../session/sheet-today';
+ import { AsOf } from '../session/as-of';
++import { PreviewDate } from '../session/preview-date';
+ import { SignIn } from '../session/sign-in';
+ import { LocalePicker } from '../session/locale-picker';
+ import { PeopleList } from '../people/people-list';
+@@ -29,7 +30,7 @@ import { DuplicateClaims } from '../claims/duplicate-claims';
+ // The one screen: sign in by name, then choose a sheet by id.
+ @Component({
+   selector: 'app-home',
+-  imports: [LocalePicker, SheetHeader, StewardDashboard, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, GradePanel, TemplatePanel, PoolPanel, CrewPanel, NotePanel, PeopleList, DuplicateClaims, SummaryPanel, SheetCompare, AuditPanel, ActivityPanel],
++  imports: [LocalePicker, SheetHeader, StewardDashboard, ConsolidatedFigures, TreeSearch, SignIn, SheetPicker, SheetToday, AsOf, PreviewDate, RatePanel, PeriodPanel, SettingsPanel, HolidayPanel, VoidReasonPanel, GradePanel, TemplatePanel, PoolPanel, CrewPanel, NotePanel, PeopleList, DuplicateClaims, SummaryPanel, SheetCompare, AuditPanel, ActivityPanel],
+   template: `
+     <app-sheet-header />
+     <app-steward-dashboard />
+@@ -42,6 +43,7 @@ import { DuplicateClaims } from '../claims/duplicate-claims';
+         <app-consolidated-figures />
+         <app-tree-search />
+         <app-as-of />
++        <app-preview-date />
+         <app-rate-panel />
+         <app-period-panel />
+         <app-settings-panel />
+diff --git a/src/main/frontend/src/app/features/session/preview-date.ts b/src/main/frontend/src/app/features/session/preview-date.ts
+new file mode 100644
+index 00000000..ec21b62c
+--- /dev/null
++++ b/src/main/frontend/src/app/features/session/preview-date.ts
+@@ -0,0 +1,58 @@
++import { Component, inject, signal } from '@angular/core';
++import { Session, errorMessage } from '../../core/session';
++
++/** This user's preview date: every figure on their screen is shown as if the sheet's today were that
++ *  date, over the sheet's current records; changes still go by the sheet's real today. */
++@Component({
++  selector: 'app-preview-date',
++  template: `
++    <form (submit)="set($event)" aria-label="Preview the figures on a date">
++      <label for="preview-date">Preview date</label>
++      <input id="preview-date" type="date" data-testid="preview-date" [value]="date()" (input)="onInput($event)" />
++      <button type="submit" data-testid="preview-set" [disabled]="busy()">Set preview</button>
++      <button type="button" data-testid="preview-clear" [disabled]="busy()" (click)="clear()">Clear preview</button>
++    </form>
++    <p>Previewing: <strong data-testid="sheet-preview">{{ session.preview() ?? '' }}</strong></p>
++    @if (error()) {
++      <p role="alert" data-testid="preview-error">{{ error() }}</p>
++    }
++  `,
++})
++export class PreviewDate {
++  protected readonly session = inject(Session);
++  protected readonly date = signal('');
++  protected readonly error = signal('');
++  protected readonly busy = signal(false);
++
++  protected onInput(e: Event): void {
++    this.date.set((e.target as HTMLInputElement).value);
++    this.error.set('');
++  }
++
++  protected async set(e: Event): Promise<void> {
++    e.preventDefault();
++    const date = this.date().trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
++      this.error.set('Enter a date as yyyy-mm-dd.');
++      return;
++    }
++    await this.apply(date);
++  }
++
++  protected async clear(): Promise<void> {
++    await this.apply(null);
++  }
++
++  private async apply(date: string | null): Promise<void> {
++    if (this.busy()) return;
++    this.error.set('');
++    this.busy.set(true);
++    try {
++      await this.session.setPreview(date);
++    } catch (err) {
++      this.error.set(errorMessage(err, 'Could not preview that date.'));
++    } finally {
++      this.busy.set(false);
++    }
++  }
++}
+diff --git a/src/main/frontend/src/app/features/session/sheet-today.ts b/src/main/frontend/src/app/features/session/sheet-today.ts
+index f19929a4..ad431755 100644
+--- a/src/main/frontend/src/app/features/session/sheet-today.ts
++++ b/src/main/frontend/src/app/features/session/sheet-today.ts
+@@ -7,7 +7,7 @@ import { Settings } from '../settings/settings';
+ @Component({
+   selector: 'app-sheet-today',
+   template: `
+-    <p>Today: <strong data-testid="sheet-today">{{ session.today() ?? '' }}</strong></p>
++    <p>Today: <strong data-testid="sheet-today">{{ session.realToday() ?? '' }}</strong></p>
+     <form (submit)="submit($event)" aria-label="Change the sheet's today">
+       <label for="sheet-today-input">Sheet today</label>
+       <input
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index bb0add3a..3eb65028 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -129,7 +129,7 @@ public class ClaimStore {
+     /** The sheet's today. */
+     public java.time.LocalDate today(String sheetId) {
+         List<Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId);
+-        return found.isEmpty() ? null : found.get(0).toLocalDate();
++        return found.isEmpty() ? null : net.officefloor.hq.app.preview.PreviewDate.or(found.get(0).toLocalDate());
+     }
+ 
+     /** The user name of the person's approver; null when they have none. */
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index 559bb07e..ab83cac3 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -223,7 +223,7 @@ public class PersonStore {
+     /** The sheet's today (yyyy-mm-dd); null when the sheet was never loaded. */
+     private String today(String sheetId) {
+         List<java.sql.Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", java.sql.Date.class, sheetId);
+-        return found.isEmpty() || found.get(0) == null ? null : found.get(0).toLocalDate().toString();
++        return found.isEmpty() || found.get(0) == null ? null : net.officefloor.hq.app.preview.PreviewDate.or(found.get(0).toLocalDate()).toString();
+     }
+ 
+     private Person complete(String sheetId, Person p) {
+diff --git a/src/main/java/net/officefloor/hq/app/plan/PlanStore.java b/src/main/java/net/officefloor/hq/app/plan/PlanStore.java
+index a8d73bcc..7ea55db9 100644
+--- a/src/main/java/net/officefloor/hq/app/plan/PlanStore.java
++++ b/src/main/java/net/officefloor/hq/app/plan/PlanStore.java
+@@ -24,7 +24,7 @@ public class PlanStore {
+     /** The sheet's plans, in the order they were added. */
+     public List<Plan> list(String sheetId) {
+         List<Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, sheetId);
+-        LocalDate today = found.isEmpty() ? null : found.get(0).toLocalDate();
++        LocalDate today = found.isEmpty() ? null : net.officefloor.hq.app.preview.PreviewDate.or(found.get(0).toLocalDate());
+         List<Plan> plans = jdbc.query(SELECT + " WHERE p.sheet_id = ? ORDER BY p.id",
+                 (rs, i) -> new Plan(rs.getLong(1), rs.getLong(2), Claim.money(rs.getLong(3)),
+                         rs.getDate(4).toLocalDate().toString(), (Integer) rs.getObject(5, Integer.class),
+diff --git a/src/main/java/net/officefloor/hq/app/pool/PoolStore.java b/src/main/java/net/officefloor/hq/app/pool/PoolStore.java
+index 22bc5321..c00c28b5 100644
+--- a/src/main/java/net/officefloor/hq/app/pool/PoolStore.java
++++ b/src/main/java/net/officefloor/hq/app/pool/PoolStore.java
+@@ -63,7 +63,7 @@ public class PoolStore {
+     public List<Pool> list(String sheetId, java.time.LocalDate on, BigDecimal sheetPot) {
+         List<java.time.LocalDate> todays = jdbc.query("SELECT today FROM sheet WHERE id = ?",
+                 (rs, i) -> rs.getObject(1, java.time.LocalDate.class), sheetId);
+-        java.time.LocalDate today = on != null ? on : todays.isEmpty() ? null : todays.get(0);
++        java.time.LocalDate today = on != null ? on : todays.isEmpty() ? null : net.officefloor.hq.app.preview.PreviewDate.or(todays.get(0));
+         return compute(data(sheetId), today, sheetPot, held(sheetId, today));
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/preview/PreviewDate.java b/src/main/java/net/officefloor/hq/app/preview/PreviewDate.java
+new file mode 100644
+index 00000000..b50af010
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/preview/PreviewDate.java
+@@ -0,0 +1,44 @@
++package net.officefloor.hq.app.preview;
++
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++
++/**
++ * A user's preview date: while their screen reads the sheet with one set, every figure is worked out
++ * as if the sheet's today were that date, over the sheet's current records. It applies to reads
++ * (GET) only and only for the request in hand — every change goes by the sheet's real today.
++ */
++public final class PreviewDate {
++
++    private static final ThreadLocal<LocalDate> CURRENT = new ThreadLocal<>();
++
++    private PreviewDate() {
++    }
++
++    /** The preview date standing in for the sheet's today in this read; null for none. */
++    public static LocalDate get() {
++        return CURRENT.get();
++    }
++
++    /** The sheet's today as this request sees it: the preview date while one is set, else {@code today}
++     *  (null stays null: a sheet never loaded has no today, previewed or not). */
++    public static LocalDate or(LocalDate today) {
++        LocalDate p = CURRENT.get();
++        return p != null && today != null ? p : today;
++    }
++
++    static void set(LocalDate date) {
++        if (date == null) CURRENT.remove();
++        else CURRENT.set(date);
++    }
++
++    /** The preview date a screen asked for (yyyy-mm-dd); null when none (or not a date). */
++    static LocalDate param(String raw) {
++        if (raw == null || raw.isBlank()) return null;
++        try {
++            return LocalDate.parse(raw.trim());
++        } catch (DateTimeParseException e) {
++            return null;
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/preview/PreviewDateFilter.java b/src/main/java/net/officefloor/hq/app/preview/PreviewDateFilter.java
+new file mode 100644
+index 00000000..79182ca8
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/preview/PreviewDateFilter.java
+@@ -0,0 +1,33 @@
++package net.officefloor.hq.app.preview;
++
++import jakarta.servlet.FilterChain;
++import jakarta.servlet.ServletException;
++import jakarta.servlet.http.HttpServletRequest;
++import jakarta.servlet.http.HttpServletResponse;
++import java.io.IOException;
++import java.time.LocalDate;
++import org.springframework.core.Ordered;
++import org.springframework.core.annotation.Order;
++import org.springframework.stereotype.Component;
++import org.springframework.web.filter.OncePerRequestFilter;
++
++/** Reads a sheet ({@code GET /api/sheets/...}) with the {@code preview} date its screen asked for,
++ *  standing in for the sheet's today in every figure; a change never carries one. */
++@Component
++@Order(Ordered.HIGHEST_PRECEDENCE)
++public class PreviewDateFilter extends OncePerRequestFilter {
++
++    @Override
++    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
++            throws ServletException, IOException {
++        LocalDate preview = "GET".equals(request.getMethod()) && request.getRequestURI().startsWith("/api/sheets/")
++                ? PreviewDate.param(request.getParameter("preview"))
++                : null;
++        PreviewDate.set(preview);
++        try {
++            chain.doFilter(request, response);
++        } finally {
++            PreviewDate.set(null);
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+index e85eda08..3c13d6c5 100644
+--- a/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
++++ b/src/main/java/net/officefloor/hq/app/settings/SettingsStore.java
+@@ -110,7 +110,7 @@ public class SettingsStore {
+ 
+     private LocalDate today(String sheetId) {
+         List<java.sql.Date> found = jdbc.query("SELECT today FROM sheet WHERE id = ?", (rs, i) -> rs.getDate("today"), sheetId);
+-        return found.isEmpty() || found.get(0) == null ? null : found.get(0).toLocalDate();
++        return found.isEmpty() || found.get(0) == null ? null : net.officefloor.hq.app.preview.PreviewDate.or(found.get(0).toLocalDate());
+     }
+ 
+     /** The sheet's dated settings: every value recorded, by key, in from-date order. */
+@@ -179,8 +179,9 @@ public class SettingsStore {
+ 
+     /** The policy date in force: the one set, else the sheet's today; null when the sheet was never loaded. */
+     public LocalDate policyDate(String sheetId) {
+-        List<LocalDate> found = jdbc.query("SELECT COALESCE(policy_date, today) AS d FROM sheet WHERE id = ?",
+-                (rs, i) -> rs.getDate("d") == null ? null : rs.getDate("d").toLocalDate(), sheetId);
++        List<LocalDate> found = jdbc.query("SELECT policy_date, today FROM sheet WHERE id = ?",
++                (rs, i) -> rs.getDate("policy_date") != null ? rs.getDate("policy_date").toLocalDate()
++                        : rs.getDate("today") == null ? null : net.officefloor.hq.app.preview.PreviewDate.or(rs.getDate("today").toLocalDate()), sheetId);
+         return found.isEmpty() ? null : found.get(0);
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+index 84b7007a..9d061e2f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetStore.java
+@@ -34,7 +34,7 @@ public class SheetStore {
+     /** The sheet's today, or null when the sheet was never loaded. */
+     public LocalDate today(String id) {
+         List<Date> found = jdbc.queryForList("SELECT today FROM sheet WHERE id = ?", Date.class, id);
+-        return found.isEmpty() ? null : found.get(0).toLocalDate();
++        return found.isEmpty() ? null : net.officefloor.hq.app.preview.PreviewDate.or(found.get(0).toLocalDate());
+     }
+ 
+     /** Change the sheet's today; null when the sheet was never loaded. */
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index 84716ab9..bf24700d 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -74,6 +74,9 @@ public class TakeStatement {
+             LocalDate on = asOf == null ? today : asOf;
+             Person person = current;
+             List<Claim> theirs = claims.listOf(sheet, id);
++            // the sheet's people and claims the figures go by: for the parts of others' shared claims held
++            List<Claim> all;
++            java.util.function.LongFunction<Person> owner;
+             RateChain rateList;
+             DatedSettings dated;
+             LocalDate policy;
+@@ -83,12 +86,16 @@ public class TakeStatement {
+                 rateList = rates.chain(sheet);
+                 dated = settings.dated(sheet);
+                 policy = settings.policyDate(sheet);
++                all = claims.list(sheet);
++                owner = pid -> people.find(sheet, pid);
+             } else {
+                 SheetHistory.State then = history.asOf(sheet, asOf);
+                 person = then == null ? null : then.person(id);
+                 if (person == null)
+                     throw new InvalidPersonException("This person was not on the sheet on " + asOf + ".");
+                 theirs = then.claimsOf(id);
++                all = then.claims();
++                owner = then::person;
+                 final LocalDate thenOn = asOf;
+                 rateList = rates.chain(sheet, then.rates(), ancestor -> history.view(ancestor, thenOn).rates());
+                 dated = then.dated();
+@@ -109,11 +116,27 @@ public class TakeStatement {
+                 // earlier statement binds shows its bound figure, so it stays as it is).
+                 Long cents = Dues.total(c, person.gradeOn(c.date()), rateList, dated, on, policy);
+                 if (cents != null) {
+-                    sum += cents;
++                    // the parts its holders hold of a shared claim count in theirs, not here
++                    sum += Rollup.ownPart(c, cents);
+                     figured = true;
+                 }
+                 bound.put(c.id(), cents);
+             }
++            // the parts held of others' shared claims count in the due-total, as the rollup counts them
++            for (Claim c : all) {
++                if (c.personId() == id || c.shares() == null || c.shares().isEmpty()) continue;
++                long part = 0;
++                boolean holds = false;
++                for (var sh : c.shares()) holds |= sh.personId() == id;
++                if (!holds) continue;
++                Person p = owner.apply(c.personId());
++                if (p == null || !Rollup.counts(c, p, on)) continue;
++                Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, on, policy);
++                if (cents == null) continue;
++                for (var sh : c.shares()) if (sh.personId() == id) part += sh.partOf(cents);
++                sum += part;
++                figured = true;
++            }
+             for (Claim c : claims.listOf(sheet, id)) {
+                 if (bound.containsKey(c.id())) claims.bind(sheet, c.id(), true, bound.get(c.id()));
+                 else if (c.stated()) claims.bind(sheet, c.id(), false, null);
