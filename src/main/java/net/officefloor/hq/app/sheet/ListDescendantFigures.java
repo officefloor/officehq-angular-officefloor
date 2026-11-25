@@ -44,6 +44,7 @@ public class ListDescendantFigures {
         int people = 0;
         BigDecimal due = BigDecimal.ZERO;
         BigDecimal overdue = BigDecimal.ZERO;
+        List<DescendantFigures.PersonFigures> descendantPeople = new java.util.ArrayList<>();
         while (!queue.isEmpty()) {
             String parent = queue.poll();
             List<String> children = jdbc.queryForList("SELECT id FROM sheet WHERE parent_id = ? ORDER BY id",
@@ -53,7 +54,8 @@ public class ListDescendantFigures {
                 queue.add(child);
                 Rollup.Snapshot s = on == null ? rollup.snapshot(child) : rollup.snapshotAsOf(child, on, history);
                 sheets++;
-                breakdown(child, s, on, history, personStore, claimStore, sheetStore, gradeCents, statusCounts);
+                descendantPeople.addAll(
+                        breakdown(child, s, on, history, personStore, claimStore, sheetStore, gradeCents, statusCounts));
                 people += s.people().size();
                 due = due.add(new BigDecimal(s.dueTotal()));
                 overdue = overdue.add(new BigDecimal(s.overdueTotal()));
@@ -61,20 +63,21 @@ public class ListDescendantFigures {
         }
         // the sheet's own figures, as they stand now or as of the date asked for
         Rollup.Snapshot own = on == null ? rollup.snapshot(root) : rollup.snapshotAsOf(root, on, history);
-        breakdown(root, own, on, history, personStore, claimStore, sheetStore, gradeCents, statusCounts);
+        List<DescendantFigures.PersonFigures> ownPeople =
+                breakdown(root, own, on, history, personStore, claimStore, sheetStore, gradeCents, statusCounts);
         Map<String, String> gradeDue = new LinkedHashMap<>();
         gradeCents.forEach((g, c) -> gradeDue.put(g, c.setScale(2).toPlainString()));
         response.send(new DescendantFigures(sheets, people, due.setScale(2).toPlainString(),
                 overdue.setScale(2).toPlainString(), own.people().size(), own.dueTotal(), own.overdueTotal(), gradeDue,
-                statusCounts));
+                statusCounts, descendantPeople, ownPeople));
     }
 
     private static final List<String> GRADES = List.of("A", "B", "C");
     private static final List<String> STATUSES = List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
 
     /** Adds one sheet's per-grade due-totals (people not retired, on their grade on the sheet's today)
-     *  and per-status claim counts into the tree's. */
-    private static void breakdown(String sheetId, Rollup.Snapshot snap, LocalDate on, SheetHistory history,
+     *  and per-status claim counts into the tree's; returns each of its people's figures. */
+    private static List<DescendantFigures.PersonFigures> breakdown(String sheetId, Rollup.Snapshot snap, LocalDate on, SheetHistory history,
             net.officefloor.hq.app.person.PersonStore personStore, net.officefloor.hq.app.claim.ClaimStore claimStore,
             SheetStore sheetStore, Map<String, BigDecimal> gradeCents, Map<String, Integer> statusCounts) {
         List<Person> people;
@@ -91,6 +94,13 @@ public class ListDescendantFigures {
             today = on;
         }
         String day = today == null ? null : today.toString();
+        List<DescendantFigures.PersonFigures> figures = new java.util.ArrayList<>();
+        for (Person p : people) {
+            Rollup.Figures f = snap.people().get(p.id());
+            if (f == null) continue;
+            figures.add(new DescendantFigures.PersonFigures(p.name(), p.aliases() == null ? List.of() : p.aliases(),
+                    "n/a".equals(f.dueTotal()) ? null : f.dueTotal(), f.overdueTotal()));
+        }
         for (Person p : people) {
             if (p.retiredFrom() != null) continue;
             String grade = p.grades() == null ? p.grade() : p.gradeOn(day);
@@ -102,5 +112,6 @@ public class ListDescendantFigures {
         for (Claim c : claims) {
             if (statusCounts.containsKey(c.status())) statusCounts.merge(c.status(), 1, Integer::sum);
         }
+        return figures;
     }
 }

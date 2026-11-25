@@ -5,7 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/session';
 import { money } from '../claims/claims';
 import { GRADES, People } from '../people/people';
-import { DueTotals } from './due-totals';
+import { DueTotals, trimmedSum } from './due-totals';
 
 /** The figures of the sheet's descendants added up, as the server reports them. */
 interface DescendantFigures {
@@ -21,6 +21,50 @@ interface DescendantFigures {
   gradeDueTotals?: Record<string, string>;
   /** Over the whole tree (the sheet included): per status, how many claims have it. */
   statusCounts?: Record<string, number>;
+  /** Each person of the descendants, with their names and figures (due-total null when n/a). */
+  descendantPeople?: PersonFigures[];
+  /** Each person of the sheet itself, as the server reports them. */
+  ownPeopleFigures?: PersonFigures[];
+}
+
+interface PersonFigures {
+  name: string;
+  aliases: string[];
+  dueTotal: string | null;
+  overdueTotal: string;
+}
+
+/** One person of the tree: their names, due figure in cents (null when n/a) and overdue figure. */
+interface TreePerson {
+  names: string[];
+  due: number | null;
+  overdue: number;
+}
+
+function treePerson(p: PersonFigures): TreePerson {
+  return { names: [p.name, ...(p.aliases ?? [])], due: p.dueTotal === null ? null : cents(p.dueTotal), overdue: cents(p.overdueTotal) };
+}
+
+/** How many distinct people there are: people whose names or aliases match (compared ignoring
+ *  case, as names are compared) are one person, and so is anyone matching through a chain. */
+function distinctPeople(people: readonly TreePerson[]): number {
+  const parent = people.map((_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+    return i;
+  };
+  const byName = new Map<string, number>();
+  people.forEach((p, i) => {
+    for (const n of p.names) {
+      const k = n.trim().toLowerCase();
+      const j = byName.get(k);
+      if (j === undefined) byName.set(k, i);
+      else parent[find(i)] = find(j);
+    }
+  });
+  let count = 0;
+  parent.forEach((_, i) => { if (find(i) === i) count++; });
+  return count;
 }
 
 const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'] as const;
@@ -34,8 +78,9 @@ function cents(v: string): number {
 }
 
 /** Consolidated figures over the sheet and all its descendants (the sheets naming it as their
- *  parent, theirs, and so on): people, due-total and overdue-total, each sheet's figures as that
- *  sheet shows them, added up. A sheet with no children shows its own figures. */
+ *  parent, theirs, and so on): the people counted once each across the tree (matching names or
+ *  aliases are one person); the due-total and overdue-total trimmed once over every person of the
+ *  tree (see {@link trimmedSum}). */
 @Component({
   selector: 'app-consolidated-figures',
   imports: [FigPipe],
@@ -89,10 +134,10 @@ export class ConsolidatedFigures {
   protected readonly money = money;
   private seq = 0;
 
-  private readonly descendants = signal<{ people: number; due: number; overdue: number }>({ people: 0, due: 0, overdue: 0 });
-  /** The sheet's own figures as the server reports them: shown while the screen views the sheet as
+  private readonly descendants = signal<TreePerson[]>([]);
+  /** The sheet's own people as the server reports them: used while the screen views the sheet as
    *  of a date (the whole tree is then taken as it stood at the end of that day). */
-  private readonly own = signal<{ people: number; due: number; overdue: number } | null>(null);
+  private readonly own = signal<TreePerson[]>([]);
 
   private readonly tree = signal<{ grades: Record<string, string>; statuses: Record<string, number> }>({ grades: {}, statuses: {} });
 
@@ -107,12 +152,24 @@ export class ConsolidatedFigures {
 
   private readonly live = computed(() => !this.session.asOf());
 
-  protected readonly peopleCount = computed(() =>
-    (this.live() ? this.people.list().length : (this.own()?.people ?? 0)) + this.descendants().people);
+  /** The sheet's own people: live as the screen shows them, or as the server reports them as of a date. */
+  private readonly ownPeople = computed<TreePerson[]>(() => {
+    if (!this.live()) return this.own();
+    const due = this.dueTotals.byPerson();
+    const overdue = this.dueTotals.overdueByPerson();
+    return this.people.list().map((p) => ({
+      names: [p.name, ...(p.aliases ?? [])],
+      due: due.get(p.id) ?? null,
+      overdue: overdue.get(p.id)?.cents ?? 0,
+    }));
+  });
+
+  private readonly treePeople = computed(() => [...this.ownPeople(), ...this.descendants()]);
+
+  protected readonly peopleCount = computed(() => distinctPeople(this.treePeople()));
   protected readonly dueCents = computed(() =>
-    (this.live() ? this.dueTotals.sheetDueCents() : (this.own()?.due ?? 0)) + this.descendants().due);
-  protected readonly overdueCents = computed(() =>
-    (this.live() ? this.dueTotals.sheetOverdue().cents : (this.own()?.overdue ?? 0)) + this.descendants().overdue);
+    trimmedSum(this.treePeople().flatMap((p) => (p.due === null ? [] : [p.due]))));
+  protected readonly overdueCents = computed(() => trimmedSum(this.treePeople().map((p) => p.overdue)));
 
   constructor() {
     effect(() => {
@@ -126,8 +183,8 @@ export class ConsolidatedFigures {
 
   private async reload(sheet: string | null): Promise<void> {
     const seq = ++this.seq;
-    this.descendants.set({ people: 0, due: 0, overdue: 0 });
-    this.own.set(null);
+    this.descendants.set([]);
+    this.own.set([]);
     this.tree.set({ grades: {}, statuses: {} });
     if (!sheet) return;
     try {
@@ -135,9 +192,9 @@ export class ConsolidatedFigures {
         this.http.get<DescendantFigures>(`/api/sheets/${encodeURIComponent(sheet)}/descendants`),
       );
       if (seq === this.seq) {
-        this.descendants.set({ people: d.people, due: cents(d.dueTotal), overdue: cents(d.overdueTotal) });
+        this.descendants.set((d.descendantPeople ?? []).map(treePerson));
         this.tree.set({ grades: d.gradeDueTotals ?? {}, statuses: d.statusCounts ?? {} });
-        this.own.set({ people: d.ownPeople, due: cents(d.ownDueTotal), overdue: cents(d.ownOverdueTotal) });
+        this.own.set((d.ownPeopleFigures ?? []).map(treePerson));
       }
     } catch {
       /* only the sheet's own figures show; the next load tries again */

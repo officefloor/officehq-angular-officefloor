@@ -4,8 +4,17 @@ package net.officefloor.hq.app.sheet;
  *  decimals); and the sheet's own figures (ownPeople, ownDueTotal, ownOverdueTotal); all as they stand
  *  now, or as of the date asked for. Over the whole tree (the sheet and its descendants): per grade,
  *  the due-totals of the people on it (retired people left out) added up (gradeDueTotals); per claim
- *  status, how many claims have it (statusCounts). */
+ *  status, how many claims have it (statusCounts). Each person of the descendants (descendantPeople)
+ *  and of the sheet itself (ownPeopleFigures), with their name, aliases, due-total (null when n/a) and
+ *  overdue-total, so the tree's totals can be trimmed once over all its people and its people counted
+ *  once each across the tree. */
 public record DescendantFigures(int sheets, int people, String dueTotal, String overdueTotal, int ownPeople,
         String ownDueTotal, String ownOverdueTotal, java.util.Map<String, String> gradeDueTotals,
-        java.util.Map<String, Integer> statusCounts) {
+        java.util.Map<String, Integer> statusCounts, java.util.List<PersonFigures> descendantPeople,
+        java.util.List<PersonFigures> ownPeopleFigures) {
+
+    /** One person's figures on a sheet of the tree: name, aliases, due-total (two decimals; null when
+     *  n/a) and overdue-total (two decimals). */
+    public record PersonFigures(String name, java.util.List<String> aliases, String dueTotal, String overdueTotal) {
+    }
 }
