@@ -672,11 +672,13 @@ public class SheetRepository {
                             List.copyOf(periodDues), (Integer) rs.getObject("terms", Integer.class),
                             active.contains(pid));
                 }, sheetId);
-        return withPatrons(sheetId, people);
+        return withPatrons(sheetId, people, today);
     }
 
-    /** The people with their patrons (names, sorted) and backing (the patrons' due-totals, n/a skipped). */
-    private List<Person> withPatrons(String sheetId, List<Person> people) {
+    /** The people with their patrons (names, sorted) and backing: the patrons' frozen dues of their SETTLED claims
+     *  dated within the 90 days up to and including the sheet's today (n/a skipped), 0.00 with none. */
+    private List<Person> withPatrons(String sheetId, List<Person> people, LocalDate today) {
+        LocalDate backingFrom = today.minusDays(89);
         Map<Long, Person> byId = new LinkedHashMap<>();
         people.forEach(p -> byId.put(p.id(), p));
         Map<Long, List<Long>> patrons = new LinkedHashMap<>();
@@ -694,8 +696,14 @@ public class SheetRepository {
                     continue;
                 }
                 names.add(patron.name());
-                if (!NA.equals(patron.dueTotal())) {
-                    backing = backing.add(new BigDecimal(patron.dueTotal()));
+                for (Claim c : patron.claims()) {
+                    if (!"SETTLED".equals(c.status()) || NA.equals(c.due())) {
+                        continue;
+                    }
+                    LocalDate d = LocalDate.parse(c.date());
+                    if (!d.isBefore(backingFrom) && !d.isAfter(today)) {
+                        backing = backing.add(new BigDecimal(c.due()));
+                    }
                 }
             }
             names.sort(String.CASE_INSENSITIVE_ORDER.thenComparing(java.util.Comparator.naturalOrder()));

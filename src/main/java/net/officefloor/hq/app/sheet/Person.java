@@ -15,7 +15,7 @@ import java.util.List;
  * period total); their other claims still count; {@code overdueCount}
  * and {@code overdueTotal} are how many of their counting claims are overdue and those claims' dues added up (n/a
  * skipped), two decimals; {@code patrons} are the names of the people they named as patrons, sorted, and
- * {@code backing} those patrons' due-totals added up (n/a skipped), 0.00 with none. With a cap on the sheet the
+ * {@code backing} those patrons' frozen dues of their SETTLED claims dated within the 90 days up to and including the sheet's today (n/a skipped), 0.00 with none. With a cap on the sheet the
  * due-total is at most the cap and {@code excess} is what the sum of their dues is above it (0.00 otherwise, and with
  * a due-total of n/a, which is not capped). {@code periodDues} are their due-totals for each period of the sheet, in
  * period order (see {@link PeriodDue}). {@code terms} are their own terms in days, null when none (a claim of theirs is
