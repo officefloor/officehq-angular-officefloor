@@ -1,0 +1,293 @@
+diff --git a/src/main/frontend/src/app/features/claims/claims.ts b/src/main/frontend/src/app/features/claims/claims.ts
+index 3287baca..bddf08b9 100644
+--- a/src/main/frontend/src/app/features/claims/claims.ts
++++ b/src/main/frontend/src/app/features/claims/claims.ts
+@@ -25,6 +25,9 @@ export interface Claim {
+   stated: boolean;
+   /** The figure the statement bound it to (two decimals); null when unbound or bound with no rate. */
+   statedDue: string | null;
++  /** True when the bound figure is the claim's whole due as shown (late charge and floor included):
++   *  while bound it shows and totals that figure, its late charge no longer following the sheet's today. */
++  statedWhole?: boolean;
+   /** The number of the settled claim this correction (a negative amount) corrects; null when it is not a correction. */
+   corrects: string | null;
+   /** The date its rounding goes by (yyyy-mm-dd): its own date, or a correction's corrected claim's date. */
+@@ -154,6 +157,12 @@ export function bound(c: Claim): boolean {
+   return c.stated;
+ }
+ 
++/** True when the claim is bound to its whole due as shown (see Claim.statedWhole); a settled claim keeps its frozen figure. */
++export function boundWhole(c: Claim): boolean {
++  const settled = (c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null;
++  return !settled && bound(c) && c.statedWhole === true && c.statedDue !== null;
++}
++
+ export interface ClaimValues {
+   amount: string;
+   date: string;
+diff --git a/src/main/frontend/src/app/features/rates/rates.ts b/src/main/frontend/src/app/features/rates/rates.ts
+index 6c55f9ec..66f46386 100644
+--- a/src/main/frontend/src/app/features/rates/rates.ts
++++ b/src/main/frontend/src/app/features/rates/rates.ts
+@@ -4,7 +4,7 @@ import { Injectable, computed, effect, inject, signal } from '@angular/core';
+ import { firstValueFrom } from 'rxjs';
+ import { Session } from '../../core/session';
+ import { Settings } from '../settings/settings';
+-import { Claim, bound, isCorrection, overdue, toCents } from '../claims/claims';
++import { Claim, bound, boundWhole, isCorrection, overdue, toCents } from '../claims/claims';
+ 
+ export interface Rate {
+   grade: string;
+@@ -145,10 +145,11 @@ export function addDays(date: string, days: number): string {
+  *  for each full 30 days it is overdue, the late percent in force on that boundary date (the due-by
+  *  plus 30, 60, 90 ... days, the due-by here being the one with the grade's grace — see lateFrom) of the figure plus the charges of the boundaries before it (compounding), each
+  *  rounded as the policy date says, the charges added up; else 0.
+- *  It is never bound by a statement: it follows the sheet's today. A correction carries none. */
++ *  It follows the sheet's today, except on a claim bound whole by a statement, which bears none beyond
++ *  its bound figure. A correction carries none. */
+ export function lateCents(c: Claim, grade: string, figure: number, late: LateTerms): number {
+   const from = lateFrom(c, grade, late);
+-  if (isCorrection(c) || !overdue(c, late.today, from) || late.today === null) return 0;
++  if (isCorrection(c) || boundWhole(c) || !overdue(c, late.today, from) || late.today === null) return 0;
+   const periods = Math.floor(daysBetween(from, late.today) / 30);
+   const halfUp = roundsHalfUp(c, late);
+   let sum = 0;
+@@ -179,7 +180,7 @@ export function claimFigureCents(c: Claim, grade: string, rates: RateChain, roun
+ export function claimDueCents(c: Claim, grade: string, rates: RateChain, floorOn: (date: string) => number, late: LateTerms): number | undefined {
+   const figure = claimFigureCents(c, grade, rates, late);
+   if (figure === undefined) return undefined;
+-  if (((c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null) || isCorrection(c)) return figure;
++  if (((c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null) || isCorrection(c) || boundWhole(c)) return figure;
+   return Math.max(floorOn(c.date), figure + lateCents(c, grade, figure, late));
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/claim/Claim.java b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+index a163cf1f..e806e47e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/Claim.java
+@@ -19,33 +19,34 @@ package net.officefloor.hq.app.claim;
+  * and its lines (in the order added; empty when it has none): with lines its amount is their total,
+  * and when it was added (the id it was first added under; a forward-only rate applies only to claims
+  * added after it was saved), and whether a steward waived its late charge (a waived claim bears no
+- * late charge from then on).
++ * late charge from then on), and whether its bound figure is its whole due as shown (late charge and
++ * floor included; a statement binds that now) rather than a rate figure its late charge is added to.
+  */
+ public record Claim(long id, long personId, String amount, String date, String note, String status,
+         String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
+         String roundOn, String dueBy, java.util.List<ClaimLogEntry> log, String deferredUntil, int proofs,
+         String splitFrom, String lockedBy, boolean lateEntry, String remindedOn, String ref,
+         java.util.List<String> tags, java.util.List<ClaimComment> comments, Integer batch,
+-        java.util.List<ClaimLine> lines, long added, boolean waived) implements java.io.Serializable {
++        java.util.List<ClaimLine> lines, long added, boolean waived, boolean statedWhole) implements java.io.Serializable {
+ 
+     /** This claim with its status log, oldest first. */
+     Claim withLog(java.util.List<ClaimLogEntry> entries) {
+         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
+-                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, comments, batch, lines, added, waived);
++                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, comments, batch, lines, added, waived, statedWhole);
+     }
+ 
+     /** This claim with its comments, oldest first. */
+     Claim withComments(java.util.List<ClaimComment> entries) {
+         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
+                 corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags,
+-                java.util.List.copyOf(entries), batch, lines, added, waived);
++                java.util.List.copyOf(entries), batch, lines, added, waived, statedWhole);
+     }
+ 
+     /** This claim with its lines, in the order added. */
+     Claim withLines(java.util.List<ClaimLine> entries) {
+         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
+                 corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags,
+-                comments, batch, java.util.List.copyOf(entries), added, waived);
++                comments, batch, java.util.List.copyOf(entries), added, waived, statedWhole);
+     }
+ 
+     /** The claim's status at the end of the day {@code end} (ISO), as its status log records it: the
+@@ -61,7 +62,7 @@ public record Claim(long id, long personId, String amount, String date, String n
+     /** This claim as it stood with another status (everything else as now). */
+     public Claim withStatus(String other) {
+         return new Claim(id, personId, amount, date, note, other, number, due, openedBy, stated, statedDue,
+-                corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, comments, batch, lines, added, waived);
++                corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, comments, batch, lines, added, waived, statedWhole);
+     }
+ 
+     /** True when the claim is OPEN and deferred until a date after {@code today}: it then counts in no
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+index 88e05cc0..2341e390 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+@@ -171,7 +171,7 @@ final class ClaimStatusChanger {
+         if (numbers) number = store.number(sheet, id, numberingSequence(sheet, claim, periods, settings));
+         String openedBy = "open".equals(action) ? user : claim.openedBy();
+         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
+-                number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), claim.comments(), claim.batch(), claim.lines(), claim.added(), claim.waived());
++                number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), claim.comments(), claim.batch(), claim.lines(), claim.added(), claim.waived(), claim.statedWhole());
+         Claim moved = store.find(sheet, id);
+         store.log(sheet, id, to, user, store.today(sheet), rollup.dueText(sheet, moved));
+         Claim saved = store.find(sheet, id);
+@@ -296,7 +296,7 @@ final class ClaimStatusChanger {
+         long id = claim.id();
+         Claim asOpen = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), "OPEN",
+                 claim.number(), null, claim.openedBy(), false, null, claim.corrects(), claim.roundOn(), claim.dueBy(),
+-                claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), claim.comments(), claim.batch(), claim.lines(), claim.added(), claim.waived());
++                claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), claim.comments(), claim.batch(), claim.lines(), claim.added(), claim.waived(), false);
+         Long fixed = rollup.settleCents(sheet, asOpen);
+         Rollup.Snapshot before = rollup.snapshot(sheet);
+         if (!store.resettle(sheet, id, fixed))
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index eeec84fa..2162550f 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -19,7 +19,7 @@ public class ClaimStore {
+         this.jdbc = jdbc;
+     }
+ 
+-    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from, c.locked_by, c.late_entry, c.reminded_on, c.ref, c.tags, c.settle_batch, COALESCE(c.added_seq, c.id) AS added, c.waived,"
++    private static final String COLUMNS = "c.id, c.person_id, c.amount_cents, c.claim_date, c.note, c.status, c.number, c.due_cents, c.opened_by, c.stated, c.stated_cents, c.corrects_number, c.due_by, c.deferred_until, c.proofs, c.split_from, c.locked_by, c.late_entry, c.reminded_on, c.ref, c.tags, c.settle_batch, COALESCE(c.added_seq, c.id) AS added, c.waived, c.stated_whole,"
+             // the date the claim rounds by: a correction's is the date of the claim it corrects
+             + " COALESCE((SELECT o.claim_date FROM claim o WHERE o.sheet_id = c.sheet_id AND o.person_id = c.person_id"
+             + " AND o.number = c.corrects_number FETCH FIRST 1 ROW ONLY), c.claim_date) AS round_on";
+@@ -33,7 +33,7 @@ public class ClaimStore {
+             rs.getDate("deferred_until") == null ? null : rs.getDate("deferred_until").toLocalDate().toString(), rs.getInt("proofs"),
+             rs.getString("split_from"), rs.getString("locked_by"), rs.getBoolean("late_entry"),
+             rs.getDate("reminded_on") == null ? null : rs.getDate("reminded_on").toLocalDate().toString(),
+-            rs.getString("ref"), Claim.tagList(rs.getString("tags")), List.of(), rs.getObject("settle_batch", Integer.class), List.of(), rs.getLong("added"), rs.getBoolean("waived"));
++            rs.getString("ref"), Claim.tagList(rs.getString("tags")), List.of(), rs.getObject("settle_batch", Integer.class), List.of(), rs.getLong("added"), rs.getBoolean("waived"), rs.getBoolean("stated_whole"));
+ 
+     private static String due(Long cents) {
+         return cents == null ? null : Claim.money(cents);
+@@ -314,8 +314,8 @@ public class ClaimStore {
+ 
+     /** Bind a claim to a figure (null: no rate applied), or unbind it when {@code stated} is false. */
+     public void bind(String sheetId, long id, boolean stated, Long cents) {
+-        jdbc.update("UPDATE claim SET stated = ?, stated_cents = ? WHERE id = ? AND sheet_id = ?",
+-                stated, stated ? cents : null, id, sheetId);
++        jdbc.update("UPDATE claim SET stated = ?, stated_cents = ?, stated_whole = ? WHERE id = ? AND sheet_id = ?",
++                stated, stated ? cents : null, stated, id, sheetId);
+     }
+ 
+     /** True when the person has a SETTLED claim numbered {@code number} on the sheet. */
+@@ -491,7 +491,7 @@ public class ClaimStore {
+      * listing it as their newest claim; false when it is no longer at {@code from} or with {@code fromPerson}.
+      */
+     public synchronized boolean reassign(String sheetId, long id, long fromPerson, String from, long toPerson) {
+-        return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_cents = NULL,"
++        return jdbc.update("UPDATE claim SET person_id = ?, stated = FALSE, stated_cents = NULL, stated_whole = FALSE,"
+                 + " list_seq = (SELECT COALESCE(MAX(o.list_seq), 0) + 1 FROM claim o WHERE o.sheet_id = ?)"
+                 + " WHERE id = ? AND sheet_id = ? AND person_id = ? AND status = ?",
+                 toPerson, sheetId, id, sheetId, fromPerson, from) == 1;
+@@ -502,7 +502,7 @@ public class ClaimStore {
+      * statement; false when it is no longer OPEN or no longer of that amount.
+      */
+     public boolean shrink(String sheetId, long id, long fromCents, long toCents) {
+-        return jdbc.update("UPDATE claim SET amount_cents = ?, stated = FALSE, stated_cents = NULL"
++        return jdbc.update("UPDATE claim SET amount_cents = ?, stated = FALSE, stated_cents = NULL, stated_whole = FALSE"
+                 + " WHERE id = ? AND sheet_id = ? AND status = 'OPEN' AND amount_cents = ?",
+                 toCents, id, sheetId, fromCents) == 1;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/person/PersonStore.java b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+index e976b7f5..c9f09cee 100644
+--- a/src/main/java/net/officefloor/hq/app/person/PersonStore.java
++++ b/src/main/java/net/officefloor/hq/app/person/PersonStore.java
+@@ -758,10 +758,10 @@ public class PersonStore {
+             jdbc.update(con -> {
+                 PreparedStatement ps = con.prepareStatement(
+                         "INSERT INTO claim (sheet_id, person_id, amount_cents, claim_date, note, created_by, created_at,"
+-                        + " status, due_cents, opened_by, stated, stated_cents, corrects_number, due_by, deferred_until,"
++                        + " status, due_cents, opened_by, stated, stated_cents, stated_whole, corrects_number, due_by, deferred_until,"
+                         + " proofs, split_from, late_entry, reminded_on, escalated, waived, tags, void_reason, edited_by, terms_days, list_seq, added_seq)"
+                         + " SELECT ?, ?, amount_cents, claim_date, note, created_by, created_at,"
+-                        + " status, due_cents, opened_by, stated, stated_cents, corrects_number, due_by, deferred_until,"
++                        + " status, due_cents, opened_by, stated, stated_cents, stated_whole, corrects_number, due_by, deferred_until,"
+                         + " proofs, split_from, late_entry, reminded_on, escalated, waived, tags, void_reason, edited_by, terms_days, ?, COALESCE(added_seq, id)"
+                         + " FROM claim WHERE id = ? AND sheet_id = ?",
+                         new String[] {"ID"});
+diff --git a/src/main/java/net/officefloor/hq/app/statement/Dues.java b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+index 2e04912d..6f7fa9a7 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/Dues.java
++++ b/src/main/java/net/officefloor/hq/app/statement/Dues.java
+@@ -22,8 +22,14 @@ final class Dues {
+         return c.stated();
+     }
+ 
++    /** True when the claim is bound to its whole due as shown (late charge and floor included): it
++     *  shows and totals that figure as it is, its late charge no longer following the sheet's today. */
++    static boolean boundWhole(Claim c) {
++        return !settled(c) && bound(c) && c.statedWhole() && c.statedDue() != null;
++    }
++
+     /** The claim's figure in cents before its late charge and floor: a settled claim's frozen figure,
+-     *  else the rate figure a statement bound it to, else its amount times its grade's rate in force on
++     *  else the figure a statement bound it to (its whole due when bound whole, see {@link #boundWhole}), else its amount times its grade's rate in force on
+      *  its date (leaving out a forward-only rate saved after the claim was added), rounded as the policy date says (see {@link #round}); null when no figure applies. */
+     static Long figure(Claim c, String grade, RateChain rates, DatedSettings dated, LocalDate policy) {
+         if (settled(c)) return cents(c.due());
+@@ -46,7 +52,7 @@ final class Dues {
+      *  as the policy date says, the charges added up; else 0. The due-by
+      *  here is the one the late rules go by (see {@link #lateFrom}). A waived claim bears none. */
+     static long late(Claim c, String grade, Long figure, LocalDate today, DatedSettings dated, LocalDate policy) {
+-        if (correction(c)) return 0;
++        if (correction(c) || boundWhole(c)) return 0;
+         if (figure == null || today == null || !("OPEN".equals(c.status()) || "PENDING".equals(c.status()))) return 0;
+         if (c.deferredOn(today) || c.waived()) return 0;
+         LocalDate dueBy = lateFrom(c, grade, dated);
+@@ -69,14 +75,15 @@ final class Dues {
+         return grace == null ? dueBy : dueBy.plusDays(grace);
+     }
+ 
+-    /** The claim's due in cents: a settled claim's frozen figure; a correction's figure (no floor, no
++    /** The claim's due in cents: a settled claim's frozen figure; a claim bound whole, the figure it is
++     *  bound to; a correction's figure (no floor, no
+      *  charge); otherwise the greater of the floor in force on its date and its figure plus its late
+      *  charge on {@code today}; null when no figure applies. */
+     static Long total(Claim c, String grade, RateChain rates, DatedSettings dated, LocalDate today,
+             LocalDate policy) {
+         Long f = figure(c, grade, rates, dated, policy);
+         if (f == null) return null;
+-        if (settled(c) || correction(c)) return f;
++        if (settled(c) || correction(c) || boundWhole(c)) return f;
+         return Math.max(dated.floorOn(c.date()), f + late(c, grade, f, today, dated, policy));
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+index 530c264d..f0f5a5d1 100644
+--- a/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
++++ b/src/main/java/net/officefloor/hq/app/statement/TakeStatement.java
+@@ -25,7 +25,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+  * POST /api/sheets/{sheetId}/people/{personId}/statement: take the person's statement. Records
+  * their due-total as it stands, binds every claim of theirs that counts (OPEN, PENDING or SETTLED, but not
+  * OPEN ones dated within a hold and not yet bound) to the
+- * due figure it shows now, and unbinds those that do not count.
++ * due it shows now, late charge and floor included (while bound, the claim shows and totals that
++ * figure and its late charge no longer follows the sheet's today; a settled claim keeps its frozen figure), and unbinds those that do not count.
+  *
+  * <p>Taken as of a date (on or before the sheet's today), it works from the sheet as it stood at
+  * the end of that date (see {@link SheetHistory}): the claims that counted then are bound to their
+@@ -101,11 +102,11 @@ public class TakeStatement {
+                 // binds it — unless an earlier statement already binds it.
+                 if (!Rollup.counts(c, person, on)) continue;
+                 counted++;
+-                Long cents = Dues.figure(c, person.gradeOn(c.date()), rateList, dated, policy);
++                // The statement binds the claim's due as shown, late charge and floor included (a claim an
++                // earlier statement binds shows its bound figure, so it stays as it is).
++                Long cents = Dues.total(c, person.gradeOn(c.date()), rateList, dated, on, policy);
+                 if (cents != null) {
+-                    // The statement binds the rate figure; its late charge keeps following the sheet's today,
+-                    // and the floor is applied last.
+-                    sum += Dues.total(c, person.gradeOn(c.date()), rateList, dated, on, policy);
++                    sum += cents;
+                     figured = true;
+                 }
+                 bound.put(c.id(), cents);
+diff --git a/src/main/resources/db/migration/V93__stated_whole.sql b/src/main/resources/db/migration/V93__stated_whole.sql
+new file mode 100644
+index 00000000..c6902752
+--- /dev/null
++++ b/src/main/resources/db/migration/V93__stated_whole.sql
+@@ -0,0 +1,4 @@
++-- Whether the figure a statement bound the claim to (stated_cents) is its whole due as shown, late
++-- charge and floor included: while bound, such a claim shows and totals that figure as it is. A
++-- claim bound before this (FALSE) keeps its bound rate figure, its late charge following the sheet's today.
++ALTER TABLE claim ADD COLUMN stated_whole BOOLEAN DEFAULT FALSE NOT NULL;
