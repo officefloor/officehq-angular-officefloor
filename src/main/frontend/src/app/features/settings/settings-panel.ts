@@ -348,6 +348,16 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
           [value]="escalateAfter()"
           (input)="onEscalateAfter($event)"
         />
+        <label for="setting-review-sla">Review SLA in days (blank: none; a claim in review longer than this is late)</label>
+        <input
+          id="setting-review-sla"
+          data-testid="setting-review-sla"
+          (focus)="focused = 'review-sla'"
+          type="text"
+          inputmode="numeric"
+          [value]="reviewSla()"
+          (input)="onReviewSla($event)"
+        />
         <fieldset>
           <legend>Permissions: which roles may take each action (comma separated; blank: the standing rule)</legend>
           @for (a of permActions; track a) {
@@ -488,6 +498,13 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'revie
         }}</span>
       </p>
 
+      <p>
+        Review SLA in days (blank: none):
+        <span data-testid="setting-review-sla-current">{{
+          settings.pending() ? '' : (settings.reviewSla() ?? '')
+        }}</span>
+      </p>
+
       @for (a of permActions; track a) {
         <p>
           Who may {{ a }} (blank: the standing rule, {{ standing[a] }}):
@@ -599,6 +616,8 @@ export class SettingsPanel {
   /** The alert threshold typed; shows the one set until typed into. */
   protected readonly alertThreshold = linkedSignal(() => this.settings.alertThreshold() ?? '');
   protected readonly escalateAfter = linkedSignal(() => this.settings.escalateAfter() ?? '');
+  /** The review SLA typed; shows the one set until typed into. */
+  protected readonly reviewSla = linkedSignal(() => this.settings.reviewSla() ?? '');
   /** The parent sheet id typed; shows the one set until typed into. */
   protected readonly parent = linkedSignal(() => this.settings.parent() ?? '');
   /** The fiscal year start month typed; shows the one set until typed into. */
@@ -741,6 +760,12 @@ export class SettingsPanel {
     this.settingsError.set('');
   }
 
+  protected onReviewSla(e: Event): void {
+    this.reviewSla.set((e.target as HTMLInputElement).value);
+    this.edited.add('review-sla');
+    this.settingsError.set('');
+  }
+
   protected onEscalateAfter(e: Event): void {
     this.escalateAfter.set((e.target as HTMLInputElement).value);
     this.edited.add('escalate-after');
@@ -779,7 +804,7 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'alert-threshold', 'parent', 'fiscal-start-month', 'grace-days', 'escalate-after', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'review-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'alert-threshold', 'parent', 'fiscal-start-month', 'grace-days', 'escalate-after', 'review-sla', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const cap = this.cap().trim();
@@ -882,6 +907,11 @@ export class SettingsPanel {
       this.settingsError.set('Enter an escalation gap as a whole number of days, 0 or more, or leave it blank.');
       return;
     }
+    const reviewSla = this.reviewSla().trim();
+    if (keys.includes('review-sla') && reviewSla && !DAYS.test(reviewSla)) {
+      this.settingsError.set('Enter a review SLA as a whole number of days, 0 or more, or leave it blank.');
+      return;
+    }
     if (keys.includes('grace-days') && graceDays && !DAYS.test(graceDays)) {
       this.settingsError.set('Enter grace days as a whole number of days, 0 or more, or leave them blank.');
       return;
@@ -918,6 +948,7 @@ export class SettingsPanel {
       parent: this.parent().trim(),
       'grace-days': graceDays,
       'escalate-after': escalateAfter,
+      'review-sla': reviewSla,
       'fiscal-start-month': fiscalStartMonth,
     };
     for (const g of GRADES) values['terms-' + g] = (this.gradeTerms()[g] ?? '').trim();

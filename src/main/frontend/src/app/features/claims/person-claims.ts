@@ -8,6 +8,7 @@ import { Periods, periodOf } from '../periods/periods';
 import { Claim, ClaimAction, Claims, money, overdue } from './claims';
 import { VoidReasons } from '../settings/void-reasons';
 import { Templates } from './templates';
+import { reviewLate } from '../summary/due-totals';
 
 const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
 
@@ -160,6 +161,9 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
           >
           <span data-testid="claim-late-entry" [attr.aria-label]="c.lateEntry ? 'Late entry' : 'Not a late entry'">{{
             c.lateEntry ? 'yes' : 'no'
+          }}</span>
+          <span data-testid="claim-review-late" [attr.aria-label]="isReviewLate(c) ? 'Review late' : 'Not review late'">{{
+            isReviewLate(c) ? 'yes' : 'no'
           }}</span>
           <span
             data-testid="claim-reminded"
@@ -498,6 +502,10 @@ export class PersonClaims {
   private readonly rates = inject(Rates);
   protected readonly settings = inject(Settings);
   private readonly session = inject(Session);
+  /** True when the claim has been in REVIEW past the sheet's review SLA. */
+  protected isReviewLate(c: Claim): boolean {
+    return reviewLate(c, this.settings.reviewSla(), this.session.today());
+  }
   private readonly periods = inject(Periods);
 
   protected readonly list = computed(() => this.claims.byPerson().get(this.personId()) ?? []);

@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { Session } from '../../core/session';
-import { Claims, counts, countsAsOf, isOpen, money, overdue, statusAsOf } from '../claims/claims';
+import { Claim, Claims, counts, countsAsOf, isOpen, money, overdue, statusAsOf } from '../claims/claims';
 import { People, gradeOn } from '../people/people';
 import { Period, Periods, fixed, periodOf } from '../periods/periods';
 import { Rates, addDays, claimDueCents, lateFrom } from '../rates/rates';
@@ -8,6 +8,16 @@ import { Settings } from '../settings/settings';
 
 /** Every status a claim's count is summarised under. */
 export const STATUSES = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'] as const;
+
+/** True when the claim is in REVIEW and its review day (the sheet's today when it last went to
+ *  REVIEW, from its status log) plus the review SLA in days is before {@code today}; false when
+ *  there is no SLA ('' or null). */
+export function reviewLate(c: Claim, sla: string | null, today: string | null): boolean {
+  if (c.status !== 'REVIEW' || !sla || !today) return false;
+  let day: string | null = null;
+  for (const l of c.log ?? []) if (l.status === 'REVIEW') day = l.on;
+  return day !== null && addDays(day, Number(sla)) < today;
+}
 
 /** The due-totals the screen shows, computed once so the people list, the periods and the summary
  *  always agree. */
@@ -388,6 +398,13 @@ export class DueTotals {
   });
 
   /** How many of the sheet's claims have each status. */
+  /** How many claims are review-late on the sheet's today (see reviewLate). */
+  readonly reviewLateCount = computed(() => {
+    const sla = this.settings.reviewSla();
+    const today = this.session.today();
+    return this.claims.list().filter((c) => reviewLate(c, sla, today)).length;
+  });
+
   readonly byStatus = computed(() => {
     const n = new Map<string, number>();
     for (const c of this.claims.list()) n.set(c.status, (n.get(c.status) ?? 0) + 1);

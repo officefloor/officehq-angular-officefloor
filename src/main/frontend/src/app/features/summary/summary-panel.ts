@@ -108,6 +108,7 @@ import { VoidReasons } from '../settings/void-reasons';
           }
         </tbody>
       </table>
+      <p>Claims late in review: <span data-testid="summary-review-late-count">{{ dueTotals.reviewLateCount() }}</span></p>
       @if (voidReasons.list().length) {
         <table>
           <caption>By void reason (VOID claims)</caption>

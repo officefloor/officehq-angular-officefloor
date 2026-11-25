@@ -24,7 +24,7 @@ public class SettingsStore {
         Settings base = new Settings(null, roles, null, 0, null, policyDateSet(sheetId), periodNumberingFromSet(sheetId),
                 null, null, null, permissions(sheetId), graceDaysSet(sheetId), delegations(sheetId),
                 entryDateSet(sheetId), potSet(sheetId), parentSet(sheetId), fiscalStartMonth(sheetId), alertThresholdSet(sheetId),
-                escalateAfterSet(sheetId));
+                escalateAfterSet(sheetId), reviewSlaSet(sheetId));
         return on(base, dated, today);
     }
 
@@ -54,7 +54,8 @@ public class SettingsStore {
                 base.pot() == null ? "" : base.pot(), base.parent() == null ? "" : base.parent(),
                 base.fiscalStartMonth() < 1 || base.fiscalStartMonth() > 12 ? 1 : base.fiscalStartMonth(),
                 base.alertThreshold() == null ? "" : base.alertThreshold(),
-                base.escalateAfter() == null ? "" : base.escalateAfter());
+                base.escalateAfter() == null ? "" : base.escalateAfter(),
+                base.reviewSla() == null ? "" : base.reviewSla());
     }
 
     /** The actions the permission matrix covers, and the roles allowed each when its entry is blank. */
@@ -238,6 +239,20 @@ public class SettingsStore {
     /** Set the alert threshold in cents; null for off. */
     public void setAlertThreshold(String sheetId, Long cents) {
         jdbc.update("UPDATE sheet SET alert_threshold = ? WHERE id = ?", cents, sheetId);
+    }
+
+    /** The review SLA as set (whole days), blank when none. */
+    private String reviewSlaSet(String sheetId) {
+        List<Integer> found = jdbc.query("SELECT review_sla FROM sheet WHERE id = ?", (rs, i) -> {
+            int v = rs.getInt("review_sla");
+            return rs.wasNull() ? null : v;
+        }, sheetId);
+        return found.isEmpty() || found.get(0) == null ? "" : found.get(0).toString();
+    }
+
+    /** Set the review SLA in days; null for none. */
+    public void setReviewSla(String sheetId, Integer days) {
+        jdbc.update("UPDATE sheet SET review_sla = ? WHERE id = ?", days, sheetId);
     }
 
     /** The escalation gap as set (whole days), blank when off. */
