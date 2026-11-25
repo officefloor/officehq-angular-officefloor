@@ -1,0 +1,4 @@
+# GET /api/sheets/{sheetId}/search?text=: the people of the sheet's tree whose name or an alias contains the text.
+search:
+  class: net.officefloor.hq.app.sheet.SearchTree
+  govern: [ readonly-transaction ]
