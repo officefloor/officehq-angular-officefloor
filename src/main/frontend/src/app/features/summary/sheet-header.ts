@@ -1,10 +1,13 @@
-import { Component, inject } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
+import { Session } from '../../core/session';
 import { money } from '../claims/claims';
 import { People } from '../people/people';
 import { DueTotals } from './due-totals';
 
 /** The sheet's counters, shown at all times: its people (retired included), its claims per status,
- *  its due-total and its overdue-total — the same figures the summary and the totals show. */
+ *  its due-total and its overdue-total — the same figures the summary and the totals show — and
+ *  the signed-in user's own figures when a person on the sheet has the user's name (by name or
+ *  alias, as names are compared): that person's due-total and overdue-total; nothing otherwise. */
 @Component({
   selector: 'app-sheet-header',
   template: `
@@ -28,6 +31,14 @@ import { DueTotals } from './due-totals';
           <dt>Overdue total</dt>
           <dd data-testid="header-overdue-total">{{ money(dueTotals.sheetOverdue().cents) }}</dd>
         </div>
+        <div>
+          <dt>My due total</dt>
+          <dd data-testid="my-due-total">{{ mine()?.due ?? '' }}</dd>
+        </div>
+        <div>
+          <dt>My overdue total</dt>
+          <dd data-testid="my-overdue-total">{{ mine()?.overdue ?? '' }}</dd>
+        </div>
       </dl>
     </header>
   `,
@@ -42,4 +53,32 @@ export class SheetHeader {
   protected readonly people = inject(People);
   protected readonly dueTotals = inject(DueTotals);
   protected readonly money = money;
+  private readonly session = inject(Session);
+
+  /** The person on the sheet who has the signed-in user's name, by name or alias (trimmed, case
+   *  ignored); undefined when there is none. */
+  private readonly me = computed(() => {
+    const user = this.session.user();
+    if (!user) return undefined;
+    const key = nameKey(user);
+    return this.people
+      .list()
+      .find((p) => nameKey(p.name) === key || (p.aliases ?? []).some((a) => nameKey(a) === key));
+  });
+
+  /** The signed-in user's own due-total and overdue-total as shown; null with no such person. */
+  protected readonly mine = computed(() => {
+    const p = this.me();
+    if (!p) return null;
+    const due = this.dueTotals.byPerson().get(p.id);
+    return {
+      due: due === null || due === undefined ? 'n/a' : money(due),
+      overdue: money(this.dueTotals.overdueByPerson().get(p.id)?.cents ?? 0),
+    };
+  });
+}
+
+/** A name as names are compared: trimmed, case ignored. */
+function nameKey(name: string): string {
+  return name.trim().toLowerCase();
 }
