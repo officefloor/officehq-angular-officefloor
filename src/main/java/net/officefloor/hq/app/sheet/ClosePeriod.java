@@ -16,12 +16,14 @@ public class ClosePeriod {
         String id = SheetIds.valid(sheetId);
         repository.ensure(id);
         repository.lockSheet(id);
-        Period period = repository.find(id).periods().stream().filter(p -> p.name().equals(periodName)).findFirst()
+        Sheet current = repository.find(id);
+        Period period = current.periods().stream().filter(p -> p.name().equals(periodName)).findFirst()
                 .orElseThrow(() -> new InvalidPeriodException("No period named " + periodName + " on this sheet"));
         if (period.closed()) {
             throw new InvalidPeriodException("Period " + period.name() + " is already closed");
         }
-        repository.closePeriod(id, period.name(), new java.math.BigDecimal(period.dueTotal()));
+        repository.closePeriod(id, period.name(), new java.math.BigDecimal(period.dueTotal()),
+                current.people());
         audit.periodClosed(id, user, period.name(), period.dueTotal());
         sheet.set(repository.find(id));
     }

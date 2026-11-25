@@ -58,17 +58,17 @@ public class SheetRepository {
         }
         List<Period> periods = new ArrayList<>();
         for (StoredPeriod sp : stored) {
+            // the period's due-total is always the sum of the people's figures for it
             BigDecimal sum = BigDecimal.ZERO.setScale(2);
             for (Person p : people) {
-                for (Claim c : p.claims()) {
-                    if (sp.name().equals(c.period()) && counts(ClaimStatus.valueOf(c.status()), p.holdsOut(c))
-                            && !NA.equals(c.due())) {
-                        sum = sum.add(new BigDecimal(c.due()));
+                for (PeriodDue pd : p.periodDues()) {
+                    if (sp.name().equals(pd.period())) {
+                        sum = sum.add(new BigDecimal(pd.dueTotal()));
                     }
                 }
             }
-            String due = sp.closedTotal() != null ? sp.closedTotal().setScale(2).toPlainString() : sum.toPlainString();
-            periods.add(new Period(sp.name(), sp.from().toString(), sp.to().toString(), due, sp.closed()));
+            periods.add(new Period(sp.name(), sp.from().toString(), sp.to().toString(), sum.toPlainString(),
+                    sp.closed()));
         }
         return new Sheet(id, today.toString(), people, total.toPlainString(), rates.current(today),
                 dueTotal.toPlainString(), rates.all(), periods, roles(id),
@@ -256,16 +256,34 @@ public class SheetRepository {
                 sheetId);
     }
 
-    /** Close a period of the sheet, fixing its due-total. */
-    public void closePeriod(String sheetId, String name, BigDecimal total) {
+    /** Close a period of the sheet, fixing its due-total and every person's figure for it as they are now. */
+    public void closePeriod(String sheetId, String name, BigDecimal total, List<Person> people) {
         jdbc.update("UPDATE period SET closed = TRUE, closed_total = ? WHERE sheet_id = ? AND name = ?",
                 total, sheetId, name);
+        for (Person p : people) {
+            String due = p.periodDues().stream().filter(pd -> pd.period().equals(name)).map(PeriodDue::dueTotal)
+                    .findFirst().orElse("0.00");
+            jdbc.update("INSERT INTO person_period_due (sheet_id, period_name, person_id, due_total) VALUES (?, ?, ?, ?)",
+                    sheetId, name, p.id(), new BigDecimal(due));
+        }
+    }
+
+    /** The figures fixed for the closed periods of the sheet: period name to person id to due-total. */
+    private Map<String, Map<Long, BigDecimal>> fixedPeriodDues(String sheetId) {
+        Map<String, Map<Long, BigDecimal>> fixed = new LinkedHashMap<>();
+        jdbc.query("SELECT period_name, person_id, due_total FROM person_period_due WHERE sheet_id = ?",
+                rs -> {
+                    fixed.computeIfAbsent(rs.getString("period_name"), k -> new LinkedHashMap<>())
+                            .put(rs.getLong("person_id"), rs.getBigDecimal("due_total").setScale(2));
+                }, sheetId);
+        return fixed;
     }
 
     /** Reopen a closed period of the sheet, so its due-total is live again. */
     public void reopenPeriod(String sheetId, String name) {
         jdbc.update("UPDATE period SET closed = FALSE, closed_total = NULL WHERE sheet_id = ? AND name = ?",
                 sheetId, name);
+        jdbc.update("DELETE FROM person_period_due WHERE sheet_id = ? AND period_name = ?", sheetId, name);
     }
 
     /** Refuse when the date lies inside a closed period of the sheet. */
@@ -426,6 +444,8 @@ public class SheetRepository {
         Map<Long, List<Claim>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
         Map<Long, BigDecimal> dueSums = new LinkedHashMap<>();
+        Map<Long, Map<String, BigDecimal>> periodSums = new LinkedHashMap<>();
+        Map<String, Map<Long, BigDecimal>> fixedPeriodDues = fixedPeriodDues(sheetId);
         Set<Long> frozen = new HashSet<>();
         Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
         Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
@@ -477,6 +497,10 @@ public class SheetRepository {
                         claimed.merge(pid, amount, BigDecimal::add);
                         if (!NA.equals(due)) {
                             dueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
+                            BigDecimal dueValue = new BigDecimal(due);
+                            periods.stream().filter(p -> p.contains(date)).findFirst().ifPresent(p -> periodSums
+                                    .computeIfAbsent(pid, k -> new LinkedHashMap<>())
+                                    .merge(p.name(), dueValue, BigDecimal::add));
                         }
                         if (bound != null) {
                             frozen.add(pid);
@@ -514,6 +538,15 @@ public class SheetRepository {
                     } else {
                         dueTotal = dueSum.toPlainString();
                     }
+                    List<PeriodDue> periodDues = new ArrayList<>();
+                    for (StoredPeriod sp : periods) {
+                        BigDecimal figure = sp.closed()
+                                ? fixedPeriodDues.getOrDefault(sp.name(), Map.of()).getOrDefault(pid,
+                                        BigDecimal.ZERO.setScale(2))
+                                : periodSums.getOrDefault(pid, Map.of()).getOrDefault(sp.name(),
+                                        BigDecimal.ZERO.setScale(2));
+                        periodDues.add(new PeriodDue(sp.name(), figure.toPlainString()));
+                    }
                     return new Person(pid, rs.getString("name"), grade, sum.toPlainString(), dueTotal,
                             List.copyOf(claims.getOrDefault(pid, List.of())), rs.getInt("version"),
                             rs.getInt("statement_count"), rs.getString("statement_total"),
@@ -522,7 +555,8 @@ public class SheetRepository {
                             holds.containsKey(pid), overdueCounts.getOrDefault(pid, 0),
                             overdueSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
                             List.of(), BigDecimal.ZERO.setScale(2).toPlainString(),
-                            List.copyOf(holds.getOrDefault(pid, List.of())), excess.toPlainString());
+                            List.copyOf(holds.getOrDefault(pid, List.of())), excess.toPlainString(),
+                            List.copyOf(periodDues));
                 }, sheetId);
         return withPatrons(sheetId, people);
     }
@@ -554,7 +588,7 @@ public class SheetRepository {
             result.add(new Person(p.id(), p.name(), p.grade(), p.claimed(), p.dueTotal(), p.claims(), p.version(),
                     p.statementCount(), p.statedTotal(), p.statementDate(), p.retired(), p.retiredFrom(), p.held(),
                     p.overdueCount(), p.overdueTotal(), List.copyOf(names), backing.toPlainString(), p.holds(),
-                    p.excess()));
+                    p.excess(), p.periodDues()));
         }
         return result;
     }
