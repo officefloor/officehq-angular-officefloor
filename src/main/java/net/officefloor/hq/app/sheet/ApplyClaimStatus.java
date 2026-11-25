@@ -27,6 +27,14 @@ public class ApplyClaimStatus {
             if (openedBy != null && openedBy.equals(by)) {
                 throw new InvalidClaimStatusException("The user who opened a claim cannot settle it", true);
             }
+            BigDecimal limit = repository.clerkLimit(id);
+            if (limit != null && !"steward".equals(repository.role(id, by))) {
+                String due = settleDue(repository, id, cid);
+                if (!SheetRepository.NA.equals(due) && new BigDecimal(due).compareTo(limit) > 0) {
+                    throw new InvalidClaimStatusException("A clerk can only settle a claim whose due is at or below "
+                            + limit.toPlainString(), true);
+                }
+            }
         }
         if (!repository.moveClaim(id, cid, status)) {
             throw new InvalidClaimStatusException(refusal(current, status), true);
@@ -35,8 +43,7 @@ public class ApplyClaimStatus {
         Integer number = claim.number();
         String due = null;
         if (status == ClaimStatus.SETTLED) {
-            BigDecimal bound = repository.statedDue(id, cid); // a claim bound by a statement settles at that figure
-            due = bound != null ? bound.toPlainString() : SheetRepository.due(claim.amount(), repository.claimRate(id, cid));
+            due = settleDue(repository, id, cid);
             repository.setSettledDue(id, cid, SheetRepository.NA.equals(due) ? null : new BigDecimal(due));
         }
         if (status == ClaimStatus.OPEN) {
@@ -47,6 +54,13 @@ public class ApplyClaimStatus {
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
         sheet.set(after);
+    }
+
+    /** The due a claim of the sheet settles at: the figure a statement bound it to, else its live due (or n/a). */
+    private static String settleDue(SheetRepository repository, String id, long cid) {
+        BigDecimal bound = repository.statedDue(id, cid);
+        return bound != null ? bound.toPlainString()
+                : SheetRepository.due(repository.claim(id, cid).amount(), repository.claimRate(id, cid));
     }
 
     private static String refusal(ClaimStatus current, ClaimStatus target) {

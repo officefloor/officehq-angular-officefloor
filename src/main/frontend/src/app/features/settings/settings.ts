@@ -1,0 +1,108 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import { Session } from '../../core/session';
+
+// The sheet's settings: the clerk limit, and the roles assigned to user names (clerk by default, or steward).
+@Component({
+  selector: 'app-settings',
+  template: `
+    <section aria-labelledby="settings-heading">
+      <h2 id="settings-heading">Settings</h2>
+      <form (submit)="saveSettings($event)" aria-label="Settings">
+        <label for="setting-clerk-limit">Clerk limit (blank: none)</label>
+        <input
+          id="setting-clerk-limit"
+          data-testid="setting-clerk-limit"
+          inputmode="decimal"
+          [value]="limit()"
+          (input)="limit.set($any($event.target).value); settingsError.set(null)"
+        />
+        <button type="submit" data-testid="settings-save">Save settings</button>
+        @if (settingsError(); as err) {
+          <p role="alert" data-testid="settings-error">{{ err }}</p>
+        }
+      </form>
+      <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{{ clerkLimit() }}</strong></p>
+
+      <h3>Roles</h3>
+      <form (submit)="saveRole($event)" aria-label="Set role">
+        <label for="role-form-user">User</label>
+        <input
+          id="role-form-user"
+          data-testid="role-form-user"
+          [value]="user()"
+          (input)="user.set($any($event.target).value); roleError.set(null)"
+        />
+        <label for="role-form-role">Role (clerk or steward)</label>
+        <input
+          id="role-form-role"
+          data-testid="role-form-role"
+          list="role-options"
+          [value]="role()"
+          (input)="role.set($any($event.target).value); roleError.set(null)"
+        />
+        <datalist id="role-options">
+          <option value="clerk"></option>
+          <option value="steward"></option>
+        </datalist>
+        <button type="submit" data-testid="role-form-submit">Set role</button>
+        @if (roleError(); as err) {
+          <p role="alert" data-testid="role-form-error">{{ err }}</p>
+        }
+      </form>
+      <table>
+        <caption>Roles (anyone else is a clerk)</caption>
+        <thead>
+          <tr><th scope="col">User</th><th scope="col">Role</th></tr>
+        </thead>
+        <tbody>
+          @for (r of roles(); track r.user) {
+            <tr [attr.data-testid]="'role-row-' + r.user">
+              <th scope="row" data-testid="role-user">{{ r.user }}</th>
+              <td data-testid="role-value">{{ r.role }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </section>
+  `,
+})
+export class Settings {
+  private readonly session = inject(Session);
+  protected readonly roles = computed(() => this.session.sheet()?.roles ?? []);
+  protected readonly clerkLimit = computed(() => this.session.sheet()?.clerkLimit ?? '');
+  protected readonly limit = signal('');
+  protected readonly settingsError = signal<string | null>(null);
+  protected readonly user = signal('');
+  protected readonly role = signal('');
+  protected readonly roleError = signal<string | null>(null);
+  /** A submit is waiting for its answer; a second submit meanwhile is ignored. */
+  private busy = false;
+
+  protected async saveSettings(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
+    this.settingsError.set(null);
+    try {
+      await this.session.setClerkLimit(this.limit());
+    } catch (e) {
+      this.settingsError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  protected async saveRole(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.busy) return;
+    this.busy = true;
+    this.roleError.set(null);
+    try {
+      await this.session.setRole(this.user(), this.role());
+    } catch (e) {
+      this.roleError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.busy = false;
+    }
+  }
+}

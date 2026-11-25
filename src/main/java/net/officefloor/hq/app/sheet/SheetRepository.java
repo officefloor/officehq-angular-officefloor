@@ -67,7 +67,40 @@ public class SheetRepository {
             periods.add(new Period(sp.name(), sp.from().toString(), sp.to().toString(), due, sp.closed()));
         }
         return new Sheet(id, today.toString(), people, total.toPlainString(), rates.current(today),
-                dueTotal.toPlainString(), rates.all(), periods);
+                dueTotal.toPlainString(), rates.all(), periods, roles(id),
+                clerkLimit(id) == null ? null : clerkLimit(id).toPlainString());
+    }
+
+    /** The roles assigned on the sheet, by user name. */
+    public List<Role> roles(String sheetId) {
+        return jdbc.query("SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_key",
+                (rs, n) -> new Role(rs.getString("user_name"), rs.getString("role")), sheetId);
+    }
+
+    /** The role of a user name on the sheet (case ignored): clerk unless assigned another. */
+    public String role(String sheetId, String user) {
+        List<String> r = jdbc.queryForList("SELECT role FROM sheet_role WHERE sheet_id = ? AND user_key = LOWER(?)",
+                String.class, sheetId, user);
+        return r.isEmpty() ? "clerk" : r.get(0);
+    }
+
+    /** Assign a role to a user name on the sheet, replacing the one it had. */
+    public void setRole(String sheetId, String user, String role) {
+        int updated = jdbc.update("UPDATE sheet_role SET user_name = ?, role = ? WHERE sheet_id = ? AND user_key = LOWER(?)",
+                user, role, sheetId, user);
+        if (updated == 0) {
+            jdbc.update("INSERT INTO sheet_role (sheet_id, user_name, role) VALUES (?, ?, ?)", sheetId, user, role);
+        }
+    }
+
+    /** The sheet's clerk limit, two decimals, or null for no limit. */
+    public BigDecimal clerkLimit(String sheetId) {
+        List<BigDecimal> l = jdbc.queryForList("SELECT clerk_limit FROM sheet WHERE id = ?", BigDecimal.class, sheetId);
+        return l.isEmpty() || l.get(0) == null ? null : l.get(0).setScale(2);
+    }
+
+    public void setClerkLimit(String sheetId, BigDecimal limit) {
+        jdbc.update("UPDATE sheet SET clerk_limit = ? WHERE id = ?", limit, sheetId);
     }
 
     /** A period as stored. */

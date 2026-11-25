@@ -56,6 +56,12 @@ export interface Period {
   closed: boolean;
 }
 
+/** A role the sheet assigns to a user name; a name without one is a clerk. */
+export interface Role {
+  user: string;
+  role: 'clerk' | 'steward';
+}
+
 export interface Person {
   id: number;
   name: string;
@@ -108,6 +114,10 @@ export interface Sheet {
   rateHistory: Rate[];
   /** The sheet's periods, in from-date order. */
   periods: Period[];
+  /** The roles assigned on the sheet, by user name. */
+  roles: Role[];
+  /** The most a clerk may settle a claim's due at, two decimals; null for no limit. */
+  clerkLimit: string | null;
 }
 
 // Who is signed in and which sheet is active. Signing in is by name only (no password).
@@ -316,6 +326,30 @@ export class Session {
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/periods/${encodeURIComponent(name)}/close`, {},
         this.byUser()),
       'The period could not be closed.',
+    );
+  }
+
+  /** Assign a role (clerk or steward) to a user name on the active sheet. Rejects with a message when refused. */
+  async setRole(user: string, role: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const body = { user: user.trim(), role: role.trim() };
+    if (!body.user) throw new Error('Enter a user name.');
+    if (body.role !== 'clerk' && body.role !== 'steward') throw new Error('A role must be clerk or steward.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/roles`, body, this.byUser()),
+      'The role could not be set.',
+    );
+  }
+
+  /** Set the active sheet's clerk limit (blank: no limit). Rejects with a message when refused. */
+  async setClerkLimit(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (v && !/^\d+(\.\d{1,2})?$/.test(v)) throw new Error('A clerk limit must be 0.00 or more with at most two decimals.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'clerk-limit', value: v },
+        this.byUser()),
+      'The setting could not be saved.',
     );
   }
 

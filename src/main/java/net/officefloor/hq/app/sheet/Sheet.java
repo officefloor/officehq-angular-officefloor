@@ -8,8 +8,11 @@ import java.util.List;
  * claimed added up, with two decimals; {@code rates} are the grades' rates in force on the sheet's
  * today (grade order; a grade with none is left out); {@code dueTotal} is everyone's due-total added up,
  * skipping n/a, with two decimals; {@code rateHistory} is every rate set on the sheet, by grade then from-date
- * (a rate with no from-date first); {@code periods} are the sheet's periods in from-date order, each with its due-total.
+ * (a rate with no from-date first); {@code periods} are the sheet's periods in from-date order, each with its due-total;
+ * {@code roles} are the roles assigned on the sheet, by user name (a name not listed is a clerk); {@code clerkLimit}
+ * is the most a clerk may settle a claim's due at, two decimals, null for no limit.
  */
 public record Sheet(String id, String today, List<Person> people, String claimedTotal, List<Rate> rates,
-        String dueTotal, List<Rate> rateHistory, List<Period> periods) {
+        String dueTotal, List<Rate> rateHistory, List<Period> periods,
+        List<Role> roles, String clerkLimit) {
 }
