@@ -89,7 +89,7 @@ export interface SheetSettings {
 }
 
 /** The actions the permission matrix covers. */
-export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
+export const PERM_ACTIONS = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'];
 
 /** A dated setting's value recorded from a date (yyyy-mm-dd); null for none. */
 export interface DatedValue {

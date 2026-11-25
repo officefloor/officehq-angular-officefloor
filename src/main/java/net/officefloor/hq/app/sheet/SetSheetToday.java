@@ -26,6 +26,8 @@ public class SetSheetToday {
         if (by.isEmpty()) throw new InvalidSheetException("Sign in first.");
         if (roles.viewer(id, by)) throw new InvalidSheetException(Role.VIEWER_REFUSED);
         if (roles.archived(id)) throw new InvalidSheetException(Role.ARCHIVED_REFUSED);
+        String refusal = roles.refusal(id, by, "today", "change the sheet's today");
+        if (refusal != null) throw new InvalidSheetException(refusal);
         LocalDate date;
         try {
             date = LocalDate.parse(raw);

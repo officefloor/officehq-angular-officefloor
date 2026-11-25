@@ -74,7 +74,8 @@ public class SettingsStore {
             "void", List.of(Role.CLERK, Role.STEWARD),
             "close", List.of(Role.CLERK, Role.STEWARD),
             "reassign", List.of(Role.STEWARD),
-            "reopen", List.of(Role.STEWARD));
+            "reopen", List.of(Role.STEWARD),
+            "today", List.of(Role.CLERK, Role.STEWARD));
 
     /** The permission matrix entries set on the sheet: action to its comma separated roles; a blank entry is absent. */
     public java.util.Map<String, String> permissions(String sheetId) {

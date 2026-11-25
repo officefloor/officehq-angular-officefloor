@@ -744,7 +744,7 @@ export class SettingsPanel {
   protected readonly permActions = PERM_ACTIONS;
   protected readonly standing: Record<string, string> = {
     open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
-    reassign: 'steward', reopen: 'steward',
+    reassign: 'steward', reopen: 'steward', today: 'clerk,steward',
   };
   /** The roles typed per action of the permission matrix. */
   protected readonly perms = signal<Record<string, string>>({});

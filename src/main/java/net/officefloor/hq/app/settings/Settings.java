@@ -14,7 +14,7 @@ import java.util.List;
  *  null when there is none): the most a person's due-total can be. Each figure is the one in force on
  *  the sheet's today; {@code dated} lists every value recorded per key (floor, late-pct, terms,
  *  terms-<grade>, clerk-limit, cap) with its from-date, in from-date order; {@code permissions} is the
- *  permission matrix: per action (open, settle, void, reassign, close, reopen) the comma separated
+ *  permission matrix: per action (open, settle, void, reassign, close, reopen, today) the comma separated
  *  roles that may take it, an action not listed keeping the standing rule; {@code graceDays} is the
  *  whole number of grace days (blank when off) after a period's to-date before a today change closes it;
  *  {@code delegations} lists the steward role's delegations in the order made; {@code entryDate}
