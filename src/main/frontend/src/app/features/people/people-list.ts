@@ -2,7 +2,7 @@ import { SheetReads } from '../../core/sheet-reads';
 import { FigPipe } from '../../core/locale';
 import { csvField, downloadCsv } from '../../core/csv';
 import { Component, computed, inject, signal } from '@angular/core';
-import { Claims, money, toCents } from '../claims/claims';
+import { Claims, bound, money, toCents } from '../claims/claims';
 import { PersonClaims } from '../claims/person-claims';
 import { PersonForm } from './person-form';
 import { QuickAdd } from './quick-add';
@@ -287,6 +287,14 @@ import { Session, errorMessage } from '../../core/session';
                   (click)="unstate(p.id)"
                 >
                   Cancel statement
+                </button>
+                <button
+                  type="button"
+                  data-testid="person-export-statement"
+                  [attr.aria-label]="'Download last statement of ' + p.name + ' (CSV)'"
+                  (click)="exportStatement(p)"
+                >
+                  Statement (CSV)
                 </button>
                 <label>
                   <span class="visually-hidden">Retire {{ p.name }} from</span>
@@ -1297,6 +1305,24 @@ export class PeopleList {
       }
     }
     downloadCsv(lines, 'claims.csv');
+  }
+
+  /** Download the person's last statement as CSV: each claim of theirs it binds, oldest first,
+   *  with number, date, amount, the bound figure as the claim shows it, and status. */
+  protected async exportStatement(p: Person): Promise<void> {
+    await this.reads.settled();
+    const lines = ['number,date,amount,figure,status'];
+    const chain = this.rates.chain();
+    const floorOn = this.settings.floorOn();
+    const late = this.settings.late();
+    const list = [...(this.claims.byPerson().get(p.id) ?? [])].filter((c) => bound(c)).reverse();
+    for (const c of list) {
+      const cents = claimDueCents(c, gradeOn(p, c.date), chain, floorOn, late);
+      lines.push(
+        [c.number ?? '', c.date, c.amount, cents === undefined ? 'n/a' : money(cents), c.status].map(csvField).join(','),
+      );
+    }
+    downloadCsv(lines, `statement-${p.name}.csv`);
   }
 
   protected claimed(personId: number): string {
