@@ -1,0 +1,90 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+index 73778f8c..60b97ecc 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
++++ b/src/main/java/net/officefloor/hq/app/claim/BulkOpenClaims.java
+@@ -16,8 +16,8 @@ import org.springframework.web.bind.annotation.RequestBody;
+ 
+ /**
+  * POST /api/sheets/{sheetId}/claims/open: open the selected claims together. They are taken in list
+- * order (people in the order they were added, each person's claims newest first), so they are
+- * numbered in that order. Each one that cannot be opened is left as it is and counted as refused.
++ * order (people in the order they were added, each person's claims newest first); a claim is numbered
++ * only when it is settled. Each one that cannot be opened is left as it is and counted as refused.
+  */
+ public class BulkOpenClaims {
+     public void open(@PathVariable("sheetId") String sheetId, @RequestBody BulkOpenRequest request, ClaimStore store,
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+index b6d59548..bd267a8e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStatusChanger.java
+@@ -221,11 +221,12 @@ final class ClaimStatusChanger {
+         // the bulk settle marks the claims it settles afterwards.
+         if ("settle".equals(action) || "reject".equals(action)) store.setBatch(sheet, id, null);
+         if ("VOID".equals(to)) store.setVoidReason(sheet, id, reason);
+-        // Opening numbers the claim; voiding keeps its number (never reused), carried on its audit line.
++        // Settling (or approving) numbers the claim, by the date that places it then; a claim numbered
++        // before keeps its number; voiding keeps its number (never reused), carried on its audit line.
+         String due = "SETTLED".equals(to) ? store.find(sheet, id).due() : claim.due();
+         String number = claim.number();
+-        boolean numbers = ("open".equals(action) || "review".equals(action)) && "OPEN".equals(to);
+-        if (numbers) number = store.number(sheet, id, numberingSequence(sheet, claim, periods, settings));
++        boolean numbers = "SETTLED".equals(to) && number == null;
++        if (numbers) number = store.number(sheet, id, numberingSequence(sheet, store.find(sheet, id), periods, settings));
+         String openedBy = "open".equals(action) ? user : claim.openedBy();
+         Claim audited = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), to,
+                 number, due, openedBy, claim.stated(), claim.statedDue(), claim.corrects(), claim.roundOn(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.ref(), claim.tags(), claim.comments(), claim.batch(), claim.lines(), claim.added(), claim.waived(), claim.statedWhole(), claim.photoProofs(), claim.held());
+@@ -252,7 +253,7 @@ final class ClaimStatusChanger {
+             fields = java.util.Arrays.copyOf(fields, fields.length + 1);
+             fields[fields.length - 1] = "reason=" + reason;
+         }
+-        // A reviewed claim is recorded as reviewed (as it stood, unnumbered) and then as opened, with its number.
++        // A reviewed claim is recorded as reviewed and then as opened.
+         if ("review".equals(action))
+             audit.change("CLAIM_REVIEWED", sheet, user, claim.auditFields(store.personName(sheet, saved.personId())));
+         audit.change(event, sheet, user, fields);
+@@ -380,7 +381,7 @@ final class ClaimStatusChanger {
+         return saved;
+     }
+ 
+-    /** The sequence an opening claim is numbered in: null for the sheet-wide one (per fiscal year); while period
++    /** The sequence a settling claim is numbered in: null for the sheet-wide one (per fiscal year); while period
+      *  numbering is on (its from-date set and on or before the sheet's today) the name of the period
+      *  holding the claim's date, or "" when none does. */
+     static String numberingSequence(String sheet, Claim claim, PeriodStore periods, SettingsStore settings) {
+diff --git a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+index 3c267d15..02435c66 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
++++ b/src/main/java/net/officefloor/hq/app/claim/SplitClaim.java
+@@ -14,11 +14,11 @@ import org.springframework.web.bind.annotation.RequestBody;
+ /**
+  * POST /api/sheets/{sheetId}/claims/{claimId}/split: split an amount (more than 0.00, less than the
+  * claim's amount) off an OPEN claim. The claim keeps the rest and loses any figure a statement bound
+- * it to; a new OPEN claim with the split-off amount, the same date and note, the next number, opened
++ * it to; a new OPEN claim with the split-off amount, the same date and note, no number (it is numbered when settled), opened
+  * by the user and with a due-by fixed now from the terms in force on its date, is listed under the
+  * person, showing the original's number as split-from. A PENDING, deferred, settled or otherwise not
+  * OPEN claim, one in a closed period, or a user whose role may not open a claim is refused. Writes
+- * CLAIM_SPLIT (the original with its remaining amount, then into=&lt;new number&gt;), CLAIM_OPENED for
++ * CLAIM_SPLIT (the original with its remaining amount, then into= with no number, the new claim being unnumbered until settled), CLAIM_OPENED for
+  * the new claim, then the figures that moved. Responds with the original and the new claim.
+  */
+ public class SplitClaim {
+@@ -77,15 +77,15 @@ public class SplitClaim {
+         if (!store.shrink(sheet, id, total, total - cents))
+             throw new InvalidClaimException("The claim was changed by someone else; reload the sheet.");
+         Claim added = store.addSplit(sheet, claim, cents, user);
+-        String number = store.number(sheet, added.id(),
+-                ClaimStatusChanger.numberingSequence(sheet, added, periods, settings));
++        // The new claim is OPEN: it is numbered when it is settled.
++        String number = added.number();
+         Claim fresh = store.find(sheet, added.id());
+         store.log(sheet, added.id(), "OPEN", user, today, rollup.dueText(sheet, fresh));
+         Claim remaining = store.find(sheet, id);
+         String person = store.personName(sheet, claim.personId());
+         String[] base = remaining.auditFields(person);
+         String[] fields = java.util.Arrays.copyOf(base, base.length + 1);
+-        fields[base.length] = "into=" + number;
++        fields[base.length] = "into=" + (number == null ? "" : number);
+         audit.change("CLAIM_SPLIT", sheet, user, fields);
+         Claim saved = store.find(sheet, added.id());
+         audit.change("CLAIM_OPENED", sheet, user, saved.auditFields(person));
