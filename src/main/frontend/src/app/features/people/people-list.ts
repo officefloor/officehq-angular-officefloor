@@ -13,6 +13,7 @@ import { ImportPeople } from './import-people';
 import { GRADES, People, Person, flagShownOn, gradeOn } from './people';
 import { Statements } from './statements';
 import { PeopleColumns } from './people-columns';
+import { SnapshotCompare } from './snapshot-compare';
 import { DueTotals } from '../summary/due-totals';
 import { Periods, periodOf } from '../periods/periods';
 import { Rates, claimDueCents } from '../rates/rates';
@@ -25,7 +26,7 @@ import { Session, errorMessage } from '../../core/session';
  *  claimed and due-total; and the sheet's claimed-total and due-total. */
 @Component({
   selector: 'app-people-list',
-  imports: [FigPipe, PersonForm, PersonClaims, QuickAdd, PasteClaims, ImportPeople, PersonPlans, GeneratePlans],
+  imports: [FigPipe, PersonForm, PersonClaims, QuickAdd, PasteClaims, ImportPeople, PersonPlans, GeneratePlans, SnapshotCompare],
   template: `
     <section aria-labelledby="people-heading">
       <h2 id="people-heading">People</h2>
@@ -34,6 +35,7 @@ import { Session, errorMessage } from '../../core/session';
       <app-import-people />
       <app-paste-claims />
       <app-generate-plans />
+      <app-snapshot-compare />
       <label>
         <input
           type="checkbox"

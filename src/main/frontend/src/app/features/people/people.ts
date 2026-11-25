@@ -337,6 +337,11 @@ export class People {
     }
   }
 
+  /** The sheet's snapshot lines, oldest first, grouped by person id, re-read from the store. */
+  snapshotsOf(sheet: string): Promise<Map<number, PersonSnapshot[]>> {
+    return this.fetchSnapshots(sheet);
+  }
+
   /** The sheet's snapshot lines, oldest first, grouped by person id. */
   private async fetchSnapshots(sheet: string): Promise<Map<number, PersonSnapshot[]>> {
     const lines = await firstValueFrom(
