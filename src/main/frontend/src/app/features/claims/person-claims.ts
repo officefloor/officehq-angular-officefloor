@@ -266,6 +266,15 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
           >
             Open
           </button>
+          <label>
+            <span class="visually-hidden">Date to settle claim of {{ c.amount }} on {{ c.date }} as of</span>
+            <input
+              type="date"
+              data-testid="claim-settle-date"
+              [value]="settleDates().get(c.id) ?? ''"
+              (input)="setSettleDate(c.id, value($event))"
+            />
+          </label>
           <button
             type="button"
             data-testid="claim-settle"
@@ -973,6 +982,14 @@ export class PersonClaims {
     if (this.rowError()?.id === id) this.rowError.set(null);
   }
 
+  /** The date typed to settle each claim as of (blank: the sheet's today), by claim id. */
+  protected readonly settleDates = signal<ReadonlyMap<number, string>>(new Map());
+
+  protected setSettleDate(id: number, on: string): void {
+    this.rowError.update((e) => (e?.id === id ? null : e));
+    this.settleDates.update((m) => new Map(m).set(id, on));
+  }
+
   protected setRejectReason(id: number, reason: string): void {
     this.rejectReasons.update((m) => new Map(m).set(id, reason));
   }
@@ -985,7 +1002,9 @@ export class PersonClaims {
     try {
       const reason = action === 'reject' ? (this.rejectReasons().get(c.id) ?? '').trim()
         : action === 'void' ? this.voidReasonOf(c.id) : '';
-      await this.claims.changeStatus(c.id, action, reason);
+      const on = action === 'settle' ? (this.settleDates().get(c.id) ?? '').trim() : '';
+      await this.claims.changeStatus(c.id, action, reason, on);
+      if (action === 'settle') this.setSettleDate(c.id, '');
       if (action === 'reject') this.setRejectReason(c.id, '');
       if (action === 'void') {
         this.voidChoices.update((m) => { const n = new Map(m); n.delete(c.id); return n; });

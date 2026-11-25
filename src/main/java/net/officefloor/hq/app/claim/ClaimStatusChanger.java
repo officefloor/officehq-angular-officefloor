@@ -34,7 +34,15 @@ final class ClaimStatusChanger {
     private static Claim change(String sheet, String user, String action, String reason, long id, ClaimStore store,
             PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup, boolean checkOnly)
             throws InvalidClaimException {
-        return change(sheet, user, action, reason, id, store, periods, settings, audit, rollup, checkOnly, false);
+        return change(sheet, user, action, reason, id, store, periods, settings, audit, rollup, checkOnly, false, null, null);
+    }
+
+    /** Settle (or another action, when {@code on} is null) as {@link #change}; a settle with a date {@code on} freezes the
+     *  claim's due as the as-of view works it out for the end of that day, and its CLAIM_SETTLED line ends on=<date>. */
+    static Claim change(String sheet, String user, String action, String reason, long id, ClaimStore store,
+            PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup, LocalDate on,
+            net.officefloor.hq.app.statement.SheetHistory history) throws InvalidClaimException {
+        return change(sheet, user, action, reason, id, store, periods, settings, audit, rollup, false, false, on, history);
     }
 
     /** Refuse part-settling the OPEN claim as a settle of it would be refused: the role, the four-eyes rules and the
@@ -56,12 +64,13 @@ final class ClaimStatusChanger {
      *  on the original claim. */
     static Claim settleSplit(String sheet, String user, long id, ClaimStore store, PeriodStore periods,
             SettingsStore settings, Audit audit, Rollup rollup) throws InvalidClaimException {
-        return change(sheet, user, "settle", null, id, store, periods, settings, audit, rollup, false, true);
+        return change(sheet, user, "settle", null, id, store, periods, settings, audit, rollup, false, true, null, null);
     }
 
     private static Claim change(String sheet, String user, String action, String reason, long id, ClaimStore store,
             PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup, boolean checkOnly,
-            boolean splitOff) throws InvalidClaimException {
+            boolean splitOff, LocalDate on, net.officefloor.hq.app.statement.SheetHistory history)
+            throws InvalidClaimException {
         // A viewer changes nothing: a single change shows the error, a bulk one counts it as refused.
         if (settings.viewer(sheet, user)) throw new InvalidClaimException(Role.VIEWER_REFUSED);
         if (settings.archived(sheet)) throw new InvalidClaimException(Role.ARCHIVED_REFUSED);
@@ -72,9 +81,12 @@ final class ClaimStatusChanger {
             if (checkOnly) throw new InvalidClaimException("Unknown claim action.");
             return resettle(sheet, user, claim, store, settings, audit, rollup);
         }
+        if (on != null && !"settle".equals(action))
+            throw new InvalidClaimException("Only a settle takes a date.");
         String from = claim.status();
         String to;
         String event;
+        Long asOfCents = null;
         switch (action) {
             case "open" -> {
                 permitted(sheet, user, "open", "open a claim", settings);
@@ -109,12 +121,22 @@ final class ClaimStatusChanger {
                         throw new InvalidClaimException("You last edited this claim; someone else must settle it.");
                     needsProof(sheet, claim, store, settings, rollup);
                 }
+                // Settled as of a date: on or before the sheet's today, and the claim existed by the end of it.
+                if (on != null) {
+                    LocalDate today = store.today(sheet);
+                    if (today == null || on.isAfter(today))
+                        throw new InvalidClaimException("A claim cannot be settled as of a date after the sheet's today.");
+                    Rollup.AsOfDue then = rollup.settleCentsAsOf(sheet, id, on, history);
+                    if (then == null)
+                        throw new InvalidClaimException("The claim did not exist on " + on + ".");
+                    asOfCents = then.cents();
+                }
                 // A clerk settles only within the clerk limit (the person's grade's on today, else the sheet's); a due of n/a is within any limit.
                 // Above it the claim goes PENDING, for a steward to approve or reject.
                 boolean pending = false;
                 if (!Role.STEWARD.equals(settings.role(sheet, user))) {
                     Long limit = settings.clerkLimitFor(sheet, store.gradeOn(sheet, claim.personId(), store.today(sheet)));
-                    Long due = limit == null ? null : rollup.settleCents(sheet, claim);
+                    Long due = limit == null ? null : on != null ? asOfCents : rollup.settleCents(sheet, claim);
                     pending = due != null && due > limit;
                 }
                 to = pending ? "PENDING" : "SETTLED";
@@ -188,7 +210,7 @@ final class ClaimStatusChanger {
         // The late charge on the figure, as it stands on the sheet's today, is frozen in with it.
         Long fixed = null;
         if ("SETTLED".equals(to)) {
-            fixed = rollup.settleCents(sheet, claim);
+            fixed = on != null ? asOfCents : rollup.settleCents(sheet, claim);
         }
         boolean changed = "SETTLED".equals(to) ? (splitOff ? store.settleSplit(sheet, id, fixed) : store.settle(sheet, id, from, user, fixed))
                 : "open".equals(action) ? store.open(sheet, id, user, to)
@@ -214,6 +236,10 @@ final class ClaimStatusChanger {
         if ("SETTLED".equals(to)) {
             fields = java.util.Arrays.copyOf(fields, fields.length + 1);
             fields[fields.length - 1] = "due=" + (due == null ? "n/a" : due);
+            if (on != null) {
+                fields = java.util.Arrays.copyOf(fields, fields.length + 1);
+                fields[fields.length - 1] = "on=" + on;
+            }
         } else if ("VOID".equals(to) && "SETTLED".equals(from)) {
             // The frozen figure leaves every total; the line says how much was reversed.
             fields = java.util.Arrays.copyOf(fields, fields.length + 1);

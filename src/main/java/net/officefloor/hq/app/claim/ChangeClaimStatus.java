@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 public class ChangeClaimStatus {
     public void change(@PathVariable("sheetId") String sheetId, @PathVariable("claimId") String claimId,
             @RequestBody ClaimStatusRequest request, ClaimStore store, PeriodStore periods, SettingsStore settings, Audit audit, Rollup rollup,
-            ObjectResponse<Claim> response) throws InvalidClaimException {
+            net.officefloor.hq.app.statement.SheetHistory history, ObjectResponse<Claim> response) throws InvalidClaimException {
         String sheet = sheetId == null ? "" : sheetId.trim();
         String user = request == null || request.user() == null ? "" : request.user().trim();
         String action = request == null || request.action() == null ? "" : request.action().trim();
@@ -30,6 +30,16 @@ public class ChangeClaimStatus {
             throw new InvalidClaimException("No such claim on this sheet.");
         }
         String reason = request == null ? null : request.reason();
-        response.send(ClaimStatusChanger.change(sheet, user, action, reason, id, store, periods, settings, audit, rollup));
+        String rawOn = request == null || request.on() == null ? "" : request.on().trim();
+        java.time.LocalDate on = null;
+        if (!rawOn.isEmpty()) {
+            try {
+                on = java.time.LocalDate.parse(rawOn);
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new InvalidClaimException("Enter the settle date as yyyy-mm-dd.");
+            }
+        }
+        response.send(ClaimStatusChanger.change(sheet, user, action, reason, id, store, periods, settings, audit, rollup,
+                on, history));
     }
 }

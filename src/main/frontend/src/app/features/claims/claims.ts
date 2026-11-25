@@ -365,12 +365,13 @@ export class Claims {
     }
   }
 
-  async changeStatus(id: number, action: ClaimAction, reason = ''): Promise<void> {
+  async changeStatus(id: number, action: ClaimAction, reason = '', on = ''): Promise<void> {
     const sheet = this.requireSheet();
     const c = await firstValueFrom(
       this.http.put<Claim>(`${this.url(sheet)}/claims/${id}/status`, {
         action,
         reason,
+        on,
         user: this.session.user() ?? '',
       }),
     );

@@ -225,6 +225,24 @@ public class Rollup {
                 sheets.today(sheetId), settings.policyDate(sheetId));
     }
 
+    /** A claim's due (in cents; null for n/a) as the as-of view works it out. */
+    public record AsOfDue(Long cents) {
+    }
+
+    /** The due settling the claim as of {@code date} would freeze: its figure as the as-of view of that day works it
+     *  out (the sheet as it stood at the end of that day, with that date as its today); null when the claim (or its
+     *  person) did not exist then. */
+    public AsOfDue settleCentsAsOf(String sheetId, long claimId, LocalDate date, SheetHistory history) {
+        SheetHistory.State then = history.view(sheetId, date);
+        Claim c = null;
+        for (Claim x : then.claims()) if (x.id() == claimId) c = x;
+        if (c == null || "DELETED".equals(c.status())) return null;
+        Person p = then.person(c.personId());
+        if (p == null) return null;
+        RateChain chain = rates.chain(sheetId, then.rates(), ancestor -> history.view(ancestor, date).rates());
+        return new AsOfDue(Dues.total(c, p.gradeOn(c.date()), chain, then.dated(), date, then.policyDate(date)));
+    }
+
     /** The claim's due as the screen shows it now, with any late charge (two decimals), or n/a. */
     public String dueText(String sheetId, Claim c) {
         Person p = people.find(sheetId, c.personId());
