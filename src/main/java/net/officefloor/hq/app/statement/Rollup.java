@@ -234,7 +234,7 @@ public class Rollup {
     }
 
     /** True when the claim counts in live totals: OPEN, PENDING or SETTLED, but not an OPEN one
-     *  deferred past the sheet's {@code today}, nor an OPEN or PENDING one dated within one of its
+     *  deferred past the sheet's {@code today}, nor a held OPEN or PENDING one, nor an OPEN or PENDING one dated within one of its
      *  person's holds, nor an OPEN or PENDING one of a person retired on or before {@code today},
      *  unless a statement binds it. */
     static boolean counts(Claim c, Person p, LocalDate today) {
@@ -242,7 +242,9 @@ public class Rollup {
         if (!"OPEN".equals(c.status()) && !"PENDING".equals(c.status())) return false;
         if (c.deferredOn(today)) return false;
         boolean bound = Dues.bound(c);
-        if (bound || p == null) return true;
+        if (bound) return true;
+        if (c.held()) return false;
+        if (p == null) return true;
         if (p.retiredOn(today)) return false;
         return !p.heldOn(c.date());
     }

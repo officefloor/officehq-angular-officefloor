@@ -171,6 +171,9 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
           <span data-testid="claim-review-late" [attr.aria-label]="isReviewLate(c) ? 'Review late' : 'Not review late'">{{
             isReviewLate(c) ? 'yes' : 'no'
           }}</span>
+          <span data-testid="claim-held" [attr.aria-label]="c.held ? 'Held' : 'Not held'">{{
+            c.held ? 'yes' : 'no'
+          }}</span>
           <span data-testid="claim-waived" [attr.aria-label]="c.waived ? 'Late charge waived' : 'Late charge not waived'">{{
             c.waived ? 'yes' : 'no'
           }}</span>
@@ -325,6 +328,16 @@ const EMPTY_LINE: LineInput = { label: '', qty: '', unit: '' };
             (click)="remind(c)"
           >
             Remind
+          </button>
+          <button
+            type="button"
+            data-testid="claim-hold"
+            [attr.aria-label]="(c.held ? 'Release' : 'Hold') + ' claim of ' + c.amount + ' on ' + c.date"
+            [attr.aria-pressed]="c.held"
+            [disabled]="acting() === c.id"
+            (click)="hold(c)"
+          >
+            {{ c.held ? 'Release' : 'Hold' }}
           </button>
           <button
             type="button"
@@ -640,6 +653,20 @@ export class PersonClaims {
       this.timelines.update((m) => new Map(m).set(c.id, lines));
     } catch (err) {
       this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not show the claim timeline.') });
+    }
+  }
+
+  /** Hold an OPEN or PENDING claim, or release it when held; a refusal is shown on the row. */
+  protected async hold(c: Claim): Promise<void> {
+    if (this.acting() !== null) return;
+    this.rowError.set(null);
+    this.acting.set(c.id);
+    try {
+      await this.claims.hold(c.id);
+    } catch (err) {
+      this.rowError.set({ id: c.id, message: errorMessage(err, 'Could not hold or release the claim.') });
+    } finally {
+      this.acting.set(null);
     }
   }
 

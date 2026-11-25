@@ -21,33 +21,34 @@ package net.officefloor.hq.app.claim;
  * added after it was saved), and whether a steward waived its late charge (a waived claim bears no
  * late charge from then on), and whether its bound figure is its whole due as shown (late charge and
  * floor included; a statement binds that now) rather than a rate figure its late charge is added to,
- * and how many of its proofs are photos (the rest are receipts).
+ * and how many of its proofs are photos (the rest are receipts), and whether it is held (an OPEN or
+ * PENDING held claim, unless a statement binds it, counts in no live total).
  */
 public record Claim(long id, long personId, String amount, String date, String note, String status,
         String number, String due, String openedBy, boolean stated, String statedDue, String corrects,
         String roundOn, String dueBy, java.util.List<ClaimLogEntry> log, String deferredUntil, int proofs,
         String splitFrom, String lockedBy, boolean lateEntry, String remindedOn, String ref,
         java.util.List<String> tags, java.util.List<ClaimComment> comments, Integer batch,
-        java.util.List<ClaimLine> lines, long added, boolean waived, boolean statedWhole, int photoProofs) implements java.io.Serializable {
+        java.util.List<ClaimLine> lines, long added, boolean waived, boolean statedWhole, int photoProofs, boolean held) implements java.io.Serializable {
 
     /** This claim with its status log, oldest first. */
     Claim withLog(java.util.List<ClaimLogEntry> entries) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
-                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, comments, batch, lines, added, waived, statedWhole, photoProofs);
+                corrects, roundOn, dueBy, java.util.List.copyOf(entries), deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, comments, batch, lines, added, waived, statedWhole, photoProofs, held);
     }
 
     /** This claim with its comments, oldest first. */
     Claim withComments(java.util.List<ClaimComment> entries) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
                 corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags,
-                java.util.List.copyOf(entries), batch, lines, added, waived, statedWhole, photoProofs);
+                java.util.List.copyOf(entries), batch, lines, added, waived, statedWhole, photoProofs, held);
     }
 
     /** This claim with its lines, in the order added. */
     Claim withLines(java.util.List<ClaimLine> entries) {
         return new Claim(id, personId, amount, date, note, status, number, due, openedBy, stated, statedDue,
                 corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags,
-                comments, batch, java.util.List.copyOf(entries), added, waived, statedWhole, photoProofs);
+                comments, batch, java.util.List.copyOf(entries), added, waived, statedWhole, photoProofs, held);
     }
 
     /** The claim's status at the end of the day {@code end} (ISO), as its status log records it: the
@@ -63,7 +64,7 @@ public record Claim(long id, long personId, String amount, String date, String n
     /** This claim as it stood with another status (everything else as now). */
     public Claim withStatus(String other) {
         return new Claim(id, personId, amount, date, note, other, number, due, openedBy, stated, statedDue,
-                corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, comments, batch, lines, added, waived, statedWhole, photoProofs);
+                corrects, roundOn, dueBy, log, deferredUntil, proofs, splitFrom, lockedBy, lateEntry, remindedOn, ref, tags, comments, batch, lines, added, waived, statedWhole, photoProofs, held);
     }
 
     /** How many of the claim's proofs are of the kind: photo, or receipt (every proof not a photo). */

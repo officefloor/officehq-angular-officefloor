@@ -67,6 +67,8 @@ export interface Claim {
   added: number;
   /** Whether a steward waived its late charge: a waived claim bears no late charge from then on. */
   waived: boolean;
+  /** Whether the claim is held: a held OPEN or PENDING claim, unless a statement binds it, counts in no live total. */
+  held: boolean;
 }
 
 /** A line of a claim: its label, quantity (a whole number, at least 1) and unit amount (two decimals). */
@@ -111,7 +113,7 @@ export function deferred(c: Claim, today: string | null): boolean {
 }
 
 /** Only OPEN, PENDING and SETTLED claims count toward claimed, due-total and every total; a deferred
- *  OPEN claim counts in none, nor does an OPEN or PENDING claim dated within one of its person's
+ *  OPEN claim counts in none, nor does a held OPEN or PENDING claim, nor an OPEN or PENDING claim dated within one of its person's
  *  holds, nor an OPEN or PENDING claim of a person retired on or before the sheet's today, unless a
  *  statement binds it. */
 export function counts(
@@ -124,6 +126,7 @@ export function counts(
   if (!isOpen(c)) return false;
   if (deferred(c, today)) return false;
   if (bound(c)) return true;
+  if (c.held) return false;
   if (retiredOn(retired.get(c.personId), today)) return false;
   return !heldOn(holds.get(c.personId), c.date);
 }
@@ -417,6 +420,17 @@ export class Claims {
     const sheet = this.requireSheet();
     const c = await firstValueFrom(
       this.http.post<Claim>(`${this.url(sheet)}/claims/${id}/remind`, { user: this.session.user() ?? '' }),
+    );
+    if (this.session.sheetId() === sheet) {
+      this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));
+    }
+  }
+
+  /** Hold an OPEN or PENDING claim, or release it when held: it then shows as held or not. */
+  async hold(id: number): Promise<void> {
+    const sheet = this.requireSheet();
+    const c = await firstValueFrom(
+      this.http.put<Claim>(`${this.url(sheet)}/claims/${id}/hold`, { user: this.session.user() ?? '' }),
     );
     if (this.session.sheetId() === sheet) {
       this.list.update((l) => l.map((x) => (x.id === c.id ? c : x)));

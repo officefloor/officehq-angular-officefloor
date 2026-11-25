@@ -1,0 +1,4 @@
+# PUT /api/sheets/{sheetId}/claims/{claimId}/hold: hold an OPEN or PENDING claim, or release it when held.
+hold:
+  class: net.officefloor.hq.app.claim.HoldClaim
+  govern: [ transaction ]
