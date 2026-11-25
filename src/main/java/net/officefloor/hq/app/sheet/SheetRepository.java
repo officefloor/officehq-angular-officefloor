@@ -31,10 +31,26 @@ public class SheetRepository {
     /** Load the sheet as stored, or null when it does not exist. */
     public Sheet find(String id) {
         LocalDate today = today(id);
-        return today == null ? null : new Sheet(id, today.toString());
+        return today == null ? null : new Sheet(id, today.toString(), people(id));
     }
 
     public void setToday(String id, LocalDate today) {
         jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id);
+    }
+
+    /** The people of the sheet in the order they were added. */
+    public List<Person> people(String sheetId) {
+        return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id",
+                (rs, n) -> new Person(rs.getLong("id"), rs.getString("name"), rs.getString("grade")), sheetId);
+    }
+
+    public void addPerson(String sheetId, String name, String grade) {
+        jdbc.update("INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)", sheetId, name, grade);
+    }
+
+    /** Change a person of the sheet; false when the sheet has no such person. */
+    public boolean updatePerson(String sheetId, long personId, String name, String grade) {
+        return jdbc.update("UPDATE person SET name = ?, grade = ? WHERE id = ? AND sheet_id = ?",
+                name, grade, personId, sheetId) == 1;
     }
 }

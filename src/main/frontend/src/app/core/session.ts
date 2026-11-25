@@ -1,11 +1,23 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { Observable, firstValueFrom } from 'rxjs';
+
+export type Grade = 'A' | 'B' | 'C';
+
+export const GRADES: readonly Grade[] = ['A', 'B', 'C'];
+
+export interface Person {
+  id: number;
+  name: string;
+  grade: Grade;
+}
 
 export interface Sheet {
   id: string;
   /** The sheet's own today (yyyy-MM-dd). Every date decision and default date uses it. */
   today: string;
+  /** The people kept on the sheet, in the order they were added. */
+  people: Person[];
 }
 
 // Who is signed in and which sheet is active. Signing in is by name only (no password).
@@ -54,6 +66,46 @@ export class Session {
       throw new Error(errorMessage(e, 'The date could not be changed.'));
     }
   }
+
+  /** Add a person to the active sheet. Rejects with a message and changes nothing when refused. */
+  async addPerson(name: string, grade: string): Promise<void> {
+    const sheet = this.requireSheet();
+    checkPerson(name, grade);
+    await this.putSheet(
+      this.http.post<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people`, { name, grade }),
+      'The person could not be added.',
+    );
+  }
+
+  /** Change a person of the active sheet. Rejects with a message and changes nothing when refused. */
+  async updatePerson(id: number, name: string, grade: string): Promise<void> {
+    const sheet = this.requireSheet();
+    checkPerson(name, grade);
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/people/${id}`, { name, grade }),
+      'The person could not be saved.',
+    );
+  }
+
+  private requireSheet(): Sheet {
+    const sheet = this.sheet();
+    if (!sheet) throw new Error('Load a sheet first.');
+    return sheet;
+  }
+
+  private async putSheet(request: Observable<Sheet>, fallback: string): Promise<void> {
+    try {
+      const updated = await firstValueFrom(request);
+      if (this.sheet()?.id === updated.id) this.sheet.set(updated);
+    } catch (e) {
+      throw new Error(errorMessage(e, fallback));
+    }
+  }
+}
+
+function checkPerson(name: string, grade: string): void {
+  if (!name.trim()) throw new Error('Enter a name.');
+  if (!(GRADES as readonly string[]).includes(grade)) throw new Error('Choose a grade of A, B or C.');
 }
 
 function errorMessage(e: unknown, fallback: string): string {

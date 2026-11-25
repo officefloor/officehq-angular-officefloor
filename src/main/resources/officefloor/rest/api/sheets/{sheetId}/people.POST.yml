@@ -1,0 +1,10 @@
+# Add a person to a sheet. Validate the body first so an empty name or bad grade is a 400.
+validate:
+  class: net.officefloor.hq.app.sheet.ValidatePerson
+  next: build
+build:
+  class: net.officefloor.hq.app.sheet.BuildPerson
+  govern: [ transaction ]
+  next: respond
+respond:
+  class: net.officefloor.hq.app.sheet.RespondWithSheet
