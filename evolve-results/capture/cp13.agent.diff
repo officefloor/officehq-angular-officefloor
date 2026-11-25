@@ -1,0 +1,137 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index bc7782be..1b70388c 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -20,6 +20,8 @@ export interface Claim {
+   status: ClaimStatus;
+   /** Given when the claim is opened (1, 2, ... per sheet); null for a draft or a voided claim. */
+   number: number | null;
++  /** The user who opened the claim; null when never opened. That user cannot settle it. */
++  openedBy: string | null;
+ }
+ 
+ export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index 32e379ff..13dacc42 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -46,6 +46,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
+             <span data-testid="claim-date">{{ c.date }}</span>
+             <span data-testid="claim-note">{{ c.note }}</span>
+             <span>Due <span data-testid="claim-due">{{ c.due }}</span></span>
++            <span>Opened by <span data-testid="claim-opened-by">{{ c.openedBy ?? '' }}</span></span>
+             <span>Status <span data-testid="claim-status">{{ c.status }}</span></span>
+             <button type="button" data-testid="claim-open" (click)="act(c, 'open')"
+               [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index 5bf50c27..5893b23e 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -18,6 +18,13 @@ public class ApplyClaimStatus {
+         if (current == null) {
+             throw new ClaimNotFoundException("No such claim on this sheet");
+         }
++        String by = user == null ? "" : user.trim();
++        if (status == ClaimStatus.SETTLED && current == ClaimStatus.OPEN) {
++            String openedBy = repository.claim(id, cid).openedBy();
++            if (openedBy != null && openedBy.equals(by)) {
++                throw new InvalidClaimStatusException("The user who opened a claim cannot settle it", true);
++            }
++        }
+         if (!repository.moveClaim(id, cid, status)) {
+             throw new InvalidClaimStatusException(refusal(current, status), true);
+         }
+@@ -30,6 +37,7 @@ public class ApplyClaimStatus {
+         }
+         if (status == ClaimStatus.OPEN) {
+             number = repository.numberClaim(id, cid);
++            repository.setOpenedBy(id, cid, by);
+         } else if (status == ClaimStatus.VOID && number != null) {
+             repository.clearClaimNumber(id, cid); // the audit still carries the number it had
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/Claim.java b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+index 94907804..ea9c0b5f 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/Claim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/Claim.java
+@@ -5,7 +5,8 @@ package net.officefloor.hq.app.sheet;
+  * empty), and due: amount times the rate of the person's grade divided by 100, rounded half to even to two
+  * decimals, or "n/a" when the grade has no rate (shown whatever the status) — for a SETTLED claim, the due
+  * fixed when it was settled (live if no rate applied then); the rate is the one in force on the claim's date, and status (DRAFT, OPEN,
+- * SETTLED or VOID), and number: given when opened, null for a draft or a voided claim.
++ * SETTLED or VOID), number: given when opened, null for a draft or a voided claim, and openedBy: the user who
++ * opened it, null when it was never opened (or opened before this was recorded).
+  */
+-public record Claim(long id, String amount, String date, String note, String due, String status, Integer number) {
++public record Claim(long id, String amount, String date, String note, String due, String status, Integer number, String openedBy) {
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index cdd41ac4..c83626b0 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -127,7 +127,7 @@ public class SheetRepository {
+         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
+         Map<Long, BigDecimal> dueSums = new LinkedHashMap<>();
+         Set<Long> frozen = new HashSet<>();
+-        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due FROM claim"
++        jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by FROM claim"
+                 + " WHERE sheet_id = ? ORDER BY id DESC",
+                 rs -> {
+                     long pid = rs.getLong("person_id");
+@@ -141,7 +141,7 @@ public class SheetRepository {
+                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
+                             amount.toPlainString(), date.toString(),
+                             rs.getString("note"), due,
+-                            status.name(), (Integer) rs.getObject("number")));
++                            status.name(), (Integer) rs.getObject("number"), rs.getString("opened_by")));
+                     if (status.counts()) {
+                         claimed.merge(pid, amount, BigDecimal::add);
+                         if (!NA.equals(due)) {
+@@ -198,11 +198,11 @@ public class SheetRepository {
+     /** A claim of the sheet as stored, with its person's name. */
+     public StoredClaim claim(String sheetId, long claimId) {
+         return jdbc.queryForObject(
+-                "SELECT p.name, c.amount, c.claim_date, c.status, c.number FROM claim c JOIN person p ON p.id = c.person_id"
++                "SELECT p.name, c.amount, c.claim_date, c.status, c.number, c.opened_by FROM claim c JOIN person p ON p.id = c.person_id"
+                         + " WHERE c.id = ? AND c.sheet_id = ?",
+                 (rs, n) -> new StoredClaim(rs.getString("name"), rs.getBigDecimal("amount").setScale(2),
+                         rs.getDate("claim_date").toLocalDate(), ClaimStatus.valueOf(rs.getString("status")),
+-                        (Integer) rs.getObject("number")),
++                        (Integer) rs.getObject("number"), rs.getString("opened_by")),
+                 claimId, sheetId);
+     }
+ 
+@@ -234,6 +234,11 @@ public class SheetRepository {
+         return number;
+     }
+ 
++    /** Record the user who opened a just-opened claim of the sheet. */
++    public void setOpenedBy(String sheetId, long claimId, String user) {
++        jdbc.update("UPDATE claim SET opened_by = ? WHERE id = ? AND sheet_id = ?", user, claimId, sheetId);
++    }
++
+     /** Clear the number of a claim of the sheet (when voided); the number is never given again. */
+     public void clearClaimNumber(String sheetId, long claimId) {
+         jdbc.update("UPDATE claim SET number = NULL WHERE id = ? AND sheet_id = ?", claimId, sheetId);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/StoredClaim.java b/src/main/java/net/officefloor/hq/app/sheet/StoredClaim.java
+index 562e1569..5ea1486d 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/StoredClaim.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/StoredClaim.java
+@@ -3,6 +3,7 @@ package net.officefloor.hq.app.sheet;
+ import java.math.BigDecimal;
+ import java.time.LocalDate;
+ 
+-/** A claim as stored, with the name of its person and its number (null when it has none). */
+-public record StoredClaim(String person, BigDecimal amount, LocalDate date, ClaimStatus status, Integer number) {
++/** A claim as stored, with the name of its person its number (null when it has none) and who opened it (null when
++ * not recorded). */
++public record StoredClaim(String person, BigDecimal amount, LocalDate date, ClaimStatus status, Integer number, String openedBy) {
+ }
+diff --git a/src/main/resources/db/migration/V11__claim_opened_by.sql b/src/main/resources/db/migration/V11__claim_opened_by.sql
+new file mode 100644
+index 00000000..d586ea2a
+--- /dev/null
++++ b/src/main/resources/db/migration/V11__claim_opened_by.sql
+@@ -0,0 +1,3 @@
++-- The signed-in user who opened a claim (set when it moves to OPEN). NULL for a draft, or for a claim opened
++-- before this column existed. The user who opened a claim cannot settle it (four eyes).
++ALTER TABLE claim ADD COLUMN opened_by VARCHAR(200);
