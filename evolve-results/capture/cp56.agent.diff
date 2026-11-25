@@ -1,0 +1,57 @@
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index eeff49f6..adda2d97 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -164,16 +164,22 @@ public class SheetRepository {
+     }
+ 
+     /**
+-     * The late charge on a figure overdue by {@code days}: the late percent of the figure for every full 30 days,
+-     * rounded to two decimals by the claim's rounding.
++     * The late charge on a figure due by {@code dueBy} and still unsettled on {@code today}: for each full 30 days
++     * overdue, the late percent in force on that boundary date (due-by plus 30, 60, 90 ... days) of the figure,
++     * each rounded to two decimals by the claim's rounding, added up; a boundary whose percent is 0.00 adds nothing.
+      */
+-    static BigDecimal lateCharge(BigDecimal figure, BigDecimal latePct, long days, RoundingMode mode) {
+-        long periods = days / 30;
+-        if (periods <= 0 || latePct.signum() == 0) {
+-            return BigDecimal.ZERO.setScale(2);
++    static BigDecimal lateCharge(BigDecimal figure, DatedSettings settings, LocalDate dueBy, LocalDate today,
++            RoundingMode mode) {
++        long periods = java.time.temporal.ChronoUnit.DAYS.between(dueBy, today) / 30;
++        BigDecimal total = BigDecimal.ZERO.setScale(2);
++        for (long k = 1; k <= periods; k++) {
++            BigDecimal pct = settings.latePct(dueBy.plusDays(30 * k));
++            if (pct.signum() == 0) {
++                continue;
++            }
++            total = total.add(figure.multiply(pct).divide(BigDecimal.valueOf(100)).setScale(2, mode));
+         }
+-        return figure.multiply(latePct).multiply(BigDecimal.valueOf(periods)).divide(BigDecimal.valueOf(100))
+-                .setScale(2, mode);
++        return total;
+     }
+ 
+     /** The sheet's policy date, or null when blank (then the sheet's today is the policy date). */
+@@ -388,8 +394,8 @@ public class SheetRepository {
+                     LocalDate dueBy = storedDueBy != null ? storedDueBy.toLocalDate()
+                             : date.plusDays(settings.terms(date));
+                     if (dueBy.isBefore(today) && !NA.equals(figure) && amount.signum() >= 0) {
+-                        return new BigDecimal(figure).add(lateCharge(new BigDecimal(figure), settings.latePct(date),
+-                                java.time.temporal.ChronoUnit.DAYS.between(dueBy, today), mode)).toPlainString();
++                        return new BigDecimal(figure).add(lateCharge(new BigDecimal(figure), settings,
++                                dueBy, today, mode)).toPlainString();
+                     }
+                     return figure;
+                 }, claimId, sheetId);
+@@ -473,8 +479,8 @@ public class SheetRepository {
+                     if (overdue && fixed == null && !NA.equals(figure) && amount.signum() >= 0) {
+                         // a correction (negative amount) takes no late charge
+                         // the late charge is never bound: it follows the sheet's today until settling freezes it in
+-                        due = new BigDecimal(figure).add(lateCharge(new BigDecimal(figure), settings.latePct(date),
+-                                java.time.temporal.ChronoUnit.DAYS.between(dueBy, today), mode)).toPlainString();
++                        due = new BigDecimal(figure).add(lateCharge(new BigDecimal(figure), settings,
++                                dueBy, today, mode)).toPlainString();
+                     }
+                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
+                             amount.toPlainString(), date.toString(),
