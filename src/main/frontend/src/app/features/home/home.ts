@@ -4,11 +4,12 @@ import { People } from '../people/people';
 import { Periods } from '../periods/periods';
 import { Rates } from '../rates/rates';
 import { Settings } from '../settings/settings';
+import { Summary } from '../summary/summary';
 
 // The one screen: sign in by name, then load a sheet by id.
 @Component({
   selector: 'app-home',
-  imports: [People, Periods, Rates, Settings],
+  imports: [People, Periods, Rates, Settings, Summary],
   template: `
     @if (session.user(); as user) {
       <section aria-label="Session">
@@ -47,6 +48,7 @@ import { Settings } from '../settings/settings';
           <app-rates />
           <app-periods />
           <app-people />
+          <app-summary />
         } @else {
           <p data-testid="sheet-none">No sheet loaded.</p>
         }
