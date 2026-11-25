@@ -46,7 +46,11 @@ public class SheetRepository {
         List<Person> people = people(id, rates, today, stored);
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
+        int overdueCount = 0;
+        BigDecimal overdueTotal = BigDecimal.ZERO.setScale(2);
         for (Person p : people) {
+            overdueCount += p.overdueCount();
+            overdueTotal = overdueTotal.add(new BigDecimal(p.overdueTotal()));
             total = total.add(new BigDecimal(p.claimed()));
             if (!NA.equals(p.dueTotal())) {
                 dueTotal = dueTotal.add(new BigDecimal(p.dueTotal()));
@@ -68,7 +72,8 @@ public class SheetRepository {
         }
         return new Sheet(id, today.toString(), people, total.toPlainString(), rates.current(today),
                 dueTotal.toPlainString(), rates.all(), periods, roles(id),
-                clerkLimit(id) == null ? null : clerkLimit(id).toPlainString(), floor(id).toPlainString());
+                clerkLimit(id) == null ? null : clerkLimit(id).toPlainString(), floor(id).toPlainString(),
+                terms(id), overdueCount, overdueTotal.toPlainString());
     }
 
     /** The roles assigned on the sheet, by user name. */
@@ -103,6 +108,18 @@ public class SheetRepository {
     public BigDecimal floor(String sheetId) {
         List<BigDecimal> l = jdbc.queryForList("SELECT floor FROM sheet WHERE id = ?", BigDecimal.class, sheetId);
         return l.isEmpty() || l.get(0) == null ? DEFAULT_FLOOR : l.get(0).setScale(2);
+    }
+
+    /** The sheet's terms: the days after its date a claim is due by (14 unless changed). */
+    public int terms(String sheetId) {
+        List<Integer> t = jdbc.queryForList("SELECT terms FROM sheet WHERE id = ?", Integer.class, sheetId);
+        return t.isEmpty() || t.get(0) == null ? DEFAULT_TERMS : t.get(0);
+    }
+
+    public static final int DEFAULT_TERMS = 14;
+
+    public void setTerms(String sheetId, int terms) {
+        jdbc.update("UPDATE sheet SET terms = ? WHERE id = ?", terms, sheetId);
     }
 
     public static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
@@ -248,7 +265,10 @@ public class SheetRepository {
         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
         Map<Long, BigDecimal> dueSums = new LinkedHashMap<>();
         Set<Long> frozen = new HashSet<>();
+        Map<Long, Integer> overdueCounts = new LinkedHashMap<>();
+        Map<Long, BigDecimal> overdueSums = new LinkedHashMap<>();
         BigDecimal floor = floor(sheetId);
+        int terms = terms(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
                 + " stated_due FROM claim"
                 + " WHERE sheet_id = ? ORDER BY id DESC",
@@ -264,12 +284,14 @@ public class SheetRepository {
                     BigDecimal statedDue = rs.getBigDecimal("stated_due");
                     BigDecimal bound = fixed != null ? fixed : stated && statedDue != null ? statedDue.setScale(2) : null;
                     String due = bound != null ? bound.toPlainString() : stated ? NA : due(amount, rate, floor);
+                    LocalDate dueBy = date.plusDays(terms);
+                    boolean overdue = status == ClaimStatus.OPEN && dueBy.isBefore(today);
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
                             amount.toPlainString(), date.toString(),
                             rs.getString("note"), due,
                             status.name(), (Integer) rs.getObject("number"), rs.getString("opened_by"), stated,
                             periods.stream().filter(p -> p.contains(date)).map(StoredPeriod::name).findFirst()
-                                    .orElse(null)));
+                                    .orElse(null), dueBy.toString(), overdue));
                     if (counts(status, held.contains(pid))) {
                         claimed.merge(pid, amount, BigDecimal::add);
                         if (!NA.equals(due)) {
@@ -277,6 +299,12 @@ public class SheetRepository {
                         }
                         if (bound != null) {
                             frozen.add(pid);
+                        }
+                        if (overdue) {
+                            overdueCounts.merge(pid, 1, Integer::sum);
+                            if (!NA.equals(due)) {
+                                overdueSums.merge(pid, new BigDecimal(due), BigDecimal::add);
+                            }
                         }
                     }
                 }, sheetId);
@@ -295,7 +323,8 @@ public class SheetRepository {
                             rs.getInt("statement_count"), rs.getString("statement_total"),
                             statementDate == null ? null : statementDate.toLocalDate().toString(),
                             retiredFrom != null, retiredFrom == null ? null : retiredFrom.toLocalDate().toString(),
-                            rs.getBoolean("held"));
+                            rs.getBoolean("held"), overdueCounts.getOrDefault(pid, 0),
+                            overdueSums.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString());
                 }, sheetId);
     }
 

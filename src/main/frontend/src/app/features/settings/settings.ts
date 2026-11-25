@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { Session } from '../../core/session';
 
-// The sheet's settings: the clerk limit, the floor, and the roles assigned to user names (clerk by default, or steward).
+// The sheet's settings: the clerk limit, the floor, the terms, and the roles assigned to user names (clerk by default, or steward).
 @Component({
   selector: 'app-settings',
   template: `
@@ -24,6 +24,14 @@ import { Session } from '../../core/session';
           [value]="floorInput()"
           (input)="floorInput.set($any($event.target).value); floorDirty = true; settingsError.set(null)"
         />
+        <label for="setting-terms">Terms (days a claim is due by)</label>
+        <input
+          id="setting-terms"
+          data-testid="setting-terms"
+          inputmode="numeric"
+          [value]="termsInput()"
+          (input)="termsInput.set($any($event.target).value); termsDirty = true; settingsError.set(null)"
+        />
         <button type="submit" data-testid="settings-save">Save settings</button>
         @if (settingsError(); as err) {
           <p role="alert" data-testid="settings-error">{{ err }}</p>
@@ -31,6 +39,7 @@ import { Session } from '../../core/session';
       </form>
       <p>Clerk limit in force: <strong data-testid="setting-clerk-limit-current">{{ clerkLimit() }}</strong></p>
       <p>Floor in force: <strong data-testid="setting-floor-current">{{ floor() }}</strong></p>
+      <p>Terms in force: <strong data-testid="setting-terms-current">{{ terms() }}</strong></p>
 
       <h3>Roles</h3>
       <form (submit)="saveRole($event)" aria-label="Set role">
@@ -80,6 +89,9 @@ export class Settings {
   protected readonly roles = computed(() => this.session.sheet()?.roles ?? []);
   protected readonly clerkLimit = computed(() => this.session.sheet()?.clerkLimit ?? '');
   protected readonly floor = computed(() => this.session.sheet()?.floor ?? '');
+  protected readonly terms = computed(() => this.session.sheet()?.terms?.toString() ?? '');
+  protected readonly termsInput = signal('');
+  protected termsDirty = false;
   protected readonly limit = signal('');
   protected readonly floorInput = signal('');
   /** Which settings were edited since the last save: only those are saved. */
@@ -100,7 +112,8 @@ export class Settings {
     try {
       // only the settings edited since the last save are saved; with none edited, the clerk limit is
       const saveFloor = this.floorDirty;
-      const saveLimit = this.limitDirty || !saveFloor;
+      const saveTerms = this.termsDirty;
+      const saveLimit = this.limitDirty || (!saveFloor && !saveTerms);
       if (saveLimit) {
         await this.session.setClerkLimit(this.limit());
         this.limitDirty = false;
@@ -108,6 +121,10 @@ export class Settings {
       if (saveFloor) {
         await this.session.setFloor(this.floorInput());
         this.floorDirty = false;
+      }
+      if (saveTerms) {
+        await this.session.setTerms(this.termsInput());
+        this.termsDirty = false;
       }
     } catch (e) {
       this.settingsError.set(e instanceof Error ? e.message : String(e));

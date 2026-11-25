@@ -11,9 +11,11 @@ import java.util.List;
  * many statements were taken, {@code statedTotal} and {@code statementDate} the last one's due-total and date (null
  * with none); {@code retired} is whether a retirement date is set (whatever the date), {@code retiredFrom}
  * that date (null when not retired); {@code held} is whether they are on hold: while held, their OPEN claims count in
- * neither claimed nor due-total (nor any sheet or period total); their SETTLED claims still count.
+ * neither claimed nor due-total (nor any sheet or period total); their SETTLED claims still count; {@code overdueCount}
+ * and {@code overdueTotal} are how many of their counting claims are overdue and those claims' dues added up (n/a
+ * skipped), two decimals.
  */
 public record Person(long id, String name, String grade, String claimed, String dueTotal, List<Claim> claims, int version,
         int statementCount, String statedTotal, String statementDate,
-        boolean retired, String retiredFrom, boolean held) {
+        boolean retired, String retiredFrom, boolean held, int overdueCount, String overdueTotal) {
 }

@@ -26,6 +26,10 @@ export interface Claim {
   stated: boolean;
   /** The name of the sheet's period whose dates contain the claim's date; null when none does. */
   period: string | null;
+  /** The claim's date plus the sheet's terms (yyyy-MM-dd). */
+  dueBy: string;
+  /** OPEN with its due-by before the sheet's today. */
+  overdue: boolean;
 }
 
 export type ClaimStatus = 'DRAFT' | 'OPEN' | 'SETTLED' | 'VOID';
@@ -86,6 +90,10 @@ export interface Person {
   retiredFrom: string | null;
   /** On hold: their OPEN claims count in no live total (claimed, due-total, the sheet's or a period's); SETTLED ones still do. */
   held: boolean;
+  /** How many of the person's counting claims are overdue. */
+  overdueCount: number;
+  /** The dues of those overdue claims added up (n/a skipped), two decimals. */
+  overdueTotal: string;
 }
 
 /** A save refused because someone else saved the same record meanwhile; the active sheet has been re-read. */
@@ -120,6 +128,12 @@ export interface Sheet {
   clerkLimit: string | null;
   /** The least a claim's live due is, two decimals (1.00 unless changed). */
   floor: string;
+  /** Days after its date a claim is due by (14 unless changed). */
+  terms: number;
+  /** Everyone's overdue count added up. */
+  overdueCount: number;
+  /** Everyone's overdue-total added up, two decimals. */
+  overdueTotal: string;
 }
 
 // Who is signed in and which sheet is active. Signing in is by name only (no password).
@@ -362,6 +376,18 @@ export class Session {
     if (!/^\d+(\.\d{1,2})?$/.test(v)) throw new Error('A floor must be 0.00 or more with at most two decimals.');
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'floor', value: v },
+        this.byUser()),
+      'The setting could not be saved.',
+    );
+  }
+
+  /** Set the active sheet's terms: the days after its date a claim is due by. Rejects with a message when refused. */
+  async setTerms(value: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const v = value.trim();
+    if (!/^\d{1,4}$/.test(v)) throw new Error('Terms must be a whole number of days, 0 to 9999.');
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/settings`, { key: 'terms', value: v },
         this.byUser()),
       'The setting could not be saved.',
     );

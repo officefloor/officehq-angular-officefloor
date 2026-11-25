@@ -8,8 +8,9 @@ package net.officefloor.hq.app.sheet;
  * SETTLED or VOID), number: given when opened, null for a draft (a voided claim keeps the one it had), and openedBy: the user who
  * opened it, null when it was never opened (or opened before this was recorded); stated: bound by the person's last
  * statement to the due it had then (shown and totalled instead of the live due; a settled claim's fixed due wins);
- * period: the name of the sheet's period whose dates contain the claim's date, null when none does.
+ * period: the name of the sheet's period whose dates contain the claim's date, null when none does; dueBy: its date
+ * plus the sheet's terms (yyyy-MM-dd); overdue: OPEN with its due-by before the sheet's today.
  */
 public record Claim(long id, String amount, String date, String note, String due, String status, Integer number, String openedBy,
-        boolean stated, String period) {
+        boolean stated, String period, String dueBy, boolean overdue) {
 }

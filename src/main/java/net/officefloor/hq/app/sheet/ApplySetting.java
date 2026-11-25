@@ -16,6 +16,8 @@ public class ApplySetting {
         Sheet before = repository.find(id);
         if (ValidateSetting.FLOOR.equals(setting.key())) {
             repository.setFloor(id, setting.value());
+        } else if (ValidateSetting.TERMS.equals(setting.key())) {
+            repository.setTerms(id, setting.value().intValueExact());
         } else {
             repository.setClerkLimit(id, setting.value());
         }
