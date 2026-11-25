@@ -42,7 +42,7 @@ import { Claims } from './claims';
       @if (people().length) {
         <table>
           <thead>
-            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
+            <tr><th scope="col">Name</th><th scope="col">Grade</th><th scope="col">Claimed</th><th scope="col">Due</th><th scope="col"><span class="visually-hidden">Actions</span></th><th scope="col">Claims</th></tr>
           </thead>
           <tbody>
             @for (p of people(); track p.id) {
@@ -50,6 +50,7 @@ import { Claims } from './claims';
                 <td data-testid="person-name">{{ p.name }}</td>
                 <td data-testid="person-grade">{{ p.grade }}</td>
                 <td data-testid="person-claimed">{{ p.claimed }}</td>
+                <td data-testid="person-due-total">{{ p.dueTotal }}</td>
                 <td>
                   <button type="button" [attr.data-testid]="'person-edit-' + p.id" (click)="edit(p)"
                     [attr.aria-label]="'Edit ' + p.name">Edit</button>
@@ -60,6 +61,7 @@ import { Claims } from './claims';
           </tbody>
         </table>
         <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ claimedTotal() }}</strong></p>
+        <p>Due total: <strong data-testid="rollup-due-total">{{ dueTotal() }}</strong></p>
       } @else {
         <p data-testid="people-none">No people yet.</p>
       }
@@ -71,6 +73,7 @@ export class People {
   protected readonly grades = GRADES;
   protected readonly people = computed(() => this.session.sheet()?.people ?? []);
   protected readonly claimedTotal = computed(() => this.session.sheet()?.claimedTotal ?? '0.00');
+  protected readonly dueTotal = computed(() => this.session.sheet()?.dueTotal ?? '0.00');
   private readonly sheetId = computed(() => this.session.sheet()?.id ?? null);
   /** The person whose editor is open; closed whenever another sheet is loaded. */
   protected readonly editingId = linkedSignal<string | null, number | null>({

@@ -29,6 +29,10 @@ public class SheetAudit {
         record("PERSON_EDITED", sheetId, user, "name=" + name + " grade=" + grade);
     }
 
+    public void rateSet(String sheetId, String user, String grade, BigDecimal rate) {
+        record("RATE_SET", sheetId, user, "grade=" + grade + " rate=" + rate.setScale(2).toPlainString());
+    }
+
     public void claimAdded(String sheetId, String user, String person, BigDecimal amount, LocalDate date) {
         record("CLAIM_ADDED", sheetId, user, claimFields(person, amount, date));
     }

@@ -14,6 +14,14 @@ export interface Claim {
   date: string;
   /** May be empty. */
   note: string;
+  /** Amount times the person's grade's rate / 100, rounded half up to two decimals; "n/a" without a rate. */
+  due: string;
+}
+
+/** A grade's rate on the sheet: a percent with two decimals. */
+export interface Rate {
+  grade: Grade;
+  rate: string;
 }
 
 export interface Person {
@@ -22,6 +30,8 @@ export interface Person {
   grade: Grade;
   /** The sum of the person's claims' amounts, two decimals. */
   claimed: string;
+  /** Claimed times the grade's rate / 100, rounded half up to two decimals; "n/a" without a rate. */
+  dueTotal: string;
   /** The person's claims, newest first. */
   claims: Claim[];
 }
@@ -41,6 +51,10 @@ export interface Sheet {
   people: Person[];
   /** Everyone's claimed added up, two decimals. */
   claimedTotal: string;
+  /** The rates set on the sheet, in grade order; a grade not listed has no rate. */
+  rates: Rate[];
+  /** Everyone's due-total added up, skipping n/a, two decimals. */
+  dueTotal: string;
 }
 
 // Who is signed in and which sheet is active. Signing in is by name only (no password).
@@ -127,6 +141,21 @@ export class Session {
     await this.putSheet(
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}`, body, this.byUser()),
       'The claim could not be saved.',
+    );
+  }
+
+  /** Set a grade's rate on the active sheet. Rejects with a message and changes nothing when refused. */
+  async setRate(grade: string, rate: string): Promise<void> {
+    const sheet = this.requireSheet();
+    const pct = rate.trim();
+    if (!(GRADES as readonly string[]).includes(grade)) throw new Error('Choose a grade of A, B or C.');
+    if (!pct) throw new Error('Enter a rate.');
+    if (!/^\d+(\.\d{1,2})?$/.test(pct) || Number(pct) > 100) {
+      throw new Error('A rate must be a percent from 0.00 to 100.00 with at most two decimals.');
+    }
+    await this.putSheet(
+      this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/rates`, { grade, rate: pct }, this.byUser()),
+      'The rate could not be set.',
     );
   }
 

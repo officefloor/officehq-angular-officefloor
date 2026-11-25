@@ -1,6 +1,7 @@
 package net.officefloor.hq.app.sheet;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Date;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -38,36 +39,78 @@ public class SheetRepository {
         if (today == null) {
             return null;
         }
-        List<Person> people = people(id);
+        Map<String, BigDecimal> rates = rates(id);
+        List<Person> people = people(id, rates);
         BigDecimal total = BigDecimal.ZERO.setScale(2);
+        BigDecimal dueTotal = BigDecimal.ZERO.setScale(2);
         for (Person p : people) {
             total = total.add(new BigDecimal(p.claimed()));
+            if (!NA.equals(p.dueTotal())) {
+                dueTotal = dueTotal.add(new BigDecimal(p.dueTotal()));
+            }
         }
-        return new Sheet(id, today.toString(), people, total.toPlainString());
+        List<Rate> rateList = new ArrayList<>();
+        rates.forEach((grade, rate) -> rateList.add(new Rate(grade, rate.toPlainString())));
+        return new Sheet(id, today.toString(), people, total.toPlainString(), rateList, dueTotal.toPlainString());
     }
 
     public void setToday(String id, LocalDate today) {
         jdbc.update("UPDATE sheet SET today = ? WHERE id = ?", Date.valueOf(today), id);
     }
 
-    /** The people of the sheet in the order they were added, each with their claims (newest first) and claimed. */
-    public List<Person> people(String sheetId) {
+    /** Shown for a due when the grade has no rate. */
+    public static final String NA = "n/a";
+
+    /** The rates set on the sheet, by grade in grade order, each a percent with two decimals. */
+    public Map<String, BigDecimal> rates(String sheetId) {
+        Map<String, BigDecimal> rates = new LinkedHashMap<>();
+        jdbc.query("SELECT grade, rate FROM rate WHERE sheet_id = ? ORDER BY grade",
+                rs -> {
+                    rates.put(rs.getString("grade"), rs.getBigDecimal("rate").setScale(2));
+                }, sheetId);
+        return rates;
+    }
+
+    /** Set (or replace) the rate of a grade on the sheet. */
+    public void setRate(String sheetId, String grade, BigDecimal rate) {
+        jdbc.update("MERGE INTO rate (sheet_id, grade, rate) KEY (sheet_id, grade) VALUES (?, ?, ?)",
+                sheetId, grade, rate);
+    }
+
+    /** An amount times a percent rate divided by 100, rounded half up (away from zero) to two decimals; n/a without a rate. */
+    static String due(BigDecimal amount, BigDecimal rate) {
+        if (rate == null) {
+            return NA;
+        }
+        return amount.multiply(rate).divide(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_UP).toPlainString();
+    }
+
+    /** The people of the sheet in the order they were added, each with their claims (newest first), claimed and dues. */
+    public List<Person> people(String sheetId, Map<String, BigDecimal> rates) {
+        Map<Long, String> grades = new LinkedHashMap<>();
+        jdbc.query("SELECT id, grade FROM person WHERE sheet_id = ?",
+                rs -> {
+                    grades.put(rs.getLong("id"), rs.getString("grade"));
+                }, sheetId);
         Map<Long, List<Claim>> claims = new LinkedHashMap<>();
         Map<Long, BigDecimal> claimed = new LinkedHashMap<>();
         jdbc.query("SELECT id, person_id, amount, claim_date, note FROM claim WHERE sheet_id = ? ORDER BY id DESC",
                 rs -> {
                     long pid = rs.getLong("person_id");
                     BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
+                    BigDecimal rate = rates.get(grades.get(pid));
                     claims.computeIfAbsent(pid, k -> new ArrayList<>()).add(new Claim(rs.getLong("id"),
                             amount.toPlainString(), rs.getDate("claim_date").toLocalDate().toString(),
-                            rs.getString("note")));
+                            rs.getString("note"), due(amount, rate)));
                     claimed.merge(pid, amount, BigDecimal::add);
                 }, sheetId);
         return jdbc.query("SELECT id, name, grade FROM person WHERE sheet_id = ? ORDER BY id",
                 (rs, n) -> {
                     long pid = rs.getLong("id");
-                    return new Person(pid, rs.getString("name"), rs.getString("grade"),
-                            claimed.getOrDefault(pid, BigDecimal.ZERO.setScale(2)).toPlainString(),
+                    String grade = rs.getString("grade");
+                    BigDecimal sum = claimed.getOrDefault(pid, BigDecimal.ZERO.setScale(2));
+                    return new Person(pid, rs.getString("name"), grade, sum.toPlainString(),
+                            due(sum, rates.get(grade)),
                             List.copyOf(claims.getOrDefault(pid, List.of())));
                 }, sheetId);
     }

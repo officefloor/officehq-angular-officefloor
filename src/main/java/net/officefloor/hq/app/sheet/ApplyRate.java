@@ -1,0 +1,19 @@
+package net.officefloor.hq.app.sheet;
+
+import net.officefloor.plugin.variable.Out;
+import net.officefloor.plugin.variable.Val;
+import net.officefloor.web.HttpHeaderParameter;
+import org.springframework.web.bind.annotation.PathVariable;
+
+/** Stores the validated rate for its grade (creating the sheet when never loaded) and publishes the sheet. */
+public class ApplyRate {
+    public void apply(@PathVariable("sheetId") String sheetId, @Val ValidRate rate,
+            @HttpHeaderParameter(SheetAudit.USER_HEADER) String user, SheetAudit audit, SheetRepository repository,
+            Out<Sheet> sheet) throws InvalidSheetIdException {
+        String id = SheetIds.valid(sheetId);
+        repository.ensure(id);
+        repository.setRate(id, rate.grade(), rate.rate());
+        audit.rateSet(id, user, rate.grade(), rate.rate());
+        sheet.set(repository.find(id));
+    }
+}
