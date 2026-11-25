@@ -1,0 +1,56 @@
+diff --git a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+index aa4814ec..9e0e9b0e 100644
+--- a/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
++++ b/src/main/java/net/officefloor/hq/app/claim/ClaimStore.java
+@@ -187,9 +187,16 @@ public class ClaimStore {
+     public synchronized String number(String sheetId, long id, String period) {
+         String number;
+         if (period == null) {
+-            jdbc.update("UPDATE sheet SET claims_numbered = claims_numbered + 1 WHERE id = ?", sheetId);
+-            Long n = jdbc.queryForObject("SELECT claims_numbered FROM sheet WHERE id = ?", Long.class, sheetId);
+-            number = String.valueOf(Objects.requireNonNull(n));
++            // The sheets of a tree share one sheet-wide sequence: each sheet's counter holds the last
++            // number it gave, so the next is one past the highest counter anywhere in the tree.
++            long last = 0;
++            for (String s : treeOf(sheetId)) {
++                List<Long> found = jdbc.queryForList("SELECT claims_numbered FROM sheet WHERE id = ?", Long.class, s);
++                if (!found.isEmpty() && found.get(0) != null) last = Math.max(last, found.get(0));
++            }
++            long n = last + 1;
++            jdbc.update("UPDATE sheet SET claims_numbered = ? WHERE id = ?", n, sheetId);
++            number = String.valueOf(n);
+         } else {
+             String key = period.isEmpty() ? "" : "P:" + period;
+             String prefix = period.isEmpty() ? "X" : period;
+@@ -205,6 +212,31 @@ public class ClaimStore {
+         return number;
+     }
+ 
++    /** Every sheet of the sheet's tree, the sheet included: up the parent links to the root, then
++     *  the root and all its descendants. */
++    private java.util.Set<String> treeOf(String sheetId) {
++        java.util.Set<String> up = new java.util.HashSet<>();
++        String root = sheetId;
++        up.add(root);
++        while (true) {
++            List<String> found = jdbc.queryForList("SELECT parent_id FROM sheet WHERE id = ?", String.class, root);
++            String parent = found.isEmpty() ? null : found.get(0);
++            if (parent == null || !up.add(parent)) break;
++            root = parent;
++        }
++        java.util.Set<String> tree = new java.util.LinkedHashSet<>();
++        tree.add(root);
++        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
++        queue.add(root);
++        while (!queue.isEmpty()) {
++            String at = queue.poll();
++            for (String child : jdbc.queryForList("SELECT id FROM sheet WHERE parent_id = ?", String.class, at))
++                if (tree.add(child)) queue.add(child);
++        }
++        tree.add(sheetId);
++        return tree;
++    }
++
+     /** The person's claims, newest first. */
+     public List<Claim> listOf(String sheetId, long personId) {
+         return withLogs(sheetId, jdbc.query("SELECT " + COLUMNS + " FROM claim c WHERE c.sheet_id = ? AND c.person_id = ? ORDER BY c.list_seq DESC, c.id DESC",
