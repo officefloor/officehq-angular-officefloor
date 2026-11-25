@@ -599,6 +599,9 @@ import { Session, errorMessage } from '../../core/session';
       </div>
       <p>Claimed total: <strong data-testid="rollup-claimed-total">{{ (total()) | fig }}</strong></p>
       <p>Due total: <strong data-testid="rollup-due-total">{{ (dueRollup()) | fig }}</strong></p>
+      <p>Due aged 0–30 days: <strong data-testid="rollup-aged-0-30">{{ (money(agedRollup().d30)) | fig }}</strong></p>
+      <p>Due aged 31–60 days: <strong data-testid="rollup-aged-31-60">{{ (money(agedRollup().d60)) | fig }}</strong></p>
+      <p>Due aged 61+ days: <strong data-testid="rollup-aged-61">{{ (money(agedRollup().d61)) | fig }}</strong></p>
       <p>Settled total: <strong data-testid="rollup-settled-total">{{ (money(splitRollup().settled)) | fig }}</strong></p>
       <p>Open total: <strong data-testid="rollup-open-total">{{ (money(splitRollup().open)) | fig }}</strong></p>
       <p>Overdue claims: <strong data-testid="rollup-overdue-count">{{ overdueRollup().count }}</strong></p>
@@ -1227,6 +1230,7 @@ export class PeopleList {
 
   /** The sheet's settled-total and open-total: everyone's added up, not trimmed. */
   protected readonly splitRollup = inject(DueTotals).sheetSplit;
+  protected readonly agedRollup = inject(DueTotals).sheetAged;
 
   protected splitOf(personId: number): { settled: number; open: number } {
     return this.splits().get(personId) ?? { settled: 0, open: 0 };

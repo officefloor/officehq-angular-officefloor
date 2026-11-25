@@ -312,6 +312,17 @@ export class DueTotals {
     return out;
   });
 
+  /** The sheet's due figures in cents by age: everyone's age buckets added up, not trimmed. */
+  readonly sheetAged = computed(() => {
+    const aged = { d30: 0, d60: 0, d61: 0 };
+    for (const v of this.agedByPerson().values()) {
+      aged.d30 += v.d30;
+      aged.d60 += v.d60;
+      aged.d61 += v.d61;
+    }
+    return aged;
+  });
+
   /** The sheet's overdue count (everyone's added up) and overdue-total in cents (everyone's
    *  figure added up, trimmed — see {@link trimmedSum}). */
   readonly sheetOverdue = computed(() => {
