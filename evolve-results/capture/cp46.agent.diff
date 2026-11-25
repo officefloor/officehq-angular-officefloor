@@ -1,0 +1,170 @@
+diff --git a/src/main/frontend/src/app/core/session.ts b/src/main/frontend/src/app/core/session.ts
+index a75266a0..d022c07e 100644
+--- a/src/main/frontend/src/app/core/session.ts
++++ b/src/main/frontend/src/app/core/session.ts
+@@ -53,11 +53,11 @@ export function statusCounts(sheet: Sheet | null): { status: ClaimStatus; count:
+ }
+ 
+ /** A change of a claim's status a person can ask for. */
+-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject';
++export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'resettle';
+ 
+ /** The action as the server names it. */
+ const ACTION_STATUS: Record<ClaimAction, string> = {
+-  open: 'OPEN', settle: 'SETTLED', void: 'VOID', approve: 'APPROVE', reject: 'REJECT',
++  open: 'OPEN', settle: 'SETTLED', void: 'VOID', approve: 'APPROVE', reject: 'REJECT', resettle: 'RESETTLE',
+ };
+ 
+ /** A grade's rate on the sheet: a percent with two decimals, applying from a date (null: from the beginning). */
+@@ -410,7 +410,7 @@ export class Session {
+     }
+   }
+ 
+-  /** Open, settle, void, approve or reject (with a reason) a claim of the active sheet. Rejects with a message and
++  /** Open, settle, void, approve, reject (with a reason) or re-settle (a steward, a SETTLED claim) a claim of the active sheet. Rejects with a message and
+    *  changes nothing when refused. */
+   async changeClaimStatus(claimId: number, action: ClaimAction, reason = ''): Promise<void> {
+     const sheet = this.requireSheet();
+diff --git a/src/main/frontend/src/app/features/people/claims.ts b/src/main/frontend/src/app/features/people/claims.ts
+index fb1a0a0f..4526d905 100644
+--- a/src/main/frontend/src/app/features/people/claims.ts
++++ b/src/main/frontend/src/app/features/people/claims.ts
+@@ -79,6 +79,8 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
+               [attr.aria-label]="'Void claim of ' + c.amount + ' on ' + c.date">Void</button>
+             <button type="button" data-testid="claim-approve" (click)="act(c, 'approve')"
+               [attr.aria-label]="'Approve claim of ' + c.amount + ' on ' + c.date">Approve</button>
++            <button type="button" data-testid="claim-resettle" (click)="act(c, 'resettle')"
++              [attr.aria-label]="'Re-settle claim of ' + c.amount + ' on ' + c.date">Re-settle</button>
+             <input type="text" data-testid="claim-reject-reason" [value]="reasons()[c.id] ?? ''"
+               (input)="setReason(c.id, $any($event.target).value)"
+               [attr.aria-label]="'Reason to reject claim of ' + c.amount + ' on ' + c.date" />
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+index c9e5511b..b2e1182b 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ApplyClaimStatus.java
+@@ -31,6 +31,9 @@ public class ApplyClaimStatus {
+         repository.checkOpenPeriod(id, repository.claim(id, cid).date());
+         String by = user == null ? "" : user.trim();
+         boolean steward = "steward".equals(repository.role(id, by));
++        if (action.kind() == ClaimAction.Kind.RESETTLE) {
++            return resettle(id, cid, current, steward, by, user, audit, repository, before);
++        }
+         ClaimStatus target;
+         Set<ClaimStatus> from;
+         switch (action.kind()) {
+@@ -105,6 +108,7 @@ public class ApplyClaimStatus {
+             case APPROVE -> "CLAIM_APPROVED";
+             case REJECT -> "CLAIM_REJECTED";
+             case VOID -> "CLAIM_VOIDED";
++            case RESETTLE -> "CLAIM_RESETTLED";
+         };
+         String extra = due != null ? " due=" + due
+                 : action.kind() == ClaimAction.Kind.REJECT ? " reason=" + action.reason() : "";
+@@ -114,6 +118,28 @@ public class ApplyClaimStatus {
+         return after;
+     }
+ 
++    /** Re-settles a SETTLED claim (a steward only): freezes it again at the figure it would show today as an open
++     *  claim bound by no statement, logs a SETTLED line and writes CLAIM_RESETTLED with the old and new figures. */
++    private static Sheet resettle(String id, long cid, ClaimStatus current, boolean steward, String by, String user,
++            SheetAudit audit, SheetRepository repository, Sheet before) throws InvalidClaimStatusException {
++        if (!steward) {
++            throw new InvalidClaimStatusException("Only a steward can re-settle a claim", true);
++        }
++        if (current != ClaimStatus.SETTLED) {
++            throw new InvalidClaimStatusException("A " + current + " claim cannot be re-settled", true);
++        }
++        String old = repository.currentDue(id, cid);
++        String figure = repository.openDue(id, cid);
++        repository.setSettledDue(id, cid, SheetRepository.NA.equals(figure) ? null : new BigDecimal(figure));
++        repository.logClaimStatus(id, cid, by);
++        StoredClaim claim = repository.claim(id, cid);
++        audit.claimEvent(id, user, "CLAIM_RESETTLED", claim.person(), claim.amount(), claim.date(), claim.number(),
++                " old=" + (old == null ? SheetRepository.NA : old) + " new=" + figure);
++        Sheet after = repository.find(id);
++        audit.rollup(id, user, before, after);
++        return after;
++    }
++
+     /** The due a claim of the sheet settles at: the due it shows now — its figure (bound by a statement unless
+      *  PENDING, else live) plus any late charge — or n/a. Read before the claim moves. */
+     private static String settleDue(SheetRepository repository, String id, long cid) {
+@@ -133,6 +159,7 @@ public class ApplyClaimStatus {
+             case APPROVE -> "approved";
+             case REJECT -> "rejected";
+             case VOID -> "voided";
++            case RESETTLE -> "re-settled";
+         };
+         return "A " + current + " claim cannot be " + verb;
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ClaimAction.java b/src/main/java/net/officefloor/hq/app/sheet/ClaimAction.java
+index f7d36a9c..d485444a 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ClaimAction.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ClaimAction.java
+@@ -3,6 +3,6 @@ package net.officefloor.hq.app.sheet;
+ /** A validated change asked of a claim's status: the action and, for a reject, its (trimmed, non-blank) reason. */
+ public record ClaimAction(Kind kind, String reason) {
+     public enum Kind {
+-        OPEN, SETTLE, VOID, APPROVE, REJECT
++        OPEN, SETTLE, VOID, APPROVE, REJECT, RESETTLE
+     }
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+index 1558bec3..1811b06c 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/SheetRepository.java
+@@ -360,6 +360,37 @@ public class SheetRepository {
+         return null;
+     }
+ 
++    /** The due a claim of the sheet would show today as an open claim bound by no statement: its figure at today's
++     *  rates, grades and floor, plus the late charge when past its due-by (a correction takes none), or n/a. */
++    public String openDue(String sheetId, long claimId) {
++        LocalDate today = today(sheetId);
++        Grades grades = grades(sheetId);
++        Rates rates = rates(sheetId);
++        BigDecimal floor = floor(sheetId);
++        int terms = terms(sheetId);
++        BigDecimal latePct = latePct(sheetId);
++        LocalDate policyDate = policyDate(sheetId);
++        Map<String, LocalDate> byNumber = datesByNumber(sheetId);
++        List<String> due = jdbc.query("SELECT person_id, amount, claim_date, corrects, due_by FROM claim"
++                + " WHERE id = ? AND sheet_id = ?",
++                (rs, n) -> {
++                    BigDecimal amount = rs.getBigDecimal("amount").setScale(2);
++                    LocalDate date = rs.getDate("claim_date").toLocalDate();
++                    BigDecimal rate = rates.on(grades.on(rs.getLong("person_id"), date), date);
++                    RoundingMode mode = rounding(roundingDate(date, rs.getString("corrects"), byNumber),
++                            policyDate, today);
++                    String figure = due(amount, rate, floor, mode);
++                    Date storedDueBy = rs.getDate("due_by");
++                    LocalDate dueBy = storedDueBy != null ? storedDueBy.toLocalDate() : date.plusDays(terms);
++                    if (dueBy.isBefore(today) && !NA.equals(figure) && amount.signum() >= 0) {
++                        return new BigDecimal(figure).add(lateCharge(new BigDecimal(figure), latePct,
++                                java.time.temporal.ChronoUnit.DAYS.between(dueBy, today), mode)).toPlainString();
++                    }
++                    return figure;
++                }, claimId, sheetId);
++        return due.isEmpty() ? NA : due.get(0);
++    }
++
+     /** Fix the due of a just-settled claim of the sheet (null when its grade has no rate: it stays live). */
+     public void setSettledDue(String sheetId, long claimId, BigDecimal due) {
+         jdbc.update("UPDATE claim SET settled_due = ? WHERE id = ? AND sheet_id = ?", due, claimId, sheetId);
+diff --git a/src/main/java/net/officefloor/hq/app/sheet/ValidateClaimStatus.java b/src/main/java/net/officefloor/hq/app/sheet/ValidateClaimStatus.java
+index 6b25a0c6..3c532695 100644
+--- a/src/main/java/net/officefloor/hq/app/sheet/ValidateClaimStatus.java
++++ b/src/main/java/net/officefloor/hq/app/sheet/ValidateClaimStatus.java
+@@ -14,10 +14,11 @@ public class ValidateClaimStatus {
+             case "VOID" -> ClaimAction.Kind.VOID;
+             case "APPROVE" -> ClaimAction.Kind.APPROVE;
+             case "REJECT" -> ClaimAction.Kind.REJECT;
++            case "RESETTLE" -> ClaimAction.Kind.RESETTLE;
+             default -> null;
+         };
+         if (kind == null) {
+-            throw new InvalidClaimStatusException("A claim can only be opened, settled, voided, approved or rejected",
++            throw new InvalidClaimStatusException("A claim can only be opened, settled, voided, approved, rejected or re-settled",
+                     false);
+         }
+         String reason = request.reason() == null ? "" : request.reason().trim();
