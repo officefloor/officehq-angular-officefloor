@@ -20,6 +20,23 @@ public record DatedSettings(Map<String, List<DatedValue>> values) implements jav
     public static final String PROOF_THRESHOLD = "proof-threshold";
     public static final String NOTE_THRESHOLD = "note-threshold";
 
+    public static final String ROUNDING = "rounding";
+    /** The rounding modes, by the code they are stored as. */
+    public static final String HALF_UP = "half-up";
+    public static final String HALF_EVEN = "half-even";
+    public static final java.util.List<String> ROUNDING_MODES = java.util.List.of(HALF_UP, HALF_EVEN);
+
+    /** A rounding mode's stored code (1 half-up, 2 half-even); null for none or an unknown mode. */
+    public static Long roundingCode(String mode) {
+        int i = ROUNDING_MODES.indexOf(mode);
+        return i < 0 ? null : (long) (i + 1);
+    }
+
+    /** The rounding mode a stored code stands for; null for none. */
+    public static String roundingMode(Long code) {
+        return code == null || code < 1 || code > ROUNDING_MODES.size() ? null : ROUNDING_MODES.get(code.intValue() - 1);
+    }
+
     public static final long START_FLOOR = 100;
     public static final long START_LATE_BP = 0;
     public static final int START_TERMS = 14;
@@ -103,6 +120,11 @@ public record DatedSettings(Map<String, List<DatedValue>> values) implements jav
     /** The note threshold in cents in force on the date; null for none. */
     public Long noteThresholdOn(LocalDate date) {
         return amountOn(NOTE_THRESHOLD, date == null ? null : date.toString());
+    }
+
+    /** The rounding mode (half-up or half-even) in force on the date (yyyy-mm-dd); null for none. */
+    public String roundingOn(String date) {
+        return roundingMode(amountOn(ROUNDING, date));
     }
 
     /** The cap in cents in force on the date; null for none. */

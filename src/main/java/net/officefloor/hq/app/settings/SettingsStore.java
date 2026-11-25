@@ -41,8 +41,10 @@ public class SettingsStore {
         for (java.util.Map.Entry<String, List<DatedSettings.DatedValue>> e : dated.values().entrySet()) {
             boolean days = e.getKey().equals(DatedSettings.TERMS) || e.getKey().startsWith(DatedSettings.TERMS + "-")
                     || e.getKey().startsWith(DatedSettings.GRACE + "-");
+            boolean rounding = e.getKey().equals(DatedSettings.ROUNDING);
             history.put(e.getKey(), e.getValue().stream().map(v -> new Settings.Dated(v.from(),
-                    v.amount() == null ? null : days ? Long.toString(v.amount()) : money(v.amount()))).toList());
+                    v.amount() == null ? null : rounding ? DatedSettings.roundingMode(v.amount())
+                            : days ? Long.toString(v.amount()) : money(v.amount()))).toList());
         }
         return new Settings(limit == null ? null : money(limit), base.roles(), money(dated.floorOn(on)), dated.termsOn(on),
                 money(dated.latePctOn(on)), base.policyDate(), base.periodNumberingFrom(), gradeTerms,

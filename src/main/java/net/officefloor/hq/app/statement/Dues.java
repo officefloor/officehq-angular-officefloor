@@ -30,7 +30,7 @@ final class Dues {
         if (bound(c)) return c.statedDue() == null ? null : cents(c.statedDue());
         Long bp = rateOn(rates, grade, c.date());
         if (bp == null) return null;
-        return round(c, policy, cents(c.amount()) * bp);
+        return round(c, dated, policy, cents(c.amount()) * bp);
     }
 
     /** True when the claim is settled with a frozen figure, or was and has since been voided (it keeps
@@ -55,7 +55,7 @@ final class Dues {
         long sum = 0;
         for (long k = 1; k <= periods; k++) {
             long bp = dated.latePctOn(dueBy.plusDays(30 * k).toString());
-            if (bp != 0) sum += round(c, policy, (figure + sum) * bp);
+            if (bp != 0) sum += round(c, dated, policy, (figure + sum) * bp);
         }
         return sum;
     }
@@ -85,9 +85,13 @@ final class Dues {
         return c.amount().startsWith("-");
     }
 
-    /** n / 10000 rounded for the claim: half up when the date it rounds by (its own, or for a
-     *  correction the corrected claim's) is before the policy date in force, else half to even. */
-    static long round(Claim c, LocalDate policy, long n) {
+    /** n / 10000 rounded for the claim: by the rounding mode in force on the date it rounds by (its
+     *  own, or for a correction the corrected claim's) when one is; else half up when that date is
+     *  before the policy date in force, else half to even. */
+    static long round(Claim c, DatedSettings dated, LocalDate policy, long n) {
+        String mode = dated == null ? null : dated.roundingOn(c.roundOn());
+        if (DatedSettings.HALF_UP.equals(mode)) return halfUp(n);
+        if (DatedSettings.HALF_EVEN.equals(mode)) return halfEven(n);
         return roundsHalfUp(c, policy) ? halfUp(n) : halfEven(n);
     }
 

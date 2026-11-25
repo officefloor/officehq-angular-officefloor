@@ -60,10 +60,16 @@ export function dueCents(cents: number, bp: number, halfUp = false): number {
   return Number(r > 5000n || (r === 5000n && q % 2n === 1n) ? q + 1n : q);
 }
 
-/** True when the claim rounds half up: the date it rounds by (its own, or a correction's corrected
- *  claim's) is before the policy date in force; else it rounds half to even. */
-export function roundsHalfUp(c: Claim, policy: string | null): boolean {
-  return policy !== null && policy !== '' && (c.roundOn ?? c.date) < policy;
+/** True when the claim rounds half up: by the rounding mode in force on the date it rounds by (its
+ *  own, or a correction's corrected claim's) when one is; else when that date is before the policy
+ *  date in force. Otherwise it rounds half to even. */
+export function roundsHalfUp(c: Claim, rounding: Pick<LateTerms, 'policy' | 'roundingOn'>): boolean {
+  const on = c.roundOn ?? c.date;
+  const mode = rounding.roundingOn ? rounding.roundingOn(on) : null;
+  if (mode === 'half-up') return true;
+  if (mode === 'half-even') return false;
+  const policy = rounding.policy;
+  return policy !== null && policy !== '' && on < policy;
 }
 
 /** What a late charge needs: the sheet's today, the late percent in hundredths of a percent in
@@ -73,6 +79,9 @@ export interface LateTerms {
   today: string | null;
   bpOn: (date: string) => number;
   policy: string | null;
+  /** The rounding mode (half-up or half-even) in force on a date; null when none (the policy date
+   *  then decides). Absent: none. */
+  roundingOn?: (date: string) => string | null;
   /** A grade's grace in days in force on a date; 0 when it has none. Absent: no grace. */
   graceOn?: (grade: string, date: string) => number;
 }
@@ -108,7 +117,7 @@ export function lateCents(c: Claim, grade: string, figure: number, late: LateTer
   const from = lateFrom(c, grade, late);
   if (isCorrection(c) || !overdue(c, late.today, from) || late.today === null) return 0;
   const periods = Math.floor(daysBetween(from, late.today) / 30);
-  const halfUp = roundsHalfUp(c, late.policy);
+  const halfUp = roundsHalfUp(c, late);
   let sum = 0;
   for (let k = 1; k <= periods; k++) {
     const bp = late.bpOn(addDays(from, 30 * k));
@@ -120,21 +129,21 @@ export function lateCents(c: Claim, grade: string, figure: number, late: LateTer
 /** A claim's figure in cents before its late charge and floor: a settled claim's frozen due (kept
  *  by a settled claim since voided); else
  *  the rate figure its person's latest statement bound it to; otherwise its amount times its person's
- *  grade rate in force on the claim's date (the sheet's own, else its nearest ancestor's), rounded as the policy date says (see roundsHalfUp);
+ *  grade rate in force on the claim's date (the sheet's own, else its nearest ancestor's), rounded by the rounding mode in force on its date, else as the policy date says (see roundsHalfUp);
  *  undefined when no figure applies. */
-export function claimFigureCents(c: Claim, grade: string, rates: RateChain, policy: string | null): number | undefined {
+export function claimFigureCents(c: Claim, grade: string, rates: RateChain, rounding: Pick<LateTerms, 'policy' | 'roundingOn'>): number | undefined {
   if ((c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null) return toCents(c.due);
   if (bound(c)) return c.statedDue === null ? undefined : toCents(c.statedDue);
   const bp = rateOnChain(rates, grade, c.date);
   if (bp === undefined) return undefined;
-  return dueCents(toCents(c.amount), bp, roundsHalfUp(c, policy));
+  return dueCents(toCents(c.amount), bp, roundsHalfUp(c, rounding));
 }
 
 /** A claim's due in cents: a settled claim's frozen due; a correction's figure (no floor, no charge);
  *  otherwise the greater of the floor in force on its date and its figure (see claimFigureCents) plus
  *  its late charge; undefined when no figure applies. */
 export function claimDueCents(c: Claim, grade: string, rates: RateChain, floorOn: (date: string) => number, late: LateTerms): number | undefined {
-  const figure = claimFigureCents(c, grade, rates, late.policy);
+  const figure = claimFigureCents(c, grade, rates, late);
   if (figure === undefined) return undefined;
   if (((c.status === 'SETTLED' || c.status === 'VOID') && c.due !== null) || isCorrection(c)) return figure;
   return Math.max(floorOn(c.date), figure + lateCents(c, grade, figure, late));

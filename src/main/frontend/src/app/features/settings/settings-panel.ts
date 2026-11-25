@@ -7,10 +7,12 @@ const MONEY = /^\d+(\.\d{1,2})?$/;
 const DAYS = /^\d{1,4}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ROLES = ['clerk', 'steward', 'viewer'];
+/** The rounding modes a sheet may set. */
+const ROUNDING_MODES = ['half-up', 'half-even'];
 /** The roles a permission matrix entry may name: a viewer is never permitted a change. */
 const PERM_ROLES = ['clerk', 'steward'];
 /** The settings saved from a from-date. */
-const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct'];
+const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct'];
 
 /** The sheet's settings (the clerk limit, the cap, the proof threshold, the floor, the terms, the late percent, each saved
  *  from a from-date, the policy date and the period numbering from-date) with the value of each in
@@ -136,6 +138,25 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor
           placeholder="yyyy-mm-dd"
           [value]="fromOf('floor')"
           (input)="onFrom('floor', $event)"
+        />
+        <label for="setting-rounding">Rounding mode (half-up or half-even; blank: none, the policy date decides)</label>
+        <input
+          id="setting-rounding"
+          data-testid="setting-rounding"
+          (focus)="focused = 'rounding'"
+          type="text"
+          [value]="rounding()"
+          (input)="onRounding($event)"
+        />
+        <label for="setting-rounding-from">From (yyyy-mm-dd; blank: the sheet's today)</label>
+        <input
+          id="setting-rounding-from"
+          data-testid="setting-rounding-from"
+          (focus)="focused = 'rounding'"
+          type="text"
+          placeholder="yyyy-mm-dd"
+          [value]="fromOf('rounding')"
+          (input)="onFrom('rounding', $event)"
         />
         <label for="setting-terms">Terms (business days from a claim's date to its due-by)</label>
         <input
@@ -351,6 +372,11 @@ const DATED = ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor
       </p>
 
       <p>
+        Rounding mode in force (blank: none):
+        <span data-testid="setting-rounding-current">{{ settings.pending() ? '' : (settings.rounding() ?? '') }}</span>
+      </p>
+
+      <p>
         Terms in force (days):
         <span data-testid="setting-terms-current">{{ settings.pending() ? '' : (settings.terms() ?? '') }}</span>
       </p>
@@ -503,6 +529,7 @@ export class SettingsPanel {
   protected readonly roleOptions = ROLES;
   protected readonly limit = signal('');
   protected readonly floor = signal('');
+  protected readonly rounding = signal('');
   protected readonly cap = signal('');
   protected readonly proofThreshold = signal('');
   protected readonly noteThreshold = signal('');
@@ -581,6 +608,12 @@ export class SettingsPanel {
   protected onFloor(e: Event): void {
     this.floor.set((e.target as HTMLInputElement).value);
     this.edited.add('floor');
+    this.settingsError.set('');
+  }
+
+  protected onRounding(e: Event): void {
+    this.rounding.set((e.target as HTMLInputElement).value);
+    this.edited.add('rounding');
     this.settingsError.set('');
   }
 
@@ -698,10 +731,11 @@ export class SettingsPanel {
     if (this.busy()) return;
     this.settingsError.set('');
     // With nothing typed into, the setting last focused (else the clerk limit) is saved as it stands.
-    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'alert-threshold', 'parent', 'fiscal-start-month', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
+    const keys = this.edited.size === 0 ? [this.focused] : ['clerk-limit', 'cap', 'proof-threshold', 'note-threshold', 'floor', 'rounding', 'terms', ...GRADES.map((g) => 'terms-' + g), ...GRADES.map((g) => 'grace-' + g), ...GRADES.map((g) => 'proof-threshold-' + g), 'late-pct', 'policy-date', 'period-numbering-from', 'entry-date', 'pot', 'alert-threshold', 'parent', 'fiscal-start-month', 'grace-days', ...PERM_ACTIONS.map((a) => 'perm-' + a)].filter((k) => this.edited.has(k));
     const value = this.limit().trim();
     const floor = this.floor().trim();
     const cap = this.cap().trim();
+    const rounding = this.rounding().trim();
     const proofThreshold = this.proofThreshold().trim();
     const noteThreshold = this.noteThreshold().trim();
     const terms = this.terms().trim();
@@ -730,6 +764,10 @@ export class SettingsPanel {
     }
     if (keys.includes('floor') && !MONEY.test(floor)) {
       this.settingsError.set('Enter a floor of 0.00 or more, with up to two decimals.');
+      return;
+    }
+    if (keys.includes('rounding') && rounding && !ROUNDING_MODES.includes(rounding)) {
+      this.settingsError.set('Enter a rounding mode of half-up or half-even, or leave it blank for none.');
       return;
     }
     if (keys.includes('terms') && !DAYS.test(terms)) {
@@ -807,6 +845,7 @@ export class SettingsPanel {
     const values: Record<string, string> = {
       'clerk-limit': value,
       floor,
+      rounding,
       cap,
       'proof-threshold': proofThreshold,
       'note-threshold': noteThreshold,

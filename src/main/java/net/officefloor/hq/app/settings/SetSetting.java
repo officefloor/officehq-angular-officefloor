@@ -13,7 +13,9 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  due can be; terms: a whole number of business days, a new claim's due-by being that many after its date;
  *  terms-<grade>: a whole number of days for that grade (blank: the sheet's terms); late-pct: a percent
  *  with up to two decimals, the share of an overdue claim's figure added per full 30 days overdue;
- *  policy-date: yyyy-mm-dd, blank for the sheet's today, before which a claim's date rounds half up; cap: an amount with up to two decimals, blank for no cap, the most a person's due-total can be;
+ *  policy-date: yyyy-mm-dd, blank for the sheet's today, before which a claim's date rounds half up;
+ *  rounding: half-up or half-even, blank for none, the mode every live figure of a claim whose date it is in force on
+ *  rounds by in place of the policy date's rule; cap: an amount with up to two decimals, blank for no cap, the most a person's due-total can be;
  *  proof-threshold: an amount with up to two decimals, blank for none, above which a claim's due needs a proof to be settled or approved;
  *  proof-threshold-<grade>: an amount with up to two decimals for that grade (blank: the sheet's proof threshold);
  *  note-threshold: an amount with up to two decimals, blank for none, above which a claim's due needs a note to be opened;
@@ -29,8 +31,8 @@ import org.springframework.web.bind.annotation.RequestBody;
  *  grace-days: a whole number of days, blank for off, after a period's to-date before a today change closes it (not dated);
  *  perm-<action> for open, settle, void, reassign, close and reopen: a comma separated list of roles that may take it,
  *  blank for the standing rule, not dated) and return the sheet's settings.
- *  The floor, late-pct, terms, terms-<grade>, grace-<grade>, clerk-limit, cap, proof-threshold, proof-threshold-<grade> and note-threshold are dated: the value is recorded from
- *  the request's from-date (blank: the sheet's today), replacing one already recorded from that date. A floor, late-pct, policy-date or cap change records the figures it moved. */
+ *  The floor, rounding, late-pct, terms, terms-<grade>, grace-<grade>, clerk-limit, cap, proof-threshold, proof-threshold-<grade> and note-threshold are dated: the value is recorded from
+ *  the request's from-date (blank: the sheet's today), replacing one already recorded from that date. A floor, rounding, late-pct, policy-date or cap change records the figures it moved. */
 public class SetSetting {
 
     private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
@@ -59,6 +61,18 @@ public class SetSetting {
             Rollup.Snapshot before = rollup.snapshot(sheet);
             store.setDated(sheet, key, from, cents);
             audit.change("SETTING_CHANGED", sheet, user, fields(key, SettingsStore.money(cents), fromText));
+            rollup.audit(sheet, user, before);
+        } else if (DatedSettings.ROUNDING.equals(key)) {
+            Long code = null;
+            if (!value.isEmpty()) {
+                code = DatedSettings.roundingCode(value);
+                if (code == null)
+                    throw new InvalidSettingException("Enter a rounding mode of half-up or half-even, or leave it blank for none.");
+            }
+            java.time.LocalDate from = from(fromText, sheets.today(sheet));
+            Rollup.Snapshot before = rollup.snapshot(sheet);
+            store.setDated(sheet, key, from, code);
+            audit.change("SETTING_CHANGED", sheet, user, fields(key, code == null ? "" : value, fromText));
             rollup.audit(sheet, user, before);
         } else if ("late-pct".equals(key)) {
             if (!MONEY.matcher(value).matches())

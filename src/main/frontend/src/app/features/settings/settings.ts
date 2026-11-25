@@ -39,7 +39,7 @@ export interface SheetSettings {
   gradeTerms: Record<string, number>;
   /** The cap with two decimals: the most a person's due-total can be; null when there is no cap. */
   cap: string | null;
-  /** Every value recorded for each dated key (floor, late-pct, terms, terms-<grade>, clerk-limit,
+  /** Every value recorded for each dated key (floor, rounding (half-up or half-even), late-pct, terms, terms-<grade>, clerk-limit,
    *  cap, proof-threshold, proof-threshold-<grade>, note-threshold), in from-date order: two decimals, or days for terms; null for none. */
   dated: Record<string, DatedValue[]>;
   /** The permission matrix: per action, the comma separated roles that may take it; an action not
@@ -185,6 +185,8 @@ export class Settings {
     const c = this.cap();
     return c === null ? null : cents(c);
   });
+  /** The rounding mode (half-up or half-even) in force on the sheet's today; null when none (or until read). */
+  readonly rounding = computed(() => this.current('rounding'));
   /** The late percent in force on the sheet's today (two decimals); null until read. */
   readonly latePct = computed(() => this.current('late-pct'));
   /** The policy date as set; '' when unset, null until read. */
@@ -216,6 +218,10 @@ export class Settings {
         return v === undefined || v === null ? 0 : cents(v);
       },
       policy: this.policyDate() || this.session.today(),
+      roundingOn: (date: string) => {
+        const v = datedOn(dated?.['rounding'], date);
+        return v === undefined || v === null || v === '' ? null : v;
+      },
       graceOn: (grade: string, date: string) => {
         const v = datedOn(dated?.['grace-' + grade], date);
         return v === undefined || v === null || v === '' ? 0 : Number(v);
