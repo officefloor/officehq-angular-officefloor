@@ -64,6 +64,13 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
             <span>Period <span data-testid="claim-period">{{ c.period ?? '' }}</span></span>
             <span>Stated <span data-testid="claim-stated">{{ c.stated ? 'yes' : 'no' }}</span></span>
             <span>Status <span data-testid="claim-status">{{ c.status }}</span></span>
+            @if (c.log.length) {
+              <ol data-testid="claim-log" [attr.aria-label]="'Status log of claim of ' + c.amount + ' on ' + c.date">
+                @for (line of c.log; track $index) {
+                  <li data-testid="claim-log-line">{{ line }}</li>
+                }
+              </ol>
+            }
             <button type="button" data-testid="claim-open" (click)="act(c, 'open')"
               [attr.aria-label]="'Open claim of ' + c.amount + ' on ' + c.date">Open</button>
             <button type="button" data-testid="claim-settle" (click)="act(c, 'settle')"

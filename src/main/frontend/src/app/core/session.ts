@@ -36,6 +36,8 @@ export interface Claim {
   figure: string;
   /** A correction (negative amount): the number of the SETTLED claim of the same person it corrects; else null. */
   corrects: string | null;
+  /** The status log, oldest first: "<STATUS> by <user> on <date> due=<due>" per status the claim has had. */
+  log: string[];
 }
 
 /** PENDING: settled by a clerk above the clerk limit, waiting for a steward to approve or reject it. */

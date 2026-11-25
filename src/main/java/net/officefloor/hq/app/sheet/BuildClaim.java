@@ -22,7 +22,8 @@ public class BuildClaim {
         repository.checkOpenPeriod(id, date);
         repository.checkNotRetired(id, pid, date);
         repository.checkCorrects(id, pid, claim.corrects());
-        repository.addClaim(id, pid, claim.amount(), date, claim.note(), claim.corrects());
+        long cid = repository.addClaim(id, pid, claim.amount(), date, claim.note(), claim.corrects());
+        repository.logClaimStatus(id, cid, user);
         audit.claimAdded(id, user, repository.personName(id, pid), claim.amount(), date);
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);

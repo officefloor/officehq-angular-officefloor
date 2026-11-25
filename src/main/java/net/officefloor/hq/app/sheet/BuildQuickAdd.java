@@ -37,7 +37,8 @@ public class BuildQuickAdd {
             mid = repository.find(id);
         }
         repository.checkNotRetired(id, pid, today);
-        repository.addClaim(id, pid, quickAdd.amount(), today, "");
+        long cid = repository.addClaim(id, pid, quickAdd.amount(), today, "");
+        repository.logClaimStatus(id, cid, user);
         String name = repository.personName(id, pid);
         Sheet after = repository.find(id);
         if (added) {

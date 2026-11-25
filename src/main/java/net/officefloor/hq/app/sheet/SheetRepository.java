@@ -395,6 +395,7 @@ public class SheetRepository {
         BigDecimal latePct = latePct(sheetId);
         LocalDate policyDate = policyDate(sheetId);
         Map<String, LocalDate> byNumber = datesByNumber(sheetId);
+        Map<Long, List<String>> logs = claimLogs(sheetId);
         jdbc.query("SELECT id, person_id, amount, claim_date, note, status, number, settled_due, opened_by, stated,"
                 + " stated_due, corrects, due_by FROM claim"
                 + " WHERE sheet_id = ? ORDER BY COALESCE(listed, id) DESC, id DESC",
@@ -431,7 +432,7 @@ public class SheetRepository {
                             status.name(), rs.getString("number"), rs.getString("opened_by"), stated,
                             periods.stream().filter(p -> p.contains(date)).map(StoredPeriod::name).findFirst()
                                     .orElse(null), dueBy.toString(), overdue, figure,
-                            rs.getString("corrects")));
+                            rs.getString("corrects"), List.copyOf(logs.getOrDefault(rs.getLong("id"), List.of()))));
                     if (counts(status, held.contains(pid))) {
                         claimed.merge(pid, amount, BigDecimal::add);
                         if (!NA.equals(due)) {
@@ -555,17 +556,51 @@ public class SheetRepository {
                 String.class, claimId, sheetId);
     }
 
-    public void addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note) {
-        addClaim(sheetId, personId, amount, date, note, null);
+    public long addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note) {
+        return addClaim(sheetId, personId, amount, date, note, null);
+    }
+
+    /** The status logs of the claims of the sheet, by claim id: each line {@code <STATUS> by <user> on <date>
+     *  due=<due>}, oldest first. */
+    private Map<Long, List<String>> claimLogs(String sheetId) {
+        Map<Long, List<String>> logs = new java.util.HashMap<>();
+        jdbc.query("SELECT claim_id, status, by_user, log_date, due FROM claim_log WHERE sheet_id = ? ORDER BY id",
+                rs -> {
+                    logs.computeIfAbsent(rs.getLong("claim_id"), k -> new ArrayList<>()).add(rs.getString("status")
+                            + " by " + rs.getString("by_user") + " on " + rs.getDate("log_date").toLocalDate()
+                            + " due=" + rs.getString("due"));
+                }, sheetId);
+        return logs;
+    }
+
+    /** Log the status a claim of the sheet now has, by a user, on the sheet's today, with the due it shows now. */
+    public void logClaimStatus(String sheetId, long claimId, String user) {
+        String due = currentDue(sheetId, claimId);
+        jdbc.update("INSERT INTO claim_log (sheet_id, claim_id, status, by_user, log_date, due)"
+                + " VALUES (?, ?, ?, ?, ?, ?)", sheetId, claimId, claimStatus(sheetId, claimId).name(),
+                user == null ? "" : user.trim(), Date.valueOf(today(sheetId)), due == null ? NA : due);
     }
 
     /** Add a claim; {@code corrects} is the number of the SETTLED claim a correction corrects (null for none). */
-    public void addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects) {
+    public long addClaim(String sheetId, long personId, BigDecimal amount, LocalDate date, String note, String corrects) {
         // the due-by is fixed now: the claim's date plus the terms of the person's grade in force on that date
         LocalDate dueBy = date.plusDays(termsFor(sheetId, grades(sheetId).on(personId, date)));
-        jdbc.update("INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, listed)"
-                + " VALUES (?, ?, ?, ?, ?, ?, ?, (" + NEXT_LISTED + "))",
-                sheetId, personId, amount, Date.valueOf(date), note, corrects, Date.valueOf(dueBy), sheetId);
+        org.springframework.jdbc.support.GeneratedKeyHolder keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
+        jdbc.update(con -> {
+            java.sql.PreparedStatement ps = con.prepareStatement(
+                    "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, corrects, due_by, listed)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, (" + NEXT_LISTED + "))", new String[] { "ID" });
+            ps.setString(1, sheetId);
+            ps.setLong(2, personId);
+            ps.setBigDecimal(3, amount);
+            ps.setDate(4, Date.valueOf(date));
+            ps.setString(5, note);
+            ps.setString(6, corrects);
+            ps.setDate(7, Date.valueOf(dueBy));
+            ps.setString(8, sheetId);
+            return ps;
+        }, keys);
+        return keys.getKey().longValue();
     }
 
     /** The sheet's next place in the claim lists: after every claim of the sheet listed so far. */

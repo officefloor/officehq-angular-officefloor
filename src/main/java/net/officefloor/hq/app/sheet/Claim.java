@@ -14,8 +14,10 @@ package net.officefloor.hq.app.sheet;
  * claim (not settled) adds a late charge on its figure: the bound figure when a statement binds it, else the live due —
  * the figure is what a statement binds; the charge is never bound. corrects: for a correction (a negative amount), the
  * number of the SETTLED claim of the same person it corrects, else null; a correction's due has no floor and no late charge.
+ * log: its status log, oldest first, one line per status it has had: {@code <STATUS> by <user> on <date> due=<due>},
+ * the date the sheet's today and the due the claim's due at the moment of the change.
  */
 public record Claim(long id, String amount, String date, String note, String due, String status, String number, String openedBy,
         boolean stated, String period, String dueBy, boolean overdue, String figure,
-        String corrects) {
+        String corrects, java.util.List<String> log) {
 }

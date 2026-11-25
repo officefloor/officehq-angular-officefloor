@@ -98,6 +98,7 @@ public class ApplyClaimStatus {
         if (action.kind() == ClaimAction.Kind.REJECT) {
             repository.setRejectReason(id, cid, action.reason());
         }
+        repository.logClaimStatus(id, cid, by);
         String event = switch (action.kind()) {
             case OPEN -> "CLAIM_OPENED";
             case SETTLE -> target == ClaimStatus.PENDING ? "CLAIM_PENDING" : "CLAIM_SETTLED";
