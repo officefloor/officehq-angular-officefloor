@@ -177,6 +177,38 @@ public class Rollup {
         return out;
     }
 
+    /** Each person's open figure at the end of {@code end} (yyyy-mm-dd) in cents, for every person on
+     *  the sheet (0 with none), in the order added: the due figures (as shown now) of the person's
+     *  claims that count, belong to one of {@code periods} (the one containing their due-by), and were
+     *  OPEN or PENDING (by their status log) at the end of {@code end}. */
+    public Map<Long, Long> openCentsByPersonAt(String sheetId, List<Period> periods, String end) {
+        RateChain rateList = rates.chain(sheetId);
+        DatedSettings dated = settings.dated(sheetId);
+        LocalDate today = sheets.today(sheetId);
+        LocalDate policy = settings.policyDate(sheetId);
+        Map<Long, Person> byId = new HashMap<>();
+        Map<Long, Long> out = new LinkedHashMap<>();
+        for (Person p : people.list(sheetId)) {
+            byId.put(p.id(), p);
+            out.put(p.id(), 0L);
+        }
+        for (Claim c : claims.list(sheetId)) {
+            Person p = byId.get(c.personId());
+            if (p == null || c.dueBy() == null) continue;
+            boolean home = false;
+            for (Period x : periods)
+                if (x.from().compareTo(c.dueBy()) <= 0 && x.to().compareTo(c.dueBy()) >= 0) home = true;
+            if (!home) continue;
+            String asOf = c.statusAsOf(end);
+            if (!"OPEN".equals(asOf) && !"PENDING".equals(asOf)) continue;
+            boolean openNow = "OPEN".equals(c.status()) || "PENDING".equals(c.status());
+            if (openNow && !counts(c, p, today)) continue;
+            Long cents = Dues.total(c, p.gradeOn(c.date()), rateList, dated, today, policy);
+            if (cents != null) out.merge(p.id(), cents, Long::sum);
+        }
+        return out;
+    }
+
     /** Each person's carried figure for {@code period} in cents, for every person on the sheet (0 with
      *  none), in the order added: the due figures (as shown now) of the person's claims that count,
      *  belong to one of {@code periods} (the one containing their due-by) ending before this one starts,

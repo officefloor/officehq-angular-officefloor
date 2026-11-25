@@ -5,11 +5,12 @@ import { DueTotals } from '../summary/due-totals';
 import { Settings } from '../settings/settings';
 import { Periods, fiscalYearOf } from './periods';
 import { ImportOpenings } from './import-openings';
+import { RolloverYear } from './rollover-year';
 
 /** The sheet's periods with each one's due-total, and the form that adds a period. */
 @Component({
   selector: 'app-period-panel',
-  imports: [FigPipe, ImportOpenings],
+  imports: [FigPipe, ImportOpenings, RolloverYear],
   template: `
     <section aria-labelledby="periods-heading">
       <h2 id="periods-heading">Periods</h2>
@@ -51,6 +52,7 @@ import { ImportOpenings } from './import-openings';
         <p role="alert" data-testid="period-generate-error">{{ genError() }}</p>
       }
       <app-import-openings />
+      <app-rollover-year />
       <table data-testid="period-list">
         <caption>Periods and the due of the claims that count in each</caption>
         <thead>

@@ -1,0 +1,5 @@
+# POST /api/sheets/{sheetId}/periods/rollover: a steward rolls a fiscal year over — the next fiscal
+# year's monthly periods, each person's open figure carried into its first period, ROLLOVER audited.
+rollover:
+  class: net.officefloor.hq.app.period.RolloverYear
+  govern: [ transaction ]
