@@ -1,0 +1,64 @@
+{
+  "checkpoint": 1,
+  "stack": {
+    "repo": "/home/daniel/officehq-angular-officefloor",
+    "origin": "git@github.com:officefloor/officehq-angular-officefloor.git",
+    "name": "officehq-angular-officefloor",
+    "base_ref": "base-empty",
+    "base_commit": "81bed73745cd68bda1fbf20dda00158bb4482b77"
+  },
+  "checkpoint_id": "cp01_signin-and-sheet",
+  "phase": "early",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Anyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nAnyone using the app first signs in by typing a name; there is no password. The signed-in\nname shows on the screen. A sheet is chosen by typing its id and loading it; the active sheet id\nshows on the screen, and everything else in the app is kept per sheet. A sheet that has never been\nloaded before starts empty. Everything happens on the one screen at /.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "f0f64da0bbd420c82188e1c0f489868d1d40dedc",
+  "reset_sha": "",
+  "preagent_sha": "d00ca2a1e0d92a57e427271a83f847d1b56f2982",
+  "prev_sha": "d00ca2a1e0d92a57e427271a83f847d1b56f2982",
+  "base_sha": "81bed73745cd68bda1fbf20dda00158bb4482b77",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4326926,
+    "input_tokens": 2,
+    "output_tokens": 584,
+    "cache_read_tokens": 38868,
+    "cache_creation_tokens": 1144,
+    "num_turns": 1,
+    "duration_ms": 7022,
+    "duration_api_ms": 58700,
+    "model": "claude-opus-5-5",
+    "session_id": "45643de8-ec90-4298-8019-1ad8621b48ab",
+    "stop_reason": "success",
+    "result_text": "I've added name-only sign-in and sheet loading, and `bin/e2e` passes (1 test passed).\n\n**What it does now:**\n- At `/`, you type a name and sign in, with no password. The name then shows on screen.\n- After that, you type a sheet id and load it. The active sheet id shows on screen.\n- Loading an id that was never used before stores it as a new, empty sheet. Loading the same id again is safe and creates nothing new.\n- A blank sign-in name or an invalid sheet id (blank, or longer than 200 characters) shows an error on the form instead of going through. The error clears when you edit or resubmit that form.\n\n**How it's built:**\n- **Storage:** a new `sheet` table, created by the migration `V1__sheet.sql`.\n- **Server:** one endpoint, `PUT /api/sheets/{sheetId}`, defined in OfficeFloor YAML under `officefloor/rest/api/sheets/`. The Java classes are in the `net.officefloor.hq.app.sheet` package.\n- **Front end:** a `Session` service in `core/session.ts` holds who is signed in and which sheet is active. The sign-in and sheet forms are on the home page.\n\n**Things to know:**\n- The signed-in name is kept only in the browser tab; the server doesn't record it yet. Reloading the page signs you out.\n- Since there's no other data yet, a sheet is only its id for now. Later features will hang their data off the `sheet` table.\n- Besides the anchors the test uses, I added three error `data-testid`s it doesn't check: `signin-error`, `sheet-load-error` and `sheet-none`. Under the project rules, any `data-testid` becomes permanent once it exists.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4326926,
+        "num_turns": 1,
+        "duration_ms": 7022,
+        "duration_api_ms": 58700,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp01.agent.jsonl",
+  "agent_diff_file": "cp01.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
