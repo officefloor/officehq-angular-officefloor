@@ -162,6 +162,8 @@ export class Session {
   readonly today = computed(() => this.sheet()?.today ?? null);
   /** Whether retired people are listed: off when the screen is first opened, kept as it is by loading a sheet. */
   readonly showRetired = signal(false);
+  /** The ids of the claims selected (ticked) for a bulk action; emptied when a sheet is loaded. */
+  readonly selectedClaims = signal<ReadonlySet<number>>(new Set());
 
   signIn(name: string): boolean {
     const trimmed = name.trim();
@@ -179,6 +181,7 @@ export class Session {
         this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(trimmed)}`, null),
       );
       this.sheet.set(sheet);
+      this.selectedClaims.set(new Set());
     } catch (e) {
       throw new Error(errorMessage(e, 'The sheet could not be loaded.'));
     }
@@ -313,6 +316,37 @@ export class Session {
       this.http.put<Sheet>(`/api/sheets/${encodeURIComponent(sheet.id)}/claims/${claimId}`, body, this.byUser()),
       'The claim could not be saved.',
     );
+  }
+
+  /** Tick or untick a claim for a bulk action. */
+  selectClaim(claimId: number, selected: boolean): void {
+    this.selectedClaims.update((ids) => {
+      const next = new Set(ids);
+      if (selected) next.add(claimId);
+      else next.delete(claimId);
+      return next;
+    });
+  }
+
+  /**
+   * Open the selected claims of the active sheet together, in list order; each that cannot be opened is left as it
+   * is. Resolves with how many were opened and refused, and clears the selection. Rejects with a message when the
+   * request itself fails.
+   */
+  async bulkOpen(): Promise<{ opened: number; refused: number }> {
+    const sheet = this.requireSheet();
+    const claimIds = [...this.selectedClaims()];
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ sheet: Sheet | null; opened: number; refused: number }>(
+          `/api/sheets/${encodeURIComponent(sheet.id)}/claims/bulk-open`, { claimIds }, this.byUser()),
+      );
+      if (result.sheet && this.sheet()?.id === result.sheet.id) this.sheet.set(result.sheet);
+      this.selectedClaims.set(new Set());
+      return { opened: result.opened, refused: result.refused };
+    } catch (e) {
+      throw new Error(errorMessage(e, 'The claims could not be opened.'));
+    }
   }
 
   /** Open, settle or void a claim of the active sheet. Rejects with a message and changes nothing when refused. */

@@ -14,8 +14,15 @@ public class ApplyClaimStatus {
             throws InvalidSheetIdException, ClaimNotFoundException, InvalidClaimStatusException,
             ClosedPeriodException {
         String id = SheetIds.valid(sheetId);
+        sheet.set(change(id, Ids.parse(claimId), status, user, audit, repository));
+    }
+
+    /** Moves one claim of the sheet to the status, writing its audit records; returns the sheet after the change.
+     *  A refused change throws and writes nothing. */
+    static Sheet change(String id, long cid, ClaimStatus status, String user, SheetAudit audit,
+            SheetRepository repository) throws ClaimNotFoundException, InvalidClaimStatusException,
+            ClosedPeriodException {
         Sheet before = repository.find(id);
-        long cid = Ids.parse(claimId);
         ClaimStatus current = cid < 0 ? null : repository.claimStatus(id, cid);
         if (current == null) {
             throw new ClaimNotFoundException("No such claim on this sheet");
@@ -54,7 +61,7 @@ public class ApplyClaimStatus {
         audit.claimStatus(id, user, status, claim.person(), claim.amount(), claim.date(), number, due);
         Sheet after = repository.find(id);
         audit.rollup(id, user, before, after);
-        sheet.set(after);
+        return after;
     }
 
     /** The due a claim of the sheet settles at: the due it shows now — its figure (bound by a statement, else

@@ -81,6 +81,16 @@ import { Claims } from './claims';
       <p>
         <button type="button" data-testid="export-people" (click)="exportCsv()">Export people (CSV)</button>
       </p>
+      <p>
+        <button type="button" data-testid="bulk-open" (click)="bulkOpen()">Open selected claims</button>
+        @if (bulkResult(); as r) {
+          <span role="status">Opened <span data-testid="bulk-opened">{{ r.opened }}</span>,
+            refused <span data-testid="bulk-refused">{{ r.refused }}</span></span>
+        }
+        @if (bulkError(); as err) {
+          <span role="alert" data-testid="bulk-open-error">{{ err }}</span>
+        }
+      </p>
       @if (allPeople().length) {
         <table>
           <thead>
@@ -169,6 +179,24 @@ export class People {
   protected readonly grades = GRADES;
   protected readonly allPeople = computed(() => this.session.sheet()?.people ?? []);
   protected readonly showRetired = this.session.showRetired;
+  /** What the last bulk open reported; cleared while the next one runs. */
+  protected readonly bulkResult = signal<{ opened: number; refused: number } | null>(null);
+  protected readonly bulkError = signal<string | null>(null);
+  private bulkBusy = false;
+
+  protected async bulkOpen(): Promise<void> {
+    if (this.bulkBusy) return;
+    this.bulkBusy = true;
+    this.bulkResult.set(null);
+    this.bulkError.set(null);
+    try {
+      this.bulkResult.set(await this.session.bulkOpen());
+    } catch (e) {
+      this.bulkError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.bulkBusy = false;
+    }
+  }
   /** The people listed: retired people only while "show retired" is on. */
   protected readonly people = computed(() =>
     this.showRetired() ? this.allPeople() : this.allPeople().filter((p) => !p.retired));

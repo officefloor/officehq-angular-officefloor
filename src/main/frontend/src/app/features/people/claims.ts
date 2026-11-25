@@ -49,6 +49,10 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
       <ul [attr.aria-label]="'Claims of ' + person().name">
         @for (c of person().claims; track c.id) {
           <li [attr.data-testid]="'claim-row-' + c.id">
+            <input type="checkbox" data-testid="claim-select"
+              [checked]="session.selectedClaims().has(c.id)"
+              (change)="session.selectClaim(c.id, $any($event.target).checked)"
+              [attr.aria-label]="'Select claim of ' + c.amount + ' on ' + c.date" />
             <span>No. <span data-testid="claim-number">{{ c.number ?? '' }}</span></span>
             <span data-testid="claim-amount">{{ c.amount }}</span>
             <span data-testid="claim-date">{{ c.date }}</span>
@@ -82,7 +86,7 @@ import { Claim, ClaimAction, Person, Session } from '../../core/session';
   `,
 })
 export class Claims {
-  private readonly session = inject(Session);
+  protected readonly session = inject(Session);
   readonly person = input.required<Person>();
   /** The claim whose editor is open. */
   protected readonly editingId = signal<number | null>(null);
